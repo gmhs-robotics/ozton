@@ -5,15 +5,13 @@ use gpui_component::input::{Input, InputState};
 
 use super::{
     profiler_model::{AutonFault, FaultSeverity, ProfileStageRow},
-    shared::{
-        empty_state, filter_chip, format_timestamp, section_header, seek_field, with_alpha,
-    },
+    shared::{empty_state, filter_chip, format_timestamp, section_header, seek_field, with_alpha},
     trace_model::TraceAnalysis,
     InspectorTab, LiveTraceSummary, TechInspectorWindow,
 };
 use crate::{
     shell::Hub,
-    sim::Sim,
+    sim::{SimStatus, SimView},
     theme::{self, ui_px, Palette},
     ui::{icons::icon_sized, interactive},
 };
@@ -34,7 +32,8 @@ impl ProfilerUiState {
         if let Some(input) = &self.filter_input {
             return input.clone();
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter stages or faults…"));
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filter stages or faults…"));
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         self.filter_input = Some(input.clone());
         input
@@ -53,7 +52,8 @@ pub(super) fn render_profiler_tab(
     stages: &[ProfileStageRow],
     faults: &[AutonFault],
     trace: &TraceAnalysis,
-    sim: Option<&Sim>,
+    sim: Option<&SimStatus>,
+    sim_view: Option<&SimView>,
     live_trace: Option<&LiveTraceSummary>,
     tab_id: Option<u64>,
     state: &mut ProfilerUiState,
@@ -179,10 +179,8 @@ pub(super) fn render_profiler_tab(
         });
 
     // --- Live Simulation Performance Strip ---
-    let live_sim_strip = sim.and_then(|sim| {
-        let st = sim.status()?;
-        let stats = st.stats.as_ref()?;
-        let view = sim.view();
+    let live_sim_strip = sim.and_then(|status| {
+        let stats = status.stats.as_ref()?;
         let rt_col = if stats.realtime_ratio < 0.85 {
             p.yellow
         } else {
@@ -236,7 +234,7 @@ pub(super) fn render_profiler_tab(
                         p,
                     ))
                 })
-                .when_some(view, |el, v| {
+                .when_some(sim_view, |el, v| {
                     el.child(metric_inline(
                         "Telemetry",
                         format!("{} rows ({:.0} KiB)", v.rows, v.bytes as f64 / 1024.0),
@@ -340,12 +338,7 @@ pub(super) fn render_profiler_tab(
                                     .rounded_xs()
                                     .bg(p.raised)
                                     .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .w(relative(bar_frac))
-                                            .bg(bar_col),
-                                    ),
+                                    .child(div().h_full().w(relative(bar_frac)).bg(bar_col)),
                             )
                             .child(
                                 div()
@@ -505,6 +498,22 @@ pub(super) fn render_profiler_tab(
         el.bg(with_alpha(p.red, 0.12))
             .border_color(with_alpha(p.red, 0.45))
     });
+    let sections = [
+        div()
+            .child(section_header(
+                "Timing profiler",
+                Some(format!("{} stages", visible_stages.len())),
+                p,
+            ))
+            .child(timing_table),
+        div().child(faults_header).child(fault_rows),
+    ];
+    let [timing, faults] = sections;
+    let sections = if highlight_faults {
+        [faults, timing]
+    } else {
+        [timing, faults]
+    };
 
     div()
         .flex_1()
@@ -522,27 +531,7 @@ pub(super) fn render_profiler_tab(
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .when(!highlight_faults, |el| {
-                    el.child(section_header(
-                        "TIMING PROFILER (10 ms CONTROL TICK BUDGET)",
-                        Some(format!("{} stages", visible_stages.len())),
-                        p,
-                    ))
-                    .child(timing_table)
-                    .child(faults_header)
-                    .child(fault_rows)
-                })
-                .when(highlight_faults, |el| {
-                    // When jumped directly from the header fault counter, bring Fault Diagnostics right to the top!
-                    el.child(faults_header)
-                        .child(fault_rows)
-                        .child(section_header(
-                            "TIMING PROFILER (10 ms CONTROL TICK BUDGET)",
-                            Some(format!("{} stages", visible_stages.len())),
-                            p,
-                        ))
-                        .child(timing_table)
-                }),
+                .children(sections),
         )
 }
 
@@ -552,5 +541,10 @@ fn metric_inline(label: &str, value: String, color: Rgba, p: Palette) -> Div {
         .items_center()
         .gap_1p5()
         .child(div().text_color(p.dim).child(label.to_owned()))
-        .child(div().font_weight(FontWeight::MEDIUM).text_color(color).child(value))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(color)
+                .child(value),
+        )
 }

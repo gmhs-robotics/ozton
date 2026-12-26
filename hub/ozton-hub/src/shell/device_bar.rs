@@ -3,7 +3,10 @@ mod inputs;
 use ozton_v5::{ControllerLink, DeviceKind};
 
 use super::*;
-use crate::{theme::ui_px, ui::Button};
+use crate::{
+    theme::ui_px,
+    ui::{icons::icon_sized, tooltip, Button, ButtonGroup, ButtonSize},
+};
 
 fn battery_color(pct: u8, p: Palette) -> Rgba {
     if pct >= 40 {
@@ -26,6 +29,38 @@ fn channel_label(ch: u8) -> String {
 
 impl Hub {
     pub(super) fn device_bar(&self, p: Palette, compact: bool, cx: &Context<Self>) -> Div {
+        let (phone_listening, phone_recent_poll) = self.model.field.companion_sync_status();
+        let phone_publishers = self.model.field.companion_publisher_count();
+        let phone_active = phone_publishers > 0 || phone_recent_poll;
+        let phone_icon_color = if phone_active {
+            p.green
+        } else if phone_listening {
+            p.yellow
+        } else {
+            p.dimmer
+        };
+        let phone_label = if phone_publishers > 1 {
+            format!("{phone_publishers} iPhones")
+        } else if phone_active {
+            "iPhone".to_owned()
+        } else if phone_listening {
+            "Pairing…".to_owned()
+        } else {
+            "No iPhone".to_owned()
+        };
+        let phone_tip = if let Some(url) = self.model.field.companion_url() {
+            if phone_publishers > 0 {
+                format!("iPhone companion · {phone_publishers} active stream(s) on {url}")
+            } else if phone_recent_poll {
+                format!("iPhone companion connected on {url}")
+            } else {
+                format!("iPhone companion listening on {url} · waiting for connection")
+            }
+        } else {
+            "iPhone companion pairing and camera streams".to_owned()
+        };
+        let phone_open = self.menu == Some(Menu::Phone);
+
         let v5 = &self.model.v5;
         let snap = v5.snapshot.as_ref();
         let brain_dev = v5.brain_device();
@@ -117,54 +152,104 @@ impl Hub {
             "No controller".to_owned()
         };
 
-        let active = v5.popover_open;
-        let device =
-            |id: &'static str, glyph: &'static str, fg: Rgba, label: String, tip: &'static str| {
-                Button::Quiet
-                    .render(id, true, p)
-                    .aria_label(tip)
-                    .when(compact, |el| el.w(ui_px(32.)).px_0())
-                    .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
-                    .child(icon(glyph, fg))
-                    .when(!compact, |el| {
-                        el.child(
-                            div()
-                                .text_size(ui_px(12.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.muted)
-                                .max_w(ui_px(148.))
-                                .truncate()
-                                .child(label),
-                        )
-                    })
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        hub.model.v5.popover_open = !hub.model.v5.popover_open;
-                        hub.menu = None;
-                        cx.notify();
-                    }))
-            };
+        let popover_open = v5.popover_open;
+        let icon_px = ButtonSize::Sm.icon_px();
+        let item = |id: &'static str,
+                    glyph: &'static str,
+                    fg: Rgba,
+                    connected: bool,
+                    selected: bool,
+                    label: String,
+                    aria: &'static str,
+                    tip: String| {
+            ButtonGroup::item_sized(Button::Quiet, id, ButtonSize::Sm, true, p)
+                .aria_label(aria)
+                .aria_selected(selected)
+                .when(selected, |el| el.bg(p.raised).text_color(p.text))
+                .when(compact, |el| el.w(ui_px(30.)).px_0())
+                .tooltip(tooltip(tip))
+                .child(icon_sized(glyph, fg, icon_px))
+                .when(!compact, |el| {
+                    el.child(
+                        div()
+                            .text_size(ui_px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if selected {
+                                p.text
+                            } else if connected {
+                                p.muted
+                            } else {
+                                p.dim
+                            })
+                            .max_w(ui_px(128.))
+                            .truncate()
+                            .child(label),
+                    )
+                })
+        };
 
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_0p5()
-            .rounded_md()
-            .when(active, |el| el.bg(p.raised))
-            .child(device(
-                "top-brain",
-                "brain",
-                brain_icon_color,
-                brain_label,
-                "V5 serial connections and refresh",
-            ))
-            .child(device(
-                "top-controller",
-                "controller",
-                ctrl_icon_color,
-                ctrl_label,
-                "Controller connections and simulator input",
-            ))
+        let phone_btn = item(
+            "top-phone",
+            "phone",
+            phone_icon_color,
+            phone_active || phone_listening,
+            phone_open,
+            phone_label,
+            "iPhone companion pairing and camera streams",
+            phone_tip,
+        )
+        .on_click(cx.listener(|hub, _, window, cx| {
+            hub.focus.focus(window, cx);
+            hub.model.v5.popover_open = false;
+            hub.menu = if hub.menu == Some(Menu::Phone) {
+                None
+            } else {
+                Some(Menu::Phone)
+            };
+            cx.notify();
+        }));
+
+        let brain_btn = item(
+            "top-brain",
+            "brain",
+            brain_icon_color,
+            brain_connected || v5.paused_for_io,
+            popover_open,
+            brain_label,
+            "V5 serial connections and refresh",
+            "V5 serial connections and refresh".to_owned(),
+        )
+        .on_click(cx.listener(|hub, _, window, cx| {
+            hub.focus.focus(window, cx);
+            hub.model.v5.popover_open = !hub.model.v5.popover_open;
+            hub.menu = None;
+            cx.notify();
+        }));
+
+        let ctrl_btn = item(
+            "top-controller",
+            "controller",
+            ctrl_icon_color,
+            hid > 0 || ctrl_connected,
+            popover_open,
+            ctrl_label,
+            "Controller connections and simulator input",
+            "Controller connections and simulator input".to_owned(),
+        )
+        .on_click(cx.listener(|hub, _, window, cx| {
+            hub.focus.focus(window, cx);
+            hub.model.v5.popover_open = !hub.model.v5.popover_open;
+            hub.menu = None;
+            cx.notify();
+        }));
+
+        ButtonGroup::new(p)
+            .active(popover_open || phone_open)
+            .bg(p.panel)
+            .child(phone_btn)
+            .child(brain_btn)
+            .child(ctrl_btn)
+            .into_div()
     }
 
     pub(super) fn device_popover(&self, p: Palette, cx: &Context<Self>) -> Div {

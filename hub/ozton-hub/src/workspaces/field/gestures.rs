@@ -578,8 +578,7 @@ impl Hub {
                         }
                     }
                     if let Some(pos) = open_menu {
-                        let items = hub.viewport_menu_items(id);
-                        hub.open_context_menu(pos, items, window, cx);
+                        hub.open_field_viewport_menu(id, pos, window, cx);
                     }
                 });
                 let release_out = cx.listener(move |hub, _: &MouseUpEvent, _, _| {

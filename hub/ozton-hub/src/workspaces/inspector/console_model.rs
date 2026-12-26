@@ -85,7 +85,10 @@ impl ConsoleEntry {
 #[derive(Clone, Debug)]
 pub(crate) enum ConsoleFlatItem {
     Entry(usize),
-    Actions { row_index: usize, timestamp_s: f64 },
+    Actions {
+        row_index: usize,
+        timestamp_s: f64,
+    },
     Field {
         row_index: usize,
         key: String,
@@ -100,11 +103,7 @@ pub(crate) fn build_console_entries(s: &Session) -> Vec<ConsoleEntry> {
     let mut sensor_rows = 0usize;
 
     // Sample stride if a recording has many sensor rows so Console stays instant.
-    let total_sensor_candidates = s
-        .rows
-        .iter()
-        .filter(|r| is_sensor_kind(&r.kind))
-        .count();
+    let total_sensor_candidates = s.rows.iter().filter(|r| is_sensor_kind(&r.kind)).count();
     let sensor_stride = (total_sensor_candidates / MAX_SENSOR_CONSOLE_ROWS).max(1);
     let mut sensor_seen = 0usize;
 
@@ -280,12 +279,21 @@ fn summarize_row(row: &Row) -> String {
             row.display("passed")
         ),
         "ROUTE_START" | "ROUTE_END" => {
-            let name = row.label("route").or_else(|| row.label("name")).unwrap_or("");
-            let outcome = row.label("outcome").or_else(|| row.label("status")).unwrap_or("");
+            let name = row
+                .label("route")
+                .or_else(|| row.label("name"))
+                .unwrap_or("");
+            let outcome = row
+                .label("outcome")
+                .or_else(|| row.label("status"))
+                .unwrap_or("");
             format!("{name} {outcome}").trim().to_owned()
         }
         "COMPETITION_STATUS" | "MODE" => {
-            let mode = row.label("mode").or_else(|| row.label("state")).unwrap_or("");
+            let mode = row
+                .label("mode")
+                .or_else(|| row.label("state"))
+                .unwrap_or("");
             let src = row.text("source");
             if src.is_empty() {
                 format!("mode={mode}")

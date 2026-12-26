@@ -351,19 +351,4 @@ impl Replay {
         self.magnification = (old * crate::scene::wheel_zoom(wheel)).clamp(0.25, 64.);
         self.lens_shift = anchor + (self.lens_shift - anchor) * (self.magnification / old);
     }
-
-    pub(crate) fn effect_controls(&mut self) -> [(&'static str, &'static str, &mut bool); 6] {
-        [
-            (
-                "sun",
-                "High quality lighting",
-                &mut self.effects.high_quality,
-            ),
-            ("detail", "Surface detail", &mut self.effects.detail),
-            ("reflection", "Reflections", &mut self.effects.reflections),
-            ("shadow", "Shadows", &mut self.effects.shadows),
-            ("cad", "Full CAD geometry", &mut self.effects.full_cad),
-            ("stats", "Render statistics", &mut self.show_statistics),
-        ]
-    }
 }

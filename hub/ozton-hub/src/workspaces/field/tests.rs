@@ -25,6 +25,7 @@ fn recording(name: &str, durations: &[f64]) -> Source {
                 .collect(),
         }),
         index: 0,
+        loader: None,
     }
 }
 
@@ -253,4 +254,176 @@ fn studio_lighting_is_opt_in_and_survives_session_changes() {
     app.prefs.restore_device_defaults();
     app.apply_viewport_prefs();
     assert!(!app.field.tab_mut(id).unwrap().replay.effects.high_quality);
+}
+
+#[test]
+fn streaming_replay_drains_latest_preserves_playhead_and_triggers_autoplay() {
+    use std::sync::{atomic::AtomicBool, mpsc};
+
+    use crate::app::tasks::{
+        stream::{StreamUpdate, StreamingRun},
+        Loaded,
+    };
+
+    let make_loaded = |duration: f64, rows: usize| {
+        let mut session = log::Session {
+            duration,
+            ..Default::default()
+        };
+        let mut frame = Vec::new();
+        ozton_log::encode(
+            &mut frame,
+            "POSE",
+            Some(std::time::Duration::from_millis((duration * 1000.0) as u64)),
+            std::iter::empty::<(&str, ozton_log::Value<'_>)>(),
+        )
+        .unwrap();
+        let mut dec = ozton_log::Decoder::default();
+        dec.push(&frame);
+        let packet = dec.next().unwrap();
+        for ordinal in 1..=rows {
+            session.rows.push(log::Row::from_packet(&packet, ordinal));
+        }
+        Arc::new(Loaded::from_partial(
+            PathBuf::from("stream.log"),
+            vec![session],
+        ))
+    };
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel();
+    let loader = StreamingRun::from_parts(Arc::clone(&cancel), rx, 1000, true);
+    let mut field = Workspace::default();
+    let id = field.add(Source::Replay {
+        run: Arc::new(Loaded::placeholder(PathBuf::from("stream.log"))),
+        index: 0,
+        loader: Some(loader),
+    });
+
+    assert_eq!(field.tab_mut(id).unwrap().load_progress(), Some((0, 1000)));
+    assert!(field.recording_loading());
+
+    // Queue two partial snapshots before poll: only the latest should be applied, and autoplay starts.
+    tx.send(StreamUpdate::Snapshot {
+        run: make_loaded(2.0, 2),
+        bytes_read: 200,
+        total_bytes: 1000,
+        complete: false,
+    })
+    .unwrap();
+    tx.send(StreamUpdate::Snapshot {
+        run: make_loaded(5.0, 5),
+        bytes_read: 500,
+        total_bytes: 1000,
+        complete: false,
+    })
+    .unwrap();
+    field.poll(None, 0.0);
+
+    let tab = field.tab_mut(id).unwrap();
+    assert_eq!(tab.load_progress(), Some((500, 1000)));
+    assert!(
+        tab.replay.is_playing(),
+        "autoplay should start on first non-empty snapshot"
+    );
+    let Some(Data::Telemetry(data)) = &tab.data else {
+        panic!("expected telemetry");
+    };
+    assert_eq!(data.session.as_ref().unwrap().duration, 5.0);
+
+    // User scrubs to t=3.25 and pauses; final snapshot must preserve t and paused state.
+    tab.replay.seek(3.25);
+    tab.replay.follow = true;
+    tx.send(StreamUpdate::Snapshot {
+        run: make_loaded(12.0, 12),
+        bytes_read: 1000,
+        total_bytes: 1000,
+        complete: true,
+    })
+    .unwrap();
+    let notices = field.poll(None, 0.0);
+    assert!(notices.iter().any(|r| matches!(r, Ok("Recording loaded"))));
+
+    assert!(!field.recording_loading());
+    let tab = field.tab_mut(id).unwrap();
+    assert!(!tab.is_loading());
+    assert_eq!(tab.replay.t, 3.25);
+    assert!(!tab.replay.is_playing());
+    assert!(tab.replay.follow);
+    let Some(Data::Telemetry(data)) = &tab.data else {
+        panic!("expected telemetry");
+    };
+    assert_eq!(data.session.as_ref().unwrap().duration, 12.0);
+}
+
+#[test]
+fn closing_streaming_replay_cancels_loader_and_errors_clean_up_tab() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    };
+
+    use crate::app::tasks::{
+        stream::{StreamUpdate, StreamingRun},
+        Loaded,
+    };
+
+    // Closing a loading tab sets the cancellation flag immediately.
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (_tx, rx) = mpsc::channel();
+    let mut field = Workspace::default();
+    let id = field.add(Source::Replay {
+        run: Arc::new(Loaded::placeholder(PathBuf::from("big.log"))),
+        index: 0,
+        loader: Some(StreamingRun::from_parts(
+            Arc::clone(&cancel),
+            rx,
+            10_000,
+            false,
+        )),
+    });
+    assert!(!cancel.load(Ordering::Relaxed));
+    field.close(id);
+    assert!(cancel.load(Ordering::Relaxed));
+    assert!(field.tabs.is_empty());
+
+    // Stream failure removes the tab and emits an error notice.
+    let cancel2 = Arc::new(AtomicBool::new(false));
+    let (tx2, rx2) = mpsc::channel();
+    let id2 = field.add(Source::Replay {
+        run: Arc::new(Loaded::placeholder(PathBuf::from("broken.log"))),
+        index: 0,
+        loader: Some(StreamingRun::from_parts(cancel2, rx2, 100, false)),
+    });
+    tx2.send(StreamUpdate::Failed("broken.log: invalid header".into()))
+        .unwrap();
+    let notices = field.poll(None, 0.0);
+    assert!(field.tab_mut(id2).is_none());
+    assert!(notices
+        .iter()
+        .any(|r| matches!(r, Err(msg) if msg.contains("invalid header"))));
+}
+
+#[test]
+fn load_run_opens_replay_immediately_and_guards_exports_until_complete() {
+    use std::sync::{atomic::AtomicBool, mpsc};
+
+    use crate::app::tasks::{stream::StreamingRun, Loaded};
+
+    let mut app = crate::App::default();
+    let (_tx, rx) = mpsc::channel();
+    let id = app.field.add(Source::Replay {
+        run: Arc::new(Loaded::placeholder(PathBuf::from("loading.log"))),
+        index: 0,
+        loader: Some(StreamingRun::from_parts(
+            Arc::new(AtomicBool::new(false)),
+            rx,
+            1024,
+            false,
+        )),
+    });
+    assert!(!app.recordings.busy());
+    app.open_export(id);
+    assert!(app.export.is_none());
+    app.export_report();
 }

@@ -60,7 +60,6 @@ impl SpanStatus {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TraceMetrics {
     pub(crate) path_id: Option<u64>,
-    pub(crate) guidance: Option<String>,
     pub(crate) planned_length_m: Option<f64>,
     pub(crate) final_progress_m: Option<f64>,
     pub(crate) planned_duration_s: Option<f64>,
@@ -351,9 +350,14 @@ fn extract_route_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> 
                     || msg.contains("timed out")
                 {
                     let status = classify_outcome(msg);
-                    let (name, start, call, mut details) = active
-                        .take()
-                        .unwrap_or_else(|| (parse_quoted_route_name(msg), t, "EVENT [autonomous]".into(), Vec::new()));
+                    let (name, start, call, mut details) = active.take().unwrap_or_else(|| {
+                        (
+                            parse_quoted_route_name(msg),
+                            t,
+                            "EVENT [autonomous]".into(),
+                            Vec::new(),
+                        )
+                    });
                     details.push(("outcome".into(), msg.to_owned()));
                     count += 1;
                     out.push(TraceSpan {
@@ -615,7 +619,6 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
             outcome,
             metrics: TraceMetrics {
                 path_id: Some(id),
-                guidance: acc.guidance,
                 planned_length_m: acc.planned_length_m,
                 final_progress_m: acc.final_progress_m,
                 planned_duration_s: acc.planned_duration_s,

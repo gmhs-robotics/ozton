@@ -95,22 +95,6 @@ impl Feedback {
         self.toasts.truncate(3);
     }
 
-    pub fn status(&mut self, ui: &mut Form) {
-        if let Some(path) = crate::app::journal::path() {
-            let path = path.display().to_string();
-            if ui.button("Copy diagnostics path") {
-                if crate::clipboard::set_text(&path) {
-                    self.success("Diagnostics path copied".into());
-                } else {
-                    self.error("Clipboard unavailable".into());
-                }
-            }
-        }
-        if self.last_error.is_some() && ui.button("Last error") {
-            self.details = true;
-        }
-    }
-
     pub fn active_toasts(&self) -> Vec<(u64, &str, NoticeKind)> {
         self.toasts
             .iter()

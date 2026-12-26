@@ -37,7 +37,7 @@ impl crate::App {
                         .as_ref()
                         .map_or((0, 0), |view| (view.rows, view.bytes));
                 }
-                Source::Replay { run, index } => {
+                Source::Replay { run, index, .. } => {
                     open_log = Some(run.path.clone());
                     session_index = *index;
                     session_count = run.sessions.len();

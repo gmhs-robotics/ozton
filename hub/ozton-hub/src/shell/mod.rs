@@ -38,14 +38,14 @@ use crate::{
     terminal::panel::TerminalView,
     theme::Palette,
     ui::{
-        context_menu::ContextMenu,
         form::{Fields, Form},
         icons::{self, brand, icon},
+        ContextMenu,
     },
     workspaces::{
         field::{brain_overlay, field_preview, rulebook, sessions, viewport, Data, Source},
         runs::RunSort,
-        settings::{appearance::AppearanceUi, SettingsSection, SettingsUi},
+        settings::{appearance::AppearanceUi, SettingsUi},
     },
     App as Model,
 };
@@ -53,12 +53,11 @@ use crate::{
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub(crate) enum Menu {
     Phone,
-    Diagnostics,
 }
 
 pub(crate) struct Hub {
     pub(crate) menu: Option<Menu>,
-    pub(crate) context_menu: Option<ContextMenu<Self>>,
+    pub(crate) context_menu: Option<ContextMenu<Self, crate::app::keybindings::ShortcutAction>>,
     pub(crate) brain: brain_overlay::BrainState,
     pub(crate) rules: rulebook::Reader,
     pub(crate) inspector_window_open: bool,
@@ -127,13 +126,9 @@ pub(crate) fn run() {
                                 .await;
                             let Ok(next) = hub.update(cx, |hub: &mut Hub, cx| {
                                 cx.notify();
-                                if hub
-                                    .model
-                                    .field
-                                    .tabs
-                                    .iter()
-                                    .any(|t| t.replay.is_playing() || t.source.streaming())
-                                    || hub.views.values().any(|v| v.dirty || v.pending())
+                                if hub.model.field.tabs.iter().any(|t| {
+                                    t.replay.is_playing() || t.source.streaming() || t.is_loading()
+                                }) || hub.views.values().any(|v| v.dirty || v.pending())
                                     || hub.has_view_transitions()
                                 {
                                     16
@@ -216,8 +211,8 @@ impl Render for Hub {
             self.keys.pressed.clear();
             self.fields.held = None;
         }
-        if std::mem::take(&mut self.model.open_settings_requested) {
-            self.open_settings(SettingsSection::General, window, cx);
+        if let Some(section) = self.model.open_settings_requested.take() {
+            self.open_settings(section, window, cx);
         }
         let m = &mut self.model;
         m.poll(dt);

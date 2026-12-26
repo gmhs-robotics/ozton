@@ -9,6 +9,7 @@ impl App {
         let occupied = self.field.occupied_ports(id);
         let mut review = None;
         let mut copy = None;
+        let mut export_blender = false;
         let mut notice = None;
         let mut sim_error = None;
         if matches!(
@@ -21,6 +22,7 @@ impl App {
         let Some(tab) = self.field.tab_mut(id) else {
             return;
         };
+        let has_route_history = tab.has_route_history();
         ui.scope(id, |ui| {
             let mut select = None;
             if let Source::Simulation(sim) = &mut tab.source {
@@ -41,7 +43,7 @@ impl App {
                             ui.label("Recording");
                         }
                     }
-                    Source::Replay { run, index } => {
+                    Source::Replay { run, index, .. } => {
                         if run.sessions.len() > 1 {
                             ui.menu(format!("Session {}", *index + 1), |ui| {
                                 for i in 0..run.sessions.len() {
@@ -64,6 +66,9 @@ impl App {
                             }
                             if ui.button("Save copy…") {
                                 copy = Some(run.path.clone());
+                            }
+                            if has_route_history && ui.button("Export to Blender…") {
+                                export_blender = true;
                             }
                         });
                     }
@@ -89,6 +94,9 @@ impl App {
         }
         if let Some(path) = copy {
             self.save_recording_copy(path);
+        }
+        if export_blender {
+            self.open_export(id);
         }
     }
 

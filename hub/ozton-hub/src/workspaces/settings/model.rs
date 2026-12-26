@@ -12,9 +12,9 @@ pub(crate) enum SettingsSection {
     Firmware,
     Companion,
     Agent,
-    Storage,
-    Diagnostics,
+    Recordings,
     About,
+    Diagnostics,
 }
 
 impl SettingsSection {
@@ -28,9 +28,9 @@ impl SettingsSection {
             Self::Firmware => "Firmware & Deploy",
             Self::Companion => "Companion & Phone",
             Self::Agent => "Agent & MCP",
-            Self::Storage => "Storage & Paths",
-            Self::Diagnostics => "Diagnostics",
+            Self::Recordings => "Recordings",
             Self::About => "About",
+            Self::Diagnostics => "Diagnostics",
         }
     }
 
@@ -44,16 +44,21 @@ impl SettingsSection {
             Self::Firmware => "chip",
             Self::Companion => "phone",
             Self::Agent => "plug",
-            Self::Storage => "database",
-            Self::Diagnostics => "pulse",
+            Self::Recordings => "record",
             Self::About => "info",
+            Self::Diagnostics => "pulse",
         }
     }
 
     pub(crate) const fn shows_restore_defaults(self) -> bool {
         matches!(
             self,
-            Self::General | Self::Appearance | Self::Workspace | Self::Viewport | Self::Firmware
+            Self::General
+                | Self::Appearance
+                | Self::Workspace
+                | Self::Viewport
+                | Self::Keybindings
+                | Self::Firmware
         )
     }
 }
@@ -80,15 +85,12 @@ pub(crate) const NAV_GROUPS: &[NavGroup] = &[
             SettingsSection::Firmware,
             SettingsSection::Companion,
             SettingsSection::Agent,
+            SettingsSection::Recordings,
         ],
     },
     NavGroup {
         heading: Some("System"),
-        sections: &[
-            SettingsSection::Storage,
-            SettingsSection::Diagnostics,
-            SettingsSection::About,
-        ],
+        sections: &[SettingsSection::About, SettingsSection::Diagnostics],
     },
 ];
 
@@ -144,6 +146,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         title: "Terminal panel",
         keywords: "output console shell logs bottom drawer",
     },
+    SearchItem {
+        id: "storage-prefs",
+        section: SettingsSection::General,
+        title: "Preferences file",
+        keywords: "settings.json config path folder storage",
+    },
     // Appearance
     SearchItem {
         id: "appearance-scheme",
@@ -162,6 +170,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         section: SettingsSection::Appearance,
         title: "Accent color",
         keywords: "override gold cyan push back orange high stakes lime highlight",
+    },
+    SearchItem {
+        id: "storage-themes",
+        section: SettingsSection::Appearance,
+        title: "User themes folder",
+        keywords: "toml themes directory custom path storage",
     },
     // Workspace
     SearchItem {
@@ -199,6 +213,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         section: SettingsSection::Workspace,
         title: "Reset panel sizes",
         keywords: "restore default layout widths heights",
+    },
+    SearchItem {
+        id: "storage-project",
+        section: SettingsSection::Workspace,
+        title: "Active project folder",
+        keywords: "project root directory path storage",
     },
     // Viewport & 3D
     SearchItem {
@@ -254,7 +274,7 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         id: "keybindings-list",
         section: SettingsSection::Keybindings,
         title: "Keyboard shortcuts",
-        keywords: "hotkeys keymap controls f1 ctrl shift b u r camera orbit pan",
+        keywords: "hotkeys keymap controls f1 ctrl shift b u r zoom edit rebind camera orbit pan",
     },
     // Firmware & Deploy
     SearchItem {
@@ -295,31 +315,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         title: "Workspace IPC bridge",
         keywords: "ipc workspace_state hub server socket",
     },
-    // Storage & Paths
+    // Recordings
     SearchItem {
-        id: "storage-prefs",
-        section: SettingsSection::Storage,
-        title: "Preferences file",
-        keywords: "settings.json config path folder",
-    },
-    SearchItem {
-        id: "storage-themes",
-        section: SettingsSection::Storage,
-        title: "User themes folder",
-        keywords: "toml themes directory custom",
-    },
-    SearchItem {
-        id: "storage-journal",
-        section: SettingsSection::Storage,
-        title: "Diagnostics journal",
-        keywords: "log file crash report path",
-    },
-    // Diagnostics
-    SearchItem {
-        id: "diagnostics-journal",
-        section: SettingsSection::Diagnostics,
-        title: "Live hub journal",
-        keywords: "logs errors warnings trace debug console",
+        id: "recordings-library",
+        section: SettingsSection::Recordings,
+        title: "Recordings library & storage",
+        keywords: "runs log files import open delete cleanup folder storage path",
     },
     // About
     SearchItem {
@@ -327,6 +328,19 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         section: SettingsSection::About,
         title: "Version & environment",
         keywords: "version os architecture gpui license ozton",
+    },
+    // Diagnostics
+    SearchItem {
+        id: "storage-journal",
+        section: SettingsSection::Diagnostics,
+        title: "Diagnostics journal",
+        keywords: "log file crash report path folder storage",
+    },
+    SearchItem {
+        id: "diagnostics-journal",
+        section: SettingsSection::Diagnostics,
+        title: "Live hub journal",
+        keywords: "logs errors warnings trace debug console export filter search",
     },
 ];
 
@@ -386,6 +400,27 @@ mod tests {
         let multi = search_settings("brain slot");
         assert_eq!(multi.first().map(|i| i.id), Some("firmware-slot"));
 
+        let recordings = search_settings("recordings");
+        assert_eq!(
+            recordings.first().map(|i| i.section),
+            Some(SettingsSection::Recordings)
+        );
+
+        let prefs = search_settings("settings.json");
+        assert_eq!(
+            prefs.first().map(|i| i.section),
+            Some(SettingsSection::General)
+        );
+
         assert!(search_settings("zzzz-nonexistent-setting").is_empty());
+    }
+
+    #[test]
+    fn diagnostics_is_last_section_in_sidebar() {
+        let last_section = NAV_GROUPS
+            .last()
+            .and_then(|group| group.sections.last())
+            .copied();
+        assert_eq!(last_section, Some(SettingsSection::Diagnostics));
     }
 }

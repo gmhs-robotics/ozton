@@ -1,5 +1,7 @@
 //! T3 Code-style pop-out Settings modal (ported from `AppRouteModal.tsx` and `_chat.settings.tsx`).
 pub(crate) mod appearance;
+mod diagnostics;
+mod keybindings;
 mod model;
 mod primitives;
 mod sdk;
@@ -12,6 +14,7 @@ use gpui_component::input::{InputEvent, InputState};
 pub(crate) use model::SettingsSection;
 
 use crate::{
+    app::keybindings::{KeyCombo, ShortcutAction},
     shell::Hub,
     theme::{ui_px, Palette},
     ui::{icons::icon_sized, Button},
@@ -25,6 +28,11 @@ pub(crate) struct SettingsUi {
     pub(crate) search_input: Option<Entity<InputState>>,
     pub(crate) active_result: usize,
     pub(crate) highlighted_id: Option<&'static str>,
+    pub(crate) capturing_shortcut: Option<ShortcutAction>,
+    pub(crate) shortcut_conflict: Option<keybindings::KeybindingConflict>,
+    pub(crate) diag_search: Option<Entity<InputState>>,
+    pub(crate) diag_level: diagnostics::DiagLevel,
+    pub(crate) runs_confirm_cleanup: bool,
 }
 
 impl Hub {
@@ -40,6 +48,12 @@ impl Hub {
         self.settings.open = true;
         self.settings.section = section;
         self.settings.highlighted_id = None;
+        self.settings.capturing_shortcut = None;
+        self.settings.shortcut_conflict = None;
+        self.settings.runs_confirm_cleanup = false;
+        if section == SettingsSection::Recordings {
+            self.model.refresh_runs();
+        }
         self.clear_settings_search(window, cx);
         self.focus.focus(window, cx);
     }
@@ -55,6 +69,10 @@ impl Hub {
     pub(crate) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.open = false;
         self.settings.highlighted_id = None;
+        self.settings.capturing_shortcut = None;
+        self.settings.shortcut_conflict = None;
+        self.settings.runs_confirm_cleanup = false;
+        self.runs_confirm_delete = None;
         self.appearance.dialog = None;
         self.clear_settings_search(window, cx);
         self.focus.focus(window, cx);
@@ -118,6 +136,11 @@ impl Hub {
     ) {
         self.settings.section = section;
         self.settings.highlighted_id = target_id;
+        self.settings.capturing_shortcut = None;
+        self.settings.shortcut_conflict = None;
+        if section == SettingsSection::Recordings {
+            self.model.refresh_runs();
+        }
         self.clear_settings_search(window, cx);
         self.focus.focus(window, cx);
     }
@@ -134,6 +157,37 @@ impl Hub {
             return false;
         }
         let k = &event.keystroke;
+
+        // Keybinding capture mode intercepts all keystrokes before any other Settings shortcut.
+        if let Some(action) = self.settings.capturing_shortcut {
+            if k.key == "escape" {
+                self.settings.capturing_shortcut = None;
+                self.settings.shortcut_conflict = None;
+                cx.notify();
+                return true;
+            }
+            if event.is_held {
+                return true;
+            }
+            if let Some(combo) = KeyCombo::from_keystroke(k) {
+                let conflicts = self.model.prefs.keybindings.conflicts_for(action, &combo);
+                self.settings.capturing_shortcut = None;
+                if conflicts.is_empty() {
+                    self.settings.shortcut_conflict = None;
+                    self.model.prefs.keybindings.set(action, combo);
+                    self.model.persist_preferences();
+                } else {
+                    self.settings.shortcut_conflict = Some(keybindings::KeybindingConflict {
+                        action,
+                        combo,
+                        conflicts,
+                    });
+                }
+                cx.notify();
+            }
+            return true;
+        }
+
         let query = self.settings_search_query(cx);
         let is_searching = !query.trim().is_empty();
 
@@ -141,6 +195,8 @@ impl Hub {
             if self.appearance.dialog.is_some() {
                 self.appearance.dialog = None;
                 self.focus.focus(window, cx);
+            } else if self.settings.shortcut_conflict.is_some() {
+                self.settings.shortcut_conflict = None;
             } else if is_searching {
                 self.clear_settings_search(window, cx);
                 self.focus.focus(window, cx);
@@ -155,12 +211,23 @@ impl Hub {
             return false;
         }
 
-        let cmd = k.modifiers.control || k.modifiers.platform;
-        if cmd && k.key == "," && !event.is_held {
+        if self.try_handle_zoom_shortcut(event, window, cx, false) {
+            return true;
+        }
+
+        if !event.is_held
+            && self
+                .model
+                .prefs
+                .keybindings
+                .matches(ShortcutAction::OpenSettings, k)
+        {
             self.close_settings(window, cx);
             cx.notify();
             return true;
         }
+
+        let cmd = k.modifiers.control || k.modifiers.platform;
         if (cmd && k.key == "f" && !k.modifiers.shift && !k.modifiers.alt)
             || (!cmd
                 && !k.modifiers.alt
@@ -234,13 +301,13 @@ impl Hub {
             ),
             SettingsSection::Workspace => self.render_workspace_settings(p, w, cx),
             SettingsSection::Viewport => self.render_viewport_settings(p, cx),
-            SettingsSection::Keybindings => self.render_keybindings_settings(p),
+            SettingsSection::Keybindings => self.render_keybindings_settings(p, cx),
             SettingsSection::Firmware => self.render_firmware_settings(p, cx),
             SettingsSection::Companion => self.render_companion_settings(p, cx),
             SettingsSection::Agent => self.render_agent_settings(p, cx),
-            SettingsSection::Storage => self.render_storage_settings(p, cx),
-            SettingsSection::Diagnostics => self.render_diagnostics_settings(p, cx),
+            SettingsSection::Recordings => self.runs_view(p, w, cx),
             SettingsSection::About => self.render_about_settings(p, cx),
+            SettingsSection::Diagnostics => self.render_diagnostics_settings(p, w, cx),
         };
 
         let breadcrumb = div()
@@ -264,6 +331,8 @@ impl Hub {
                 .render("settings-restore-defaults", can_restore, p)
                 .when(can_restore, |el| {
                     el.on_click(cx.listener(|hub, _, _, cx| {
+                        hub.settings.capturing_shortcut = None;
+                        hub.settings.shortcut_conflict = None;
                         hub.model.prefs.restore_device_defaults();
                         hub.model.apply_viewport_prefs();
                         hub.mark_all_viewports_dirty();

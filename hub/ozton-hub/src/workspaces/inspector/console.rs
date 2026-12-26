@@ -38,7 +38,8 @@ impl ConsoleUiState {
         if let Some(input) = &self.filter_input {
             return input.clone();
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter log rows, streams, text…"));
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filter log rows, streams, text…"));
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         self.filter_input = Some(input.clone());
         input
@@ -98,7 +99,7 @@ pub(super) fn render_console_tab(
             };
             let this = this_weak.clone();
             filter_chip(
-                ("console-cat", cat.label()),
+                format!("console-cat-{}", cat.label()),
                 cat.label(),
                 category == cat,
                 accent,
@@ -263,7 +264,7 @@ pub(super) fn render_console_tab(
                                         .text_size(ui_px(11.))
                                         .text_color(p.text)
                                         .truncate()
-                                        .child(entry.summary.clone()),
+                                        .child(format!("{} · {}", entry.stream, entry.summary)),
                                 )
                                 .when(is_selected || is_expanded, |el| {
                                     el.child(
@@ -275,7 +276,8 @@ pub(super) fn render_console_tab(
                                             .into_div()
                                             .on_click(move |_, _, cx| {
                                                 cx.stop_propagation();
-                                                if let Some(row) = session_copy.rows.get(row_index) {
+                                                if let Some(row) = session_copy.rows.get(row_index)
+                                                {
                                                     crate::clipboard::set_text(&row_to_json(row));
                                                     this_copy
                                                         .update(cx, |win, cx| {

@@ -5,9 +5,7 @@ use gpui_component::input::{Input, InputState};
 
 use super::{
     profiler_model::{AutonFault, FaultSeverity},
-    shared::{
-        empty_state, filter_chip, format_duration, format_timestamp, seek_field, with_alpha,
-    },
+    shared::{empty_state, filter_chip, format_duration, format_timestamp, seek_field, with_alpha},
     trace_model::{SpanStatus, TraceAnalysis, TraceLane, TraceSpan},
     LiveTraceSummary, TechInspectorWindow,
 };
@@ -35,7 +33,8 @@ impl TraceUiState {
         if let Some(input) = &self.filter_input {
             return input.clone();
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter calls, routes, paths…"));
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filter calls, routes, paths…"));
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         self.filter_input = Some(input.clone());
         input
@@ -112,7 +111,7 @@ pub(super) fn render_trace_tab(
     .map(|(lane, label, color)| {
         let this = this_weak.clone();
         filter_chip(
-            ("trace-lane", label),
+            format!("trace-lane-{label}"),
             label,
             lane_filter == lane,
             color,
@@ -330,7 +329,10 @@ pub(super) fn render_trace_tab(
                             }
                             let cx = bounds.left() + px(cursor_frac * w);
                             window.paint_quad(fill(
-                                Bounds::new(point(cx - px(0.5), bounds.top()), size(px(1.5), px(h))),
+                                Bounds::new(
+                                    point(cx - px(0.5), bounds.top()),
+                                    size(px(1.5), px(h)),
+                                ),
                                 p.accent,
                             ));
                         },
@@ -377,7 +379,8 @@ pub(super) fn render_trace_tab(
                 let span_id = span.id;
                 let this = this_weak.clone();
                 let dur_label = format_duration(span.duration_s());
-                let is_warn_or_fail = matches!(span.status, SpanStatus::Warning | SpanStatus::Failed);
+                let is_warn_or_fail =
+                    matches!(span.status, SpanStatus::Warning | SpanStatus::Failed);
 
                 interactive(div().id(("trace-span", span_id)), p)
                     .flex()
@@ -422,7 +425,14 @@ pub(super) fn render_trace_tab(
                                     .gap_1p5()
                                     .min_w_0()
                                     .flex_1()
-                                    .child(div().w(ui_px(3.)).h(ui_px(13.)).rounded_xs().bg(col).flex_none())
+                                    .child(
+                                        div()
+                                            .w(ui_px(3.))
+                                            .h(ui_px(13.))
+                                            .rounded_xs()
+                                            .bg(col)
+                                            .flex_none(),
+                                    )
                                     .child(
                                         div()
                                             .text_size(ui_px(11.5))
@@ -441,46 +451,42 @@ pub(super) fn render_trace_tab(
                             ),
                     )
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .relative()
-                            .child(
-                                canvas(
-                                    |_, _, _| (),
-                                    move |bounds, _, window, _| {
-                                        let w = f32::from(bounds.size.width);
-                                        let h = f32::from(bounds.size.height);
-                                        for frac in [0.25_f32, 0.5, 0.75] {
-                                            let gx = bounds.left() + px(frac * w);
-                                            window.paint_quad(fill(
-                                                Bounds::new(
-                                                    point(gx, bounds.top()),
-                                                    size(px(1.0), px(h)),
-                                                ),
-                                                with_alpha(p.border, 0.35),
-                                            ));
-                                        }
-                                        let bx = bounds.left() + px(start_frac * w);
-                                        let bw = (width_frac * w).max(4.0);
-                                        let bar_h = 12.0;
-                                        let by = bounds.top() + px((h - bar_h) * 0.5);
-                                        window.paint_quad(fill(
-                                            Bounds::new(point(bx, by), size(px(bw), px(bar_h))),
-                                            with_alpha(col, if is_selected { 0.95 } else { 0.72 }),
-                                        ));
-                                        let cx = bounds.left() + px(cursor_frac * w);
+                        div().flex_1().min_w_0().relative().child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    let w = f32::from(bounds.size.width);
+                                    let h = f32::from(bounds.size.height);
+                                    for frac in [0.25_f32, 0.5, 0.75] {
+                                        let gx = bounds.left() + px(frac * w);
                                         window.paint_quad(fill(
                                             Bounds::new(
-                                                point(cx - px(0.5), bounds.top()),
+                                                point(gx, bounds.top()),
                                                 size(px(1.0), px(h)),
                                             ),
-                                            with_alpha(p.accent, 0.75),
+                                            with_alpha(p.border, 0.35),
                                         ));
-                                    },
-                                )
-                                .size_full(),
-                            ),
+                                    }
+                                    let bx = bounds.left() + px(start_frac * w);
+                                    let bw = (width_frac * w).max(4.0);
+                                    let bar_h = 12.0;
+                                    let by = bounds.top() + px((h - bar_h) * 0.5);
+                                    window.paint_quad(fill(
+                                        Bounds::new(point(bx, by), size(px(bw), px(bar_h))),
+                                        with_alpha(col, if is_selected { 0.95 } else { 0.72 }),
+                                    ));
+                                    let cx = bounds.left() + px(cursor_frac * w);
+                                    window.paint_quad(fill(
+                                        Bounds::new(
+                                            point(cx - px(0.5), bounds.top()),
+                                            size(px(1.0), px(h)),
+                                        ),
+                                        with_alpha(p.accent, 0.75),
+                                    ));
+                                },
+                            )
+                            .size_full(),
+                        ),
                     )
                     .into_any_element()
             })
@@ -551,6 +557,13 @@ fn render_detail_drawer(
     if let Some(id) = m.path_id {
         kv.push(("Path ID".into(), format!("#{id}"), p.accent));
     }
+    if let Some(duration) = m.planned_duration_s {
+        kv.push((
+            "Planned Duration".into(),
+            format!("{duration:.2} s"),
+            p.text,
+        ));
+    }
     if let (Some(len), Some(prog)) = (m.planned_length_m, m.final_progress_m) {
         let pct = if len > 1e-4 {
             (prog / len * 100.0).clamp(0.0, 100.0)
@@ -602,7 +615,11 @@ fn render_detail_drawer(
         kv.push(("Final Pos Err".into(), format!("{fe:.1} mm"), p.text));
     }
     if m.path_id.is_some() {
-        let sat_col = if m.motor_sat_count > 0 { p.yellow } else { p.dim };
+        let sat_col = if m.motor_sat_count > 0 {
+            p.yellow
+        } else {
+            p.dim
+        };
         kv.push((
             "Motor Saturations".into(),
             m.motor_sat_count.to_string(),

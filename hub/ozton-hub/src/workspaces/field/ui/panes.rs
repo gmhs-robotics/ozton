@@ -133,7 +133,12 @@ impl Tab {
     }
 
     pub(super) fn logs_section(&mut self, ui: &mut Form) {
-        if let Source::Replay { run, index } = &self.source {
+        if let Source::Replay {
+            run,
+            index,
+            loader: None,
+        } = &self.source
+        {
             if let Some(streams) = run.stream_timing.get(*index) {
                 ui.card_section("Stream timing", false, |ui| {
                     self.replay.recording_timing(ui, streams);

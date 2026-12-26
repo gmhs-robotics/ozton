@@ -104,11 +104,14 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Navigate,
             glyph: "record",
-            title: "Go to Recordings".into(),
-            subtitle: Some("Browse, import, and compare telemetry logs".into()),
+            title: "Manage Recordings".into(),
+            subtitle: Some("Browse, import, and clean up telemetry logs in Settings".into()),
             shortcut: &[],
             enabled: true,
-            run: |h| nav_page(h, Page::Runs),
+            run: |h| {
+                h.model.open_settings_requested =
+                    Some(crate::workspaces::settings::SettingsSection::Recordings);
+            },
         },
         PaletteItem {
             group: Group::Navigate,
@@ -127,7 +130,8 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             shortcut: &["Ctrl", ","],
             enabled: true,
             run: |h| {
-                h.model.open_settings_requested = true;
+                h.model.open_settings_requested =
+                    Some(crate::workspaces::settings::SettingsSection::General);
             },
         },
         // Firmware & Brain
@@ -287,8 +291,8 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Recordings,
             glyph: "export",
-            title: "Export…".into(),
-            subtitle: Some("Export the active Field recording".into()),
+            title: "Export to Blender…".into(),
+            subtitle: Some("Export the active Field recording as a .blend scene".into()),
             shortcut: &[],
             enabled: m
                 .field

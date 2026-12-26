@@ -112,3 +112,58 @@ pub(super) fn outline_btn(
         .when_some(glyph, |el, g| el.child(icon_sized(g, p.muted, 13.)))
         .child(label)
 }
+
+/// File/directory path row with Copy and Open folder actions.
+pub(super) fn path_row(
+    id_base: &'static str,
+    title: &'static str,
+    path: std::path::PathBuf,
+    open_dir: std::path::PathBuf,
+    highlighted: bool,
+    p: Palette,
+    cx: &Context<Hub>,
+) -> AnyElement {
+    let display = path.display().to_string();
+    let copy_text = display.clone();
+    setting_row(
+        title,
+        display,
+        highlighted,
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .child(outline_btn(
+                (id_base, 0usize),
+                Some("copy"),
+                "Copy",
+                true,
+                p,
+                cx,
+                move |hub, _, _| {
+                    if crate::clipboard::set_text(&copy_text) {
+                        hub.model.succeed("Path copied");
+                    } else {
+                        hub.model.fail("Clipboard unavailable");
+                    }
+                },
+            ))
+            .child(outline_btn(
+                (id_base, 1usize),
+                Some("folder"),
+                "Open",
+                true,
+                p,
+                cx,
+                move |hub, _, _| {
+                    if let Err(err) = std::fs::create_dir_all(&open_dir) {
+                        hub.model.fail(err);
+                    } else {
+                        crate::clipboard::open_folder(&open_dir);
+                    }
+                },
+            )),
+        p,
+    )
+    .into_any_element()
+}

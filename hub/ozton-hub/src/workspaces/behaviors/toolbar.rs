@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{
+    app::keybindings::ShortcutAction,
     theme::mono_font,
     ui::{icons::icon_sized, ButtonGroup, ButtonSize},
 };
@@ -53,7 +54,13 @@ impl Hub {
             .left_icon("plus")
             .when(!compact, |b| b.label("Add node"))
             .aria_label("Add node")
-            .tooltip_with_kbd("Add node", "Shift+A")
+            .tooltip_with_kbd(
+                "Add node",
+                self.model
+                    .prefs
+                    .keybindings
+                    .display_for(ShortcutAction::AddNode),
+            )
             .into_div()
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
@@ -91,7 +98,13 @@ impl Hub {
                 .left_icon("corner")
                 .when(!compact, |b| b.label("Fit"))
                 .aria_label("Fit all")
-                .tooltip_with_kbd("Fit all", "F")
+                .tooltip_with_kbd(
+                    "Fit all",
+                    self.model
+                        .prefs
+                        .keybindings
+                        .display_for(ShortcutAction::FitView),
+                )
                 .into_div()
                 .on_click(cx.listener(|h, _, w, cx| {
                     h.focus.focus(w, cx);
@@ -120,7 +133,13 @@ impl Hub {
         .left_icon("check")
         .when(!compact, |b| b.label("Save"))
         .aria_label("Save profiles")
-        .tooltip_with_kbd("Save profiles", "Ctrl+S")
+        .tooltip_with_kbd(
+            "Save profiles",
+            self.model
+                .prefs
+                .keybindings
+                .display_for(ShortcutAction::SaveChanges),
+        )
         .into_div()
         .when(can_save, |el| {
             el.on_click(cx.listener(|h, _, w, cx| {

@@ -110,7 +110,28 @@ pub(crate) fn inspection_edition(game: &str) -> &'static str {
     }
 }
 
+pub(crate) fn finding_title(finding: &Finding) -> String {
+    format!("{} · {:?}", finding.rule, finding.decision)
+}
+
 impl Form<'_, '_> {
+    pub(crate) fn finding_header(&mut self, finding: &Finding) {
+        let color = decision_color(finding.decision, self.p);
+        self.push(
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .justify_start()
+                .py_0p5()
+                .text_size(ui_px(13.))
+                .line_height(ui_px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color)
+                .child(div().min_w_0().truncate().child(finding_title(finding))),
+        );
+    }
+
     pub(crate) fn inspection_link(&mut self, game: &str, finding: &Finding, index: usize) {
         self.finding_link(0, inspection_edition(game), finding, index);
     }
@@ -125,15 +146,55 @@ impl Form<'_, '_> {
         let finding = finding.clone();
         let edition = edition.to_owned();
         let p = self.p;
-        self.push(
-            controls::Button::Quiet
-                .render(("finding", index), true, p)
-                .text_color(decision_color(finding.decision, p))
-                .child(format!("{}   {:?}", finding.rule, finding.decision))
-                .child(icon("right", p.muted))
-                .on_click(self.cx.listener(move |hub, _, _, cx| {
-                    hub.open_rule(tab, edition.clone(), finding.clone(), cx)
-                })),
+        let color = decision_color(finding.decision, p);
+        let label = finding_title(&finding);
+        let row = controls::interactive(div().id(("finding", index)), p)
+            .role(Role::Button)
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .mx(ui_px(-6.))
+            .px(ui_px(6.))
+            .py_0p5()
+            .rounded_sm()
+            .text_size(ui_px(13.))
+            .line_height(ui_px(18.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(color)
+            .hover(move |s| s.bg(p.raised))
+            .active(move |s| s.bg(p.raised.blend(p.text.opacity(0.08))))
+            .child(div().min_w_0().truncate().child(label))
+            .child(controls::icon_sized("right", p.dim, 14.))
+            .on_click(self.cx.listener(move |hub, _, _, cx| {
+                hub.open_rule(tab, edition.clone(), finding.clone(), cx)
+            }));
+        self.push(row);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ozton_sim_core::field::judging::{Decision, Finding, Phase};
+
+    use super::finding_title;
+
+    #[test]
+    fn finding_titles_use_consistent_dot_separator() {
+        let make = |rule: &str, decision: Decision| Finding {
+            rule: rule.to_owned(),
+            decision,
+            message: String::new(),
+            time_s: 0.0,
+            phase: Phase::default(),
+            mark: None,
+        };
+        assert_eq!(finding_title(&make("R3", Decision::Pass)), "R3 · Pass");
+        assert_eq!(
+            finding_title(&make("R11", Decision::Review)),
+            "R11 · Review"
         );
+        assert_eq!(finding_title(&make("R2", Decision::Fail)), "R2 · Fail");
     }
 }

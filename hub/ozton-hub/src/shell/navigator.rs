@@ -4,8 +4,8 @@ use gpui_component::{button::Button, tooltip::Tooltip};
 use super::{popup_menus::popup_button, *};
 use crate::{
     theme::ui_px,
-    ui::{self as controls},
-    workspaces::{runs as runs_ui, settings},
+    ui::{self as controls, tooltip_with_kbd},
+    workspaces::runs as runs_ui,
 };
 
 pub(crate) fn button(
@@ -161,28 +161,15 @@ impl Hub {
                     cx,
                     |hub| hub.model.open_quick_actions(),
                 )
-                .tooltip(|w, cx| Tooltip::new("Quick Actions (F1)").build(w, cx))
-                .when(available >= 1140., |el| {
-                    el.child(
-                        div()
-                            .text_size(ui_px(11.))
-                            .px_1()
-                            .border_1()
-                            .border_color(p.border)
-                            .rounded_sm()
-                            .child("F1"),
-                    )
-                }),
+                .tooltip(tooltip_with_kbd("Quick Actions", "F1", p)),
             )
             .when(!minimal, |el| {
-                el.child(self.device_bar(p, available < 1180., cx))
-                    .child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
-                    .child(
-                        button("output", "terminal", "", p, cx, |hub| {
-                            hub.model.terminal.toggle()
-                        })
-                        .tooltip(|w, cx| Tooltip::new("Toggle terminal").build(w, cx)),
-                    )
+                el.child(self.device_bar(p, available < 1180., cx)).child(
+                    button("output", "terminal", "", p, cx, |hub| {
+                        hub.model.terminal.toggle()
+                    })
+                    .tooltip(tooltip_with_kbd("Toggle terminal", "Ctrl+`", p)),
+                )
             })
             .when(matches!(self.model.page, Page::Field | Page::Robot), |el| {
                 el.child(
@@ -191,8 +178,7 @@ impl Hub {
                 )
             })
             .when(!minimal, |el| {
-                el.child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
-                    .child(self.deploy_bar(p, available < 1050., cx))
+                el.child(self.deploy_bar(p, available < 1050., cx))
             })
             .when_some(right_controls, |el, group| {
                 el.child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
@@ -213,7 +199,7 @@ impl Hub {
             .child(caption("Workspace", p));
         for (page, glyph) in Page::ALL
             .into_iter()
-            .zip(["robot", "field", "nodes", "record", "chip"])
+            .zip(["robot", "field", "nodes", "usb", "chip"])
         {
             let selected = page == self.model.page;
             body = body.child(
@@ -308,9 +294,7 @@ impl Hub {
                     .aria_label("Settings")
                     .relative()
                     .when(settings_open, |el| el.bg(p.raised))
-                    .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new("Settings (Ctrl+,)").build(w, cx)
-                    })
+                    .tooltip(tooltip_with_kbd("Settings", "Ctrl+,", p))
                     .child(icon("gear", if settings_open { p.accent } else { p.muted }))
                     .when(has_error, |el| {
                         el.child(
@@ -327,36 +311,6 @@ impl Hub {
                     })
                     .on_click(cx.listener(|hub, _, w, cx| {
                         hub.toggle_settings(w, cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                controls::Button::Quiet
-                    .render("sidebar-diagnostics-btn", true, p)
-                    .w(ui_px(32.))
-                    .px_0()
-                    .aria_label("Diagnostics")
-                    .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new("Hub Diagnostics").build(w, cx)
-                    })
-                    .child(icon("pulse", p.muted))
-                    .on_click(cx.listener(|hub, _, w, cx| {
-                        hub.open_settings(settings::SettingsSection::Diagnostics, w, cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                controls::Button::Quiet
-                    .render("sidebar-shortcuts-btn", true, p)
-                    .w(ui_px(32.))
-                    .px_0()
-                    .aria_label("Keybindings")
-                    .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new("Keybindings").build(w, cx)
-                    })
-                    .child(icon("keyboard", p.muted))
-                    .on_click(cx.listener(|hub, _, w, cx| {
-                        hub.open_settings(settings::SettingsSection::Keybindings, w, cx);
                         cx.notify();
                     })),
             );

@@ -151,7 +151,7 @@ impl Hub {
     }
 
     pub(crate) fn navigation_menu_items(&self) -> Vec<MenuItem> {
-        let mut items = vec![MenuItem::Header("Workspace")];
+        let mut items = vec![MenuItem::header("Workspace")];
         items.extend(Page::ALL.into_iter().map(|page| {
             toggle(page.label(), page == self.model.page, move |hub, _, _| {
                 hub.model.page = page
@@ -159,7 +159,7 @@ impl Hub {
         }));
         if !self.model.field.tabs.is_empty() {
             items.push(MenuItem::Separator);
-            items.push(MenuItem::Header("Sources"));
+            items.push(MenuItem::header("Sources"));
             items.extend(self.model.field.tabs.iter().map(|tab| {
                 let id = tab.id;
                 toggle(
@@ -178,7 +178,7 @@ impl Hub {
         items.push(act("Connected devices", Some("usb"), None, |hub, _, _| {
             hub.model.v5.popover_open = true;
         }));
-        items.push(MenuItem::Header("Firmware"));
+        items.push(MenuItem::header("Firmware"));
         if let Some(build) = self.model.active_build() {
             let tab = build.sim_tab;
             items.push(act(
@@ -224,7 +224,7 @@ impl Hub {
         items.push(MenuItem::Separator);
         for (label, section) in [
             ("Settings", settings::SettingsSection::General),
-            ("Diagnostics", settings::SettingsSection::Diagnostics),
+            ("Recordings", settings::SettingsSection::Recordings),
             ("Keybindings", settings::SettingsSection::Keybindings),
         ] {
             items.push(act(label, None, None, move |hub, w, cx| {

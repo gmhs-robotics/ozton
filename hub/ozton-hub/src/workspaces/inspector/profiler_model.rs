@@ -394,7 +394,11 @@ fn detect_path_faults(s: &Session, out: &mut Vec<AutonFault>) {
                 if let Some(id) = row.unsigned("path_id") {
                     ended.insert(
                         id,
-                        (t, row.text("state").to_owned(), row.text("reason").to_owned()),
+                        (
+                            t,
+                            row.text("state").to_owned(),
+                            row.text("reason").to_owned(),
+                        ),
                     );
                 }
             }
@@ -541,17 +545,14 @@ fn push_loop_dt_fault(ep: &Episode, out: &mut Vec<AutonFault>) {
         },
         kind: FaultKind::LoopTimingOverrun,
         title: format!("Control loop overrun ({:.1} ms peak dt)", ep.peak),
-        detail: format!(
-            "{} PATH_TICK samples exceeded 15.0 ms budget",
-            ep.count
-        ),
+        detail: format!("{} PATH_TICK samples exceeded 15.0 ms budget", ep.count),
         source_stream: "PATH_TICK".into(),
     });
 }
 
 fn detect_localization_faults(s: &Session, out: &mut Vec<AutonFault>) {
     // Collect reset/registration timestamps so legitimate resets aren't flagged as jumps.
-    let reset_times: Vec<f64> = s
+    let mut reset_times: Vec<f64> = s
         .rows
         .iter()
         .filter(|r| {
@@ -562,8 +563,9 @@ fn detect_localization_faults(s: &Session, out: &mut Vec<AutonFault>) {
         })
         .filter_map(|r| r.time)
         .collect();
+    reset_times.sort_by(f64::total_cmp);
 
-    // 1. Estimated pose discontinuity jumps (>100 mm in <= 0.1s without a reset)
+    // Suppress a displacement only if a reset occurred between its two samples.
     if let Some(samples) = s.pose_tracks.get("ROBOT_POSE [source=robot]") {
         let mut prev: Option<(f64, [f32; 2])> = None;
         for sample in samples {
@@ -574,8 +576,11 @@ fn detect_localization_faults(s: &Session, out: &mut Vec<AutonFault>) {
                     let jump_m = ((pos[0] - ppos[0]).hypot(pos[1] - ppos[1])) as f64;
                     // Ignore physical high speed (>5 m/s implies a localization jump)
                     let expected_max_m = (dt * 4.0).max(LOC_JUMP_M);
-                    let near_reset = reset_times.iter().any(|&rt| (rt - sample.time).abs() <= 0.12);
-                    if jump_m > expected_max_m && !near_reset {
+                    let reset_after_previous = reset_times.partition_point(|&time| time <= pt);
+                    let crossed_reset = reset_times
+                        .get(reset_after_previous)
+                        .is_some_and(|&time| time <= sample.time);
+                    if jump_m > expected_max_m && !crossed_reset {
                         out.push(AutonFault {
                             timestamp_s: sample.time,
                             end_s: None,
@@ -644,11 +649,7 @@ fn push_divergence_fault(ep: &Episode, out: &mut Vec<AutonFault>) {
     });
 }
 
-fn detect_physics_faults(
-    s: &Session,
-    auton_windows: &[(f64, f64)],
-    out: &mut Vec<AutonFault>,
-) {
+fn detect_physics_faults(s: &Session, auton_windows: &[(f64, f64)], out: &mut Vec<AutonFault>) {
     let Some(indices) = s.streams.get(sim_events::TRUTH_POSE_STREAM) else {
         return;
     };
@@ -721,8 +722,14 @@ fn push_collision_fault(ep: &Episode, out: &mut Vec<AutonFault>) {
         end_s: (ep.end_s > ep.start_s).then_some(ep.end_s),
         severity: FaultSeverity::Warning,
         kind: FaultKind::Collision,
-        title: format!("Collision contact ({:.2}s)", (ep.end_s - ep.start_s).max(0.01)),
-        detail: format!("Physical contact detected during autonomous ({} ticks)", ep.count),
+        title: format!(
+            "Collision contact ({:.2}s)",
+            (ep.end_s - ep.start_s).max(0.01)
+        ),
+        detail: format!(
+            "Physical contact detected during autonomous ({} ticks)",
+            ep.count
+        ),
         source_stream: sim_events::TRUTH_POSE_STREAM.into(),
     });
 }

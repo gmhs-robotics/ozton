@@ -185,6 +185,8 @@ impl Hub {
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.settings.section = SettingsSection::Diagnostics;
                             hub.settings.highlighted_id = Some("diagnostics-journal");
+                            hub.settings.capturing_shortcut = None;
+                            hub.settings.shortcut_conflict = None;
                             cx.notify();
                         })),
                 );
@@ -243,6 +245,12 @@ impl Hub {
                             .on_click(cx.listener(move |hub, _, _, cx| {
                                 hub.settings.section = section;
                                 hub.settings.highlighted_id = None;
+                                hub.settings.capturing_shortcut = None;
+                                hub.settings.shortcut_conflict = None;
+                                hub.settings.runs_confirm_cleanup = false;
+                                if section == SettingsSection::Recordings {
+                                    hub.model.refresh_runs();
+                                }
                                 cx.notify();
                             })),
                     );

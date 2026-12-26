@@ -1,4 +1,5 @@
-//! Native GPUI Recordings library workspace with readable naming, sorting, and search.
+//! Reusable Recordings storage & library UI rendered inside Settings → Recordings,
+//! plus readable display naming shared across Field session tabs.
 use std::path::Path;
 
 use gpui::{prelude::*, *};
@@ -6,9 +7,9 @@ use gpui_component::input::{Input, InputState};
 
 use crate::{
     app::deploy::format::{format_bytes, format_relative_ms, format_timestamp_ms},
-    shell::Hub,
+    shell::{Hub, Page},
     theme::{mono_font, ui_px, Palette},
-    ui::{self as controls, icons::icon, Button},
+    ui::{self as controls, icons::icon, section_block, setting_row, Button},
 };
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -131,6 +132,7 @@ fn humanize_slug(raw: &str) -> String {
 }
 
 impl Hub {
+    /// Renders the Recordings storage & library manager inside Settings → Recordings.
     pub(crate) fn runs_view(
         &mut self,
         p: Palette,
@@ -146,7 +148,15 @@ impl Hub {
         let busy = self.model.recordings.busy();
         let has_project = self.model.project.is_some();
         let total_bytes: u64 = self.model.runs.iter().map(|r| r.bytes).sum();
+        let deletable_count = self
+            .model
+            .runs
+            .iter()
+            .filter(|r| !self.model.field.capture_active(&r.path))
+            .count();
         let sort = self.runs_sort;
+        let hi = self.settings.highlighted_id == Some("recordings-library");
+        let confirming_cleanup = self.settings.runs_confirm_cleanup;
 
         let mut rows: Vec<_> = self
             .model
@@ -181,39 +191,182 @@ impl Hub {
             RunSort::Largest => rows.sort_by_key(|row| std::cmp::Reverse(row.3.bytes)),
         }
 
-        let header = div()
+        let mut storage_rows: Vec<AnyElement> = Vec::new();
+        if let Some(root) = self.model.root().map(Path::to_path_buf) {
+            let runs_dir = root.join("runs");
+            let dir_str = runs_dir.display().to_string();
+            let dir_copy = dir_str.clone();
+            storage_rows.push(
+                setting_row(
+                    "Project recordings folder",
+                    dir_str,
+                    hi,
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(toolbar_btn(
+                            "runs-copy-dir",
+                            "copy",
+                            "Copy path",
+                            true,
+                            p,
+                            cx,
+                            move |hub, _, _| {
+                                if crate::clipboard::set_text(&dir_copy) {
+                                    hub.model.succeed("Recordings folder path copied");
+                                } else {
+                                    hub.model.fail("Clipboard unavailable");
+                                }
+                            },
+                        ))
+                        .child(toolbar_btn(
+                            "runs-open-dir",
+                            "folder",
+                            "Open folder",
+                            true,
+                            p,
+                            cx,
+                            move |hub, _, _| {
+                                if let Err(err) = std::fs::create_dir_all(&runs_dir) {
+                                    hub.model.fail(err);
+                                } else {
+                                    crate::clipboard::open_folder(&runs_dir);
+                                }
+                            },
+                        )),
+                    p,
+                )
+                .into_any_element(),
+            );
+        } else {
+            storage_rows.push(
+                setting_row(
+                    "Project recordings folder",
+                    "Open a robot project to manage its `runs/` folder, or open any standalone `.log` file.",
+                    hi,
+                    div()
+                        .text_size(ui_px(12.))
+                        .text_color(p.dim)
+                        .child("No project open"),
+                    p,
+                )
+                .into_any_element(),
+            );
+        }
+
+        let storage_summary = if has_project {
+            format!(
+                "{} {} ({})",
+                self.model.runs.len(),
+                if self.model.runs.len() == 1 {
+                    "recording"
+                } else {
+                    "recordings"
+                },
+                format_bytes(total_bytes)
+            )
+        } else {
+            "No project library loaded".to_owned()
+        };
+
+        let cleanup_controls = if confirming_cleanup {
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    Button::Destructive
+                        .render("runs-cleanup-confirm", true, p)
+                        .child(format!("Delete {deletable_count} recording(s)"))
+                        .on_click(cx.listener(|hub, _, _, cx| {
+                            hub.settings.runs_confirm_cleanup = false;
+                            hub.runs_confirm_delete = None;
+                            let targets: Vec<_> = hub
+                                .model
+                                .runs
+                                .iter()
+                                .filter(|r| !hub.model.field.capture_active(&r.path))
+                                .map(|r| r.path.clone())
+                                .collect();
+                            let mut deleted = 0usize;
+                            let mut errors = Vec::new();
+                            for path in targets {
+                                match std::fs::remove_file(&path) {
+                                    Ok(()) => {
+                                        hub.model.field.close_recordings_at(&path);
+                                        deleted += 1;
+                                    }
+                                    Err(err) => {
+                                        errors.push(format!("{}: {err}", path.display()));
+                                    }
+                                }
+                            }
+                            hub.model.refresh_runs();
+                            if deleted > 0 {
+                                hub.model.succeed(format!("Deleted {deleted} recording(s)"));
+                            }
+                            if !errors.is_empty() {
+                                hub.model.fail(errors.join("\n"));
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(ghost_btn(
+                    "runs-cleanup-cancel",
+                    "close",
+                    "Cancel",
+                    p,
+                    cx,
+                    |hub| {
+                        hub.settings.runs_confirm_cleanup = false;
+                    },
+                ))
+        } else {
+            div().flex().items_center().gap_1p5().child(toolbar_btn(
+                "runs-cleanup-ask",
+                "trash",
+                "Clean up all…",
+                has_project && !busy && deletable_count > 0,
+                p,
+                cx,
+                |hub, _, _| {
+                    hub.settings.runs_confirm_cleanup = true;
+                },
+            ))
+        };
+
+        storage_rows.push(
+            setting_row(
+                "Library storage",
+                storage_summary,
+                false,
+                cleanup_controls,
+                p,
+            )
+            .into_any_element(),
+        );
+
+        let storage_section = section_block(
+            "Storage & cleanup",
+            Some("Recorded telemetry logs saved inside the active project."),
+            storage_rows,
+            p,
+        );
+
+        let actions_bar = div()
             .flex()
-            .items_start()
+            .items_center()
             .justify_between()
             .flex_wrap()
-            .gap_4()
+            .gap_2()
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_size(ui_px(22.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .child("Recordings"),
-                    )
-                    .child(
-                        div()
-                            .text_size(ui_px(13.))
-                            .text_color(p.dim)
-                            .child(if has_project {
-                                format!(
-                                    "{} {} ({})",
-                                    self.model.runs.len(),
-                                    if self.model.runs.len() == 1 { "recording" } else { "recordings" },
-                                    format_bytes(total_bytes)
-                                )
-                            } else {
-                                "Browse the project's telemetry logs or open a standalone recording.".to_owned()
-                            }),
-                    ),
+                    .px_1()
+                    .text_size(ui_px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child("Recordings library"),
             )
             .child(
                 div()
@@ -225,8 +378,13 @@ impl Hub {
                         Button::Primary
                             .render("runs-open-dialog", !busy, p)
                             .when(!busy, |el| {
-                                el.on_click(cx.listener(|hub, _, _, cx| {
+                                el.on_click(cx.listener(|hub, _, w, cx| {
+                                    let before = hub.model.field.pending_recordings.len();
                                     hub.model.open_recording();
+                                    if hub.model.field.pending_recordings.len() > before {
+                                        hub.model.page = Page::Field;
+                                        hub.close_settings(w, cx);
+                                    }
                                     cx.notify();
                                 }))
                             })
@@ -240,7 +398,7 @@ impl Hub {
                         has_project && !busy,
                         p,
                         cx,
-                        |hub| hub.model.import_dialog(),
+                        |hub, _, _| hub.model.import_dialog(),
                     ))
                     .child(toolbar_btn(
                         "runs-compare",
@@ -249,7 +407,13 @@ impl Hub {
                         !busy,
                         p,
                         cx,
-                        |hub| hub.model.compare_dialog(),
+                        |hub, w, cx| {
+                            hub.model.compare_dialog();
+                            if hub.model.recordings.busy() {
+                                hub.model.page = Page::Field;
+                                hub.close_settings(w, cx);
+                            }
+                        },
                     ))
                     .child(toolbar_btn(
                         "runs-refresh",
@@ -258,74 +422,9 @@ impl Hub {
                         has_project && !busy,
                         p,
                         cx,
-                        |hub| hub.model.refresh_runs(),
+                        |hub, _, _| hub.model.refresh_runs(),
                     )),
             );
-
-        let dir_card = self.model.root().map(Path::to_path_buf).map(|root| {
-            let runs_dir = root.join("runs");
-            let dir_str = runs_dir.display().to_string();
-            let dir_copy = dir_str.clone();
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .flex_wrap()
-                .gap_2()
-                .px_3p5()
-                .py_2p5()
-                .rounded_xl()
-                .bg(p.panel)
-                .border_1()
-                .border_color(p.border)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .min_w_0()
-                        .flex_1()
-                        .child(icon("folder", p.dim))
-                        .child(
-                            div()
-                                .font_family(mono_font())
-                                .text_size(ui_px(12.))
-                                .text_color(p.muted)
-                                .truncate()
-                                .child(dir_str),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(ghost_btn(
-                            "runs-copy-dir",
-                            "copy",
-                            "Copy path",
-                            p,
-                            cx,
-                            move |hub| {
-                                if crate::clipboard::set_text(&dir_copy) {
-                                    hub.model.succeed("Runs directory path copied");
-                                } else {
-                                    hub.model.fail("Clipboard unavailable");
-                                }
-                            },
-                        ))
-                        .child(ghost_btn(
-                            "runs-open-dir",
-                            "popout",
-                            "Open folder",
-                            p,
-                            cx,
-                            move |_| {
-                                crate::clipboard::open_folder(&runs_dir);
-                            },
-                        )),
-                )
-        });
 
         let sort_option = |id: &'static str, label: &'static str, val: RunSort| {
             let active = sort == val;
@@ -337,7 +436,7 @@ impl Hub {
                 }))
         };
 
-        let mut list = div().flex().flex_col().gap_1p5();
+        let mut list = div().flex().flex_col().gap_1();
         if self.model.runs.is_empty() {
             list = list.child(
                 div()
@@ -441,7 +540,7 @@ impl Hub {
                                             div()
                                                 .min_w_0()
                                                 .truncate()
-                                                .text_size(ui_px(14.))
+                                                .text_size(ui_px(13.5))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(p.text)
                                                 .child(title),
@@ -565,9 +664,11 @@ impl Hub {
                                     )
                                 }),
                         )
-                        .on_click(cx.listener(move |hub, _, _, cx| {
+                        .on_click(cx.listener(move |hub, _, w, cx| {
                             if !hub.model.recordings.busy() {
                                 hub.model.load_run(path_open.clone());
+                                hub.model.page = Page::Field;
+                                hub.close_settings(w, cx);
                                 cx.notify();
                             }
                         })),
@@ -610,22 +711,25 @@ impl Hub {
             .child(
                 div()
                     .id("runs-scroll")
-                    .max_h(ui_px(520.))
+                    .max_h(ui_px(440.))
                     .overflow_y_scroll()
                     .child(list),
             );
 
-        div().w_full().flex().justify_center().py_4().px_4().child(
-            div()
-                .w_full()
-                .max_w(ui_px(1080.))
-                .flex()
-                .flex_col()
-                .gap_5()
-                .child(header)
-                .children(dir_card)
-                .child(library_card),
-        )
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_7()
+            .child(storage_section)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2p5()
+                    .child(actions_bar)
+                    .child(library_card),
+            )
     }
 
     fn ensure_runs_search(
@@ -655,13 +759,13 @@ fn toolbar_btn(
     enabled: bool,
     p: Palette,
     cx: &Context<Hub>,
-    on_click: impl Fn(&mut Hub) + 'static,
+    on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
 ) -> Stateful<Div> {
     Button::Secondary
         .render(id, enabled, p)
         .when(enabled, |el| {
-            el.on_click(cx.listener(move |hub, _, _, cx| {
-                on_click(hub);
+            el.on_click(cx.listener(move |hub, _, w, cx| {
+                on_click(hub, w, cx);
                 cx.notify();
             }))
         })

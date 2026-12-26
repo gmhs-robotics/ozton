@@ -1,6 +1,7 @@
 //! Background recording jobs and their progress in the desktop workspace.
 mod blender;
 pub(crate) mod export;
+pub(crate) mod stream;
 
 use std::{
     fs,
@@ -10,6 +11,7 @@ use std::{
 
 use ozton_analysis::{analysis, log, pose_comparison, project, recording_timing};
 use serde_json::{json, Value};
+pub(crate) use stream::{StreamPoll, StreamingRun};
 
 use crate::{open_dialog, shell::Page, workspaces::field::Source, write_json, App};
 
@@ -29,8 +31,25 @@ pub struct Loaded {
 }
 
 impl Loaded {
-    fn read(path: PathBuf) -> Result<Self, String> {
-        let sessions = log::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    pub(crate) fn placeholder(path: PathBuf) -> Self {
+        Self::from_partial(path, vec![log::Session::default()])
+    }
+
+    pub(crate) fn from_partial(path: PathBuf, sessions: Vec<log::Session>) -> Self {
+        let count = sessions.len();
+        Self {
+            path,
+            sessions: sessions.into_iter().map(Arc::new).collect(),
+            reports: (0..count).map(|_| Arc::new(Value::Null)).collect(),
+            pose_sources: vec![Vec::new(); count],
+            stream_timing: (0..count).map(|_| Vec::new()).collect(),
+        }
+    }
+
+    pub(crate) fn from_complete(
+        path: PathBuf,
+        sessions: Vec<log::Session>,
+    ) -> Result<Self, String> {
         if sessions.iter().all(|session| session.rows.is_empty()) {
             return Err(format!("{}: No complete records found", path.display()));
         }
@@ -56,18 +75,21 @@ impl Loaded {
             stream_timing,
         })
     }
+
+    fn read(path: PathBuf) -> Result<Self, String> {
+        let sessions = log::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        Self::from_complete(path, sessions)
+    }
 }
 
 enum Job {
     Blender(Box<blender::Export>, PathBuf),
-    Open(PathBuf, bool),
     Compare(Vec<PathBuf>),
     Import(PathBuf, Vec<PathBuf>),
 }
 
 enum Completed {
     Exported(String),
-    Opened(Loaded, bool),
     Compared(Value),
     Imported { count: usize, errors: Vec<String> },
 }
@@ -110,7 +132,6 @@ impl Runs {
         }
         let (label, total) = match &job {
             Job::Blender(..) => ("Exporting to Blender", None),
-            Job::Open(..) => ("Reading recording", None),
             Job::Compare(paths) => ("Comparing recordings", Some(paths.len())),
             Job::Import(_, paths) if paths.is_empty() => return,
             Job::Import(_, paths) => ("Importing recordings", Some(paths.len())),
@@ -151,9 +172,6 @@ impl Job {
     fn run(self, progress: impl Fn(usize)) -> Result<Completed, String> {
         match self {
             Self::Blender(export, path) => export.save(&path).map(Completed::Exported),
-            Self::Open(path, autoplay) => {
-                Loaded::read(path).map(|run| Completed::Opened(run, autoplay))
-            }
             Self::Compare(paths) => {
                 let mut runs = Vec::with_capacity(paths.len());
                 for (index, path) in paths.into_iter().enumerate() {
@@ -215,35 +233,54 @@ impl App {
     }
 
     pub(crate) fn load_run(&mut self, path: PathBuf) {
-        self.recordings.start(Job::Open(path, false));
+        self.start_streaming_run(path, false);
+    }
+
+    fn start_streaming_run(&mut self, path: PathBuf, autoplay: bool) {
+        let placeholder = Arc::new(Loaded::placeholder(path.clone()));
+        let loader = StreamingRun::start(path, autoplay);
+        let id = self.field.add(Source::Replay {
+            run: placeholder,
+            index: 0,
+            loader: Some(loader),
+        });
+        if let Some(tab) = self.field.tab_mut(id) {
+            tab.data = tab
+                .telemetry()
+                .map(crate::workspaces::field::Data::Telemetry);
+        }
+        self.page = Page::Field;
     }
 
     pub(crate) fn open_recording(&mut self) {
-        if !self.recordings.busy() {
-            if let Some(paths) = rfd::FileDialog::new()
-                .add_filter("Ozton logs", &["log"])
-                .pick_files()
-            {
-                self.field.pending_recordings.extend(paths);
-            }
+        if let Some(paths) = rfd::FileDialog::new()
+            .add_filter("Ozton logs", &["log"])
+            .pick_files()
+        {
+            self.field.pending_recordings.extend(paths);
         }
     }
 
     pub(crate) fn run_recording(&mut self) {
-        if self.recordings.busy() {
-            return;
-        }
         if let Some((run, index)) = self.field.recording() {
-            let duration = run.sessions[index].duration;
+            let duration = run.sessions.get(index).map_or(0.0, |s| s.duration);
             if let Some(id) = self.field.last_replay {
                 self.field.focus(id);
                 if let Some(tab) = self.field.tab_mut(id) {
-                    tab.replay.play(duration);
+                    if duration > 0.0 {
+                        tab.replay.play(duration);
+                    } else if let Source::Replay {
+                        loader: Some(stream),
+                        ..
+                    } = &mut tab.source
+                    {
+                        stream.autoplay = true;
+                    }
                     self.page = Page::Field;
                 }
             }
         } else if let Some(path) = open_dialog(&["log"]) {
-            self.recordings.start(Job::Open(path, true));
+            self.start_streaming_run(path, true);
         }
     }
 
@@ -273,7 +310,8 @@ impl App {
                 .pick_files()
             {
                 self.recordings.start(Job::Import(root, paths));
-                self.page = Page::Runs;
+                self.open_settings_requested =
+                    Some(crate::workspaces::settings::SettingsSection::Recordings);
             }
         } else {
             self.open_recording();
@@ -281,6 +319,9 @@ impl App {
     }
 
     pub(crate) fn export_report(&mut self) {
+        if self.field.recording_loading() {
+            return self.fail("Wait for the recording to finish loading");
+        }
         let Some((run, _)) = self.field.recording() else {
             return;
         };
@@ -328,31 +369,14 @@ impl App {
                 }
             }
         }
-        if !self.finish_transition() && !self.recordings.busy() {
-            if let Some(path) = self.field.pending_recordings.pop_front() {
+        if !self.finish_transition() {
+            while let Some(path) = self.field.pending_recordings.pop_front() {
                 self.load_run(path);
             }
         }
         if let Some(result) = self.recordings.poll() {
             match result {
                 Ok(Completed::Exported(message)) => self.succeed(message),
-                Ok(Completed::Opened(run, autoplay)) => {
-                    let duration = run.sessions[0].duration;
-                    let id = self.field.add(Source::Replay {
-                        run: Arc::new(run),
-                        index: 0,
-                    });
-                    if let Some(tab) = self.field.tab_mut(id) {
-                        tab.data = tab
-                            .telemetry()
-                            .map(crate::workspaces::field::Data::Telemetry);
-                        if autoplay {
-                            tab.replay.play(duration);
-                        }
-                    }
-                    self.page = Page::Field;
-                    self.succeed("Recording loaded");
-                }
                 Ok(Completed::Compared(report)) => {
                     self.recordings.comparison = Some(report);
                     self.recordings.show_comparison = true;

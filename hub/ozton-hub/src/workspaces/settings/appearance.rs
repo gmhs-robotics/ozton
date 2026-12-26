@@ -535,6 +535,22 @@ impl Hub {
                         ))
                 });
 
+        let hi = self.settings.highlighted_id;
+        let themes_folder_section = super::primitives::section_block(
+            "Custom themes storage",
+            Some("Drop `.toml` theme files here to load them automatically."),
+            vec![super::primitives::path_row(
+                "path-themes",
+                "User themes folder",
+                themes_dir.clone(),
+                themes_dir,
+                hi == Some("storage-themes"),
+                p,
+                cx,
+            )],
+            p,
+        );
+
         div()
             .flex()
             .flex_col()
@@ -565,6 +581,7 @@ impl Hub {
                     .children(variant_cards),
             )
             .children(accent_card)
+            .child(themes_folder_section)
     }
 }
 

@@ -284,7 +284,9 @@ impl Sim {
 
     pub(crate) fn current_override_plan(&self) -> DropPlan {
         let details = self.latest_override_details();
-        let controls = details.as_ref().and_then(|d| d.loaders.as_ref()?.controls.as_ref());
+        let controls = details
+            .as_ref()
+            .and_then(|d| d.loaders.as_ref()?.controls.as_ref());
         current_drop_plan(&self.load_plan, controls)
     }
 
@@ -436,7 +438,12 @@ mod tests {
 
     use super::*;
 
-    fn sample_status(west: bool, lifts: [Lift; 2], heights_m: [f64; 4], pending: [u8; 2]) -> Status {
+    fn sample_status(
+        west: bool,
+        lifts: [Lift; 2],
+        heights_m: [f64; 4],
+        pending: [u8; 2],
+    ) -> Status {
         Status {
             heights_m,
             controls: Some(Controls {
@@ -489,7 +496,12 @@ mod tests {
     fn keyboard_toggle_and_auto_lift_generate_exact_drop_plan_payloads() {
         let mut draft = Value::Null;
         // North loader (index 1) is Auto and near floor -> R raises it.
-        let low = sample_status(true, [Lift::Auto, Lift::Auto], [0.0, 0.02, 0.0, 0.0], [0; 2]);
+        let low = sample_status(
+            true,
+            [Lift::Auto, Lift::Auto],
+            [0.0, 0.02, 0.0, 0.0],
+            [0; 2],
+        );
         match apply_keyboard_action(SimFieldKey::ToggleLift, &mut draft, &low, true) {
             FieldActionOutcome::Command { plan, payload, .. } => {
                 assert_eq!(
@@ -507,7 +519,12 @@ mod tests {
         }
 
         // North loader is Auto and above half-stroke -> R lowers it.
-        let high = sample_status(true, [Lift::Auto, Lift::Auto], [0.0, 0.19, 0.0, 0.0], [0; 2]);
+        let high = sample_status(
+            true,
+            [Lift::Auto, Lift::Auto],
+            [0.0, 0.19, 0.0, 0.0],
+            [0; 2],
+        );
         match apply_keyboard_action(SimFieldKey::ToggleLift, &mut draft, &high, true) {
             FieldActionOutcome::Command { plan, .. } => {
                 assert_eq!(plan.lift, Some(Lift::Down));

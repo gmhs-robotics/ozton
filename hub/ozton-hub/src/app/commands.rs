@@ -14,6 +14,7 @@ pub(crate) enum Action {
     Save,
     OpenRecording,
     Import,
+    ExportBlender,
     Export,
     Build,
     Run,
@@ -22,13 +23,14 @@ pub(crate) enum Action {
 }
 
 impl Action {
-    pub(crate) const FILE: [Self; 7] = [
+    pub(crate) const FILE: [Self; 8] = [
         Self::New,
         Self::Open,
         Self::Save,
         Self::CloseProject,
         Self::OpenRecording,
         Self::Import,
+        Self::ExportBlender,
         Self::Export,
     ];
 
@@ -40,6 +42,7 @@ impl Action {
             Self::Save => "Save changes",
             Self::OpenRecording => "Open recording…",
             Self::Import => "Import recordings…",
+            Self::ExportBlender => "Export to Blender…",
             Self::Export => "Export run report…",
             Self::Build => "Build and stage firmware",
             Self::Run => "Run recording",
@@ -56,6 +59,14 @@ impl Action {
             Self::Save => app.project.is_some() && app.has_changes() && !app.busy(),
             Self::OpenRecording | Self::Import | Self::Run => {
                 app.project.is_some() && !app.recordings.busy()
+            }
+            Self::ExportBlender => {
+                !app.recordings.busy()
+                    && app
+                        .field
+                        .tabs
+                        .iter()
+                        .any(|tab| Some(tab.id) == app.field.active && tab.has_route_history())
             }
             Self::Export => app.project.is_some() && app.field.recording().is_some(),
             Self::Build => app.build_blocked().is_none(),
@@ -74,10 +85,18 @@ impl Action {
             }
             Self::OpenRecording => app.open_recording(),
             Self::Import => app.import_dialog(),
+            Self::ExportBlender => {
+                if let Some(id) = app.field.active {
+                    app.open_export(id);
+                }
+            }
             Self::Export => app.export_report(),
             Self::Build => app.start_build(),
             Self::Run => app.run_recording(),
-            Self::Settings => app.open_settings_requested = true,
+            Self::Settings => {
+                app.open_settings_requested =
+                    Some(crate::workspaces::settings::SettingsSection::General)
+            }
             Self::Workspace(page) => app.page = page,
         }
     }

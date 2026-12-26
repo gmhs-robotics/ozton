@@ -4,7 +4,10 @@ use serde_json::Value;
 
 use super::camera;
 use crate::{
-    app::{live::Live, tasks::Loaded},
+    app::{
+        live::Live,
+        tasks::{Loaded, StreamingRun},
+    },
     companion::{self},
     geometry::Geometry,
     log,
@@ -15,7 +18,11 @@ use crate::{
 
 pub(crate) enum Source {
     Usb(Live),
-    Replay { run: Arc<Loaded>, index: usize },
+    Replay {
+        run: Arc<Loaded>,
+        index: usize,
+        loader: Option<StreamingRun>,
+    },
     Simulation(Box<Sim>),
     Camera(camera::CameraView),
 }
@@ -135,6 +142,20 @@ impl Tab {
         SceneView::preferred(data.session.as_deref()?, data.streaming)
     }
 
+    pub(crate) fn load_progress(&self) -> Option<(u64, u64)> {
+        match &self.source {
+            Source::Replay {
+                loader: Some(stream),
+                ..
+            } => Some((stream.bytes_read, stream.total_bytes)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_loading(&self) -> bool {
+        self.load_progress().is_some()
+    }
+
     pub fn telemetry(&self) -> Option<Telemetry> {
         match &self.source {
             Source::Usb(live) => {
@@ -147,7 +168,7 @@ impl Tab {
                     ..Default::default()
                 })
             }
-            Source::Replay { run, index } => Some(Telemetry {
+            Source::Replay { run, index, .. } => Some(Telemetry {
                 simulator: run
                     .sessions
                     .get(*index)
@@ -182,6 +203,7 @@ impl Tab {
         if let Source::Replay {
             run,
             index: current,
+            ..
         } = &mut self.source
         {
             if *current != index && index < run.sessions.len() {

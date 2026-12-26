@@ -133,7 +133,8 @@ pub(crate) fn loader_stroke_m() -> f64 {
 }
 
 /// Top height of the Override match loader chute at height `0` (metres).
-pub(crate) fn loader_top_m() -> f64 {
+#[cfg(test)]
+fn loader_top_m() -> f64 {
     override_geometry().loader_top_m
 }
 
@@ -286,7 +287,9 @@ pub(crate) fn pick(origin: Vec3, step: Vec3, details: Option<&Details>) -> Optio
     for &goal in OverrideField::MATCH_PORTABLE.goals() {
         let [gx, gy] = goal.center.to_array();
         let top = goal.kind.height().value as f32;
-        if let Some(t) = ray_hits_cylinder(origin, step, [gx as f32, -gy as f32], 0.0, top, goal_radius) {
+        if let Some(t) =
+            ray_hits_cylinder(origin, step, [gx as f32, -gy as f32], 0.0, top, goal_radius)
+        {
             consider(t, FieldPickTarget::Goal(goal));
         }
     }

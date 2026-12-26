@@ -6,6 +6,7 @@ mod blocks;
 mod clock;
 mod convert;
 mod export;
+mod incremental;
 mod index;
 mod reader;
 mod row;
@@ -17,11 +18,11 @@ pub use blocks::RecordingReader;
 pub use convert::convert;
 pub use export::export;
 pub(crate) use export::json_value;
-pub use reader::{parse, read, RecordingIntegrity};
+pub use reader::{parse, read, read_streaming, RecordingIntegrity, StreamProgress};
 pub use row::{FieldValue, Row};
 pub use writer::RecordingFile;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Session {
     pub rows: Vec<Row>,
     /// Declared provenance per recording-local stream. Conflicting declarations resolve to unknown.

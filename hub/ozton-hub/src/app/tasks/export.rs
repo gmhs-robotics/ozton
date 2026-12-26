@@ -111,6 +111,9 @@ impl App {
         let Some(tab) = self.field.tabs.iter().find(|tab| tab.id == id) else {
             return;
         };
+        if tab.is_loading() {
+            return self.fail("Wait for the recording to finish loading");
+        }
         match Export::snapshot(tab) {
             Ok(blend) => {
                 self.export = Some(Dialog {

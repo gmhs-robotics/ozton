@@ -1,20 +1,23 @@
 //! Rendering for the Behaviors in-canvas contextual right-click menu,
 //! styled to match [`crate::ui::context_menu`] with `KbdGroup` shortcut badges.
 
+use glam::Vec2;
+use gpui::{prelude::*, *};
+
 use super::{CanvasEntry, Hub, Palette};
 use crate::{
+    app::keybindings::Keybindings,
     theme::{ui_font, ui_px},
     ui::{context_menu::clamp_menu_position, icons::icon_sized, kbd::KbdGroup},
     workspaces::behaviors::cards,
 };
-use glam::Vec2;
-use gpui::{prelude::*, *};
 
 pub(super) fn render_menu(
     entries: Vec<CanvasEntry>,
     at: Vec2,
     canvas_size: Vec2,
     p: Palette,
+    keybindings: &Keybindings,
     cx: &Context<Hub>,
 ) -> Stateful<Div> {
     let menu_w = 248.0_f32.min((canvas_size.x - 16.).max(180.));
@@ -54,12 +57,18 @@ pub(super) fn render_menu(
         .flex_col();
 
     for (idx, entry) in entries.into_iter().enumerate() {
-        list = list.child(render_entry(idx, entry, p, cx));
+        list = list.child(render_entry(idx, entry, p, keybindings, cx));
     }
     list
 }
 
-fn render_entry(idx: usize, entry: CanvasEntry, p: Palette, cx: &Context<Hub>) -> AnyElement {
+fn render_entry(
+    idx: usize,
+    entry: CanvasEntry,
+    p: Palette,
+    keybindings: &Keybindings,
+    cx: &Context<Hub>,
+) -> AnyElement {
     match entry {
         CanvasEntry::Separator => div()
             .flex_none()
@@ -81,7 +90,9 @@ fn render_entry(idx: usize, entry: CanvasEntry, p: Palette, cx: &Context<Hub>) -
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.dim)
             .child(div().min_w_0().truncate().child(title))
-            .children(shortcut.map(|s| KbdGroup::from_shortcut(s, p).compact()))
+            .children(
+                shortcut.map(|s| KbdGroup::from_shortcut(&keybindings.display_for(s), p).compact()),
+            )
             .into_any_element(),
         CanvasEntry::Action {
             label,
@@ -144,7 +155,10 @@ fn render_entry(idx: usize, entry: CanvasEntry, p: Palette, cx: &Context<Hub>) -
                         )
                         .child(div().truncate().child(label)),
                 )
-                .children(shortcut.map(|s| KbdGroup::from_shortcut(s, p).compact()))
+                .children(
+                    shortcut
+                        .map(|s| KbdGroup::from_shortcut(&keybindings.display_for(s), p).compact()),
+                )
                 .into_any_element()
         }
         CanvasEntry::Submenu(cat) => div()

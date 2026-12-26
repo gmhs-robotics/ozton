@@ -18,13 +18,24 @@ use crate::log::{FieldValue, Row, Session};
 
 fn make_row(kind: &str, time_ms: u64, fields: &[(&str, FieldValue<'_>)], ordinal: usize) -> Row {
     let mut frame = Vec::new();
-    wire::encode(
-        &mut frame,
-        kind,
-        Some(Duration::from_millis(time_ms)),
-        fields.iter().copied(),
-    )
-    .expect("encode wire frame");
+    let time = Duration::from_millis(time_ms);
+    if kind == "ROBOT_POSE" {
+        let pose = wire::RobotPose::from_fields(|key| {
+            fields
+                .iter()
+                .find_map(|(name, value)| (*name == key).then_some(*value))
+        })
+        .expect("robot pose fields");
+        let extra = fields
+            .iter()
+            .copied()
+            .filter(|(name, _)| !matches!(*name, "method" | "x_m" | "y_m" | "heading_rad"));
+        pose.encode(&mut frame, time, extra)
+            .expect("encode robot pose");
+    } else {
+        wire::encode(&mut frame, kind, Some(time), fields.iter().copied())
+            .expect("encode wire frame");
+    }
     let mut decoder = wire::Decoder::default();
     decoder.push(&frame);
     let packet = decoder.next().expect("decode wire frame");
@@ -144,11 +155,7 @@ fn trace_extracts_mode_route_path_and_localization_spans() {
                 ("state", FieldValue::Text("complete")),
             ],
         ),
-        (
-            "DSR",
-            1100,
-            vec![("status", FieldValue::Text("applied"))],
-        ),
+        ("DSR", 1100, vec![("status", FieldValue::Text("applied"))]),
         (
             "ROUTE_END",
             1200,
@@ -369,11 +376,7 @@ fn auton_fault_detector_identifies_all_fault_classes_and_ignores_legitimate_rese
             ],
         ),
         // Path #7: high cross-track (>50mm), high heading (>10 deg), loop overrun (>15ms), failed end
-        (
-            "PATH_PLAN",
-            200,
-            vec![("path_id", FieldValue::Unsigned(7))],
-        ),
+        ("PATH_PLAN", 200, vec![("path_id", FieldValue::Unsigned(7))]),
         (
             "PATH_TICK",
             250,

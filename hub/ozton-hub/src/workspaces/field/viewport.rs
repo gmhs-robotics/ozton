@@ -50,6 +50,7 @@ struct FieldSceneState {
     fallback_pose: Option<[f32; 3]>,
     show_handle: bool,
     judgments: bool,
+    rows: usize,
 }
 
 impl Pane {
@@ -327,6 +328,7 @@ impl Hub {
                         fallback_pose: None,
                         show_handle: false,
                         judgments: false,
+                        rows: 0,
                     });
                     video = view.sync(camera, &mut tab.replay);
                     if let Some(aspect) = view.aspect() {
@@ -347,6 +349,7 @@ impl Hub {
                         fallback_pose: data.fallback_pose,
                         show_handle,
                         judgments: tab.replay.judgments,
+                        rows: data.session.as_ref().map_or(0, |s| s.rows.len()),
                     });
                     // The live transport is the fallback when field control is out of view.
                     let has_controls = controls_visible
@@ -541,23 +544,21 @@ impl Hub {
         let has_field_overlay = !pane.controls.is_empty()
             || pane.sim_hover.is_some()
             || (pane.sim_popover_open && pane.sim_selected.is_some());
-        let field_controls = pane
-            .matrix
-            .filter(|_| has_field_overlay)
-            .map(|matrix| {
-                let (layer, bounds) = super::field_controls::overlay(
-                    pane,
-                    id,
-                    matrix,
-                    size,
-                    m.prefs.ui_scale(),
-                    current_plan,
-                    p,
-                    cx,
-                );
-                occupied = bounds;
-                layer
-            });
+        let field_controls = pane.matrix.filter(|_| has_field_overlay).map(|matrix| {
+            let (layer, bounds) = super::field_controls::overlay(
+                pane,
+                id,
+                matrix,
+                size,
+                m.prefs.ui_scale(),
+                current_plan,
+                &m.prefs.keybindings,
+                p,
+                cx,
+            );
+            occupied = bounds;
+            layer
+        });
         let evidence = if !pane.findings.is_empty()
             && (id == 0 || m.field.tabs.iter().any(|t| t.id == id && t.replay.scoring))
         {

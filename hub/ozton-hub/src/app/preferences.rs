@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{theme, write_json, App};
+use crate::{app::keybindings::Keybindings, theme, write_json, App};
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -33,7 +33,12 @@ pub(crate) struct Preferences {
     pub(crate) default_slot: Option<u8>,
     pub(crate) default_logging_build: Option<bool>,
     pub(crate) default_cold_upload: Option<bool>,
+    pub(crate) keybindings: Keybindings,
 }
+
+pub(crate) const UI_SCALE_MIN: f32 = 0.8;
+pub(crate) const UI_SCALE_MAX: f32 = 2.0;
+pub(crate) const UI_SCALE_STEP: f32 = 0.1;
 
 pub(crate) const DEFAULT_NAV_WIDTH: f32 = 240.0;
 pub(crate) const DEFAULT_INSPECTOR_WIDTH: f32 = 288.0;
@@ -50,7 +55,34 @@ fn finite_clamp(value: Option<f32>, default: f32, min: f32, max: f32) -> f32 {
 
 impl Preferences {
     pub(crate) fn ui_scale(&self) -> f32 {
-        finite_clamp(self.scale, 1.0, 0.8, 2.0)
+        finite_clamp(self.scale, 1.0, UI_SCALE_MIN, UI_SCALE_MAX)
+    }
+
+    pub(crate) fn zoom_in(&mut self) -> f32 {
+        let next = ((self.ui_scale() + UI_SCALE_STEP) * 10.0).round() / 10.0;
+        let clamped = next.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+        self.scale = if (clamped - 1.0).abs() < 0.001 {
+            None
+        } else {
+            Some(clamped)
+        };
+        self.ui_scale()
+    }
+
+    pub(crate) fn zoom_out(&mut self) -> f32 {
+        let next = ((self.ui_scale() - UI_SCALE_STEP) * 10.0).round() / 10.0;
+        let clamped = next.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+        self.scale = if (clamped - 1.0).abs() < 0.001 {
+            None
+        } else {
+            Some(clamped)
+        };
+        self.ui_scale()
+    }
+
+    pub(crate) fn zoom_reset(&mut self) -> f32 {
+        self.scale = None;
+        self.ui_scale()
     }
     pub(crate) fn nav_width(&self) -> f32 {
         finite_clamp(self.nav_width, DEFAULT_NAV_WIDTH, 160.0, 440.0)
@@ -150,6 +182,7 @@ impl Preferences {
             || self.default_slot.is_some()
             || self.default_logging_build.is_some()
             || self.default_cold_upload.is_some()
+            || self.keybindings.has_custom_bindings()
     }
 
     /// Resets device-level preferences back to factory defaults while preserving project history.
@@ -221,19 +254,6 @@ impl Preferences {
                 &self.theme_variants,
             )
             .0
-    }
-
-    pub(crate) fn toggle_light_dark(
-        &mut self,
-        catalog: &mut theme::ThemeCatalog,
-        system_light: bool,
-    ) {
-        let next = if self.resolved_is_light(catalog, system_light) {
-            theme::ColorScheme::Dark
-        } else {
-            theme::ColorScheme::Light
-        };
-        self.set_scheme(next);
     }
 }
 
@@ -330,5 +350,55 @@ mod tests {
         assert_eq!(prefs.ui_scale(), 1.0);
         assert!(prefs.reopen_last_project());
         assert_eq!(prefs.default_slot(), 1);
+    }
+
+    #[test]
+    fn ui_zoom_steps_clamp_to_bounds_and_reset_to_default() {
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.ui_scale(), 1.0);
+        assert_eq!(prefs.scale, None);
+
+        assert!((prefs.zoom_in() - 1.1).abs() < 1e-5);
+        assert_eq!(prefs.scale, Some(1.1));
+        assert!((prefs.zoom_out() - 1.0).abs() < 1e-5);
+        assert_eq!(prefs.scale, None);
+
+        for _ in 0..20 {
+            prefs.zoom_in();
+        }
+        assert!((prefs.ui_scale() - UI_SCALE_MAX).abs() < 1e-5);
+        assert_eq!(prefs.scale, Some(UI_SCALE_MAX));
+
+        assert!((prefs.zoom_reset() - 1.0).abs() < 1e-5);
+        assert_eq!(prefs.scale, None);
+
+        for _ in 0..20 {
+            prefs.zoom_out();
+        }
+        assert!((prefs.ui_scale() - UI_SCALE_MIN).abs() < 1e-5);
+        assert_eq!(prefs.scale, Some(UI_SCALE_MIN));
+    }
+
+    #[test]
+    fn preferences_roundtrip_embeds_keybindings_in_settings_json() {
+        use crate::app::keybindings::{KeyCombo, ShortcutAction};
+
+        let mut prefs = Preferences::default();
+        prefs.keybindings.set(
+            ShortcutAction::OpenSettings,
+            KeyCombo::parse("Ctrl+Shift+,").unwrap(),
+        );
+        assert!(prefs.has_custom_device_defaults());
+
+        let json = serde_json::to_string(&prefs).unwrap();
+        let loaded: Preferences = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            loaded.keybindings.display_for(ShortcutAction::OpenSettings),
+            "Ctrl+Shift+,"
+        );
+        assert_eq!(
+            loaded.keybindings.get(ShortcutAction::UiZoomIn),
+            ShortcutAction::UiZoomIn.default_combo()
+        );
     }
 }

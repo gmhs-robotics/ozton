@@ -6,7 +6,7 @@ pub(super) use capture::Capture;
 
 use self::projection::OpticalCamera;
 use crate::{
-    companion::{Camera, STALE_AFTER},
+    companion::{fusion::FusedRobotPose, Camera, STALE_AFTER},
     geometry::Geometry,
     replay::Replay,
     Form,
@@ -14,7 +14,9 @@ use crate::{
 
 pub(crate) struct CameraView {
     pub publisher: String,
+    pub publishers: Vec<String>,
     pub(super) capture: Capture,
+    pub(super) fused_pose: Option<FusedRobotPose>,
     texture: Option<(Instant, Arc<gpui::RenderImage>)>,
     compare: bool,
     following: bool,
@@ -25,12 +27,33 @@ impl CameraView {
     pub fn new(publisher: String) -> Self {
         Self {
             publisher,
+            publishers: Vec::new(),
             capture: Capture::Setup,
+            fused_pose: None,
             texture: None,
             compare: true,
             following: true,
             optics: None,
         }
+    }
+
+    pub fn combined(publishers: Vec<String>) -> Self {
+        let publishers = crate::companion::fusion::normalize_selection(&publishers);
+        let label = format!("Combined ({} iPhones)", publishers.len());
+        Self {
+            publisher: label,
+            publishers,
+            capture: Capture::Setup,
+            fused_pose: None,
+            texture: None,
+            compare: false,
+            following: false,
+            optics: None,
+        }
+    }
+
+    pub fn is_combined(&self) -> bool {
+        !self.publishers.is_empty()
     }
 
     pub fn saving(&self) -> bool {
@@ -102,9 +125,15 @@ impl CameraView {
         self.optics.as_ref().map(|v| v.aspect())
     }
     pub fn render(&self, rect: emath::Rect, camera: &Camera, replay: &Replay, geometry: &Geometry) {
-        let reference = camera
-            .current_reference()
-            .map(|reference| [reference.x_m, reference.y_m, reference.heading_rad]);
+        let reference = if self.is_combined() {
+            self.fused_pose
+                .as_ref()
+                .map(|fused| [fused.x_m, fused.y_m, fused.heading_rad])
+        } else {
+            camera
+                .current_reference()
+                .map(|reference| [reference.x_m, reference.y_m, reference.heading_rad])
+        };
         replay.render_live(
             rect,
             &geometry.cfg,
@@ -119,6 +148,32 @@ impl CameraView {
     }
 
     pub fn inspector(&self, ui: &mut Form, camera: &Camera) {
+        if self.is_combined() {
+            ui.heading("Combined multi-iPhone array");
+            ui.label(format!("Selected: {}", self.publishers.join(", ")));
+            if let Some(fused) = &self.fused_pose {
+                ui.label(format!(
+                    "{}/{} cameras locked ({})",
+                    fused.contributors.len(),
+                    fused.total_selected,
+                    fused.contributors.join(", ")
+                ));
+                ui.label(format!(
+                    "Right {:.3} m · Forward {:.3} m · Heading {:.1}°",
+                    fused.x_m,
+                    fused.y_m,
+                    fused.heading_rad.to_degrees()
+                ));
+                ui.label(format!(
+                    "Quality {:.0}% · {:.2} px RMS",
+                    fused.confidence * 100.0,
+                    fused.reprojection_rmse_px
+                ));
+            } else {
+                ui.label("Waiting for fresh AprilTag robot lock from the selected iPhones.");
+            }
+            return;
+        }
         ui.heading("Camera pose");
         if let Some(pose) = &camera.pose {
             ui.label(format!("Right {:.3} m", pose.value.x_m));

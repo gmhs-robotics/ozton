@@ -1,10 +1,71 @@
 //! Top-bar firmware Build, Upload, and Run action buttons.
 use super::*;
-use crate::{theme::ui_px, ui::Button};
+use crate::{
+    app::keybindings::ShortcutAction,
+    theme::ui_px,
+    ui::{icons::icon_sized, tooltip, tooltip_with_kbd, Button, ButtonGroup, ButtonSize},
+};
 
 impl Hub {
     pub(super) fn deploy_bar(&self, p: Palette, icon_only: bool, cx: &Context<Self>) -> Div {
         let m = &self.model;
+        let icon_px = ButtonSize::Sm.icon_px();
+
+        if let Some(build) = m.active_build() {
+            let sim_tab = build.sim_tab;
+            let cancel_tip = if sim_tab.is_some() {
+                "Cancel simulation build"
+            } else {
+                "Cancel firmware operation"
+            };
+            return ButtonGroup::new(p)
+                .active(true)
+                .bg(p.panel)
+                .child(
+                    ButtonGroup::item_sized(
+                        Button::Quiet,
+                        "deploy-progress",
+                        ButtonSize::Sm,
+                        true,
+                        p,
+                    )
+                    .when(icon_only, |el| el.w(ui_px(30.)).px_0())
+                    .text_color(p.accent)
+                    .tooltip(tooltip_with_kbd(
+                        "Show terminal output",
+                        m.prefs
+                            .keybindings
+                            .display_for(ShortcutAction::ToggleTerminal),
+                        p,
+                    ))
+                    .on_click(cx.listener(|hub, _, _, cx| {
+                        hub.model.terminal.reveal();
+                        cx.notify();
+                    }))
+                    .child(icon_sized("terminal", p.accent, icon_px))
+                    .when(!icon_only, |el| el.child(build.label)),
+                )
+                .child(
+                    ButtonGroup::item_sized(
+                        Button::Quiet,
+                        "deploy-cancel",
+                        ButtonSize::Sm,
+                        true,
+                        p,
+                    )
+                    .when(icon_only, |el| el.w(ui_px(30.)).px_0())
+                    .text_color(p.danger)
+                    .tooltip(tooltip(cancel_tip))
+                    .on_click(cx.listener(move |hub, _, _, cx| {
+                        hub.model.cancel_active_build(sim_tab);
+                        cx.notify();
+                    }))
+                    .child(icon_sized("stop", p.red, icon_px))
+                    .when(!icon_only, |el| el.child("Cancel")),
+                )
+                .into_div();
+        }
+
         let build_blocked = m.build_blocked();
         let pipe_blocked = m.pipeline_blocked();
         let build_tip = build_blocked.map_or_else(|| m.build_tooltip(), str::to_owned);
@@ -15,7 +76,9 @@ impl Hub {
                           label: &'static str,
                           enabled: bool,
                           tip: String,
-                          glyph: AnyElement,
+                          shortcut: ShortcutAction,
+                          glyph: &'static str,
+                          glyph_color: Rgba,
                           accent: Option<Rgba>,
                           on_click: fn(&mut Model)| {
             let text_color = if !enabled {
@@ -23,9 +86,12 @@ impl Hub {
             } else {
                 accent.unwrap_or(p.text)
             };
-            Button::Quiet
-                .render(id, enabled, p)
-                .px(if icon_only { ui_px(7.) } else { ui_px(9.) })
+            ButtonGroup::item_sized(Button::Quiet, id, ButtonSize::Sm, enabled, p)
+                .when_else(
+                    icon_only,
+                    |el| el.w(ui_px(30.)).px_0(),
+                    |el| el.px(ui_px(9.)),
+                )
                 .text_color(text_color)
                 .when(enabled, |el| {
                     el.on_click(cx.listener(move |hub, _, window, cx| {
@@ -35,109 +101,67 @@ impl Hub {
                         cx.notify();
                     }))
                 })
-                .tooltip(move |w, cx| {
-                    gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
-                })
-                .child(glyph)
+                .when_else(
+                    enabled,
+                    |el| {
+                        el.tooltip(tooltip_with_kbd(
+                            tip.clone(),
+                            m.prefs.keybindings.display_for(shortcut),
+                            p,
+                        ))
+                    },
+                    |el| el.tooltip(tooltip(tip.clone())),
+                )
+                .child(icon_sized(glyph, glyph_color, icon_px))
                 .when(!icon_only, |el| el.child(label))
         };
 
-        let mut group = div().flex().flex_none().items_center().gap_0p5();
-
-        if let Some(build) = m.active_build() {
-            let sim_tab = build.sim_tab;
-            let cancel_tip = if sim_tab.is_some() {
-                "Cancel simulation build"
-            } else {
-                "Cancel firmware operation"
-            };
-            return group
-                .child(
-                    Button::Quiet
-                        .render("deploy-progress", true, p)
-                        .text_color(p.accent)
-                        .tooltip(|w, cx| {
-                            gpui_component::tooltip::Tooltip::new("Show terminal output")
-                                .build(w, cx)
-                        })
-                        .on_click(cx.listener(|hub, _, _, cx| {
-                            hub.model.terminal.reveal();
-                            cx.notify();
-                        }))
-                        .child(icon("terminal", p.accent))
-                        .when(!icon_only, |el| el.child(build.label)),
-                )
-                .child(
-                    Button::Quiet
-                        .render("deploy-cancel", true, p)
-                        .text_color(p.danger)
-                        .tooltip(move |w, cx| {
-                            gpui_component::tooltip::Tooltip::new(cancel_tip).build(w, cx)
-                        })
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            hub.model.cancel_active_build(sim_tab);
-                            cx.notify();
-                        }))
-                        .child(icon("stop", p.red))
-                        .when(!icon_only, |el| el.child("Cancel")),
-                );
-        }
-
-        group = group
+        ButtonGroup::new(p)
             .child(action_btn(
                 "top-build",
                 "Build",
                 build_blocked.is_none(),
                 build_tip,
-                icon(
-                    "build",
-                    if build_blocked.is_none() {
-                        p.muted
-                    } else {
-                        p.dim
-                    },
-                )
-                .into_any_element(),
+                ShortcutAction::BuildFirmware,
+                "build",
+                if build_blocked.is_none() {
+                    p.muted
+                } else {
+                    p.dim
+                },
                 None,
                 Model::start_build,
             ))
-            .child(div().w_px().h(ui_px(16.)).bg(p.border))
             .child(action_btn(
                 "top-upload",
                 "Upload",
                 pipe_blocked.is_none(),
                 upload_tip,
-                icon(
-                    "upload",
-                    if pipe_blocked.is_none() {
-                        p.muted
-                    } else {
-                        p.dim
-                    },
-                )
-                .into_any_element(),
+                ShortcutAction::UploadFirmware,
+                "upload",
+                if pipe_blocked.is_none() {
+                    p.muted
+                } else {
+                    p.dim
+                },
                 None,
                 Model::start_upload,
             ))
-            .child(div().w_px().h(ui_px(16.)).bg(p.border))
             .child(action_btn(
                 "top-run",
                 "Run",
                 pipe_blocked.is_none(),
                 run_tip,
-                icons::icon_sized(
-                    "play",
-                    if pipe_blocked.is_none() {
-                        p.green
-                    } else {
-                        p.dim
-                    },
-                    14.,
-                )
-                .into_any_element(),
+                ShortcutAction::RunFirmware,
+                "play",
+                if pipe_blocked.is_none() {
+                    p.green
+                } else {
+                    p.dim
+                },
                 Some(p.green),
                 Model::start_run,
-            ));
-        group
+            ))
+            .into_div()
     }
 }

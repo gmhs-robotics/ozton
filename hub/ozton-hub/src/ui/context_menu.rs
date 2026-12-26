@@ -10,13 +10,13 @@ use crate::theme::{ui_font, ui_px, Palette};
 
 pub(crate) type MenuAction<V> = Rc<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
 
-pub(crate) enum MenuItem<V: 'static> {
-    Header(&'static str),
+pub(crate) enum MenuItem<V: 'static, S> {
+    Header(SharedString),
     Separator,
     Action {
         label: String,
         glyph: Option<&'static str>,
-        shortcut: Option<&'static str>,
+        shortcut: Option<S>,
         active: bool,
         enabled: bool,
         danger: bool,
@@ -24,9 +24,9 @@ pub(crate) enum MenuItem<V: 'static> {
     },
 }
 
-impl<V: 'static> MenuItem<V> {
-    pub(crate) fn header(title: &'static str) -> Self {
-        Self::Header(title)
+impl<V: 'static, S> MenuItem<V, S> {
+    pub(crate) fn header(title: impl Into<SharedString>) -> Self {
+        Self::Header(title.into())
     }
 
     pub(crate) fn separator() -> Self {
@@ -36,7 +36,7 @@ impl<V: 'static> MenuItem<V> {
     pub(crate) fn action(
         label: impl Into<String>,
         glyph: Option<&'static str>,
-        shortcut: Option<&'static str>,
+        shortcut: Option<S>,
         f: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
     ) -> Self {
         Self::Action {
@@ -89,6 +89,13 @@ impl<V: 'static> MenuItem<V> {
         self
     }
 
+    pub(crate) fn with_shortcut(mut self, value: S) -> Self {
+        if let Self::Action { shortcut, .. } = &mut self {
+            *shortcut = Some(value);
+        }
+        self
+    }
+
     pub(crate) fn estimated_height(&self) -> f32 {
         match self {
             Self::Separator => 9.0,
@@ -98,9 +105,9 @@ impl<V: 'static> MenuItem<V> {
     }
 }
 
-pub(crate) struct ContextMenu<V: 'static> {
+pub(crate) struct ContextMenu<V: 'static, S> {
     pub position: Point<Pixels>,
-    pub items: Vec<MenuItem<V>>,
+    pub items: Vec<MenuItem<V, S>>,
 }
 
 /// Clamp a popup origin `(x, y)` so the menu stays inside the viewport with `margin` padding.
@@ -119,8 +126,8 @@ pub(crate) fn clamp_menu_position(
     (pos.0.clamp(margin, max_x), pos.1.clamp(margin, max_y))
 }
 
-impl<V: 'static> ContextMenu<V> {
-    pub(crate) fn new(position: Point<Pixels>, items: Vec<MenuItem<V>>) -> Self {
+impl<V: 'static, S> ContextMenu<V, S> {
+    pub(crate) fn new(position: Point<Pixels>, items: Vec<MenuItem<V, S>>) -> Self {
         Self { position, items }
     }
 
@@ -132,6 +139,7 @@ impl<V: 'static> ContextMenu<V> {
         w: &Window,
         cx: &Context<V>,
         dismiss: fn(&mut V),
+        shortcut_text: impl Fn(&S) -> String,
     ) -> Stateful<Div> {
         let width = 236.0_f32;
         let est_height = self
@@ -193,7 +201,8 @@ impl<V: 'static> ContextMenu<V> {
                             .text_size(ui_px(10.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.dim)
-                            .child(*title),
+                            .truncate()
+                            .child(title.clone()),
                     );
                 }
                 MenuItem::Action {
@@ -261,7 +270,9 @@ impl<V: 'static> ContextMenu<V> {
                                 )
                                 .child(div().truncate().child(label.clone())),
                         )
-                        .children(shortcut.map(|s| KbdGroup::from_shortcut(s, p).compact()));
+                        .children(shortcut.as_ref().map(|action| {
+                            KbdGroup::from_shortcut(&shortcut_text(action), p).compact()
+                        }));
                     list = list.child(row);
                 }
             }
