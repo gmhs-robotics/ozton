@@ -143,7 +143,7 @@ impl Card {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
             let (line, rest) = remaining.split_at_mut(name.len() + 1);
-            for (slot, byte) in line.iter_mut().zip(name.iter().copied().chain([b'\n'])) {
+            for (slot, byte) in line.iter_mut().zip(name.iter().chain(b"\n").copied()) {
                 slot.write(byte);
             }
             remaining = rest;
