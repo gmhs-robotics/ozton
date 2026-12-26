@@ -1,5 +1,8 @@
 use super::super::{camera::Capture, Source};
-use crate::{clipboard, App, Form};
+use crate::{
+    shell::commands::{Command, DeviceCommand},
+    App, Form,
+};
 
 impl App {
     pub(super) fn source_controls(&mut self, ui: &mut Form, id: u64) {
@@ -8,9 +11,6 @@ impl App {
         let sim_blocked = blocked || self.sim_building();
         let occupied = self.field.occupied_ports(id);
         let mut review = None;
-        let mut copy = None;
-        let mut export_blender = false;
-        let mut notice = None;
         let mut sim_error = None;
         if matches!(
             self.field.tab_mut(id).map(|tab| &tab.source),
@@ -24,7 +24,6 @@ impl App {
         };
         let has_route_history = tab.has_route_history();
         ui.scope(id, |ui| {
-            let mut select = None;
             if let Source::Simulation(sim) = &mut tab.source {
                 review = sim.toolbar(ui, root.as_deref(), sim_blocked, &mut self.behaviors);
                 sim_error = sim.take_pending_error();
@@ -47,56 +46,53 @@ impl App {
                         if run.sessions.len() > 1 {
                             ui.menu(format!("Session {}", *index + 1), |ui| {
                                 for i in 0..run.sessions.len() {
-                                    if ui.action(true, i == *index, format!("Session {}", i + 1)) {
-                                        select = Some(i);
-                                    }
+                                    ui.command_button(
+                                        true,
+                                        i == *index,
+                                        format!("Session {}", i + 1),
+                                        Command::SelectRecordingSession(id, i),
+                                    );
                                 }
                             });
                         }
                         ui.menu("Recording", |ui| {
-                            if ui.button("Copy path") {
-                                if clipboard::set_text(&run.path.display().to_string()) {
-                                    notice = Some(Ok("Recording path copied"));
-                                } else {
-                                    notice = Some(Err("Clipboard unavailable"));
-                                }
-                            }
-                            if ui.button("Open folder") {
-                                clipboard::open_folder(&run.path);
-                            }
-                            if ui.button("Save copy…") {
-                                copy = Some(run.path.clone());
-                            }
-                            if has_route_history && ui.button("Export to Blender…") {
-                                export_blender = true;
+                            ui.command_button(
+                                true,
+                                false,
+                                "Copy path",
+                                Command::CopyRecordingPath(run.path.clone()),
+                            );
+                            ui.command_button(
+                                true,
+                                false,
+                                "Open folder",
+                                Command::RevealRecording(run.path.clone()),
+                            );
+                            ui.command_button(
+                                true,
+                                false,
+                                "Save copy…",
+                                Command::SaveRecordingCopy(run.path.clone()),
+                            );
+                            if has_route_history {
+                                ui.command_button(
+                                    true,
+                                    false,
+                                    "Export to Blender…",
+                                    Command::ExportBlender(Some(id)),
+                                );
                             }
                         });
                     }
                     Source::Camera(_) | Source::Simulation(_) => {}
                 });
             }
-            if let Some(index) = select {
-                tab.select_recording_session(index);
-                tab.data = tab.telemetry().map(super::super::Data::Telemetry);
-            }
         });
-        if let Some(result) = notice {
-            match result {
-                Ok(msg) => self.succeed(msg),
-                Err(err) => self.fail(err),
-            }
-        }
         if let Some(err) = sim_error {
             self.fail(err);
         }
         if let Some(path) = review {
             self.load_run(path);
-        }
-        if let Some(path) = copy {
-            self.save_recording_copy(path);
-        }
-        if export_blender {
-            self.open_export(id);
         }
     }
 
@@ -110,11 +106,9 @@ impl App {
         else {
             return;
         };
-        let mut stop = false;
-        let mut error = None;
         ui.scope(id, |ui| match view.capture {
             Capture::Setup => {
-                if let Some(listener) = &field.listener {
+                if field.listener.is_some() {
                     ui.menu(
                         if view.publisher.is_empty() {
                             "Select phone".to_owned()
@@ -123,21 +117,24 @@ impl App {
                         },
                         |ui| {
                             for publisher in field.publishers.keys() {
-                                if ui.action(true, &view.publisher == publisher, publisher) {
-                                    view.publisher.clone_from(publisher);
-                                }
+                                ui.command_button(
+                                    true,
+                                    &view.publisher == publisher,
+                                    publisher,
+                                    Command::Device(DeviceCommand::SelectPhone {
+                                        tab: id,
+                                        publisher: publisher.clone(),
+                                    }),
+                                );
                             }
                         },
                     );
-                    if ui.enabled_action(
+                    ui.command_button(
                         field.publishers.contains_key(&view.publisher),
+                        false,
                         "Start recording",
-                    ) {
-                        match listener.start_camera(&view.publisher) {
-                            Ok(()) => view.capture = Capture::Recording,
-                            Err(message) => error = Some(message),
-                        }
-                    }
+                        Command::Device(DeviceCommand::StartPhoneRecording(id)),
+                    );
                 }
             }
             Capture::Recording => {
@@ -150,23 +147,17 @@ impl App {
                 } else {
                     ui.label("Waiting for the first field pose");
                 }
-                stop = ui.button("Stop & review");
+                ui.command_button(true, false, "Stop & review", Command::CloseTab(id));
             }
             Capture::Saving(_) => ui.label("Saving recording…"),
         });
         if matches!(view.capture, Capture::Setup) {
             ui.menu("Phone connection", |ui| {
-                field.companion_menu(ui, &mut self.feedback);
+                field.companion_menu(ui);
                 if field.pairing_code.is_some() {
                     field.pairing_window(ui);
                 }
             });
-        }
-        if stop {
-            field.close(id);
-        }
-        if let Some(message) = error {
-            self.fail(message);
         }
     }
 }

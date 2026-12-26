@@ -1,0 +1,391 @@
+//! User commands shared by shortcuts, menus, and workspace controls.
+
+use std::path::PathBuf;
+
+use gpui::{Context, Window};
+
+use super::{Hub, Page};
+
+mod devices;
+mod field;
+pub(crate) use devices::{DeviceCommand, PairingValue};
+pub(crate) use field::{CameraCommand, SimFieldCommand};
+
+pub(crate) use crate::workspaces::behaviors::BehaviorCommand;
+use crate::{
+    app::commands::Action,
+    scene::Pose,
+    theme::ColorScheme,
+    workspaces::{
+        field::{
+            brain_overlay::{BrainCorner, BrainDock},
+            Data, Source, SplitMode,
+        },
+        settings::SettingsSection,
+    },
+};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ReplayCommand {
+    TogglePlay,
+    SeekBy(f64),
+    StepSample { forward: bool },
+    StepSpeed { faster: bool },
+    JumpStart,
+    JumpEnd,
+    ResetPosition,
+    CycleSpeed,
+    SetSpeed(f64),
+}
+
+#[derive(Clone)]
+pub(crate) enum Command {
+    Action(Action),
+    Navigate(Page),
+    OpenSettings(SettingsSection),
+    ToggleSettings,
+    QuickActions,
+    CloseTabOrProject,
+    FocusTab(u64),
+    DuplicateTab(u64),
+    SplitField(Option<u64>, SplitMode),
+    ToggleFieldTiling,
+    ToggleFieldPin(u64),
+    DetachFieldTab(u64, bool),
+    ToggleTimeline,
+    ComparePoses,
+    ResetFieldLayout,
+    PopOutBrain,
+    DockBrain(BrainCorner),
+    SetBrainScale(u32),
+    HideBrain(u64),
+    CloseTab(u64),
+    CancelBuild(Option<u64>),
+    OpenV5,
+    Device(DeviceCommand),
+    SetupSimulation,
+    AddUsb,
+    AddPhone,
+    CopyTerminal,
+    ClearTerminal,
+    RevealTerminal,
+    Terminal(crate::terminal::panel::TerminalCommand),
+    Quit,
+    ToggleInspector,
+    InspectRobot(Option<u64>),
+    ToggleTerminal,
+    UploadFirmware,
+    UploadStaged(Option<String>),
+    ToggleColdUpload,
+    SaveRobot,
+    ReloadRobot,
+    RunFirmware,
+    RunBrainSlot,
+    ConfirmEraseSlot(u8),
+    CancelEraseSlot,
+    EraseBrainSlot,
+    StopBrainSlot,
+    RefreshV5,
+    CompareRecordings,
+    ExportBlender(Option<u64>),
+    Recordings(crate::workspaces::runs::LibraryCommand),
+    SelectRecordingSession(u64, usize),
+    CopyRecordingPath(PathBuf),
+    RevealRecording(PathBuf),
+    SaveRecordingCopy(PathBuf),
+    LoadRecording(PathBuf),
+    SetColorScheme(ColorScheme),
+    ResetScale,
+    ZoomIn,
+    ZoomOut,
+    CloseMenu,
+    CloseRulebook,
+    OpenRecentProject(PathBuf),
+    Replay(u64, ReplayCommand),
+    Behavior(BehaviorCommand),
+    Camera(u64, CameraCommand),
+    ToggleRobotField,
+    CopyRobotPose(Pose),
+    ToggleBrainPopOut(u64),
+    ToggleBrainOverlay(u64),
+    PlaceAprilTag([f64; 3]),
+    SelectCadPart(std::rc::Rc<crate::workspaces::robot::PickedCadPart>),
+    SimField(u64, SimFieldCommand),
+}
+
+impl Command {
+    pub(crate) fn enabled(&self, hub: &Hub) -> bool {
+        let app = &hub.model;
+        match self {
+            Self::Action(action) => action.enabled(app),
+            Self::Navigate(Page::Field) => true,
+            Self::Navigate(_) => app.project.is_some(),
+            Self::Terminal(command) => command.enabled(hub),
+            Self::SetupSimulation => app.project.is_some(),
+            Self::UploadFirmware | Self::RunFirmware => app.pipeline_blocked().is_none(),
+            Self::RunBrainSlot | Self::StopBrainSlot => app.slot_port().is_ok(),
+            Self::RefreshV5 => !app.v5.paused_for_io,
+            Self::CompareRecordings => !app.recordings.busy(),
+            Self::ExportBlender(id) => {
+                !app.recordings.busy()
+                    && app.field.tabs.iter().any(|tab| {
+                        Some(tab.id) == id.or(app.field.active) && tab.has_route_history()
+                    })
+            }
+            Self::PlaceAprilTag(_) => app.project.is_some(),
+            _ => true,
+        }
+    }
+}
+
+impl Hub {
+    pub(crate) fn dispatch(
+        &mut self,
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !command.enabled(self) {
+            return false;
+        }
+        match command {
+            Command::Action(action) => {
+                action.run(&mut self.model);
+                if matches!(action, Action::Save) {
+                    if let Some(view) = self.views.get_mut(&0) {
+                        view.dirty = true;
+                    }
+                }
+            }
+            Command::Navigate(page) => self.model.page = page,
+            Command::OpenSettings(section) => self.open_settings(section, window, cx),
+            Command::ToggleSettings => self.toggle_settings(window, cx),
+            Command::QuickActions => self.model.open_quick_actions(),
+            Command::CloseTabOrProject => match (self.model.page, self.model.field.active) {
+                (Page::Field, Some(id)) => self.model.field.close(id),
+                _ if self.model.project.is_some() => self.model.close_project(),
+                _ => return false,
+            },
+            Command::FocusTab(id) => {
+                self.model.page = Page::Field;
+                self.model.field.focus(id);
+            }
+            Command::DuplicateTab(id) => {
+                self.model.field.new_view_of(id);
+            }
+            Command::SplitField(id, mode) => {
+                if let Some(id) = id {
+                    self.model.field.focus(id);
+                }
+                self.model.field.set_split(mode);
+            }
+            Command::ToggleFieldTiling => self.model.field.toggle_tiling(),
+            Command::ToggleFieldPin(id) => self.model.field.toggle_pin(id),
+            Command::DetachFieldTab(id, detached) => {
+                let Some(tab) = self.model.field.tab_mut(id) else {
+                    return false;
+                };
+                tab.detached = detached;
+            }
+            Command::ToggleTimeline => self.model.field.hide_timeline ^= true,
+            Command::ComparePoses => self.model.field.open_comparison(),
+            Command::ResetFieldLayout => self.model.field.reset_layout(),
+            Command::PopOutBrain => self.brain.dock = BrainDock::PopOut,
+            Command::DockBrain(corner) => self.brain.dock_corner(corner),
+            Command::SetBrainScale(scale) => self.brain.set_scale(scale),
+            Command::HideBrain(id) => self.brain.set_hidden(id, true),
+            Command::CloseTab(id) => self.model.field.close(id),
+            Command::CancelBuild(tab) => self.model.cancel_active_build(tab),
+            Command::OpenV5 => self.model.v5.popover_open = true,
+            Command::Device(command) => {
+                if !self.dispatch_device(command) {
+                    return false;
+                }
+            }
+            Command::SetupSimulation => self.model.setup_simulation(),
+            Command::AddUsb | Command::AddPhone => {
+                if matches!(command, Command::AddUsb) {
+                    self.model.field.add(Source::Usb(Default::default()));
+                } else {
+                    self.model.field.add_phone();
+                }
+                self.model.page = Page::Field;
+                self.model.field.inspector_open = Some(true);
+            }
+            Command::CopyTerminal => {
+                let text = self.model.terminal.snapshot().text();
+                if crate::clipboard::set_text(&text) {
+                    self.model.succeed("Terminal output copied");
+                } else {
+                    self.model.fail("Clipboard unavailable");
+                }
+            }
+            Command::ClearTerminal => self.model.terminal.clear(),
+            Command::RevealTerminal => self.model.terminal.reveal(),
+            Command::Terminal(command) => self.dispatch_terminal(command, window, cx),
+            Command::Quit => self.model.request_close(),
+            Command::ToggleInspector => self.toggle_inspector(),
+            Command::InspectRobot(id) => {
+                if let Some(id) = id {
+                    self.model.field.focus(id);
+                }
+                self.open_tech_inspector(cx);
+            }
+            Command::ToggleTerminal => self.model.terminal.toggle(),
+            Command::UploadFirmware => self.model.start_upload(),
+            Command::UploadStaged(artifact) => self.model.start_upload_selected(artifact),
+            Command::ToggleColdUpload => self.model.deployment.cold ^= true,
+            Command::SaveRobot => {
+                self.model.save_robot_changes();
+                if let Some(view) = self.views.get_mut(&0) {
+                    view.dirty = true;
+                }
+            }
+            Command::ReloadRobot => {
+                self.model
+                    .request(crate::app::transition::Transition::ReloadRobot);
+                if let Some(view) = self.views.get_mut(&0) {
+                    view.dirty = true;
+                }
+            }
+            Command::RunFirmware => self.model.start_run(),
+            Command::ConfirmEraseSlot(slot) => self.model.set_erase_confirmation(Some(slot)),
+            Command::CancelEraseSlot => self.model.set_erase_confirmation(None),
+            Command::RunBrainSlot | Command::StopBrainSlot | Command::EraseBrainSlot => {
+                let result = match command {
+                    Command::RunBrainSlot => self.model.run_target_slot(),
+                    Command::StopBrainSlot => self.model.stop_target_slot(),
+                    _ => self.model.erase_target_slot(),
+                };
+                match result {
+                    Ok(msg) => self.model.succeed(msg),
+                    Err(error) => self.model.fail(error),
+                }
+                self.model.v5.trigger_refresh();
+            }
+            Command::RefreshV5 => self.model.v5.trigger_refresh(),
+            Command::CompareRecordings => self.model.compare_dialog(),
+            Command::ExportBlender(id) => {
+                let Some(id) = id.or(self.model.field.active) else {
+                    return false;
+                };
+                self.model.open_export(id);
+            }
+            Command::Recordings(action) => self.dispatch_recording_library(action),
+            Command::SelectRecordingSession(id, index) => {
+                let Some(tab) = self.model.field.tab_mut(id) else {
+                    return false;
+                };
+                tab.select_recording_session(index);
+                tab.data = tab.telemetry().map(Data::Telemetry);
+            }
+            Command::CopyRecordingPath(path) => {
+                if crate::clipboard::set_text(&path.display().to_string()) {
+                    self.model.succeed("Recording path copied");
+                } else {
+                    self.model.fail("Clipboard unavailable");
+                }
+            }
+            Command::RevealRecording(path) => crate::clipboard::open_folder(&path),
+            Command::SaveRecordingCopy(path) => self.model.save_recording_copy(path),
+            Command::LoadRecording(path) => self.model.load_run(path),
+            Command::SetColorScheme(scheme) => {
+                self.model.prefs.set_scheme(scheme);
+                self.model.persist_preferences();
+            }
+            Command::ResetScale | Command::ZoomIn | Command::ZoomOut => {
+                let scale = match command {
+                    Command::ResetScale => self.model.prefs.zoom_reset(),
+                    Command::ZoomIn => self.model.prefs.zoom_in(),
+                    Command::ZoomOut => self.model.prefs.zoom_out(),
+                    _ => unreachable!(),
+                };
+                window.set_rem_size(crate::theme::ui_rem_size(scale));
+                self.model.persist_preferences();
+            }
+            Command::CloseMenu => self.menu = None,
+            Command::CloseRulebook => self.rules.close(),
+            Command::OpenRecentProject(path) => self.model.open_project(path),
+            Command::Replay(id, action) => {
+                let Some(tab) = self.model.field.tab_mut(id) else {
+                    return false;
+                };
+                if !matches!(tab.source, Source::Replay { .. }) {
+                    return false;
+                }
+                let Some(Data::Telemetry(data)) = &tab.data else {
+                    return false;
+                };
+                let Some(session) = data.session.as_deref() else {
+                    return false;
+                };
+                let duration = session.duration;
+                match action {
+                    ReplayCommand::TogglePlay => tab.replay.transport(duration),
+                    ReplayCommand::SeekBy(delta) => tab.replay.seek_by(delta, duration),
+                    ReplayCommand::StepSample { forward } => {
+                        tab.replay.step_sample(forward, session)
+                    }
+                    ReplayCommand::StepSpeed { faster } => tab.replay.step_speed(faster),
+                    ReplayCommand::JumpStart => tab.replay.jump_to(0., duration),
+                    ReplayCommand::JumpEnd => tab.replay.jump_to(duration, duration),
+                    ReplayCommand::ResetPosition => tab.replay.seek(0.),
+                    ReplayCommand::CycleSpeed => tab.replay.cycle_speed(),
+                    ReplayCommand::SetSpeed(rate) => *tab.replay.rate() = rate,
+                }
+                if let Some(view) = self.views.get_mut(&id) {
+                    view.dirty = true;
+                }
+            }
+            Command::Behavior(action) => {
+                if !self.dispatch_behavior(action, window) {
+                    return false;
+                }
+            }
+            Command::Camera(id, action) => self.dispatch_camera(id, action),
+            Command::ToggleRobotField => {
+                self.model.preview_field ^= true;
+                if let Some(view) = self.views.get_mut(&0) {
+                    view.dirty = true;
+                }
+            }
+            Command::CopyRobotPose(pose) => {
+                let text = format!(
+                    "x={:.1} in, y={:.1} in, heading={:.1} deg",
+                    pose.x * 39.3701,
+                    pose.y * 39.3701,
+                    pose.h.to_degrees()
+                );
+                crate::clipboard::set_text(&text);
+                self.model.feedback.success("Copied robot pose".into());
+            }
+            Command::ToggleBrainPopOut(id) => {
+                self.brain.set_hidden(id, false);
+                if self.brain.dock == BrainDock::PopOut {
+                    self.brain.dock_overlay();
+                } else {
+                    self.brain.dock = BrainDock::PopOut;
+                }
+            }
+            Command::ToggleBrainOverlay(id) => {
+                if self.brain.is_hidden(id) {
+                    self.brain.set_hidden(id, false);
+                    self.brain.dock_overlay();
+                } else {
+                    self.brain.set_hidden(id, true);
+                }
+            }
+            Command::PlaceAprilTag(coordinates) => self.place_apriltag_at(coordinates),
+            Command::SelectCadPart(part) => self.inspect_robot_modification(
+                crate::workspaces::robot::RobotSelection::CadPart((*part).clone()),
+            ),
+            Command::SimField(id, action) => {
+                if !self.dispatch_sim_field(id, action, cx) {
+                    return false;
+                }
+            }
+        }
+        cx.notify();
+        true
+    }
+}

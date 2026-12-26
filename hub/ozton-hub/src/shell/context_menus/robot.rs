@@ -3,10 +3,13 @@
 use gpui::{Pixels, Point};
 use ozton_analysis::project::RobotTag;
 
-use super::{act, header, hit_test::RobotHitTarget, toggle, MenuItem};
+use super::{command, header, hit_test::RobotHitTarget, toggle_command, MenuItem};
 use crate::{
     app::keybindings::ShortcutAction,
-    shell::Hub,
+    shell::{
+        commands::{CameraCommand, Command},
+        Hub,
+    },
     ui::context_menu::MenuItem as UiMenuItem,
     workspaces::robot::{PickedCadPart, RobotSection, RobotSelection},
 };
@@ -26,7 +29,6 @@ pub(super) fn build_robot_viewport_menu(
     match target {
         RobotHitTarget::CadPart { part, surface_hit } => {
             let label = part.label.clone();
-            let part_for_edit = part.clone();
             let tag_pos = surface_hit.map_or(part.center_drivetrain_m, |hit| {
                 [
                     f64::from(hit.x),
@@ -36,53 +38,42 @@ pub(super) fn build_robot_viewport_menu(
             });
             vec![
                 header(label),
-                act(
+                command(
                     "Select & Edit Part",
                     Some("edit"),
                     None,
-                    move |hub, _, _| {
-                        hub.inspect_robot_modification(RobotSelection::CadPart(
-                            part_for_edit.clone(),
-                        ));
-                    },
+                    Command::SelectCadPart(std::rc::Rc::new(part)),
                 ),
-                act(
+                command(
                     "Place AprilTag Here",
                     Some("tag"),
                     None,
-                    move |hub, _, _| {
-                        hub.place_apriltag_at(tag_pos);
-                    },
+                    Command::PlaceAprilTag(tag_pos),
                 )
                 .enabled(has_project),
                 UiMenuItem::Separator,
-                act(
+                command(
                     "Fit View",
                     Some("corner"),
                     Some(ShortcutAction::FitView),
-                    |hub, _, _| {
-                        hub.camera(0, |r, _, _| r.fit_view());
-                    },
+                    Command::Camera(0, CameraCommand::Fit),
                 ),
-                act(
+                command(
                     "Reset Camera",
                     Some("refresh"),
                     Some(ShortcutAction::ResetCamera),
-                    |hub, _, _| {
-                        hub.camera(0, |r, _, _| r.reset_camera());
-                    },
+                    Command::Camera(0, CameraCommand::Reset),
                 ),
             ]
         }
         RobotHitTarget::EmptySpace => vec![
             header("ROBOT VIEWPORT"),
-            toggle("Show Field Perimeter", preview_field, |hub, _, _| {
-                hub.model.preview_field ^= true;
-                if let Some(view) = hub.views.get_mut(&0) {
-                    view.dirty = true;
-                }
-            }),
-            act(
+            toggle_command(
+                "Show Field Perimeter",
+                preview_field,
+                Command::ToggleRobotField,
+            ),
+            command(
                 if ortho {
                     "Switch to Perspective"
                 } else {
@@ -90,26 +81,20 @@ pub(super) fn build_robot_viewport_menu(
                 },
                 Some(if ortho { "perspective" } else { "ortho" }),
                 None,
-                |hub, _, _| {
-                    hub.camera(0, |r, _, _| r.orthographic ^= true);
-                },
+                Command::Camera(0, CameraCommand::ToggleOrthographic),
             ),
             UiMenuItem::Separator,
-            act(
+            command(
                 "Fit View",
                 Some("corner"),
                 Some(ShortcutAction::FitView),
-                |hub, _, _| {
-                    hub.camera(0, |r, _, _| r.fit_view());
-                },
+                Command::Camera(0, CameraCommand::Fit),
             ),
-            act(
+            command(
                 "Reset Camera",
                 Some("refresh"),
                 Some(ShortcutAction::ResetCamera),
-                |hub, _, _| {
-                    hub.camera(0, |r, _, _| r.reset_camera());
-                },
+                Command::Camera(0, CameraCommand::Reset),
             ),
         ],
     }
@@ -164,7 +149,7 @@ impl Hub {
         }
     }
 
-    fn place_apriltag_at(&mut self, [right_m, forward_m, height_m]: [f64; 3]) {
+    pub(in crate::shell) fn place_apriltag_at(&mut self, [right_m, forward_m, height_m]: [f64; 3]) {
         let Some(project) = &mut self.model.project else {
             return;
         };

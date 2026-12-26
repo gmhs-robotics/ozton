@@ -2,12 +2,17 @@
 //! plus readable display naming shared across Field session tabs.
 use std::path::Path;
 
+mod commands;
+pub(crate) use commands::LibraryCommand;
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 
 use crate::{
-    app::deploy::format::{format_bytes, format_relative_ms, format_timestamp_ms},
-    shell::{Hub, Page},
+    app::{
+        commands::Action,
+        deploy::format::{format_bytes, format_relative_ms, format_timestamp_ms},
+    },
+    shell::{commands::Command, Hub, Page},
     theme::{mono_font, ui_px, Palette},
     ui::{self as controls, icons::icon, section_block, setting_row, Button},
 };
@@ -279,37 +284,8 @@ impl Hub {
                     Button::Destructive
                         .render("runs-cleanup-confirm", true, p)
                         .child(format!("Delete {deletable_count} recording(s)"))
-                        .on_click(cx.listener(|hub, _, _, cx| {
-                            hub.settings.runs_confirm_cleanup = false;
-                            hub.runs_confirm_delete = None;
-                            let targets: Vec<_> = hub
-                                .model
-                                .runs
-                                .iter()
-                                .filter(|r| !hub.model.field.capture_active(&r.path))
-                                .map(|r| r.path.clone())
-                                .collect();
-                            let mut deleted = 0usize;
-                            let mut errors = Vec::new();
-                            for path in targets {
-                                match std::fs::remove_file(&path) {
-                                    Ok(()) => {
-                                        hub.model.field.close_recordings_at(&path);
-                                        deleted += 1;
-                                    }
-                                    Err(err) => {
-                                        errors.push(format!("{}: {err}", path.display()));
-                                    }
-                                }
-                            }
-                            hub.model.refresh_runs();
-                            if deleted > 0 {
-                                hub.model.succeed(format!("Deleted {deleted} recording(s)"));
-                            }
-                            if !errors.is_empty() {
-                                hub.model.fail(errors.join("\n"));
-                            }
-                            cx.notify();
+                        .on_click(cx.listener(|hub, _, window, cx| {
+                            hub.dispatch(Command::Recordings(LibraryCommand::CleanUp), window, cx);
                         })),
                 )
                 .child(ghost_btn(
@@ -318,9 +294,7 @@ impl Hub {
                     "Cancel",
                     p,
                     cx,
-                    |hub| {
-                        hub.settings.runs_confirm_cleanup = false;
-                    },
+                    Command::Recordings(LibraryCommand::ConfirmCleanUp(false)),
                 ))
         } else {
             div().flex().items_center().gap_1p5().child(toolbar_btn(
@@ -330,8 +304,12 @@ impl Hub {
                 has_project && !busy && deletable_count > 0,
                 p,
                 cx,
-                |hub, _, _| {
-                    hub.settings.runs_confirm_cleanup = true;
+                |hub, window, cx| {
+                    hub.dispatch(
+                        Command::Recordings(LibraryCommand::ConfirmCleanUp(true)),
+                        window,
+                        cx,
+                    );
                 },
             ))
         };
@@ -380,7 +358,7 @@ impl Hub {
                             .when(!busy, |el| {
                                 el.on_click(cx.listener(|hub, _, w, cx| {
                                     let before = hub.model.field.pending_recordings.len();
-                                    hub.model.open_recording();
+                                    hub.dispatch(Command::Action(Action::OpenRecording), w, cx);
                                     if hub.model.field.pending_recordings.len() > before {
                                         hub.model.page = Page::Field;
                                         hub.close_settings(w, cx);
@@ -398,7 +376,9 @@ impl Hub {
                         has_project && !busy,
                         p,
                         cx,
-                        |hub, _, _| hub.model.import_dialog(),
+                        |hub, window, cx| {
+                            hub.dispatch(Command::Action(Action::Import), window, cx);
+                        },
                     ))
                     .child(toolbar_btn(
                         "runs-compare",
@@ -408,7 +388,7 @@ impl Hub {
                         p,
                         cx,
                         |hub, w, cx| {
-                            hub.model.compare_dialog();
+                            hub.dispatch(Command::CompareRecordings, w, cx);
                             if hub.model.recordings.busy() {
                                 hub.model.page = Page::Field;
                                 hub.close_settings(w, cx);
@@ -422,7 +402,9 @@ impl Hub {
                         has_project && !busy,
                         p,
                         cx,
-                        |hub, _, _| hub.model.refresh_runs(),
+                        |hub, window, cx| {
+                            hub.dispatch(Command::Recordings(LibraryCommand::Refresh), window, cx);
+                        },
                     )),
             );
 
@@ -497,7 +479,7 @@ impl Hub {
                 let meta_line = meta_parts.join("    ");
 
                 let path_open = entry.path.clone();
-                let path_copy = entry.path.display().to_string();
+                let path_copy = entry.path.clone();
                 let path_del_ask = entry.path.clone();
                 let path_del_confirm = entry.path.clone();
                 let mut full_tip = entry.path.display().to_string();
@@ -583,35 +565,15 @@ impl Hub {
                                         Button::Destructive
                                             .render(("run-del-confirm", idx), true, p)
                                             .child("Confirm delete")
-                                            .on_click(cx.listener(move |hub, _, _, cx| {
+                                            .on_click(cx.listener(move |hub, _, window, cx| {
                                                 cx.stop_propagation();
-                                                hub.runs_confirm_delete = None;
-                                                match std::fs::remove_file(&path_del_confirm) {
-                                                    Ok(()) => {
-                                                        hub.model
-                                                            .field
-                                                            .close_recordings_at(&path_del_confirm);
-                                                        hub.model.refresh_runs();
-                                                        hub.model.succeed(format!(
-                                                            "Deleted {}",
-                                                            path_del_confirm
-                                                                .file_name()
-                                                                .map(|n| n
-                                                                    .to_string_lossy()
-                                                                    .into_owned())
-                                                                .unwrap_or_else(|| {
-                                                                    path_del_confirm
-                                                                        .display()
-                                                                        .to_string()
-                                                                })
-                                                        ));
-                                                    }
-                                                    Err(e) => hub.model.fail(format!(
-                                                        "Could not delete {}: {e}",
-                                                        path_del_confirm.display()
+                                                hub.dispatch(
+                                                    Command::Recordings(LibraryCommand::Delete(
+                                                        path_del_confirm.clone(),
                                                     )),
-                                                }
-                                                cx.notify();
+                                                    window,
+                                                    cx,
+                                                );
                                             })),
                                     )
                                     .child(ghost_btn(
@@ -620,9 +582,7 @@ impl Hub {
                                         "Cancel",
                                         p,
                                         cx,
-                                        |hub| {
-                                            hub.runs_confirm_delete = None;
-                                        },
+                                        Command::Recordings(LibraryCommand::ConfirmDelete(None)),
                                     ))
                                 })
                                 .when(!confirming, |el| {
@@ -632,11 +592,7 @@ impl Hub {
                                         "",
                                         p,
                                         cx,
-                                        move |hub| {
-                                            if crate::clipboard::set_text(&path_copy) {
-                                                hub.model.succeed("Recording path copied");
-                                            }
-                                        },
+                                        Command::CopyRecordingPath(path_copy),
                                     ))
                                     .when(
                                         !busy && !live_capture,
@@ -653,12 +609,20 @@ impl Hub {
                                                         .build(w, cx)
                                                     })
                                                     .child(icon("trash", p.danger))
-                                                    .on_click(cx.listener(move |hub, _, _, cx| {
-                                                        cx.stop_propagation();
-                                                        hub.runs_confirm_delete =
-                                                            Some(path_del_ask.clone());
-                                                        cx.notify();
-                                                    })),
+                                                    .on_click(cx.listener(
+                                                        move |hub, _, window, cx| {
+                                                            cx.stop_propagation();
+                                                            hub.dispatch(
+                                                                Command::Recordings(
+                                                                    LibraryCommand::ConfirmDelete(
+                                                                        Some(path_del_ask.clone()),
+                                                                    ),
+                                                                ),
+                                                                window,
+                                                                cx,
+                                                            );
+                                                        },
+                                                    )),
                                             )
                                         },
                                     )
@@ -666,7 +630,7 @@ impl Hub {
                         )
                         .on_click(cx.listener(move |hub, _, w, cx| {
                             if !hub.model.recordings.busy() {
-                                hub.model.load_run(path_open.clone());
+                                hub.dispatch(Command::LoadRecording(path_open.clone()), w, cx);
                                 hub.model.page = Page::Field;
                                 hub.close_settings(w, cx);
                                 cx.notify();
@@ -779,17 +743,16 @@ fn ghost_btn(
     label: &'static str,
     p: Palette,
     cx: &Context<Hub>,
-    on_click: impl Fn(&mut Hub) + 'static,
+    command: Command,
 ) -> Stateful<Div> {
     Button::Quiet
         .render(id, true, p)
         .when(label.is_empty(), |el| el.w(ui_px(32.)).px_0())
         .child(icon(glyph, p.dim))
         .when(!label.is_empty(), |el| el.child(label))
-        .on_click(cx.listener(move |hub, _, _, cx| {
+        .on_click(cx.listener(move |hub, _, window, cx| {
             cx.stop_propagation();
-            on_click(hub);
-            cx.notify();
+            hub.dispatch(command.clone(), window, cx);
         }))
 }
 

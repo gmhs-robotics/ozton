@@ -1,30 +1,25 @@
 use std::net::SocketAddr;
 
 use super::super::Workspace;
-use crate::{clipboard, companion, Form};
+use crate::{
+    shell::commands::{Command, DeviceCommand, PairingValue},
+    Form,
+};
 
 impl Workspace {
-    pub(crate) fn companion_menu(
-        &mut self,
-        ui: &mut Form,
-        feedback: &mut crate::app::feedback::Feedback,
-    ) {
+    pub(crate) fn companion_menu(&mut self, ui: &mut Form) {
         if let Some(listener) = &self.listener {
             let url = listener.url();
             ui.monospace(&url);
             if listener.address.ip().is_loopback() {
                 ui.label("Local testing only");
-            } else if ui.button("Show pairing QR") {
-                match companion::PairingCode::for_listener(listener) {
-                    Ok(code) => {
-                        self.pairing_code = Some(code);
-                        self.listener_error.clear();
-                    }
-                    Err(error) => {
-                        feedback.error(error.into());
-                        self.listener_error = error.into();
-                    }
-                }
+            } else {
+                ui.command_button(
+                    true,
+                    false,
+                    "Show pairing QR",
+                    Command::Device(DeviceCommand::ShowPairingCode),
+                );
             }
             if self.publishers.is_empty() {
                 ui.label(if listener.has_recent_status_poll() {
@@ -34,61 +29,42 @@ impl Workspace {
                 });
             }
             ui.menu("Manual pairing", |ui| {
-                if ui.button("Copy Hub URL") {
-                    if clipboard::set_text(&url) {
-                        feedback.success("Hub URL copied".into());
-                    } else {
-                        feedback.error("Clipboard unavailable".into());
-                    }
-                }
-                if ui.button("Copy pairing token") {
-                    if clipboard::set_text(&listener.token) {
-                        feedback.success("Pairing token copied".into());
-                    } else {
-                        feedback.error("Clipboard unavailable".into());
-                    }
-                }
-                if let Some(fingerprint) = &listener.certificate_fingerprint {
-                    if ui.button("Copy certificate fingerprint") {
-                        if clipboard::set_text(fingerprint) {
-                            feedback.success("Certificate fingerprint copied".into());
-                        } else {
-                            feedback.error("Clipboard unavailable".into());
-                        }
-                    }
+                ui.command_button(
+                    true,
+                    false,
+                    "Copy Hub URL",
+                    Command::Device(DeviceCommand::CopyPairingValue(PairingValue::Url)),
+                );
+                ui.command_button(
+                    true,
+                    false,
+                    "Copy pairing token",
+                    Command::Device(DeviceCommand::CopyPairingValue(PairingValue::Token)),
+                );
+                if listener.certificate_fingerprint.is_some() {
+                    ui.command_button(
+                        true,
+                        false,
+                        "Copy certificate fingerprint",
+                        Command::Device(DeviceCommand::CopyPairingValue(PairingValue::Fingerprint)),
+                    );
                 }
             });
-            if ui.button("Stop listener") {
-                self.stop_listener();
-                self.pairing_code = None;
-                self.listener_error.clear();
-                feedback.info("Companion listener stopped".into());
-            }
-        } else if let Some(project) = &self.companion_project {
+            ui.command_button(
+                true,
+                false,
+                "Stop listener",
+                Command::Device(DeviceCommand::StopListener),
+            );
+        } else if self.companion_project.is_some() {
             address_picker(ui, &mut self.listen_address);
             ui.text(&mut self.listen_address, "Hub address:port");
-            if ui.enabled_action(
+            ui.command_button(
                 !self.listen_address.trim().is_empty(),
+                false,
                 "Start private listener",
-            ) {
-                let result = self
-                    .listen_address
-                    .trim()
-                    .parse::<SocketAddr>()
-                    .map_err(|error| error.to_string())
-                    .and_then(|address| companion::Listener::start_recording(address, project));
-                match result {
-                    Ok(listener) => {
-                        self.listener = Some(listener);
-                        self.listener_error.clear();
-                        feedback.success("Companion listener started".into());
-                    }
-                    Err(error) => {
-                        feedback.error(error.clone());
-                        self.listener_error = error;
-                    }
-                }
-            }
+                Command::Device(DeviceCommand::StartListener),
+            );
         } else {
             ui.label("Open a project to record iPhone sessions.");
         }
@@ -134,9 +110,12 @@ impl Workspace {
         );
         ui.monospace(listener.url());
         ui.weak("This code gives access until the listener stops.");
-        if ui.button("Done") {
-            self.pairing_code = None;
-        }
+        ui.command_button(
+            true,
+            false,
+            "Done",
+            Command::Device(DeviceCommand::HidePairingCode),
+        );
     }
 }
 fn address_picker(ui: &mut Form, address: &mut String) {

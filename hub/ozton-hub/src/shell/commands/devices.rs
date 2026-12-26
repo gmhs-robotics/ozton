@@ -1,0 +1,140 @@
+use super::{Hub, Page};
+use crate::workspaces::field::Source;
+
+#[derive(Clone, Copy)]
+pub(crate) enum PairingValue {
+    Url,
+    Token,
+    Fingerprint,
+}
+
+#[derive(Clone)]
+pub(crate) enum DeviceCommand {
+    SetListenAddress(String),
+    StartListener,
+    StopListener,
+    ShowPairingCode,
+    HidePairingCode,
+    TogglePairingCode,
+    CopyPairingValue(PairingValue),
+    ToggleCamera(String),
+    OpenPhone(String),
+    OpenPhoneArray(Vec<String>),
+    StartCombinedRecording,
+    StopCombinedRecording,
+    RefreshControllers,
+    AddSimulation,
+    SelectSimulation(u64),
+    BindController {
+        tab: u64,
+        slot: usize,
+        binding: crate::sim::gamepad::Binding<gilrs::GamepadId>,
+    },
+    SelectPhone {
+        tab: u64,
+        publisher: String,
+    },
+    StartPhoneRecording(u64),
+}
+
+impl Hub {
+    pub(super) fn dispatch_device(&mut self, command: DeviceCommand) -> bool {
+        let field = &mut self.model.field;
+        match command {
+            DeviceCommand::SetListenAddress(address) => field.set_listen_address(address),
+            DeviceCommand::StartListener => match field.start_companion_listener() {
+                Ok(message) => self.model.succeed(message),
+                Err(error) => self.model.fail(error),
+            },
+            DeviceCommand::StopListener => {
+                field.stop_companion_listener();
+                self.model.notify("Companion listener stopped");
+            }
+            DeviceCommand::ShowPairingCode => {
+                if let Err(error) = field.ensure_pairing_code() {
+                    self.model.fail(error);
+                }
+            }
+            DeviceCommand::HidePairingCode => field.hide_pairing_code(),
+            DeviceCommand::TogglePairingCode => {
+                if field.devices.show_qr {
+                    field.devices.show_qr = false;
+                } else {
+                    match field.ensure_pairing_code() {
+                        Ok(()) => field.devices.show_qr = true,
+                        Err(error) => self.model.fail(error),
+                    }
+                }
+            }
+            DeviceCommand::CopyPairingValue(value) => {
+                let Some(listener) = field.listener() else {
+                    return false;
+                };
+                let (text, message) = match value {
+                    PairingValue::Url => (listener.url(), "Hub URL copied"),
+                    PairingValue::Token => (listener.token.clone(), "Pairing token copied"),
+                    PairingValue::Fingerprint => {
+                        let Some(fingerprint) = listener.certificate_fingerprint.clone() else {
+                            return false;
+                        };
+                        (fingerprint, "Certificate fingerprint copied")
+                    }
+                };
+                if crate::clipboard::set_text(&text) {
+                    self.model.succeed(message);
+                } else {
+                    self.model.fail("Clipboard unavailable");
+                }
+            }
+            DeviceCommand::ToggleCamera(publisher) => field.devices.toggle_camera(&publisher),
+            DeviceCommand::OpenPhone(publisher) => {
+                field.open_phone(publisher);
+                self.model.page = Page::Field;
+            }
+            DeviceCommand::OpenPhoneArray(publishers) => {
+                field.open_combined_phones(publishers);
+                self.model.page = Page::Field;
+            }
+            DeviceCommand::StartCombinedRecording => match field.start_combined_recording() {
+                Ok(count) => self.model.succeed(format!(
+                    "Started synchronized recording on {count} iPhone(s)"
+                )),
+                Err(error) => self.model.fail(error),
+            },
+            DeviceCommand::StopCombinedRecording => {
+                match field.stop_and_fuse_combined_recording() {
+                    Ok(()) => self.model.notify("Stopping cameras and fusing recordings…"),
+                    Err(error) => self.model.fail(error),
+                }
+            }
+            DeviceCommand::RefreshControllers => {
+                self.model.gamepads.refresh();
+                self.model.v5.trigger_refresh();
+            }
+            DeviceCommand::AddSimulation => {
+                field.add(Source::Simulation(Default::default()));
+                field.inspector_open = Some(true);
+                self.model.page = Page::Field;
+            }
+            DeviceCommand::SelectSimulation(id) => field.focus(id),
+            DeviceCommand::BindController { tab, slot, binding } => {
+                let Some(tab) = field.tab_mut(tab) else {
+                    return false;
+                };
+                let Source::Simulation(sim) = &mut tab.source else {
+                    return false;
+                };
+                sim.pads.select(slot, binding);
+            }
+            DeviceCommand::SelectPhone { tab, publisher } => {
+                field.select_phone_publisher(tab, publisher);
+            }
+            DeviceCommand::StartPhoneRecording(tab) => {
+                if let Err(error) = field.start_phone_recording(tab) {
+                    self.model.fail(error);
+                }
+            }
+        }
+        true
+    }
+}

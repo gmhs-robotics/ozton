@@ -1,4 +1,81 @@
 use super::*;
+use crate::shell::commands::Command;
+
+#[derive(Clone, Copy)]
+pub(crate) enum TerminalCommand {
+    Run,
+    History(bool),
+    Filter(LogFilter),
+    Shell,
+    Output,
+    Follow,
+    Float,
+    Maximize,
+    Hide,
+}
+
+impl TerminalCommand {
+    pub(crate) fn enabled(self, hub: &Hub) -> bool {
+        match self {
+            Self::Run => {
+                hub.model.root().is_some()
+                    && !hub.model.deployment.busy()
+                    && !hub.model.sim_building()
+                    && !hub.model.field.usb_active()
+                    && !hub.model.terminal.busy()
+                    && !hub.model.terminal.command.trim().is_empty()
+            }
+            _ => true,
+        }
+    }
+}
+
+impl Hub {
+    pub(crate) fn dispatch_terminal(
+        &mut self,
+        command: TerminalCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            TerminalCommand::Run => {
+                if let Some(root) = self.model.root().map(ToOwned::to_owned) {
+                    self.model.terminal.run(root);
+                }
+            }
+            TerminalCommand::History(previous) => {
+                if self.model.terminal.step_history(previous) {
+                    self.ensure_terminal_inputs(window, cx);
+                }
+            }
+            TerminalCommand::Filter(level) => self.model.terminal.level = level,
+            TerminalCommand::Shell | TerminalCommand::Output => {
+                if matches!(command, TerminalCommand::Shell) {
+                    self.model.terminal.shell_active = true;
+                } else {
+                    self.model.terminal.reveal();
+                }
+                self.terminal_view.was_open = false;
+                self.focus.focus(window, cx);
+            }
+            TerminalCommand::Follow => {
+                self.model.terminal.follow_tail ^= true;
+                if let Some(output) = self
+                    .terminal_view
+                    .output
+                    .as_ref()
+                    .filter(|_| self.model.terminal.follow_tail)
+                {
+                    output.list.scroll_to_end();
+                }
+            }
+            TerminalCommand::Float => self.model.terminal.floating ^= true,
+            TerminalCommand::Maximize => self.model.terminal.maximized ^= true,
+            TerminalCommand::Hide => self.model.terminal.open = false,
+        }
+    }
+}
+
 impl Hub {
     pub(super) fn ensure_terminal_inputs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.terminal_view.filter_input.is_none() {
@@ -25,9 +102,9 @@ impl Hub {
                 cx.notify();
             })
             .detach();
-            cx.subscribe(&input, |hub, _, event: &InputEvent, cx| {
+            cx.subscribe_in(&input, w, |hub, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
-                    hub.submit_terminal_command(cx);
+                    hub.dispatch(Command::Terminal(TerminalCommand::Run), window, cx);
                 }
             })
             .detach();
@@ -42,31 +119,9 @@ impl Hub {
         }
     }
 
-    fn submit_terminal_command(&mut self, cx: &mut Context<Self>) {
-        let blocked = self.model.deployment.busy()
-            || self.model.sim_building()
-            || self.model.field.usb_active();
-        if blocked || self.model.terminal.busy() {
-            return;
-        }
-        let Some(root) = self.model.root().map(std::path::Path::to_path_buf) else {
-            return;
-        };
-        if self.model.terminal.command.trim().is_empty() {
-            return;
-        }
-        self.model.terminal.run(root);
-        cx.notify();
-    }
-
     pub(super) fn command_bar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let cmd_input = self.terminal_view.cmd_input.clone().unwrap();
-        let can_run = self.model.root().is_some()
-            && !self.model.deployment.busy()
-            && !self.model.sim_building()
-            && !self.model.field.usb_active()
-            && !self.model.terminal.busy()
-            && !self.model.terminal.command.trim().is_empty();
+        let can_run = TerminalCommand::Run.enabled(self);
 
         let mono = crate::theme::mono_font();
         div()
@@ -95,16 +150,18 @@ impl Hub {
                     .on_key_down(cx.listener(|hub, e: &KeyDownEvent, w, cx| {
                         match e.keystroke.key.as_str() {
                             "up" => {
-                                if hub.model.terminal.step_history(true) {
-                                    hub.ensure_terminal_inputs(w, cx);
-                                    cx.notify();
-                                }
+                                hub.dispatch(
+                                    Command::Terminal(TerminalCommand::History(true)),
+                                    w,
+                                    cx,
+                                );
                             }
                             "down" => {
-                                if hub.model.terminal.step_history(false) {
-                                    hub.ensure_terminal_inputs(w, cx);
-                                    cx.notify();
-                                }
+                                hub.dispatch(
+                                    Command::Terminal(TerminalCommand::History(false)),
+                                    w,
+                                    cx,
+                                );
                             }
                             _ => {}
                         }
@@ -115,8 +172,8 @@ impl Hub {
                 Button::Secondary
                     .render("term-run-cmd", can_run, p)
                     .when(can_run, |el| {
-                        el.on_click(cx.listener(|hub, _, _, cx| {
-                            hub.submit_terminal_command(cx);
+                        el.on_click(cx.listener(|hub, _, window, cx| {
+                            hub.dispatch(Command::Terminal(TerminalCommand::Run), window, cx);
                         }))
                     })
                     .child("Run"),

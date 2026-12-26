@@ -17,13 +17,13 @@ impl Hub {
         if self.model.v5.popover_open {
             overlays.push(("devices", self.device_popover(p, cx).into_any_element()));
         }
-        if self.model.command.is_some() {
+        if self.model.palette_open {
             overlays.push((
                 "commands",
                 self.command_palette(p, w, cx).into_any_element(),
             ));
         }
-        if (self.model.modal_open() && self.model.command.is_none()) || self.menu.is_some() {
+        if (self.model.modal_open() && !self.model.palette_open) || self.menu.is_some() {
             overlays.push(("dialog", self.dialog(p, w, cx).into_any_element()));
         }
         if let Some(modal) = self.settings_modal(p, w, cx) {

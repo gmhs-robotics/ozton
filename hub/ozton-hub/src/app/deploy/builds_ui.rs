@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     app::deploy::BuildFilter,
-    shell::Hub,
+    shell::{commands::Command, Hub},
     theme::{mono_font, ui_px, Palette},
     ui::{self as controls, icons::icon, Button},
 };
@@ -260,12 +260,13 @@ impl Hub {
                                             .render(("build-upload", idx), true, p)
                                             .child(icon("upload", p.on_action))
                                             .child(format!("S{target_slot}"))
-                                            .on_click(cx.listener(move |hub, _, _, cx| {
+                                            .on_click(cx.listener(move |hub, _, window, cx| {
                                                 cx.stop_propagation();
-                                                hub.model.deployment.selected =
-                                                    Some(id_upload.clone());
-                                                hub.model.start_upload_selected();
-                                                cx.notify();
+                                                hub.dispatch(
+                                                    Command::UploadStaged(Some(id_upload.clone())),
+                                                    window,
+                                                    cx,
+                                                );
                                             })),
                                     )
                                 })

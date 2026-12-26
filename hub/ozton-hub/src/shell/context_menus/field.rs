@@ -1,30 +1,29 @@
 //! Target-aware context menus and View dropdown builders for 3D Field viewports.
 
 use gpui::{Pixels, Point};
-use ozton_sim_core::games::{
-    override_game::{
-        loaders::{DropPlan, Lift, Loader, Status},
-        wire::{Details, ToggleState},
-        Goal, GoalKind, LoaderId, ToggleId,
-    },
-    FieldControl,
+use ozton_sim_core::games::override_game::{
+    loaders::{DropPlan, Lift, Loader, Status},
+    wire::{Details, ToggleState},
+    Goal, GoalKind, LoaderId, ToggleId,
 };
 use serde::Deserialize;
 
 use super::{
-    act, header,
+    command, header,
     hit_test::{
         goal_header, hit_test_field, loader_header, loader_parts, quick_drop_plan, toggle_header,
         FieldHitTarget,
     },
-    toggle, MenuItem,
+    toggle_command, MenuItem,
 };
 use crate::{
     app::keybindings::ShortcutAction,
-    clipboard,
     replay::DriverSide,
     scene,
-    shell::Hub,
+    shell::{
+        commands::{CameraCommand, Command, SimFieldCommand},
+        Hub,
+    },
     ui::context_menu::MenuItem as UiMenuItem,
     workspaces::{
         field::{
@@ -62,25 +61,6 @@ fn override_details(tab: &Tab) -> Option<Details> {
     Details::deserialize(&score.state).ok()
 }
 
-fn send_loader_plan(hub: &mut Hub, id: u64, station: LoaderId, plan: DropPlan) {
-    let Some(tab) = hub.model.field.tab_mut(id) else {
-        return;
-    };
-    if let Source::Simulation(sim) = &mut tab.source {
-        if sim.running() && tab.replay.follow_live {
-            let control = FieldControl {
-                id: station.zone_id(),
-                point_m: [0.0; 3],
-                label: String::new(),
-                readout: None,
-                hint: String::new(),
-                payload: serde_json::json!(plan).to_string(),
-            };
-            sim.activate_control(&control);
-        }
-    }
-}
-
 fn toggle_state_label(state: Option<ToggleState>) -> &'static str {
     match state {
         Some(ToggleState::Red) => "Red",
@@ -90,36 +70,35 @@ fn toggle_state_label(state: Option<ToggleState>) -> &'static str {
     }
 }
 
-fn focus_camera_on(hub: &mut Hub, id: u64, target: glam::Vec3) {
-    hub.camera(id, |r, bounds, field| {
-        r.begin_navigation(bounds, field);
-        r.follow = false;
-        r.pan = target;
-    });
-}
-
 pub(super) fn build_field_view_items(id: u64, top: bool, follow: Option<bool>) -> Vec<MenuItem> {
     let mut items = vec![
-        act("Field Overview", None, None, move |hub, _, _| {
-            hub.camera(id, |r, _, _| r.field_overview());
-        }),
-        toggle("Top-Down View", top, move |hub, _, _| {
-            hub.camera(id, |r, _, _| {
-                r.field_overview();
-                r.top = true;
-            });
-        }),
+        command(
+            "Field Overview",
+            None,
+            None,
+            Command::Camera(id, CameraCommand::Overview),
+        ),
+        toggle_command(
+            "Top-Down View",
+            top,
+            Command::Camera(id, CameraCommand::TopDown),
+        ),
     ];
     if let Some(follow) = follow {
-        items.push(toggle("Follow Robot", follow, move |hub, _, _| {
-            hub.camera(id, |r, _, _| r.toggle_robot_follow());
-        }));
+        items.push(toggle_command(
+            "Follow Robot",
+            follow,
+            Command::Camera(id, CameraCommand::Follow),
+        ));
     }
     items.push(UiMenuItem::Separator);
     items.extend(DriverSide::ALL.map(|side| {
-        act(side.label(), None, None, move |hub, _, _| {
-            hub.camera(id, |r, _, _| r.driver_view(side));
-        })
+        command(
+            side.label(),
+            None,
+            None,
+            Command::Camera(id, CameraCommand::DriverSide(side)),
+        )
     }));
     items
 }
@@ -133,55 +112,50 @@ pub(super) fn build_view_dropdown_items(
 ) -> Vec<MenuItem> {
     let mut items = if id == 0 {
         vec![
-            toggle("3D Orbit View", !top, |hub, _, _| {
-                hub.camera(0, |r, _, _| r.top = false);
-            }),
-            toggle("Top-Down View", top, |hub, _, _| {
-                hub.camera(0, |r, _, _| r.top = true);
-            }),
+            toggle_command(
+                "3D Orbit View",
+                !top,
+                Command::Camera(0, CameraCommand::Top(false)),
+            ),
+            toggle_command(
+                "Top-Down View",
+                top,
+                Command::Camera(0, CameraCommand::Top(true)),
+            ),
             UiMenuItem::Separator,
-            toggle("Show Field Perimeter", preview_field, |hub, _, _| {
-                hub.model.preview_field ^= true;
-                if let Some(view) = hub.views.get_mut(&0) {
-                    view.dirty = true;
-                }
-            }),
+            toggle_command(
+                "Show Field Perimeter",
+                preview_field,
+                Command::ToggleRobotField,
+            ),
         ]
     } else {
         build_field_view_items(id, top, follow)
     };
     items.push(UiMenuItem::Separator);
-    items.push(toggle(
+    items.push(toggle_command(
         "Orthographic Projection",
         ortho,
-        move |hub, _, _| {
-            hub.camera(id, |r, _, _| r.orthographic ^= true);
-        },
+        Command::Camera(id, CameraCommand::ToggleOrthographic),
     ));
-    items.push(act(
+    items.push(command(
         if id == 0 { "Fit View" } else { "Fit Field" },
         Some("corner"),
         Some(ShortcutAction::FitView),
-        move |hub, _, _| {
-            hub.camera(id, |r, _, _| r.fit_view());
-        },
+        Command::Camera(id, CameraCommand::Fit),
     ));
-    items.push(act(
+    items.push(command(
         "Reset Camera",
         Some("refresh"),
         Some(ShortcutAction::ResetCamera),
-        move |hub, _, _| {
-            hub.camera(id, |r, _, _| r.reset_camera());
-        },
+        Command::Camera(id, CameraCommand::Reset),
     ));
     items.push(UiMenuItem::Separator);
-    items.push(act(
+    items.push(command(
         "Rendering settings…",
         Some("gear"),
         None,
-        |hub, w, cx| {
-            hub.open_settings(SettingsSection::Viewport, w, cx);
-        },
+        Command::OpenSettings(SettingsSection::Viewport),
     ));
     items
 }
@@ -194,40 +168,37 @@ pub(super) fn build_field_robot_menu(
 ) -> Vec<MenuItem> {
     let mut items = vec![
         header("ROBOT"),
-        act(
+        command(
             "Inspect Robot (DevTools)…",
             Some("info"),
             Some(ShortcutAction::InspectRobot),
-            |hub, _, cx| {
-                hub.open_tech_inspector(cx);
-            },
+            Command::InspectRobot(None),
         ),
-        toggle("Follow Robot", follow, move |hub, _, _| {
-            hub.camera(id, |r, _, _| r.toggle_robot_follow());
-        }),
-        act(
+        toggle_command(
+            "Follow Robot",
+            follow,
+            Command::Camera(id, CameraCommand::Follow),
+        ),
+        command(
             "Focus Camera on Robot",
             Some("crosshair"),
             None,
-            move |hub, _, _| {
-                focus_camera_on(hub, id, scene::ground(pose.x, pose.y, 0.12));
-            },
+            Command::Camera(
+                id,
+                CameraCommand::Focus(scene::ground(pose.x, pose.y, 0.12)),
+            ),
         ),
-        act("Copy Robot Pose", Some("copy"), None, move |hub, _, _| {
-            let text = format!(
-                "x={:.1} in, y={:.1} in, heading={:.1} deg",
-                pose.x * 39.3701,
-                pose.y * 39.3701,
-                pose.h.to_degrees()
-            );
-            clipboard::set_text(&text);
-            hub.model.feedback.success("Copied robot pose".into());
-        }),
+        command(
+            "Copy Robot Pose",
+            Some("copy"),
+            None,
+            Command::CopyRobotPose(pose),
+        ),
     ];
 
     if let Some((dock, hidden)) = sim_brain {
         items.push(UiMenuItem::Separator);
-        items.push(act(
+        items.push(command(
             if dock == BrainDock::PopOut {
                 "Dock V5 Brain to Corner"
             } else {
@@ -235,26 +206,12 @@ pub(super) fn build_field_robot_menu(
             },
             Some("popout"),
             None,
-            move |hub, _, _| {
-                hub.brain.set_hidden(id, false);
-                if hub.brain.dock == BrainDock::PopOut {
-                    hub.brain.dock_overlay();
-                } else {
-                    hub.brain.dock = BrainDock::PopOut;
-                }
-            },
+            Command::ToggleBrainPopOut(id),
         ));
-        items.push(toggle(
+        items.push(toggle_command(
             "Show V5 Brain Overlay",
             dock == BrainDock::Corner && !hidden,
-            move |hub, _, _| {
-                if hub.brain.is_hidden(id) {
-                    hub.brain.set_hidden(id, false);
-                    hub.brain.dock_overlay();
-                } else {
-                    hub.brain.set_hidden(id, true);
-                }
-            },
+            Command::ToggleBrainOverlay(id),
         ));
     }
 
@@ -288,72 +245,67 @@ pub(super) fn build_field_loader_menu(
     let quick_plan = controls.and_then(|c| quick_drop_plan(loader, c));
 
     if can_control {
-        items.push(act(
+        items.push(command(
             "Toggle Lift",
             Some("switch"),
             Some(ShortcutAction::ToggleLoaderLift),
-            move |hub, _, cx| {
-                hub.run_sim_field_action(id, |sim| sim.toggle_override_loader(loader), cx);
-            },
+            Command::SimField(id, SimFieldCommand::ToggleLift(loader)),
         ));
     }
 
     items.push(
-        act(
+        command(
             "Raise Loader",
             Some("chevron_up"),
             None,
-            move |hub, _, _| {
-                send_loader_plan(
-                    hub,
-                    id,
+            Command::SimField(
+                id,
+                SimFieldCommand::SendPlan(
                     loader_id,
-                    DropPlan {
+                    Some(DropPlan {
                         loader,
                         lift: Some(Lift::Up),
                         ..Default::default()
-                    },
-                );
-            },
+                    }),
+                ),
+            ),
         )
         .enabled(can_control),
     );
     items.push(
-        act(
+        command(
             "Lower Loader",
             Some("arrow_down"),
             None,
-            move |hub, _, _| {
-                send_loader_plan(
-                    hub,
-                    id,
+            Command::SimField(
+                id,
+                SimFieldCommand::SendPlan(
                     loader_id,
-                    DropPlan {
+                    Some(DropPlan {
                         loader,
                         lift: Some(Lift::Down),
                         ..Default::default()
-                    },
-                );
-            },
+                    }),
+                ),
+            ),
         )
         .enabled(can_control),
     );
     items.push(
-        toggle(
+        toggle_command(
             "Auto Lift",
             current_lift == Some(Lift::Auto),
-            move |hub, _, _| {
-                send_loader_plan(
-                    hub,
-                    id,
+            Command::SimField(
+                id,
+                SimFieldCommand::SendPlan(
                     loader_id,
-                    DropPlan {
+                    Some(DropPlan {
                         loader,
                         lift: Some(Lift::Auto),
                         ..Default::default()
-                    },
-                );
-            },
+                    }),
+                ),
+            ),
         )
         .enabled(can_control)
         .with_shortcut(ShortcutAction::AutoLoaderLift),
@@ -361,44 +313,39 @@ pub(super) fn build_field_loader_menu(
     items.push(UiMenuItem::Separator);
 
     if pending > 0 {
-        items.push(act(
+        items.push(command(
             format!("Cancel Pending ({pending})"),
             Some("close"),
             Some(ShortcutAction::CancelLoaderDrop),
-            move |hub, _, cx| {
-                hub.run_sim_field_action(id, |sim| sim.cancel_override_pending(loader), cx);
-            },
+            Command::SimField(id, SimFieldCommand::CancelPending(loader)),
         ));
     } else {
         if can_control {
-            items.push(act(
+            items.push(command(
                 "Drop Current Plan",
                 Some("play"),
                 Some(ShortcutAction::DropLoaderPlan),
-                move |hub, _, cx| {
-                    hub.run_sim_field_action(id, |sim| sim.drop_override_plan(Some(loader)), cx);
-                },
+                Command::SimField(id, SimFieldCommand::Drop(loader)),
             ));
         }
         items.push(
-            act("Quick Drop", Some("zap"), None, move |hub, _, _| {
-                if let Some(plan) = quick_plan {
-                    send_loader_plan(hub, id, loader_id, plan);
-                }
-            })
+            command(
+                "Quick Drop",
+                Some("zap"),
+                None,
+                Command::SimField(id, SimFieldCommand::SendPlan(loader_id, quick_plan)),
+            )
             .enabled(quick_plan.is_some()),
         );
     }
 
     let [cx, cy] = loader_id.center_m().map(|v| v as f32);
     items.push(UiMenuItem::Separator);
-    items.push(act(
+    items.push(command(
         "Focus Camera Here",
         Some("crosshair"),
         None,
-        move |hub, _, _| {
-            focus_camera_on(hub, id, scene::ground(cx, cy, 0.25));
-        },
+        Command::Camera(id, CameraCommand::Focus(scene::ground(cx, cy, 0.25))),
     ));
     items
 }
@@ -434,13 +381,11 @@ pub(super) fn build_field_goal_menu(
         header(goal_header(goal)),
         header(status),
         UiMenuItem::Separator,
-        act(
+        command(
             "Focus Camera Here",
             Some("crosshair"),
             None,
-            move |hub, _, _| {
-                focus_camera_on(hub, id, scene::ground(gx, gy, gz));
-            },
+            Command::Camera(id, CameraCommand::Focus(scene::ground(gx, gy, gz))),
         ),
     ]
 }
@@ -458,13 +403,11 @@ pub(super) fn build_field_toggle_menu(
         header(toggle_header(toggle_id)),
         header(status),
         UiMenuItem::Separator,
-        act(
+        command(
             "Focus Camera Here",
             Some("crosshair"),
             None,
-            move |hub, _, _| {
-                focus_camera_on(hub, id, scene::ground(tx, ty, tz));
-            },
+            Command::Camera(id, CameraCommand::Focus(scene::ground(tx, ty, tz))),
         ),
     ]
 }
@@ -479,23 +422,19 @@ pub(super) fn build_field_empty_menu(
 ) -> Vec<MenuItem> {
     let mut items = vec![
         header("FIELD VIEW"),
-        act(
+        command(
             "Fit Field",
             Some("corner"),
             Some(ShortcutAction::FitView),
-            move |hub, _, _| {
-                hub.camera(id, |r, _, _| r.fit_view());
-            },
+            Command::Camera(id, CameraCommand::Fit),
         ),
-        act(
+        command(
             "Reset Camera",
             Some("refresh"),
             Some(ShortcutAction::ResetCamera),
-            move |hub, _, _| {
-                hub.camera(id, |r, _, _| r.reset_camera());
-            },
+            Command::Camera(id, CameraCommand::Reset),
         ),
-        act(
+        command(
             if ortho {
                 "Switch to Perspective"
             } else {
@@ -503,48 +442,37 @@ pub(super) fn build_field_empty_menu(
             },
             Some(if ortho { "perspective" } else { "ortho" }),
             None,
-            move |hub, _, _| {
-                hub.camera(id, |r, _, _| r.orthographic ^= true);
-            },
+            Command::Camera(id, CameraCommand::ToggleOrthographic),
         ),
         UiMenuItem::Separator,
     ];
     items.extend(build_field_view_items(id, top, follow));
     items.push(UiMenuItem::Separator);
-    items.push(toggle("Scoring Overlays", scoring, move |hub, _, _| {
-        if let Some(r) = hub.model.replay(id) {
-            r.scoring ^= true;
-        }
-        if let Some(view) = hub.views.get_mut(&id) {
-            view.dirty = true;
-        }
-    }));
+    items.push(toggle_command(
+        "Scoring Overlays",
+        scoring,
+        Command::Camera(id, CameraCommand::ToggleScoring),
+    ));
     if has_route_history {
-        items.push(act(
+        items.push(command(
             "Export to Blender…",
             Some("export"),
             None,
-            move |hub, _, _| {
-                hub.model.open_export(id);
-            },
+            Command::ExportBlender(Some(id)),
         ));
     }
-    items.push(act(
+    items.push(command(
         "Inspect Robot…",
         Some("info"),
         Some(ShortcutAction::InspectRobot),
-        |hub, _, cx| {
-            hub.open_tech_inspector(cx);
-        },
+        Command::InspectRobot(None),
     ));
     items.push(UiMenuItem::Separator);
-    items.push(act(
+    items.push(command(
         "Quick Actions…",
         Some("search"),
         Some(ShortcutAction::QuickActions),
-        |hub, _, _| {
-            hub.model.open_quick_actions();
-        },
+        Command::QuickActions,
     ));
     items
 }

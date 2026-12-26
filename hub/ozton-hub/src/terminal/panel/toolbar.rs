@@ -1,5 +1,5 @@
 use super::*;
-use crate::shell::{context_menus::toggle, popup_menus::popup_button};
+use crate::shell::{commands::Command, context_menus::toggle_command, popup_menus::popup_button};
 
 impl Hub {
     fn output_filters(&self, p: Palette, compact: bool, cx: &Context<Self>) -> AnyElement {
@@ -38,9 +38,11 @@ impl Hub {
                             } else {
                                 name.to_owned()
                             };
-                            toggle(label, level == target, move |hub, _, _| {
-                                hub.model.terminal.level = target
-                            })
+                            toggle_command(
+                                label,
+                                level == target,
+                                Command::Terminal(TerminalCommand::Filter(target)),
+                            )
                         })
                         .collect()
                 },
@@ -65,9 +67,12 @@ impl Hub {
                                 .child(n.to_string()),
                         )
                     })
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        hub.model.terminal.level = target;
-                        cx.notify();
+                    .on_click(cx.listener(move |hub, _, window, cx| {
+                        hub.dispatch(
+                            Command::Terminal(TerminalCommand::Filter(target)),
+                            window,
+                            cx,
+                        );
                     }))
             };
 
@@ -93,7 +98,7 @@ impl Hub {
                         glyph: &'static str,
                         tip: &'static str,
                         active: bool,
-                        action: fn(&mut Hub)| {
+                        command: Command| {
             let color = if active { p.accent } else { p.muted };
             Button::Quiet
                 .render(id, true, p)
@@ -103,9 +108,8 @@ impl Hub {
                 .when(active, |el| el.bg(p.raised))
                 .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
                 .child(icon(glyph, color))
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    action(hub);
-                    cx.notify();
+                .on_click(cx.listener(move |hub, _, window, cx| {
+                    hub.dispatch(command.clone(), window, cx);
                 }))
         };
 
@@ -130,10 +134,7 @@ impl Hub {
                             .child("Terminal")
                             .when(can_launch, |el| {
                                 el.on_click(cx.listener(|hub, _, w, cx| {
-                                    hub.model.terminal.shell_active = true;
-                                    hub.terminal_view.was_open = false;
-                                    hub.focus.focus(w, cx);
-                                    cx.notify();
+                                    hub.dispatch(Command::Terminal(TerminalCommand::Shell), w, cx);
                                 }))
                             }),
                     )
@@ -141,10 +142,7 @@ impl Hub {
                         controls::segment("output-tab", !shell_active, true, p)
                             .child("Output")
                             .on_click(cx.listener(|hub, _, w, cx| {
-                                hub.model.terminal.reveal();
-                                hub.terminal_view.was_open = false;
-                                hub.focus.focus(w, cx);
-                                cx.notify();
+                                hub.dispatch(Command::Terminal(TerminalCommand::Output), w, cx);
                             })),
                     ),
             )
@@ -165,17 +163,7 @@ impl Hub {
                         "arrow_down",
                         "Auto-scroll to latest output",
                         follow,
-                        |hub| {
-                            hub.model.terminal.follow_tail = !hub.model.terminal.follow_tail;
-                            if let Some(output) = hub
-                                .terminal_view
-                                .output
-                                .as_ref()
-                                .filter(|_| hub.model.terminal.follow_tail)
-                            {
-                                output.list.scroll_to_end();
-                            }
-                        },
+                        Command::Terminal(TerminalCommand::Follow),
                     ))
                     .child(
                         Button::Quiet
@@ -188,14 +176,8 @@ impl Hub {
                                     .build(w, cx)
                             })
                             .child(icon("copy", p.muted))
-                            .on_click(cx.listener(move |hub, _, _, cx| {
-                                let copy_text = hub.model.terminal.snapshot().text();
-                                if crate::clipboard::set_text(&copy_text) {
-                                    hub.model.succeed("Terminal output copied");
-                                } else {
-                                    hub.model.fail("Clipboard unavailable");
-                                }
-                                cx.notify();
+                            .on_click(cx.listener(move |hub, _, window, cx| {
+                                hub.dispatch(Command::CopyTerminal, window, cx);
                             })),
                     )
                     .child(icon_btn(
@@ -203,7 +185,7 @@ impl Hub {
                         "trash",
                         "Clear view",
                         false,
-                        |hub| hub.model.terminal.clear(),
+                        Command::ClearTerminal,
                     ))
             })
             .child(icon_btn(
@@ -215,7 +197,7 @@ impl Hub {
                     "Pop out terminal"
                 },
                 floating,
-                |hub| hub.model.terminal.floating = !hub.model.terminal.floating,
+                Command::Terminal(TerminalCommand::Float),
             ))
             .when(!floating, |el| {
                 el.child(icon_btn(
@@ -227,7 +209,7 @@ impl Hub {
                         "Expand terminal"
                     },
                     maximized,
-                    |hub| hub.model.terminal.maximized = !hub.model.terminal.maximized,
+                    Command::Terminal(TerminalCommand::Maximize),
                 ))
             })
             .child(icon_btn(
@@ -235,7 +217,7 @@ impl Hub {
                 "close",
                 "Hide terminal (Ctrl+`)",
                 false,
-                |hub| hub.model.terminal.open = false,
+                Command::Terminal(TerminalCommand::Hide),
             ))
     }
 }

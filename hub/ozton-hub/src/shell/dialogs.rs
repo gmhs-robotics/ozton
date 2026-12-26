@@ -21,16 +21,22 @@ impl Hub {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title)
                     .child(
-                        navigator::button("close-dialog", "close", "", p, ui.cx, |_| {}).tooltip(
-                            |w, cx| {
-                                gpui_component::tooltip::Tooltip::new("Close (Esc)").build(w, cx)
-                            },
-                        ),
+                        navigator::button(
+                            "close-dialog",
+                            "close",
+                            "",
+                            p,
+                            ui.cx,
+                            commands::Command::CloseMenu,
+                        )
+                        .tooltip(|w, cx| {
+                            gpui_component::tooltip::Tooltip::new("Close (Esc)").build(w, cx)
+                        }),
                     ),
             );
             match menu {
                 Menu::Phone => {
-                    m.field.companion_menu(&mut ui, &mut m.feedback);
+                    m.field.companion_menu(&mut ui);
                     if m.field.pairing_code.is_some() {
                         m.field.pairing_window(&mut ui);
                     }

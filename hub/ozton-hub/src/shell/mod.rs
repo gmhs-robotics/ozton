@@ -1,6 +1,7 @@
 //! Native GPUI application lifecycle, main window shell, and global chrome.
 
 pub(crate) mod command_palette;
+pub(crate) mod commands;
 pub(crate) mod context_menus;
 pub(crate) mod deploy_bar;
 pub(crate) mod detached;
@@ -43,7 +44,7 @@ use crate::{
         ContextMenu,
     },
     workspaces::{
-        field::{brain_overlay, field_preview, rulebook, sessions, viewport, Data, Source},
+        field::{brain_overlay, field_preview, rulebook, sessions, viewport, Source},
         runs::RunSort,
         settings::{appearance::AppearanceUi, SettingsUi},
     },

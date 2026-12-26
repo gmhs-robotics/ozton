@@ -12,34 +12,30 @@ impl Hub {
             (SplitMode::SplitBelow, "Split below"),
         ] {
             items.push(
-                toggle(
+                toggle_command(
                     label,
                     !field.is_tiled() && field.split_mode == mode,
-                    move |hub, _, _| {
-                        hub.model.field.set_split(mode);
-                    },
+                    Command::SplitField(None, mode),
                 )
                 .enabled(multiple || mode == SplitMode::Single),
             );
         }
         items.push(
-            toggle("Tile pinned", field.is_tiled(), |hub, _, _| {
-                hub.model.field.toggle_tiling()
-            })
-            .enabled(multiple),
+            toggle_command("Tile pinned", field.is_tiled(), Command::ToggleFieldTiling)
+                .enabled(multiple),
         );
         if let Some(tab) = field
             .active
             .and_then(|id| field.tabs.iter().find(|tab| tab.id == id))
         {
             let id = tab.id;
-            items.push(toggle(
+            items.push(toggle_command(
                 "Pin for tiling",
                 field.is_pinned(id),
-                move |hub, _, _| hub.model.field.toggle_pin(id),
+                Command::ToggleFieldPin(id),
             ));
             items.push(MenuItem::Separator);
-            items.push(act(
+            items.push(command(
                 if tab.detached {
                     "Attach to main window"
                 } else {
@@ -47,31 +43,31 @@ impl Hub {
                 },
                 None,
                 None,
-                move |hub, _, _| {
-                    if let Some(tab) = hub.model.field.tab_mut(id) {
-                        tab.detached = !tab.detached;
-                    }
-                },
+                Command::DetachFieldTab(id, !tab.detached),
             ));
             if matches!(tab.source, Source::Replay { .. }) {
-                items.push(act("New view of session", None, None, move |hub, _, _| {
-                    hub.model.field.new_view_of(id);
-                }));
+                items.push(command(
+                    "New view of session",
+                    None,
+                    None,
+                    Command::DuplicateTab(id),
+                ));
             }
-            items.push(act("Close session", None, None, move |hub, _, _| {
-                hub.model.field.close(id)
-            }));
+            items.push(command("Close session", None, None, Command::CloseTab(id)));
         }
         items.push(MenuItem::Separator);
-        items.push(toggle("Timeline", !field.hide_timeline, |hub, _, _| {
-            hub.model.field.hide_timeline = !hub.model.field.hide_timeline;
-        }));
-        items.push(act("Compare poses", None, None, |hub, _, _| {
-            hub.model.field.open_comparison()
-        }));
-        items.push(act("Reset layout", None, None, |hub, _, _| {
-            hub.model.field.reset_layout()
-        }));
+        items.push(toggle_command(
+            "Timeline",
+            !field.hide_timeline,
+            Command::ToggleTimeline,
+        ));
+        items.push(command("Compare poses", None, None, Command::ComparePoses));
+        items.push(command(
+            "Reset layout",
+            None,
+            None,
+            Command::ResetFieldLayout,
+        ));
         items
     }
 }

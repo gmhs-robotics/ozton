@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::commands::{Command, SimFieldCommand};
 
 pub(super) fn goal_card(
     id: u64,
@@ -195,8 +196,15 @@ fn nearby_loader_button(
         .gap_1p5()
         .child(icon_sized("sliders", p.muted, 13.))
         .child(label)
-        .on_click(cx.listener(move |hub, _, _, cx| {
+        .on_click(cx.listener(move |hub, _, window, cx| {
             cx.stop_propagation();
-            hub.select_sim_field_target(id, FieldPickTarget::Loader(nearest), true, cx);
+            hub.dispatch(
+                Command::SimField(
+                    id,
+                    SimFieldCommand::Select(FieldPickTarget::Loader(nearest), true),
+                ),
+                window,
+                cx,
+            );
         }))
 }

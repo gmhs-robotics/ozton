@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::commands::{Command, SimFieldCommand};
 
 pub(super) fn loader_popover(
     id: u64,
@@ -77,12 +78,14 @@ pub(super) fn loader_popover(
                     .label(format!("Control {own_name}"))
                     .into_div()
                     .w_full()
-                    .on_click(cx.listener(move |hub, _, _, cx| {
+                    .on_click(cx.listener(move |hub, _, window, cx| {
                         cx.stop_propagation();
-                        hub.select_sim_field_target(
-                            id,
-                            FieldPickTarget::Loader(own_loader),
-                            true,
+                        hub.dispatch(
+                            Command::SimField(
+                                id,
+                                SimFieldCommand::Select(FieldPickTarget::Loader(own_loader), true),
+                            ),
+                            window,
                             cx,
                         );
                     })),
@@ -127,9 +130,13 @@ pub(super) fn loader_popover(
             .flex_1()
             .child(label)
             .tooltip(tooltip_with_kbd(tip, keybindings.display_for(kbd), p))
-            .on_click(cx.listener(move |hub, _, _, cx| {
+            .on_click(cx.listener(move |hub, _, window, cx| {
                 cx.stop_propagation();
-                hub.run_sim_field_action(id, move |sim| sim.send_override_lift(end, lift), cx);
+                hub.dispatch(
+                    Command::SimField(id, SimFieldCommand::SetLift(end, lift)),
+                    window,
+                    cx,
+                );
             }))
         }),
     );
@@ -164,9 +171,16 @@ pub(super) fn loader_popover(
             .text_size(ui_px(11.5))
             .child(label)
             .tooltip(tooltip_with_kbd(tip, keybindings.display_for(kbd), p))
-            .on_click(cx.listener(move |hub, _, _, cx| {
+            .on_click(cx.listener(move |hub, _, window, cx| {
                 cx.stop_propagation();
-                hub.select_sim_field_target(id, FieldPickTarget::Loader(target_lid), true, cx);
+                hub.dispatch(
+                    Command::SimField(
+                        id,
+                        SimFieldCommand::Select(FieldPickTarget::Loader(target_lid), true),
+                    ),
+                    window,
+                    cx,
+                );
             }))
         }),
     );
@@ -191,9 +205,13 @@ pub(super) fn loader_popover(
                 )
                 .into_div()
                 .w_full()
-                .on_click(cx.listener(move |hub, _, _, cx| {
+                .on_click(cx.listener(move |hub, _, window, cx| {
                     cx.stop_propagation();
-                    hub.run_sim_field_action(id, move |sim| sim.cancel_override_pending(end), cx);
+                    hub.dispatch(
+                        Command::SimField(id, SimFieldCommand::CancelPending(end)),
+                        window,
+                        cx,
+                    );
                 })),
         );
         return content;
@@ -242,11 +260,14 @@ pub(super) fn loader_popover(
                 )
                 .tooltip(tooltip(tip))
                 .when(enabled, |el| {
-                    el.on_click(cx.listener(move |hub, _, _, cx| {
+                    el.on_click(cx.listener(move |hub, _, window, cx| {
                         cx.stop_propagation();
-                        hub.run_sim_field_action(
-                            id,
-                            move |sim| sim.quick_drop_override(end, Some(pin), false),
+                        hub.dispatch(
+                            Command::SimField(
+                                id,
+                                SimFieldCommand::QuickDrop(end, Some(pin), false),
+                            ),
+                            window,
                             cx,
                         );
                     }))
@@ -285,11 +306,11 @@ pub(super) fn loader_popover(
             )
             .tooltip(tooltip(cup_tip))
             .when(cup_enabled, |el| {
-                el.on_click(cx.listener(move |hub, _, _, cx| {
+                el.on_click(cx.listener(move |hub, _, window, cx| {
                     cx.stop_propagation();
-                    hub.run_sim_field_action(
-                        id,
-                        move |sim| sim.quick_drop_override(end, None, true),
+                    hub.dispatch(
+                        Command::SimField(id, SimFieldCommand::QuickDrop(end, None, true)),
+                        window,
                         cx,
                     );
                 }))
@@ -323,9 +344,13 @@ pub(super) fn loader_popover(
             .into_div()
             .w_full()
             .when(drop_enabled, |el| {
-                el.on_click(cx.listener(move |hub, _, _, cx| {
+                el.on_click(cx.listener(move |hub, _, window, cx| {
                     cx.stop_propagation();
-                    hub.run_sim_field_action(id, move |sim| sim.drop_override_plan(Some(end)), cx);
+                    hub.dispatch(
+                        Command::SimField(id, SimFieldCommand::Drop(end)),
+                        window,
+                        cx,
+                    );
                 }))
             }),
     );

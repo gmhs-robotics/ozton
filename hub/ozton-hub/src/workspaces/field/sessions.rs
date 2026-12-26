@@ -2,7 +2,7 @@ use gpui::{prelude::*, *};
 use gpui_component::button::Button as GpuiButton;
 
 use crate::{
-    shell::{navigator::source_glyph, popup_menus::popup_button, Hub},
+    shell::{commands::Command, navigator::source_glyph, popup_menus::popup_button, Hub},
     theme::Palette,
     ui::{icons::icon, Button, ButtonSize, TabBar, TabItem},
     workspaces::{field::Source, runs as runs_ui},
@@ -58,8 +58,7 @@ impl Hub {
                     cx.stop_propagation();
                     hub.focus.focus(w, cx);
                     hub.menu = None;
-                    hub.model.field.close(id);
-                    cx.notify();
+                    hub.dispatch(Command::CloseTab(id), w, cx);
                 }));
             let item = TabItem::new(("session", id), title, active, p)
                 .height(TAB_BAR_HEIGHT)
@@ -71,8 +70,7 @@ impl Hub {
                 .when(active, |el| el.bg(p.raised))
                 .on_click(cx.listener(move |hub, _, w, cx| {
                     hub.focus.focus(w, cx);
-                    hub.model.field.focus(id);
-                    cx.notify();
+                    hub.dispatch(Command::FocusTab(id), w, cx);
                 }))
                 .on_mouse_down(
                     MouseButton::Right,

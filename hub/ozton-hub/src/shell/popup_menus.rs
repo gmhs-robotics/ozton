@@ -1,6 +1,7 @@
 //! Anchored command menus for the workspace controls.
 use super::{
-    context_menus::{act, toggle, MenuItem},
+    commands::Command,
+    context_menus::{command, toggle_command, MenuItem},
     *,
 };
 use crate::{app::commands::Action, theme::ui_px, workspaces::settings};
@@ -112,125 +113,121 @@ impl Hub {
     }
 
     pub(crate) fn source_menu_items(&self) -> Vec<MenuItem> {
-        let source = |label, glyph, enabled, add: fn(&mut Model)| {
-            act(label, Some(glyph), None, move |hub, _, _| {
-                let m = &mut hub.model;
-                add(m);
-                m.page = Page::Field;
-                m.field.inspector_open = Some(true);
-            })
-            .enabled(enabled)
-        };
-        vec![
-            act("Open recording…", Some("record"), None, |hub, _, _| {
-                hub.model.open_recording()
-            })
-            .enabled(!self.model.recordings.busy()),
-            source("USB robot", "usb", true, |m| {
-                m.field.add(Source::Usb(Default::default()));
-            }),
-            act("Simulation", Some("sim"), None, |hub, _, _| {
-                hub.model.setup_simulation()
-            })
-            .enabled(self.model.project.is_some()),
-            source("Phone camera", "camera", true, |m| {
-                m.field.add_phone();
-            }),
+        [
+            (
+                "Open recording…",
+                "record",
+                Command::Action(Action::OpenRecording),
+            ),
+            ("USB robot", "usb", Command::AddUsb),
+            ("Simulation", "sim", Command::SetupSimulation),
+            ("Phone camera", "camera", Command::AddPhone),
         ]
+        .into_iter()
+        .map(|(label, glyph, value)| {
+            let enabled = value.enabled(self);
+            command(label, Some(glyph), None, value).enabled(enabled)
+        })
+        .collect()
     }
 
     pub(crate) fn project_menu_items(&self) -> Vec<MenuItem> {
-        Action::FILE
-            .into_iter()
-            .map(|action| {
-                act(action.label(), None, None, move |hub, _, _| {
-                    action.run(&mut hub.model)
-                })
-                .enabled(action.enabled(&self.model))
-            })
-            .collect()
+        [
+            ("New robot project…", Command::Action(Action::New)),
+            ("Open project folder…", Command::Action(Action::Open)),
+            ("Save changes", Command::Action(Action::Save)),
+            ("Close project", Command::Action(Action::CloseProject)),
+            ("Open recording…", Command::Action(Action::OpenRecording)),
+            ("Import recordings…", Command::Action(Action::Import)),
+            ("Export to Blender…", Command::ExportBlender(None)),
+            ("Export run report…", Command::Action(Action::Export)),
+        ]
+        .into_iter()
+        .map(|(label, value)| {
+            let enabled = value.enabled(self);
+            command(label, None, None, value).enabled(enabled)
+        })
+        .collect()
     }
 
     pub(crate) fn navigation_menu_items(&self) -> Vec<MenuItem> {
         let mut items = vec![MenuItem::header("Workspace")];
         items.extend(Page::ALL.into_iter().map(|page| {
-            toggle(page.label(), page == self.model.page, move |hub, _, _| {
-                hub.model.page = page
-            })
+            toggle_command(
+                page.label(),
+                page == self.model.page,
+                Command::Navigate(page),
+            )
         }));
         if !self.model.field.tabs.is_empty() {
             items.push(MenuItem::Separator);
             items.push(MenuItem::header("Sources"));
             items.extend(self.model.field.tabs.iter().map(|tab| {
                 let id = tab.id;
-                toggle(
+                toggle_command(
                     tab.title(),
                     self.model.page == Page::Field && self.model.field.active == Some(id),
-                    move |hub, _, _| {
-                        hub.model.page = Page::Field;
-                        hub.model.field.focus(id);
-                    },
+                    Command::FocusTab(id),
                 )
             }));
         }
         items.push(MenuItem::Separator);
         items.extend(self.source_menu_items());
         items.push(MenuItem::Separator);
-        items.push(act("Connected devices", Some("usb"), None, |hub, _, _| {
-            hub.model.v5.popover_open = true;
-        }));
+        items.push(command(
+            "Connected devices",
+            Some("usb"),
+            None,
+            Command::OpenV5,
+        ));
         items.push(MenuItem::header("Firmware"));
         if let Some(build) = self.model.active_build() {
             let tab = build.sim_tab;
-            items.push(act(
+            items.push(command(
                 "Cancel build or transfer",
                 Some("stop"),
                 None,
-                move |hub, _, _| {
-                    hub.model.cancel_active_build(tab);
-                },
+                Command::CancelBuild(tab),
             ));
         } else {
             let slot = self.model.deployment.target_slot();
             let pipeline = self.model.pipeline_blocked().is_none();
             items.push(
-                act("Build", Some("build"), None, |hub, _, _| {
-                    hub.model.start_build()
-                })
-                .enabled(self.model.build_blocked().is_none()),
+                command("Build", Some("build"), None, Command::Action(Action::Build))
+                    .enabled(self.model.build_blocked().is_none()),
             );
             items.push(
-                act(
+                command(
                     format!("Upload to slot {slot}"),
                     Some("upload"),
                     None,
-                    |hub, _, _| hub.model.start_upload(),
+                    Command::UploadFirmware,
                 )
                 .enabled(pipeline),
             );
             items.push(
-                act(
+                command(
                     format!("Upload and run on Brain slot {slot}"),
                     Some("play"),
                     None,
-                    |hub, _, _| hub.model.start_run(),
+                    Command::RunFirmware,
                 )
                 .enabled(pipeline),
             );
         }
         items.push(MenuItem::Separator);
-        items.push(toggle("Terminal", self.model.terminal.open, |hub, _, _| {
-            hub.model.terminal.toggle();
-        }));
+        items.push(toggle_command(
+            "Terminal",
+            self.model.terminal.open,
+            Command::ToggleTerminal,
+        ));
         items.push(MenuItem::Separator);
         for (label, section) in [
             ("Settings", settings::SettingsSection::General),
             ("Recordings", settings::SettingsSection::Recordings),
             ("Keybindings", settings::SettingsSection::Keybindings),
         ] {
-            items.push(act(label, None, None, move |hub, w, cx| {
-                hub.open_settings(section, w, cx)
-            }));
+            items.push(command(label, None, None, Command::OpenSettings(section)));
         }
         items
     }

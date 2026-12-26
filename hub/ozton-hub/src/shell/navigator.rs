@@ -1,7 +1,7 @@
 //! Commands and navigation shared by the expanded and compact workspaces.
 use gpui_component::{button::Button, tooltip::Tooltip};
 
-use super::{popup_menus::popup_button, *};
+use super::{commands::Command, popup_menus::popup_button, *};
 use crate::{
     theme::ui_px,
     ui::{self as controls, tooltip_with_kbd},
@@ -14,7 +14,7 @@ pub(crate) fn button(
     label: impl Into<String>,
     p: Palette,
     cx: &Context<Hub>,
-    action: impl Fn(&mut Hub) + 'static,
+    command: Command,
 ) -> Stateful<Div> {
     let label = label.into();
     controls::Button::Quiet
@@ -25,8 +25,7 @@ pub(crate) fn button(
         .on_click(cx.listener(move |hub, _, window, cx| {
             hub.focus.focus(window, cx);
             hub.menu = None;
-            action(hub);
-            cx.notify();
+            hub.dispatch(command.clone(), window, cx);
         }))
 }
 pub(crate) fn source_label(tab: &crate::workspaces::field::Tab, max_width: f32) -> Stateful<Div> {
@@ -159,21 +158,19 @@ impl Hub {
                     },
                     p,
                     cx,
-                    |hub| hub.model.open_quick_actions(),
+                    Command::QuickActions,
                 )
                 .tooltip(tooltip_with_kbd("Quick Actions", "F1", p)),
             )
             .when(!minimal, |el| {
                 el.child(self.device_bar(p, available < 1180., cx)).child(
-                    button("output", "terminal", "", p, cx, |hub| {
-                        hub.model.terminal.toggle()
-                    })
-                    .tooltip(tooltip_with_kbd("Toggle terminal", "Ctrl+`", p)),
+                    button("output", "terminal", "", p, cx, Command::ToggleTerminal)
+                        .tooltip(tooltip_with_kbd("Toggle terminal", "Ctrl+`", p)),
                 )
             })
             .when(matches!(self.model.page, Page::Field | Page::Robot), |el| {
                 el.child(
-                    button("toggle", "side", "", p, cx, Self::toggle_inspector)
+                    button("toggle", "side", "", p, cx, Command::ToggleInspector)
                         .tooltip(|w, cx| Tooltip::new("Toggle inspector").build(w, cx)),
                 )
             })
@@ -224,8 +221,7 @@ impl Hub {
                     .on_click(cx.listener(move |hub, _, w, cx| {
                         hub.menu = None;
                         hub.focus.focus(w, cx);
-                        hub.model.page = page;
-                        cx.notify();
+                        hub.dispatch(Command::Navigate(page), w, cx);
                     })),
             );
         }
@@ -260,9 +256,7 @@ impl Hub {
                     .on_click(cx.listener(move |hub, _, w, cx| {
                         hub.menu = None;
                         hub.focus.focus(w, cx);
-                        hub.model.page = Page::Field;
-                        hub.model.field.focus(id);
-                        cx.notify();
+                        hub.dispatch(Command::FocusTab(id), w, cx);
                     }))
                     .on_mouse_down(
                         MouseButton::Right,
@@ -310,8 +304,7 @@ impl Hub {
                         )
                     })
                     .on_click(cx.listener(|hub, _, w, cx| {
-                        hub.toggle_settings(w, cx);
-                        cx.notify();
+                        hub.dispatch(Command::ToggleSettings, w, cx);
                     })),
             );
 

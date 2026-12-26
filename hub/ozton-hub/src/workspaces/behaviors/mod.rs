@@ -1,6 +1,8 @@
 //! Project-level teammate graph workspace.
 mod board;
 mod cards;
+mod commands;
+pub(crate) use commands::BehaviorCommand;
 mod menu;
 mod tabs;
 mod toolbar;

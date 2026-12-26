@@ -11,7 +11,7 @@ use crate::{
         DEFAULT_SPLIT_RATIO, DEFAULT_TERMINAL_HEIGHT,
     },
     prefs_path,
-    shell::Hub,
+    shell::{commands::Command, Hub},
     theme::{ColorScheme, Palette},
 };
 
@@ -141,8 +141,8 @@ impl Hub {
                         true,
                         p,
                         cx,
-                        |hub, _, _| {
-                            hub.toggle_inspector();
+                        |hub, window, cx| {
+                            hub.dispatch(Command::ToggleInspector, window, cx);
                         },
                     ),
                     p,
@@ -158,8 +158,8 @@ impl Hub {
                         true,
                         p,
                         cx,
-                        |hub, _, _| {
-                            hub.model.terminal.toggle();
+                        |hub, window, cx| {
+                            hub.dispatch(Command::ToggleTerminal, window, cx);
                         },
                     ),
                     p,

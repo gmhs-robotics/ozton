@@ -50,9 +50,9 @@ impl Render for Detached {
             return div();
         };
         body.track_focus(&focus).on_key_down(cx.listener(
-            move |detached, e: &KeyDownEvent, _, cx| {
+            move |detached, e: &KeyDownEvent, window, cx| {
                 if let Ok(handled) = detached.owner.update(cx, |hub, cx| {
-                    if hub.handle_replay_key(id, e, cx) {
+                    if hub.handle_replay_key(id, e, window, cx) {
                         true
                     } else if e.keystroke.key == "escape" {
                         hub.context_menu = None;

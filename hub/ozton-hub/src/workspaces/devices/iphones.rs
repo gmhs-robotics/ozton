@@ -6,9 +6,11 @@ use gpui_component::input::{Input, InputState};
 
 use super::status_pill;
 use crate::{
-    clipboard,
     companion::MAX_CAMERAS,
-    shell::Hub,
+    shell::{
+        commands::{Command, DeviceCommand, PairingValue},
+        Hub,
+    },
     theme::{mono_font, ui_px, Palette},
     ui::{icons::icon, toggle_switch, Button, ButtonGroup, ButtonSize, SectionBlock},
 };
@@ -156,7 +158,11 @@ impl Hub {
                 .label(format!("{label} · {ip}"))
                 .into_div()
                 .on_click(cx.listener(move |hub, _, w, cx| {
-                    hub.model.field.set_listen_address(target.clone());
+                    hub.dispatch(
+                        Command::Device(DeviceCommand::SetListenAddress(target.clone())),
+                        w,
+                        cx,
+                    );
                     input_ref.update(cx, |state, cx| {
                         state.set_value(target.clone(), w, cx);
                     });
@@ -226,12 +232,12 @@ impl Hub {
                             .render("devices-start-listener", !address_val.is_empty(), p)
                             .child(icon("radio", p.on_action))
                             .child("Start Private Listener")
-                            .on_click(cx.listener(|hub, _, _, cx| {
-                                match hub.model.field.start_companion_listener() {
-                                    Ok(msg) => hub.model.succeed(msg),
-                                    Err(err) => hub.model.fail(err),
-                                }
-                                cx.notify();
+                            .on_click(cx.listener(|hub, _, window, cx| {
+                                hub.dispatch(
+                                    Command::Device(DeviceCommand::StartListener),
+                                    window,
+                                    cx,
+                                );
                             })),
                     ),
             )
@@ -242,7 +248,6 @@ impl Hub {
             return div();
         };
         let url = listener.url();
-        let token = listener.token.clone();
         let fingerprint = listener.certificate_fingerprint.clone();
         let is_loopback = listener.address.ip().is_loopback();
         let polled = listener.has_recent_status_poll();
@@ -254,14 +259,12 @@ impl Hub {
                     .child(icon("copy", p.muted))
                     .child("URL")
                     .on_click(cx.listener({
-                        let url = url.clone();
-                        move |hub, _, _, cx| {
-                            if clipboard::set_text(&url) {
-                                hub.model.succeed("Hub URL copied");
-                            } else {
-                                hub.model.fail("Clipboard unavailable");
-                            }
-                            cx.notify();
+                        move |hub, _, window, cx| {
+                            hub.dispatch(
+                                Command::Device(DeviceCommand::CopyPairingValue(PairingValue::Url)),
+                                window,
+                                cx,
+                            );
                         }
                     })),
             )
@@ -269,27 +272,27 @@ impl Hub {
                 ButtonGroup::item(Button::Quiet, "devices-copy-token", true, p)
                     .child(icon("copy", p.muted))
                     .child("Token")
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        if clipboard::set_text(&token) {
-                            hub.model.succeed("Pairing token copied");
-                        } else {
-                            hub.model.fail("Clipboard unavailable");
-                        }
-                        cx.notify();
+                    .on_click(cx.listener(move |hub, _, window, cx| {
+                        hub.dispatch(
+                            Command::Device(DeviceCommand::CopyPairingValue(PairingValue::Token)),
+                            window,
+                            cx,
+                        );
                     })),
             );
-        if let Some(fp) = fingerprint {
+        if fingerprint.is_some() {
             copy_group = copy_group.child(
                 ButtonGroup::item(Button::Quiet, "devices-copy-fp", true, p)
                     .child(icon("copy", p.muted))
                     .child("Fingerprint")
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        if clipboard::set_text(&fp) {
-                            hub.model.succeed("Certificate fingerprint copied");
-                        } else {
-                            hub.model.fail("Clipboard unavailable");
-                        }
-                        cx.notify();
+                    .on_click(cx.listener(move |hub, _, window, cx| {
+                        hub.dispatch(
+                            Command::Device(DeviceCommand::CopyPairingValue(
+                                PairingValue::Fingerprint,
+                            )),
+                            window,
+                            cx,
+                        );
                     })),
             );
         }
@@ -342,10 +345,12 @@ impl Hub {
                             .render("devices-stop-listener", true, p)
                             .child(icon("stop", p.on_danger))
                             .child("Stop Listener")
-                            .on_click(cx.listener(|hub, _, _, cx| {
-                                hub.model.field.stop_companion_listener();
-                                hub.model.notify("Companion listener stopped");
-                                cx.notify();
+                            .on_click(cx.listener(|hub, _, window, cx| {
+                                hub.dispatch(
+                                    Command::Device(DeviceCommand::StopListener),
+                                    window,
+                                    cx,
+                                );
                             })),
                     ),
             )
@@ -367,15 +372,12 @@ impl Hub {
                                 !is_loopback,
                                 p,
                                 cx,
-                                |hub, _, _| {
-                                    if hub.model.field.devices.show_qr {
-                                        hub.model.field.devices.show_qr = false;
-                                    } else {
-                                        match hub.model.field.ensure_pairing_code() {
-                                            Ok(()) => hub.model.field.devices.show_qr = true,
-                                            Err(err) => hub.model.fail(err),
-                                        }
-                                    }
+                                |hub, window, cx| {
+                                    hub.dispatch(
+                                        Command::Device(DeviceCommand::TogglePairingCode),
+                                        window,
+                                        cx,
+                                    );
                                 },
                             ))
                             .child(
