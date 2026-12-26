@@ -210,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn unified_sim_binary_frames_roundtrip_into_session() {
+    fn recording_and_fragmented_usb_preserve_identical_observations() {
         let snap = TruthSnapshot {
             time_us: 250_000,
             x_m: 1.25,
@@ -249,31 +249,22 @@ mod tests {
             ..Default::default()
         };
 
-        // 1. Canonical `.log` file roundtrip (exact Replay path)
         let mut log_bytes = wire::FILE_HEADER.to_vec();
-        let mut transport_stream = Vec::new();
         let mut frame = Vec::new();
-        let mut envelope = Vec::new();
-
         encode_truth_frame(&mut frame, &snap).unwrap();
         log_bytes.extend_from_slice(&frame);
-        wrap(&frame, &mut envelope);
-        transport_stream.extend_from_slice(&envelope);
-
-        encode_joints_frame(&mut frame, 250_000, &joints).unwrap();
+        encode_joints_frame(&mut frame, snap.time_us, &joints).unwrap();
         log_bytes.extend_from_slice(&frame);
-        wrap(&frame, &mut envelope);
-        transport_stream.extend_from_slice(&envelope);
-
-        encode_pieces_frame(&mut frame, 250_000, &pieces).unwrap();
+        encode_pieces_frame(&mut frame, snap.time_us, &pieces).unwrap();
         log_bytes.extend_from_slice(&frame);
-        wrap(&frame, &mut envelope);
-        transport_stream.extend_from_slice(&envelope);
-
-        encode_score_frame(&mut frame, 250_000, &score).unwrap();
+        encode_score_frame(&mut frame, snap.time_us, &score).unwrap();
         log_bytes.extend_from_slice(&frame);
-        wrap(&frame, &mut envelope);
-        transport_stream.extend_from_slice(&envelope);
+
+        // Exercise a multi-packet observation with all three USB escape bytes.
+        let pixels: Vec<u16> = (0..4096).map(|i| [0, 0xfffe][i % 2]).collect();
+        let display = wire::display::encode_display_rgb565(64, 64, &pixels);
+        encode_display_frames(&mut frame, snap.time_us, &display).unwrap();
+        log_bytes.extend_from_slice(&frame);
 
         let parsed = crate::log::parse(std::io::Cursor::new(&log_bytes)).unwrap();
         assert_eq!(parsed.len(), 1);
@@ -305,13 +296,26 @@ mod tests {
             Some(crate::scene::FieldLayout::Empty)
         );
 
-        // 2. Transport Receiver roundtrip (live streaming path)
+        let mut decoder = wire::Decoder::default();
+        decoder.push(&log_bytes[wire::FILE_HEADER.len()..]);
+        decoder.end_input();
         let mut rx = Receiver::default();
+        let mut recovered = wire::FILE_HEADER.to_vec();
         let mut rows = Vec::new();
-        rx.push(&transport_stream, |pkt| {
-            rows.push(Row::from_packet(&pkt, rows.len() + 1));
-        });
-        assert_eq!(rows.len(), 4);
+        let mut envelope = Vec::new();
+        for packet in decoder {
+            wrap(packet.bytes(), &mut envelope);
+            for chunk in envelope.chunks(31) {
+                rx.push(chunk, |packet| {
+                    recovered.extend_from_slice(packet.bytes());
+                    rows.push(Row::from_packet(&packet, rows.len() + 1));
+                });
+                rx.push(&[0, 0], |_| panic!("FIFO padding produced a record"));
+            }
+        }
+        assert_eq!(rx.rejected, 0);
+        assert_eq!(recovered, log_bytes);
+        assert!(rows.iter().filter(|r| r.kind == DISPLAY_FRAME).count() > 1);
         let live_session = Session::from_rows(rows, 0);
         assert!(sim_truth_at(&live_session, 0.0).is_some());
         assert!(sim_score_at(&live_session, 0.0).is_some());

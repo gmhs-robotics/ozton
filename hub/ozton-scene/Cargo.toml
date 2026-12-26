@@ -10,7 +10,7 @@ name = "field_swift"
 path = "../../examples/field_swift.rs"
 
 [dependencies]
-ozton-log = { path = "../../common/ozton-log" }
+ozton-log = { path = "../../common/ozton-log", features = ["geometry"] }
 ozton-game = { path = "../../common/ozton-game", features=["scene"] }
 glam = "0.29"
 serde = { version = "1", features = ["derive"] }

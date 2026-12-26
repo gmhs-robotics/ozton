@@ -27,26 +27,7 @@ pub const MSG_OZLOG: u8 = 0x09;
 pub const MSG_STDOUT: u8 = 0x0a;
 pub const MSG_LIVE_SCENE: u8 = 0x0b;
 
-/// Rigid body pose in the simulator's Z-up field frame.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct BodyPose {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tread_patches: Vec<TreadPatch>,
-    /// Simulated centerlines in world coordinates, carried by the chassis entry.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub rubber_band_loops: std::collections::BTreeMap<String, Vec<[f32; 3]>>,
-    pub position_m: [f32; 3],
-    pub rotation_xyzw: [f32; 4],
-}
-
-/// Plane of a flattened tread, expressed in the owning rigid body's frame.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct TreadPatch {
-    pub occurrence: Vec<String>,
-    pub outward: [f32; 3],
-    pub plane_m: f32,
-    pub compression_m: f32,
-}
+pub use ozton_log::observation::{BodyPose, ScreenPlane, TreadPatch};
 
 pub const DISPLAY_WIDTH: u16 = 480;
 /// Height of the firmware drawing area and legacy display frames.
@@ -231,25 +212,6 @@ pub struct SimHardwareStats {
     pub battery_dead: bool,
     pub brain_powered: bool,
     pub fidelity: SimFidelity,
-}
-
-/// World-space LCD plane in simulator right, forward, up coordinates.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct ScreenPlane {
-    pub center: [f32; 3],
-    pub right: [f32; 3],
-    pub down: [f32; 3],
-}
-
-impl ScreenPlane {
-    pub fn is_valid(self) -> bool {
-        [self.center, self.right, self.down]
-            .into_iter()
-            .flatten()
-            .all(f32::is_finite)
-            && self.right.iter().any(|&x| x != 0.0)
-            && self.down.iter().any(|&x| x != 0.0)
-    }
 }
 
 /// Truth chassis and diagnostics snapshot with optional CAD screen plane.

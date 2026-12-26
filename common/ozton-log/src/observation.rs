@@ -3,6 +3,11 @@ use std::time::Duration;
 
 use crate::{StreamId, Value};
 
+#[cfg(feature = "geometry")]
+mod geometry;
+#[cfg(feature = "geometry")]
+pub use geometry::{BodyPose, ScreenPlane, TreadPatch};
+
 pub const FIELD_OBJECTS: &str = "FIELD_OBJECTS";
 pub const FIELD_SCORE: &str = "FIELD_SCORE";
 pub const DISPLAY_FRAME: &str = "DISPLAY_FRAME";
