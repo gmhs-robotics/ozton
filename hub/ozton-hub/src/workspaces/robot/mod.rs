@@ -12,6 +12,7 @@ pub(crate) mod markers;
 mod preview;
 pub(crate) use preview::project_point;
 pub(crate) mod sim_config;
+pub(crate) use sim_config::ImportCommand;
 pub(crate) mod state;
 mod tag;
 
@@ -190,12 +191,7 @@ impl App {
             }
             RobotSection::Model => {
                 let sim_running = self.field.sims().any(|sim| sim.running());
-                if let Some((spec, hot_push)) =
-                    self.sim_config
-                        .cad_and_physics_ui(ui, &root, sim_running, &mut self.feedback)
-                {
-                    self.refresh_robot_sim(&root, spec, hot_push);
-                }
+                self.sim_config.cad_and_physics_ui(ui, &root, sim_running);
                 let (spec, _) = self.sim_config.robot_spec(&root);
                 let sim_cad = spec
                     .and_then(|spec| spec.cad.as_ref())
@@ -226,6 +222,20 @@ impl App {
                 }
             });
         }
+    }
+
+    pub(crate) fn apply_running_simulation_physics(&mut self) {
+        if !self.field.sims().any(|sim| sim.running()) {
+            return;
+        }
+        let Some(root) = self.root().map(Path::to_path_buf) else {
+            return;
+        };
+        let Some(spec) = self.sim_config.running_spec() else {
+            return;
+        };
+        self.refresh_robot_sim(&root, Some(spec), true);
+        self.succeed("Sent parameters to running simulations");
     }
 
     fn refresh_robot_sim(&mut self, root: &Path, spec: Option<SimRobotSpec>, hot_push: bool) {

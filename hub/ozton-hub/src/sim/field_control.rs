@@ -2,11 +2,36 @@
 use ozton_sim_core::competition::MatchStage;
 
 use super::{behaviors, ipc, Form, Path, PathBuf, Sim, SimMode, SimSpeed};
+use crate::{
+    shell::commands::{Command, SessionCommand},
+    ui::Button,
+};
+
+#[derive(Clone, Copy)]
+pub(crate) enum SimulationCommand {
+    Start,
+    CancelBuild,
+    Stop { setup_again: bool },
+    SwitchToPractice,
+    MountSd,
+    EjectSd,
+    SetMode(SimMode),
+    ResetRobot,
+    ResetField,
+    Recharge,
+    Cool,
+    SetFidelity(ozton_sim_core::SimFidelity),
+}
+
+pub(super) fn session(id: u64, command: SimulationCommand) -> Command {
+    Command::Session(id, SessionCommand::Simulation(command))
+}
 
 impl Sim {
     pub fn toolbar(
         &mut self,
         ui: &mut Form,
+        id: u64,
         root: Option<&Path>,
         build_blocked: bool,
         editor: &mut behaviors::Editor,
@@ -22,8 +47,13 @@ impl Sim {
                 "Running behavior tests…"
             });
             crate::app::feedback::progress(ui, 0., self.build_fraction());
-            if self.building_host() && ui.button("Cancel") {
-                self.cancel_build();
+            if self.building_host() {
+                ui.command_button(
+                    true,
+                    false,
+                    "Cancel",
+                    session(id, SimulationCommand::CancelBuild),
+                );
             }
             return None;
         }
@@ -32,7 +62,7 @@ impl Sim {
             return None;
         }
         if self.running() {
-            self.run_controls(ui);
+            self.run_controls(ui, id);
             if self.running() {
                 self.field_actions(ui);
                 if self.is_driver_active() {
@@ -40,7 +70,7 @@ impl Sim {
                 }
             }
         } else {
-            self.setup(ui);
+            self.setup(ui, id);
             if self.mode == SimMode::Driver
                 || (self.mode == SimMode::Match && self.practice.timing.driver_s != 0)
             {
@@ -59,17 +89,20 @@ impl Sim {
             } else {
                 "Start skills"
             };
-            if let Some(root) = root {
-                if ui.enabled(valid && !build_blocked, |ui| ui.primary(label)) {
-                    self.start(root);
-                }
+            if root.is_some() {
+                ui.command_button_kind(
+                    valid && !build_blocked,
+                    Button::Primary,
+                    label,
+                    session(id, SimulationCommand::Start),
+                );
             } else {
                 ui.weak("Open a robot project to start.");
             }
         }
         let mut review = None;
         ui.collapsing("Advanced", |ui| {
-            self.settings(ui);
+            self.settings(ui, id);
             if let Some(root) = root {
                 let capture = self.capture_path().map(Path::to_owned);
                 let field = self.effective_field_id().to_string();
@@ -82,10 +115,95 @@ impl Sim {
         review
     }
 
-    fn run_controls(&mut self, ui: &mut Form) {
+    pub(crate) fn dispatch_simulation(
+        &mut self,
+        command: SimulationCommand,
+        root: Option<&Path>,
+        build_blocked: bool,
+    ) -> bool {
+        use ozton_sim_core::competition;
+
+        match command {
+            SimulationCommand::Start if !self.locked() && !build_blocked => {
+                let Some(root) = root else {
+                    return false;
+                };
+                let timing = self.practice.timing;
+                if self.mode == SimMode::Match && timing.driver_s == 0 && timing.autonomous_s == 0 {
+                    return false;
+                }
+                self.start(root);
+            }
+            SimulationCommand::CancelBuild if self.building_host() => self.cancel_build(),
+            SimulationCommand::Stop { setup_again } if self.running() => {
+                self.return_to_setup = setup_again;
+                self.stop();
+            }
+            SimulationCommand::SwitchToPractice
+                if self.running() && self.mode == SimMode::Match =>
+            {
+                self.practice.active = None;
+                self.mode = SimMode::Disabled;
+                if let Some(bridge) = &self.bridge {
+                    bridge.send(ipc::SimCommand::SetCompetition(competition::DISABLED));
+                }
+            }
+            SimulationCommand::MountSd if !self.locked() => {
+                if let Some(directory) = rfd::FileDialog::new().pick_folder() {
+                    self.sd_directory = Some(directory);
+                }
+            }
+            SimulationCommand::EjectSd if !self.locked() => self.sd_directory = None,
+            SimulationCommand::SetMode(mode)
+                if !self.locked() || (self.running() && self.mode != SimMode::Match) =>
+            {
+                let flags = match mode {
+                    SimMode::Driver => competition::DRIVER,
+                    SimMode::Autonomous => competition::AUTONOMOUS,
+                    SimMode::Disabled => competition::DISABLED,
+                    SimMode::Match => return false,
+                };
+                if let Some(bridge) = &self.bridge {
+                    bridge.send(ipc::SimCommand::SetCompetition(flags));
+                } else {
+                    self.mode = mode;
+                }
+            }
+            SimulationCommand::ResetRobot | SimulationCommand::ResetField if self.running() => {
+                if let Some(bridge) = &self.bridge {
+                    bridge.send(match command {
+                        SimulationCommand::ResetRobot => {
+                            let [x, y, h] = self.start_pose();
+                            ipc::SimCommand::ResetPose(x, y, h)
+                        }
+                        _ => ipc::SimCommand::ResetWorld,
+                    });
+                }
+            }
+            SimulationCommand::Recharge | SimulationCommand::Cool if self.running() => {
+                if let Some(bridge) = &self.bridge {
+                    bridge.send(if matches!(command, SimulationCommand::Recharge) {
+                        ipc::SimCommand::Recharge
+                    } else {
+                        ipc::SimCommand::Cool
+                    });
+                }
+            }
+            SimulationCommand::SetFidelity(fidelity) if !self.locked() => {
+                self.practice.fidelity = fidelity;
+                if let Some(bridge) = &self.bridge {
+                    bridge.send(ipc::SimCommand::Fidelity(fidelity));
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn run_controls(&mut self, ui: &mut Form, id: u64) {
         if self.mode != SimMode::Match {
-            self.manual_switch(ui);
-            self.reset_controls(ui);
+            self.manual_switch(ui, id);
+            self.reset_controls(ui, id);
         }
         let done = self
             .status()
@@ -96,43 +214,50 @@ impl Sim {
         }
 
         ui.row(|ui| {
-            if ui.button(if done { "Review" } else { "Stop & review" }) {
-                self.stop();
-            } else if ui.button("Set up again") {
-                self.return_to_setup = true;
-                self.stop();
-            }
+            ui.command_button(
+                true,
+                false,
+                if done { "Review" } else { "Stop & review" },
+                session(id, SimulationCommand::Stop { setup_again: false }),
+            );
+            ui.command_button(
+                true,
+                false,
+                "Set up again",
+                session(id, SimulationCommand::Stop { setup_again: true }),
+            );
         });
     }
 
-    fn settings(&mut self, ui: &mut Form) {
+    fn settings(&mut self, ui: &mut Form, id: u64) {
         if self.running() && self.mode == SimMode::Match {
             ui.collapsing("Manual control", |ui| {
                 ui.weak("Taking control ends the match timer.");
-                if ui.button("Switch to practice") {
-                    self.practice.active = None;
-                    self.mode = SimMode::Disabled;
-                    if let Some(bridge) = &self.bridge {
-                        bridge.send(ipc::SimCommand::SetCompetition(
-                            ozton_sim_core::competition::DISABLED,
-                        ));
-                    }
-                }
-                self.reset_controls(ui);
+                ui.command_button(
+                    true,
+                    false,
+                    "Switch to practice",
+                    session(id, SimulationCommand::SwitchToPractice),
+                );
+                self.reset_controls(ui, id);
             });
         }
         if !self.locked() {
             ui.panel(|ui| {
                 ui.weak("Simulated SD card");
                 ui.row(|ui| {
-                    if ui.action(true, false, "Choose mounted folder…") {
-                        if let Some(directory) = rfd::FileDialog::new().pick_folder() {
-                            self.sd_directory = Some(directory);
-                        }
-                    }
-                    if ui.action(self.sd_directory.is_some(), false, "Eject") {
-                        self.sd_directory = None;
-                    }
+                    ui.command_button(
+                        true,
+                        false,
+                        "Choose mounted folder…",
+                        session(id, SimulationCommand::MountSd),
+                    );
+                    ui.command_button(
+                        self.sd_directory.is_some(),
+                        false,
+                        "Eject",
+                        session(id, SimulationCommand::EjectSd),
+                    );
                 });
                 if let Some(path) = &self.sd_directory {
                     ui.weak(path.display().to_string());
@@ -160,7 +285,7 @@ impl Sim {
         ui.weak("Physics");
         let locked = self.locked();
         ui.enabled(!locked, |ui| {
-            self.physics_settings(ui);
+            self.physics_settings(ui, id);
         });
     }
 }

@@ -184,32 +184,57 @@ impl<'a, 'b> Form<'a, 'b> {
         label: impl ToString,
         command: Command,
     ) {
-        let label = label.to_string();
-        let key = self.key(&label);
-        let enabled = enabled && self.enabled;
         let kind = if active {
             Button::Selected
         } else {
             Button::Secondary
         };
+        self.command_button_kind(enabled, kind, label, command);
+    }
+
+    #[track_caller]
+    pub(crate) fn command_button_kind(
+        &mut self,
+        enabled: bool,
+        kind: Button,
+        label: impl ToString,
+        command: Command,
+    ) {
+        let label = label.to_string();
+        let key = self.key(&label);
+        let enabled = enabled && self.enabled;
         let node = kind
             .component(("action", key), enabled, self.p)
             .max_w_full()
             .label(label)
-            .when(enabled, |node| {
-                node.on_click(
-                    self.cx
-                        .listener(move |hub, event: &ClickEvent, window, cx| {
-                            if matches!(event, ClickEvent::Mouse(_)) {
-                                hub.focus.focus(window, cx);
-                            }
-                            if hub.dispatch(command.clone(), window, cx) {
-                                hub.fields.changed = true;
-                            }
-                        }),
-                )
-            });
+            .on_click(self.command_listener(command));
         self.push(node);
+    }
+
+    fn command_control(&mut self, node: Stateful<Div>, enabled: bool, command: Command) {
+        let node = node.when(enabled, |node| {
+            node.on_click(self.command_listener(command))
+        });
+        self.push(node);
+    }
+
+    fn command_listener(
+        &self,
+        command: Command,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let owner = self.cx.weak_entity();
+        move |event, window, cx| {
+            owner
+                .update(cx, |hub, cx| {
+                    if matches!(event, ClickEvent::Mouse(_)) {
+                        hub.focus.focus(window, cx);
+                    }
+                    if hub.dispatch(command.clone(), window, cx) {
+                        hub.fields.changed = true;
+                    }
+                })
+                .ok();
+        }
     }
 
     /// Bind a custom control to this form's focus, enabled state and scoped action queue.

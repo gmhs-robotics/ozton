@@ -25,7 +25,7 @@ impl App {
         let has_route_history = tab.has_route_history();
         ui.scope(id, |ui| {
             if let Source::Simulation(sim) = &mut tab.source {
-                review = sim.toolbar(ui, root.as_deref(), sim_blocked, &mut self.behaviors);
+                review = sim.toolbar(ui, id, root.as_deref(), sim_blocked, &mut self.behaviors);
                 sim_error = sim.take_pending_error();
                 if self.behaviors.open_requested {
                     self.behaviors.open_requested = false;
@@ -35,7 +35,7 @@ impl App {
                 ui.row(|ui| match &mut tab.source {
                     Source::Usb(live) => {
                         live.ensure_scanned();
-                        live.toolbar(ui, blocked, root.as_deref(), &occupied);
+                        live.toolbar(ui, id, blocked, &occupied);
                         if live.stopping() {
                             ui.label("Saving recording…");
                         } else if live.connected() {

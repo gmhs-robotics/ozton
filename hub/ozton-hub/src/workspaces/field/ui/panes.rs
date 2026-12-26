@@ -1,7 +1,12 @@
 use gpui::{div, prelude::*, FontWeight};
 
 use super::super::{Data, Source, Tab};
-use crate::{theme, theme::ui_px, Form};
+use crate::{
+    shell::commands::{CameraCommand, Command},
+    theme,
+    theme::ui_px,
+    Form,
+};
 
 impl Tab {
     /// Compact 3-column live pose summary (monospace numbers).
@@ -64,7 +69,7 @@ impl Tab {
         match &self.data {
             Some(Data::Telemetry(_)) => {
                 if let Source::Simulation(sim) = &mut self.source {
-                    sim.hardware_panel(ui);
+                    sim.hardware_panel(ui, self.id);
                 } else if let Source::Usb(live) = &self.source {
                     ui.panel(|ui| live.inspector(ui));
                 }
@@ -72,9 +77,12 @@ impl Tab {
             Some(Data::Camera(camera)) => {
                 if let Source::Camera(view) = &mut self.source {
                     view.controls(ui);
-                    if ui.button(view.follow_label()) {
-                        view.toggle_follow(&mut self.replay);
-                    }
+                    ui.command_button(
+                        true,
+                        false,
+                        view.follow_label(),
+                        Command::Camera(self.id, CameraCommand::FollowPhone),
+                    );
                     view.inspector(ui, camera);
                 }
             }

@@ -1,9 +1,10 @@
-use ozton_sim_core::{
-    competition::{self, MatchTiming},
-    MatchMode, SimFidelity,
-};
+use ozton_sim_core::{competition::MatchTiming, MatchMode, SimFidelity};
 
-use super::{ipc::SimCommand, Sim, SimMode};
+use super::{
+    field_control::{session, SimulationCommand},
+    ipc::SimCommand,
+    Sim, SimMode,
+};
 use crate::Form;
 
 #[derive(Default)]
@@ -49,8 +50,8 @@ impl Sim {
         true
     }
 
-    pub(super) fn manual_switch(&mut self, ui: &mut Form) {
-        let mut mode = self.status().map_or(self.mode, |s| {
+    pub(super) fn manual_switch(&mut self, ui: &mut Form, id: u64) {
+        let mode = self.status().map_or(self.mode, |s| {
             if s.comp_status & 1 != 0 {
                 SimMode::Disabled
             } else if s.comp_status & 2 != 0 {
@@ -60,46 +61,58 @@ impl Sim {
             }
         });
         ui.segmented(|ui| {
-            for (label, value, flags) in [
-                ("Driver", SimMode::Driver, competition::DRIVER),
-                ("Auton", SimMode::Autonomous, competition::AUTONOMOUS),
-                ("Disabled", SimMode::Disabled, competition::DISABLED),
+            for (label, value) in [
+                ("Driver", SimMode::Driver),
+                ("Auton", SimMode::Autonomous),
+                ("Disabled", SimMode::Disabled),
             ] {
-                if ui.seg(&mut mode, value, label) {
-                    if let Some(bridge) = &self.bridge {
-                        bridge.send(SimCommand::SetCompetition(flags));
-                    } else {
-                        self.mode = value;
-                    }
-                }
+                ui.segment_command(
+                    label,
+                    value == mode,
+                    session(id, SimulationCommand::SetMode(value)),
+                );
             }
         });
     }
 
-    pub(super) fn reset_controls(&self, ui: &mut Form) {
-        if let Some(bridge) = &self.bridge {
+    pub(super) fn reset_controls(&self, ui: &mut Form, id: u64) {
+        if self.bridge.is_some() {
             ui.row(|ui| {
-                if ui.button("Reset robot") {
-                    let [x, y, h] = self.start_pose();
-                    bridge.send(SimCommand::ResetPose(x, y, h));
-                }
-                if ui.button("Reset field") {
-                    bridge.send(SimCommand::ResetWorld);
-                }
+                ui.command_button(
+                    true,
+                    false,
+                    "Reset robot",
+                    session(id, SimulationCommand::ResetRobot),
+                );
+                ui.command_button(
+                    true,
+                    false,
+                    "Reset field",
+                    session(id, SimulationCommand::ResetField),
+                );
             });
         }
     }
 
-    pub(super) fn physics_settings(&mut self, ui: &mut Form) {
+    pub(super) fn physics_settings(&mut self, ui: &mut Form, id: u64) {
         let f = &mut self.practice.fidelity;
         let old = *f;
         ui.row(|ui| {
-            if ui.button("Realistic") {
-                *f = SimFidelity::realistic();
-            }
-            if ui.button("Fast auton") {
-                *f = SimFidelity::fast_auton();
-            }
+            ui.command_button(
+                true,
+                false,
+                "Realistic",
+                session(id, SimulationCommand::SetFidelity(SimFidelity::realistic())),
+            );
+            ui.command_button(
+                true,
+                false,
+                "Fast auton",
+                session(
+                    id,
+                    SimulationCommand::SetFidelity(SimFidelity::fast_auton()),
+                ),
+            );
         });
         ui.toggle(&mut f.thermal_simulation, "Motor heat");
         ui.toggle(&mut f.battery_simulation, "Battery drain");
@@ -147,7 +160,7 @@ mod tests {
 
     #[test]
     fn countdown_rounds_up_and_reset_preserves_setup() {
-        use competition::MatchStage;
+        use ozton_sim_core::competition::MatchStage;
         let mut sim = Sim::default();
         sim.select_event(MatchMode::HeadToHead);
         sim.practice.timing.driver_s = 10;
