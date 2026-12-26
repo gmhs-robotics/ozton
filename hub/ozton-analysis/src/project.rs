@@ -4,6 +4,7 @@ mod cad_joints;
 mod description;
 mod recordings;
 mod scene;
+pub mod sdk;
 mod starter;
 mod storage;
 mod tag;
@@ -15,9 +16,10 @@ pub use cad_joints::{CadJoint, CadJointMotion};
 pub use description::apply_description;
 pub use recordings::{import, runs};
 pub use scene::{Config, Mount, Obstacle};
+pub use sdk::installed_sdk;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use storage::{init, load, manifest_for, metadata_value, read_scene};
+pub use storage::{init, init_drivetrain, load, manifest_for, metadata_value, read_scene};
 pub use tag::RobotTag;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -1,6 +1,7 @@
 //! T3 Code-style pop-out Settings modal (ported from `AppRouteModal.tsx` and `_chat.settings.tsx`).
 mod model;
 mod primitives;
+mod sdk;
 mod sections;
 mod sidebar;
 mod tools_sections;
@@ -18,6 +19,7 @@ use crate::{
 #[derive(Default)]
 pub(super) struct SettingsUi {
     pub(super) open: bool,
+    sdk: Option<crate::project::sdk::Package>,
     pub(super) section: SettingsSection,
     pub(super) search_input: Option<Entity<InputState>>,
     pub(super) active_result: usize,
@@ -33,6 +35,7 @@ impl Hub {
     ) {
         self.menu = None;
         self.context_menu = None;
+        self.settings.sdk = self.model.root().and_then(crate::project::sdk::package);
         self.settings.open = true;
         self.settings.section = section;
         self.settings.highlighted_id = None;

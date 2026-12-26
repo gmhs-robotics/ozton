@@ -90,7 +90,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 3. **Create a robot:** In Hub, choose **New**, enter a name, and select an empty folder. Hub writes a Cargo project with the pinned toolchain and `ozton` as its single dependency. Edit `src/main.rs` and use **Firmware → Build** to stage it. For an existing firmware project, add the Ozton dependency using a released tag:
    ```toml
    [dependencies]
-   ozton = { git = "https://github.com/gmhs-robotics/ozton", tag = "v0.1.0" }
+   ozton = { git = "https://github.com/gmhs-robotics/ozton", tag = "v1.0.0" }
    ```
    In a local checkout before the first release, use `OZTON_FIRMWARE_PATH="$PWD/robot/ozton" cargo run -p ozton-hub` to scaffold against your checkout.
 4. **Build the docs locally:**

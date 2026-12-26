@@ -10,10 +10,25 @@ const TOOLCHAIN: &str = include_str!("../../../../rust-toolchain.toml");
 const MAIN: &str = include_str!("starter/main.rs");
 const IGNORE: &str = include_str!("starter/gitignore");
 
-pub(super) fn create(root: &Path, name: &str, metadata: &[u8]) -> Result<(), String> {
+pub(super) fn create(
+    root: &Path,
+    name: &str,
+    metadata: &[u8],
+    drivetrain: bool,
+) -> Result<(), String> {
+    let (dependency, bundle) = super::sdk::firmware()?;
+    let example = super::sdk::installed_sdk()
+        .unwrap_or_else(super::sdk::checkout)
+        .join("examples/drivetrain-28002a");
+    let main = if drivetrain {
+        fs::read(example.join("src/main.rs"))
+            .map_err(|e| format!("Cannot open the drivetrain example: {e}"))?
+    } else {
+        MAIN.as_bytes().to_vec()
+    };
     let manifest = MANIFEST
         .replace("__PACKAGE__", &package_name(name))
-        .replace("__DEPENDENCY__", &dependency()?);
+        .replace("__DEPENDENCY__", &dependency);
     fs::create_dir_all(root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
     if fs::read_dir(root)
         .map_err(|e| e.to_string())?
@@ -33,9 +48,22 @@ pub(super) fn create(root: &Path, name: &str, metadata: &[u8]) -> Result<(), Str
             fs::create_dir(&dir)?;
             dirs.push(dir);
         }
+        if let Some(source) = bundle {
+            let vendor = root.join("vendor");
+            fs::create_dir(&vendor)?;
+            dirs.push(vendor.clone());
+            super::sdk::copy_bundle(
+                &source,
+                &vendor.join(format!("ozton-{}", super::sdk::VERSION)),
+            )?;
+        }
+        if drivetrain {
+            let robot = "cad/robot.ozcad";
+            super::sdk::copy_bundle(&example.join(robot), &root.join(robot))?;
+        }
         for (name, content) in [
             (".cargo/config.toml", CONFIG.as_bytes()),
-            ("src/main.rs", MAIN.as_bytes()),
+            ("src/main.rs", main.as_slice()),
             ("rust-toolchain.toml", TOOLCHAIN.as_bytes()),
             (".gitignore", IGNORE.as_bytes()),
             ("Cargo.toml", manifest.as_bytes()),
@@ -52,7 +80,7 @@ pub(super) fn create(root: &Path, name: &str, metadata: &[u8]) -> Result<(), Str
             let _ = fs::remove_file(file);
         }
         for dir in dirs.into_iter().rev() {
-            let _ = fs::remove_dir(dir);
+            let _ = fs::remove_dir_all(dir);
         }
         return Err(format!("Cannot initialize {}: {error}", root.display()));
     }
@@ -82,22 +110,4 @@ fn package_name(name: &str) -> String {
     } else {
         format!("ozton-{slug}")
     }
-}
-
-fn dependency() -> Result<String, String> {
-    let local = std::env::var_os("OZTON_FIRMWARE_PATH").map(std::path::PathBuf::from);
-    if let Some(local) = local {
-        let path = std::path::absolute(&local).map_err(|e| e.to_string())?;
-        if !path.join("Cargo.toml").is_file() {
-            return Err("OZTON_FIRMWARE_PATH must point to the robot/ozton package".into());
-        }
-        let path = path
-            .to_str()
-            .ok_or("OZTON_FIRMWARE_PATH must be valid UTF-8")?;
-        return Ok(format!("{{ path = {} }}", toml::Value::String(path.into())));
-    }
-    Ok(format!(
-        "{{ git = \"https://github.com/gmhs-robotics/ozton\", tag = \"v{}\" }}",
-        env!("CARGO_PKG_VERSION")
-    ))
 }

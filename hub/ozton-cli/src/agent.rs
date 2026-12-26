@@ -163,7 +163,15 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             crate::sim::import_onshape(arg(a, 1)?, Path::new(arg(a, 2)?))?
         }
         "sim-fields" => crate::sim::fields(),
-        "init" => project::init(Path::new(arg(a, 1)?), arg(a, 2)?.to_owned())?,
+        "init" => {
+            let root = Path::new(arg(a, 1)?);
+            let name = arg(a, 2)?.to_owned();
+            match a.get(3).map(String::as_str) {
+                None => project::init(root, name)?,
+                Some("drivetrain") => project::init_drivetrain(root, name)?,
+                Some(_) => return Err("Expected init DIRECTORY NAME [drivetrain]".into()),
+            }
+        }
         "validate" => {
             let p = project::load(Path::new(arg(a, 1)?))?;
             json!({"valid":true,"warnings":p.validate()?,"project":p})

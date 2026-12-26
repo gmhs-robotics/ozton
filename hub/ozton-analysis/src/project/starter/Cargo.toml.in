@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [workspace]
+exclude = ["vendor"]
 
 [package.metadata.v5]
 slot = 1

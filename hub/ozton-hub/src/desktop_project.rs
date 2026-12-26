@@ -72,7 +72,7 @@ impl App {
             self.fail("Save or reload behavior profiles before switching projects");
             return;
         }
-        if self.description.has_changes() {
+        if self.sim_config.has_changes() || self.description.has_changes() {
             self.fail("Save or reload the robot description before switching projects");
             return;
         }
@@ -112,7 +112,7 @@ impl App {
     }
 
     pub(crate) fn close_project(&mut self) {
-        if self.behaviors.dirty() || self.description.has_changes() || self.dirty {
+        if self.has_changes() {
             self.fail("Save or discard edits before closing the project");
             return;
         }

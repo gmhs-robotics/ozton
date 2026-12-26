@@ -135,25 +135,28 @@ impl Hub {
         let project_section = section_block(
             "Active target",
             None,
-            vec![setting_row(
-                "Project firmware",
-                firmware_info,
-                false,
-                outline_btn(
-                    "fw-open-workspace",
-                    Some("chip"),
-                    "Open Firmware",
-                    self.model.project.is_some(),
+            vec![
+                self.project_sdk(p, cx),
+                setting_row(
+                    "Project firmware",
+                    firmware_info,
+                    false,
+                    outline_btn(
+                        "fw-open-workspace",
+                        Some("chip"),
+                        "Open Firmware",
+                        self.model.project.is_some(),
+                        p,
+                        cx,
+                        |hub, w, cx| {
+                            hub.model.page = Page::Deploy;
+                            hub.close_settings(w, cx);
+                        },
+                    ),
                     p,
-                    cx,
-                    |hub, w, cx| {
-                        hub.model.page = Page::Deploy;
-                        hub.close_settings(w, cx);
-                    },
-                ),
-                p,
-            )
-            .into_any_element()],
+                )
+                .into_any_element(),
+            ],
             p,
         );
 

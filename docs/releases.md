@@ -21,7 +21,7 @@ Quit Hub and stop any CLI processes first. Updates are manual. For a patch such 
 - **Portable** — Extract to a fresh directory and keep `bin/` and `share/` together. Launch `bin/ozton-hub` or `bin\ozton-hub.exe`. Use the adjacent `ozton-cli` executable. Linux archives require an Ubuntu 24.04-compatible runtime with graphics drivers and Wayland/X11, XKB, fontconfig, FreeType and udev libraries.
 - **Linux with Nix flakes** — Run `nix profile add github:gmhs-robotics/ozton/v1.0.0` with the desired tag, then launch `ozton-hub`.
 
-The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. New projects created by the packaged CLI copy the SDK into `vendor/ozton`. Updating Hub leaves existing project copies in place.
+The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. New projects created by the packaged CLI copy the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing project copies in place.
 
 Each release also includes a static documentation archive and a V5 example ELF built from `first_robot.rs`. Build your own robot application for deployment. The iOS simulator build is a CI check. The companion has a separate signing and distribution process.
 

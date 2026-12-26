@@ -109,6 +109,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         keywords: "startup launch project remember open automatic",
     },
     SearchItem {
+        id: "project-sdk",
+        section: SettingsSection::Firmware,
+        title: "Project SDK",
+        keywords: "ozton package version update dependencies firmware",
+    },
+    SearchItem {
         id: "recent-projects",
         section: SettingsSection::General,
         title: "Recent projects",
