@@ -4,6 +4,9 @@ use core::ffi::{c_char, c_int, c_void};
 
 use crate::sim::{clock, world};
 
+#[cfg(target_os = "linux")]
+mod idle;
+
 #[unsafe(no_mangle)]
 pub extern "C" fn vexTaskAdd(
     _callback: unsafe extern "C" fn() -> c_int,
@@ -55,7 +58,22 @@ pub extern "C" fn vexBackgroundProcessing() {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexTasksRun() {
-    if let Ok(mut w) = world().lock() {
-        w.step_to_now();
+    let Ok(mut sim) = world().lock() else {
+        return;
+    };
+    // Return immediately after a step or command, and allow the executor a
+    // nonblocking pass before parking on a repeated empty poll.
+    #[cfg(target_os = "linux")]
+    if sim.idle
+        && let Some(wait) = idle::Wait::new(&sim)
+    {
+        drop(sim);
+        // An interrupted wait or socket error just resumes SDK service.
+        let _ = wait.run();
+        let Ok(reacquired) = world().lock() else {
+            return;
+        };
+        sim = reacquired;
     }
+    sim.step_to_now();
 }

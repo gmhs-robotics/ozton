@@ -95,8 +95,9 @@ impl SimWorld {
         }
     }
 
-    pub(super) fn process_commands(&mut self, now_ms: f64) {
+    pub(super) fn process_commands(&mut self, now_ms: f64) -> bool {
         let cmds = self.ipc.poll_commands();
+        let received = !cmds.is_empty();
         let mut sample_scene = false;
         for cmd in cmds {
             match cmd {
@@ -169,5 +170,6 @@ impl SimWorld {
                 .truth_snapshot(self.elapsed_us(), self.comp_status);
             self.ipc.send_live_scene(&self.physics, truth);
         }
+        received
     }
 }
