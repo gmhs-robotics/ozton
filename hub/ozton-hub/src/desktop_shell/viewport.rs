@@ -263,8 +263,13 @@ impl Hub {
             .views
             .get(&id)
             .map_or(0., |pane| f32::from(pane.bounds.get().size.width));
-        let compact = pane_width / self.model.prefs.ui_scale() < 660.;
-        let tools = self.scene_tools(id, compact, p, cx);
+        // Reserve room for the match clock and both alliance scores. Center
+        // the scoreboard only when the full toolbar fits on either side.
+        let available = pane_width / self.model.prefs.ui_scale();
+        let scoreboard_width = 300.;
+        let toolbar_width = 460.;
+        let compact = available < scoreboard_width + toolbar_width;
+        let tools = self.scene_tools(id, compact, available - scoreboard_width, p, cx);
         let pane = self.views.entry(id).or_default();
         let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
@@ -593,7 +598,7 @@ impl Hub {
                                 .absolute()
                                 .top_2()
                                 .when_else(
-                                    pane_width < 840. * self.model.prefs.ui_scale(),
+                                    available < scoreboard_width + 2. * toolbar_width,
                                     |el| el.left_2(),
                                     |el| el.left_0().right_0().justify_center(),
                                 )

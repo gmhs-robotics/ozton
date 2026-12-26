@@ -6,9 +6,13 @@ impl Hub {
         &mut self,
         id: u64,
         compact: bool,
+        tool_space: f32,
         p: Palette,
         cx: &Context<Self>,
     ) -> Div {
+        let route_tab = self.model.field.tabs.iter().any(|tab| {
+            tab.id == id && !matches!(tab.source, crate::desktop_field::Source::Camera(_))
+        });
         let Some(replay) = self.model.replay(id) else {
             return div();
         };
@@ -56,6 +60,25 @@ impl Hub {
             })
             .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)),
         );
+        if route_tab {
+            // Keep the label when only View, projection and export are visible.
+            let label = if tool_space >= 260. {
+                "Export to Blender"
+            } else {
+                ""
+            };
+            tools = tools.child(
+                navigator::button(("blender", id), "export", label, p, cx, move |hub| {
+                    hub.model.export_blender(id);
+                })
+                .tooltip(|w, cx| {
+                    gpui_component::tooltip::Tooltip::new(
+                        "Export to Blender · Save this route as an animated GLB",
+                    )
+                    .build(w, cx)
+                }),
+            );
+        }
         if compact && id != 0 {
             return tools;
         }

@@ -33,6 +33,7 @@ pub(crate) enum SplitMode {
 #[derive(Default)]
 pub(crate) struct Workspace {
     pub tabs: Vec<Tab>,
+    pub effects: crate::render3d::Effects,
     pub active: Option<u64>,
     pub secondary: Option<u64>,
     pub last_replay: Option<u64>,
@@ -71,6 +72,7 @@ impl Workspace {
         let id = self.next_id;
         let follow_live = !matches!(&source, Source::Replay { .. });
         let mut replay = Replay::default();
+        replay.effects = self.effects;
         replay.follow_live = follow_live;
         self.tabs.push(Tab {
             id,

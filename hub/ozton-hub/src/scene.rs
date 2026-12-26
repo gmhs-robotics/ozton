@@ -53,11 +53,10 @@ impl Pose {
         )
     }
     fn world_transform(self, cfg: &Config) -> Mat4 {
-        let yaw = if cfg.clockwise_heading {
-            -self.h
-        } else {
-            self.h
-        };
+        self.transform(cfg.clockwise_heading)
+    }
+    pub(crate) fn transform(self, clockwise_heading: bool) -> Mat4 {
+        let yaw = if clockwise_heading { -self.h } else { self.h };
         Mat4::from_translation(ground(self.x, self.y, 0.0)) * Mat4::from_rotation_y(yaw)
     }
 }
