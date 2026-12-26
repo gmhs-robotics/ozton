@@ -99,12 +99,9 @@ pub(super) fn apply(
     // Use the midpoint velocity across the impulse. Evaluating damping
     // only after the impulse biases the resting load. Infer the damping
     // ratio of a spring impact from the pair's lower coefficient of restitution.
-    let log = -a
-        .restitution()
-        .min(b.restitution())
-        .clamp(f64::EPSILON, 1.)
-        .ln();
-    let damping = 2. * log / log.hypot(std::f64::consts::PI) * (load.stiffness / inv).sqrt();
+    let restitution = a.restitution().min(b.restitution()).clamp(f64::EPSILON, 1.);
+    let log = -libm::log(restitution);
+    let damping = 2. * log / libm::hypot(log, std::f64::consts::PI) * (load.stiffness / inv).sqrt();
     let slope = damping + dt * load.stiffness;
     let j =
         dt * (load.force + slope * relative(bodies).dot(n)).max(0.) / (1. + 0.5 * dt * slope * inv);

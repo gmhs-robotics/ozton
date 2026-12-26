@@ -178,7 +178,7 @@ impl PhysicsWorld {
                     let roller = entry.rollers.as_mut().map(|bank| {
                         // The wheel cylinder's axis is local Y in Rapier.
                         let radial = wheel_col_pose.rotation.inverse() * -n;
-                        bank.contact(radial.z.atan2(radial.x))
+                        bank.contact(libm::atan2(radial.z, radial.x))
                     });
                     let [j_long, j_lat] = entry.wheel.impulses(patch, &params, dt, roller);
                     (t_roll * j_long + t_lat * j_lat, v_roll)
@@ -197,7 +197,7 @@ impl PhysicsWorld {
                         let w_n = wb_mut.angvel().dot(n);
                         if w_n.abs() > 1e-4 {
                             let scrub_cap = params.contact_scrub_radius_m * traction_load;
-                            let scrub_imp = -(scrub_cap * (w_n / 0.35).tanh()) * n;
+                            let scrub_imp = -(scrub_cap * libm::tanh(w_n / 0.35)) * n;
                             if let Some(ph) = entry.parent_body {
                                 self.engine.sim.bodies[ph].apply_torque_impulse(scrub_imp, true);
                             } else {

@@ -54,7 +54,7 @@ impl PhysicsWorld {
 
         let (yaw, pitch, roll) = quat_to_ypr(p.rotation);
         let heading = unwrap(yaw, self.chassis.heading_rad);
-        let (s, c) = heading.sin_cos();
+        let (s, c) = libm::sincos(heading);
         let v_right = linvel.x * c + linvel.y * s;
         let v_fwd = -linvel.x * s + linvel.y * c;
 

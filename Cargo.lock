@@ -5157,6 +5157,7 @@ dependencies = [
 name = "ozton-physics"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "rapier3d-f64",
  "serde",
  "toml 0.8.23",
@@ -5193,6 +5194,7 @@ dependencies = [
 name = "ozton-sim-core"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "ozton-game",
  "ozton-log",
  "ozton-physics",

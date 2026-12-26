@@ -1,4 +1,8 @@
 //! Rapier 3D rigid-body physics world facade (`PhysicsWorld`) for VEX V5 robots & fields.
+//!
+//! Use libm for transcendental functions in the solver, as Rapier does with
+//! enhanced determinism. Host math libraries can round a contact impulse
+//! differently and change which wheel slips on subsequent ticks.
 
 mod contact_materials;
 mod contacts;
@@ -185,8 +189,8 @@ impl PhysicsWorld {
                 quat_xyzw: [
                     0.0,
                     0.0,
-                    (start_pose.2 * 0.5).sin(),
-                    (start_pose.2 * 0.5).cos(),
+                    libm::sin(start_pose.2 * 0.5),
+                    libm::cos(start_pose.2 * 0.5),
                 ],
                 ..ChassisTruth::default()
             },

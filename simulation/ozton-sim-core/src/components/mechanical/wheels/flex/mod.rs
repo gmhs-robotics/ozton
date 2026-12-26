@@ -116,7 +116,7 @@ impl Tread {
         let x = depth.clamp(0., self.stroke);
         let r = self.radius;
         let half_chord = (x * (2. * r - x)).sqrt();
-        let area = r * r * half_chord.atan2(r - x) - (r - x) * half_chord;
+        let area = r * r * libm::atan2(half_chord, r - x) - (r - x) * half_chord;
         (self.scale * area.max(0.), self.scale * 2. * half_chord)
     }
 }
