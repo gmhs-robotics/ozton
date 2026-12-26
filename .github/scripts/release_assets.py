@@ -5,7 +5,7 @@ import hashlib
 import tarfile
 from pathlib import Path
 
-# Portable and native downloads, both built and exercised on the target OS.
+# Portable and native downloads for each supported desktop target.
 DESKTOP = {
     "x86_64-unknown-linux-gnu": (".tar.gz", ".deb"),
     "aarch64-apple-darwin": (".tar.gz", ".dmg"),

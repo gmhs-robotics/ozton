@@ -31,7 +31,7 @@ Each release also includes a static documentation archive and a V5 example ELF b
 
 1. In a release PR, set `[workspace.package].version` in the root `Cargo.toml`. Update the root lockfile with `cargo update --workspace` and review the diff. Hub, CLI and the Nix package share this version. Firmware and protocol versions have independent compatibility requirements.
 2. Use `X.Y.Z` for stable releases or `X.Y.Z-rc.N` with a positive candidate number. Increment the patch for compatible fixes, the minor for compatible features, and the major for breaking changes. For example, a fix after `1.0.0` can go through `1.0.1-rc.1` to `1.0.1`. Debian packages use `1.0.1~rc.1` so the final release sorts higher.
-3. Run **Actions → Release → Run workflow** on the release branch. This rehearsal has read-only repository access. It checks both locked versions and tests the CLI, theme and project SDK from each archive and native package. It installs and removes the Windows package on a disposable runner, mounts each macOS image, and opens an installed project in a clean Ubuntu desktop session.
+3. Run **Actions → Release → Run workflow** on the release branch. Choose `all` for the full rehearsal. It checks both locked versions, installs and removes the Windows package on a disposable runner, and opens an installed project in a clean Ubuntu desktop session. Linux compares the SDK and theme files in both Mac archives with the tested Linux archive. The default `macos` option builds just the Mac downloads. Neither manual option publishes a release.
 4. Download the artifacts. On each supported platform, check first launch, project creation, opening an existing project, and upgrading from the previous release. Verify icons, shortcuts, and removal. Separately exercise any affected hardware paths.
 5. Merge the PR. Tag the exact commit on `main` and push the matching annotated tag. For example, for the first patch run
 
@@ -43,6 +43,17 @@ Each release also includes a static documentation archive and a V5 example ELF b
 6. Follow the tag run. Publication requires the Rust, Hub, documentation and iOS jobs, four native packages, four portable archives, the docs archive and V5 example. The publisher checks the tag still resolves to the built commit and verifies the manifest and all ten files before creating the release. Release candidates are prereleases.
 
 Rerun failed jobs for transient errors. Inspect any leftover draft and its files before retrying publication. For changes to a published release, prepare a new version and tag.
+
+## Mac builds
+
+The private Ozton release workflow uses a repository runner with the `self-hosted`, `macOS`, `ARM64` and `ozton-mac` labels. Only dispatch trusted revisions. The runner compiles Apple silicon and Intel targets sequentially, signs the app and produces a DMG and a portable archive for each target. It never launches the packaged executables. A successful build alone does not establish runtime compatibility.
+
+To reproduce either package locally, use a Mac with Xcode, the Metal toolchain, rustup and Python 3.11 or newer. Run either command from the repository root. The files appear under `target/dist`.
+
+```sh
+bash .github/scripts/build_macos.sh aarch64-apple-darwin
+bash .github/scripts/build_macos.sh x86_64-apple-darwin
+```
 
 ## Optional signing
 
