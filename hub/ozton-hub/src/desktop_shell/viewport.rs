@@ -467,8 +467,34 @@ impl Hub {
         if let Some(frame) = video {
             image = image.child(img(frame).absolute().inset_0().size_full().opacity(0.5));
         }
+        // Lay out live controls first so referee labels can avoid their hit targets.
+        let mut occupied = Vec::new();
+        let field_controls = pane
+            .matrix
+            .filter(|_| !pane.controls.is_empty())
+            .map(|matrix| {
+                let (layer, bounds) = super::field_controls::overlay(
+                    pane,
+                    id,
+                    matrix,
+                    size,
+                    m.prefs.ui_scale(),
+                    p,
+                    cx,
+                );
+                occupied = bounds;
+                layer
+            });
         if let Some(matrix) = pane.matrix.filter(|_| !pane.findings.is_empty()) {
-            image = super::evidence::overlay(image, matrix, size, &pane.findings, p);
+            image = super::evidence::overlay(
+                image,
+                matrix,
+                size,
+                &pane.findings,
+                p,
+                occupied,
+                m.prefs.ui_scale(),
+            );
         }
         let mut scene = div()
             .relative()
@@ -512,10 +538,9 @@ impl Hub {
         }
         let cube = replay.cube(p, cube_hover);
         let matrix = pane.matrix;
-        scene = scene.child(self.gestures(id, &focus, cx));
-        if let Some(matrix) = matrix.filter(|_| id != 0) {
-            scene = self.overlay_field_controls(scene, id, matrix, size, p, cx);
-        }
+        scene = scene
+            .child(self.gestures(id, &focus, cx))
+            .children(field_controls);
         if let Some(matrix) = matrix.filter(|_| id == 0) {
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
             scene = self.overlay_markers(scene, matrix, rect, p, cx);

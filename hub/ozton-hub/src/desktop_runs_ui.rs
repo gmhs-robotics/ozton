@@ -7,6 +7,7 @@ use gpui_component::input::{Input, InputState};
 use super::{icons::icon, Hub};
 use crate::{
     desktop_deploy::format::{format_bytes, format_relative_ms, format_timestamp_ms},
+    desktop_shell::controls::{self, Button},
     theme::{mono_font, ui_px, Palette},
 };
 
@@ -176,8 +177,8 @@ impl Hub {
                     .cmp(&b.3.modified_unix_ms)
                     .then_with(|| a.0.cmp(&b.0))
             }),
-            RunSort::Name => rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase())),
-            RunSort::Largest => rows.sort_by(|a, b| b.3.bytes.cmp(&a.3.bytes)),
+            RunSort::Name => rows.sort_by_cached_key(|row| row.1.to_lowercase()),
+            RunSort::Largest => rows.sort_by_key(|row| std::cmp::Reverse(row.3.bytes)),
         }
 
         let header = div()
@@ -221,25 +222,15 @@ impl Hub {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        div()
-                            .id("runs-open-dialog")
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .px_3p5()
-                            .h(ui_px(34.))
-                            .rounded_md()
-                            .bg(if busy { p.raised } else { p.accent })
-                            .text_color(if busy { p.dim } else { p.on_action })
-                            .text_size(ui_px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                        Button::Primary
+                            .render("runs-open-dialog", !busy, p)
                             .when(!busy, |el| {
-                                el.cursor_pointer().on_click(cx.listener(|hub, _, _, cx| {
+                                el.on_click(cx.listener(|hub, _, _, cx| {
                                     hub.model.open_recording();
                                     cx.notify();
                                 }))
                             })
-                            .child(icon("record", if busy { p.dim } else { p.on_action }))
+                            .child(icon("record", if busy { p.muted } else { p.on_action }))
                             .child("Open recording…"),
                     )
                     .child(toolbar_btn(
@@ -336,23 +327,9 @@ impl Hub {
                 )
         });
 
-        let sort_pill = |id: &'static str, label: &'static str, val: RunSort| {
+        let sort_option = |id: &'static str, label: &'static str, val: RunSort| {
             let active = sort == val;
-            div()
-                .id(id)
-                .px_2p5()
-                .py_1()
-                .rounded_md()
-                .text_size(ui_px(12.))
-                .font_weight(if active {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::MEDIUM
-                })
-                .bg(if active { p.raised } else { rgba(0) })
-                .text_color(if active { p.text } else { p.muted })
-                .cursor_pointer()
-                .hover(move |s| s.bg(p.raised).text_color(p.text))
+            controls::segment(id, active, true, p)
                 .child(label)
                 .on_click(cx.listener(move |hub, _, _, cx| {
                     hub.runs_sort = val;
@@ -441,7 +418,9 @@ impl Hub {
                         .py_2p5()
                         .border_b_1()
                         .border_color(p.border)
-                        .cursor_pointer()
+                        .map(|el| controls::interactive(el, p))
+                        .role(Role::Button)
+                        .aria_selected(opened)
                         .hover(move |s| s.bg(p.raised))
                         .tooltip(move |w, cx| {
                             gpui_component::tooltip::Tooltip::new(full_tip.clone()).build(w, cx)
@@ -502,18 +481,8 @@ impl Hub {
                                 .gap_1()
                                 .when(confirming, |el| {
                                     el.child(
-                                        div()
-                                            .id(("run-del-confirm", idx))
-                                            .px_2p5()
-                                            .h(ui_px(28.))
-                                            .flex()
-                                            .items_center()
-                                            .rounded_md()
-                                            .bg(p.danger)
-                                            .text_color(p.on_danger)
-                                            .text_size(ui_px(11.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .cursor_pointer()
+                                        Button::Destructive
+                                            .render(("run-del-confirm", idx), true, p)
                                             .child("Confirm delete")
                                             .on_click(cx.listener(move |hub, _, _, cx| {
                                                 cx.stop_propagation();
@@ -574,15 +543,10 @@ impl Hub {
                                         !busy && !live_capture,
                                         |el| {
                                             el.child(
-                                                div()
-                                                    .id(("run-del", idx))
-                                                    .size(ui_px(28.))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .rounded_md()
-                                                    .cursor_pointer()
-                                                    .hover(move |s| s.bg(p.panel))
+                                                Button::Quiet
+                                                    .render(("run-del", idx), true, p)
+                                                    .w(ui_px(32.))
+                                                    .px_0()
                                                     .tooltip(|w, cx| {
                                                         gpui_component::tooltip::Tooltip::new(
                                                             "Delete recording",
@@ -629,19 +593,11 @@ impl Hub {
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_0p5()
-                                .p_0p5()
-                                .rounded_md()
-                                .bg(p.bg)
-                                .border_1()
-                                .border_color(p.border)
-                                .child(sort_pill("rs-new", "Newest", RunSort::Newest))
-                                .child(sort_pill("rs-old", "Oldest", RunSort::Oldest))
-                                .child(sort_pill("rs-name", "Name", RunSort::Name))
-                                .child(sort_pill("rs-size", "Largest", RunSort::Largest)),
+                            controls::segments(p)
+                                .child(sort_option("rs-new", "Newest", RunSort::Newest))
+                                .child(sort_option("rs-old", "Oldest", RunSort::Oldest))
+                                .child(sort_option("rs-name", "Name", RunSort::Name))
+                                .child(sort_option("rs-size", "Largest", RunSort::Largest)),
                         )
                         .child(
                             div()
@@ -701,28 +657,13 @@ fn toolbar_btn(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .px_3()
-        .h(ui_px(34.))
-        .rounded_md()
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.border)
-        .text_size(ui_px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(if enabled { p.text } else { p.dim })
-        .when(!enabled, |el| el.opacity(0.45))
+    Button::Secondary
+        .render(id, enabled, p)
         .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(p.raised).border_color(p.outline))
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    on_click(hub);
-                    cx.notify();
-                }))
+            el.on_click(cx.listener(move |hub, _, _, cx| {
+                on_click(hub);
+                cx.notify();
+            }))
         })
         .child(icon(glyph, if enabled { p.muted } else { p.dim }))
         .child(label)
@@ -736,18 +677,9 @@ fn ghost_btn(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .px_2()
-        .h(ui_px(28.))
-        .rounded_md()
-        .cursor_pointer()
-        .text_size(ui_px(12.))
-        .text_color(p.muted)
-        .hover(move |s| s.bg(p.panel).text_color(p.text))
+    Button::Quiet
+        .render(id, true, p)
+        .when(label.is_empty(), |el| el.w(ui_px(32.)).px_0())
         .child(icon(glyph, p.dim))
         .when(!label.is_empty(), |el| el.child(label))
         .on_click(cx.listener(move |hub, _, _, cx| {

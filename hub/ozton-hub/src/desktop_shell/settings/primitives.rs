@@ -3,7 +3,10 @@
 use gpui::{prelude::*, *};
 
 use super::super::{icons::icon_sized, Hub};
-use crate::theme::{ui_px, Palette};
+use crate::{
+    desktop_shell::controls::{self, Button},
+    theme::{ui_px, Palette},
+};
 
 /// A titled section containing a bordered grouped card with 1px row dividers
 /// (mirrors T3 Code's `SettingsSection` + `SettingsGroup`).
@@ -128,6 +131,8 @@ pub(super) fn toggle_switch(
     let thumb_color = if checked { p.on_action } else { p.text };
     div()
         .id(id)
+        .role(Role::Switch)
+        .aria_toggled(controls::toggled(checked))
         .w(ui_px(36.))
         .h(ui_px(20.))
         .px(px(2.))
@@ -140,7 +145,7 @@ pub(super) fn toggle_switch(
         .border_color(if checked { p.accent } else { p.border })
         .when(!enabled, |el| el.opacity(0.45))
         .when(enabled, |el| {
-            el.cursor_pointer()
+            controls::interactive(el, p)
                 .hover(move |s| {
                     if checked {
                         s.opacity(0.92)
@@ -165,40 +170,14 @@ pub(super) fn segmented_choices<T: Copy + PartialEq + 'static>(
     cx: &Context<Hub>,
     on_select: impl Fn(&mut Hub, T) + Copy + 'static,
 ) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .p(ui_px(2.))
-        .gap_0p5()
-        .rounded_lg()
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.border)
-        .children(options.iter().enumerate().map(|(idx, &(value, label))| {
-            let active = value == current;
-            div()
-                .id((id_prefix, idx))
-                .px_2p5()
-                .py_1()
-                .rounded_md()
-                .text_size(ui_px(12.))
-                .font_weight(if active {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(if active { p.text } else { p.muted })
-                .when(active, |el| {
-                    el.bg(p.raised).border_1().border_color(p.border)
-                })
-                .cursor_pointer()
-                .hover(move |s| if active { s } else { s.text_color(p.text) })
-                .child(label)
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    on_select(hub, value);
-                    cx.notify();
-                }))
-        }))
+    controls::segments(p).children(options.iter().enumerate().map(|(idx, &(value, label))| {
+        controls::segment((id_prefix, idx), value == current, true, p)
+            .child(label)
+            .on_click(cx.listener(move |hub, _, _, cx| {
+                on_select(hub, value);
+                cx.notify();
+            }))
+    }))
 }
 
 /// Numeric stepper (`−` value `+` + optional Reset) styled to match T3 Code controls.
@@ -248,15 +227,10 @@ pub(super) fn stepper_control(
         ))
         .when(can_reset, |el| {
             el.child(
-                div()
-                    .id((id_prefix, 2usize))
-                    .size(ui_px(26.))
-                    .rounded_md()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.raised))
+                Button::Quiet
+                    .render((id_prefix, 2usize), true, p)
+                    .w(ui_px(32.))
+                    .px_0()
                     .tooltip(|w, cx| {
                         gpui_component::tooltip::Tooltip::new("Reset to default").build(w, cx)
                     })
@@ -277,27 +251,15 @@ fn stepper_btn(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w(ui_px(26.))
-        .h(ui_px(26.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.border)
-        .text_size(ui_px(13.))
-        .text_color(p.text)
-        .when(!enabled, |el| el.opacity(0.4))
+    Button::Secondary
+        .render(id, enabled, p)
+        .w(ui_px(32.))
+        .px_0()
         .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(p.raised).border_color(p.outline))
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    on_click(hub);
-                    cx.notify();
-                }))
+            el.on_click(cx.listener(move |hub, _, _, cx| {
+                on_click(hub);
+                cx.notify();
+            }))
         })
         .child(label)
 }
@@ -312,28 +274,13 @@ pub(super) fn outline_btn(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .h(ui_px(28.))
-        .px_2p5()
-        .rounded_md()
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.border)
-        .text_size(ui_px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.text)
-        .when(!enabled, |el| el.opacity(0.45))
+    Button::Secondary
+        .render(id, enabled, p)
         .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(p.raised).border_color(p.outline))
-                .on_click(cx.listener(move |hub, _, w, cx| {
-                    on_click(hub, w, cx);
-                    cx.notify();
-                }))
+            el.on_click(cx.listener(move |hub, _, w, cx| {
+                on_click(hub, w, cx);
+                cx.notify();
+            }))
         })
         .when_some(glyph, |el, g| el.child(icon_sized(g, p.muted, 13.)))
         .child(label)

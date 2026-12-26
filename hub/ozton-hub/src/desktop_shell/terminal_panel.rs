@@ -2,7 +2,10 @@
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::{resize::PanelTarget, *};
-use crate::{desktop_journal::line::LineKind, desktop_terminal::LogFilter, theme::ui_px};
+use crate::{
+    desktop_journal::line::LineKind, desktop_shell::controls::Button, desktop_terminal::LogFilter,
+    theme::ui_px,
+};
 
 #[derive(Default)]
 pub(super) struct TerminalView {
@@ -92,16 +95,7 @@ impl Hub {
         let maximized = self.model.terminal.maximized && !floating;
         let follow = self.model.terminal.follow_tail;
         let level = self.model.terminal.level;
-        let vh = f32::from(w.viewport_size().height);
-        let height = if maximized {
-            (vh * 0.62).clamp(280.0, (vh - 110.0).max(280.0))
-        } else {
-            self.model
-                .prefs
-                .terminal_height()
-                .min((vh - 140.0).max(120.0))
-        };
-
+        let size = resize::TerminalSize::resolve(&self.model, f32::from(w.viewport_size().height));
         let should_scroll = follow
             && (!self.terminal_view.was_open || snap.sequence != self.terminal_view.last_seq);
         self.terminal_view.was_open = true;
@@ -110,28 +104,11 @@ impl Hub {
             self.terminal_view.scroll.scroll_to_bottom();
         }
 
-        let pill =
+        let filter_option =
             |id: &'static str, label: String, target: LogFilter, badge: Option<(usize, Rgba)>| {
                 let active = level == target;
-                div()
-                    .id(id)
-                    .flex()
-                    .flex_none()
-                    .items_center()
+                controls::segment(id, active, true, p)
                     .gap_1()
-                    .h(ui_px(24.))
-                    .px_2()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .text_size(ui_px(11.5))
-                    .font_weight(if active {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .bg(if active { p.raised } else { rgba(0x00000000) })
-                    .text_color(if active { p.text } else { p.muted })
-                    .hover(move |s| s.bg(p.raised).text_color(p.text))
                     .child(label)
                     .when_some(badge.filter(|(n, _)| *n > 0), |el, (n, color)| {
                         el.child(
@@ -155,17 +132,12 @@ impl Hub {
                         active: bool,
                         action: fn(&mut Hub)| {
             let color = if active { p.accent } else { p.muted };
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(ui_px(26.))
-                .rounded_md()
-                .cursor_pointer()
+            Button::Quiet
+                .render(id, true, p)
+                .aria_label(tip)
+                .w(ui_px(32.))
+                .px_0()
                 .when(active, |el| el.bg(p.raised))
-                .hover(move |s| s.bg(p.raised))
                 .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
                 .child(icon(glyph, color))
                 .on_click(cx.listener(move |hub, _, _, cx| {
@@ -177,42 +149,58 @@ impl Hub {
         let filter_input = self.terminal_view.filter_input.clone().unwrap();
         let cmd_input = self.terminal_view.cmd_input.clone().unwrap();
 
+        let compact = f32::from(w.viewport_size().width) / self.model.prefs.ui_scale() < 850.;
         let header = div()
             .flex()
             .flex_none()
             .items_center()
             .gap_2()
-            .h(ui_px(36.))
+            .flex_wrap()
+            .min_h(ui_px(40.))
+            .py_1()
             .px_3()
             .bg(p.panel)
             .border_b_1()
             .border_color(p.border)
-            .child(icon("terminal", p.accent))
+            .when(!compact, |el| {
+                el.child(icon("terminal", p.accent)).child(
+                    div()
+                        .text_size(ui_px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Terminal"),
+                )
+            })
             .child(
-                div()
-                    .text_size(ui_px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Terminal"),
+                controls::segments(p)
+                    .child(filter_option(
+                        "term-all",
+                        "All".into(),
+                        LogFilter::All,
+                        None,
+                    ))
+                    .child(filter_option(
+                        "term-err",
+                        "Errors".into(),
+                        LogFilter::Errors,
+                        Some((snap.errors, p.red)),
+                    ))
+                    .child(filter_option(
+                        "term-warn",
+                        "Warnings".into(),
+                        LogFilter::Warnings,
+                        Some((snap.warnings, p.yellow)),
+                    ))
+                    .child(filter_option(
+                        "term-build",
+                        "Build".into(),
+                        LogFilter::Build,
+                        None,
+                    )),
             )
-            .child(div().w_px().h(ui_px(16.)).bg(p.border))
-            .child(pill("term-all", "All".into(), LogFilter::All, None))
-            .child(pill(
-                "term-err",
-                "Errors".into(),
-                LogFilter::Errors,
-                Some((snap.errors, p.red)),
-            ))
-            .child(pill(
-                "term-warn",
-                "Warnings".into(),
-                LogFilter::Warnings,
-                Some((snap.warnings, p.yellow)),
-            ))
-            .child(pill("term-build", "Build".into(), LogFilter::Build, None))
-            .child(div().flex_1())
+            .child(div().flex_1().min_w_0())
             .child(
                 div()
-                    .w(ui_px(180.))
+                    .w(ui_px(if compact { 120. } else { 180. }))
                     .text_size(ui_px(12.))
                     .child(Input::new(&filter_input)),
             )
@@ -229,16 +217,11 @@ impl Hub {
                 },
             ))
             .child(
-                div()
-                    .id("term-copy")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(ui_px(26.))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.raised))
+                Button::Quiet
+                    .render("term-copy", true, p)
+                    .aria_label("Copy visible output")
+                    .w(ui_px(32.))
+                    .px_0()
                     .tooltip(|w, cx| {
                         gpui_component::tooltip::Tooltip::new("Copy visible output").build(w, cx)
                     })
@@ -322,14 +305,9 @@ impl Hub {
                     5.,
                 )))
                 .child(
-                    div()
-                        .id("term-cancel-deploy")
-                        .px_2()
-                        .py_0p5()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .text_color(p.red)
-                        .hover(move |s| s.bg(p.panel))
+                    Button::Quiet
+                        .render("term-cancel-deploy", true, p)
+                        .text_color(p.danger)
                         .child("Cancel")
                         .on_click(cx.listener(move |hub, _, _, cx| {
                             hub.model.cancel_active_build(sim_tab);
@@ -431,27 +409,12 @@ impl Hub {
                     .child(Input::new(&cmd_input)),
             )
             .child(
-                div()
-                    .id("term-run-cmd")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h(ui_px(26.))
-                    .px_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.raised)
-                    .text_size(ui_px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if can_run { p.text } else { p.dim })
-                    .when(!can_run, |el| el.opacity(0.45))
+                Button::Secondary
+                    .render("term-run-cmd", can_run, p)
                     .when(can_run, |el| {
-                        el.cursor_pointer()
-                            .hover(move |s| s.border_color(p.outline))
-                            .on_click(cx.listener(|hub, _, _, cx| {
-                                hub.submit_terminal_command(cx);
-                            }))
+                        el.on_click(cx.listener(|hub, _, _, cx| {
+                            hub.submit_terminal_command(cx);
+                        }))
                     })
                     .child("Run"),
             );
@@ -478,7 +441,17 @@ impl Hub {
                         .border_color(p.border)
                         .overflow_hidden()
                 },
-                |el| el.flex_none().h(px(height)),
+                |el| {
+                    el.flex_none()
+                        .h(ui_px(size.height))
+                        .when(size.overlay, |el| {
+                            el.absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom(ui_px(48.))
+                                .occlude()
+                        })
+                },
             );
 
         if !floating {

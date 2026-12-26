@@ -1,7 +1,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use super::*;
-use crate::theme::ui_px;
+use crate::{desktop_shell::controls::Button, theme::ui_px};
 
 fn timestamp(t: f64) -> String {
     let cs = (t * 100.).round() as u64;
@@ -36,24 +36,19 @@ impl Hub {
         let btn = |elem_id: (&'static str, u64),
                    glyph: &str,
                    label: &'static str,
-                   btn_p: Palette,
+                   kind: Button,
                    action: Box<dyn Fn(&mut Hub) + 'static>| {
             let focus = focus_pane.clone();
-            div()
-                .id(elem_id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .h(ui_px(32.))
-                .min_w(ui_px(32.))
-                .px_2()
-                .rounded_md()
-                .cursor_pointer()
-                .hover(move |el| el.bg(btn_p.raised))
-                .text_color(btn_p.muted)
-                .child(icon(glyph, btn_p.muted))
+            kind.render(elem_id, true, p)
+                .when(label.is_empty(), |el| el.w(ui_px(32.)).px_0())
+                .child(icon(
+                    glyph,
+                    if kind == Button::Primary {
+                        p.on_action
+                    } else {
+                        p.muted
+                    },
+                ))
                 .when(!label.is_empty(), |el| el.child(label))
                 .on_click(cx.listener(move |hub, _, window, cx| {
                     focus(hub, window, cx);
@@ -78,7 +73,7 @@ impl Hub {
                         ("stop-review", id),
                         "stop",
                         "Stop & review",
-                        p,
+                        Button::Quiet,
                         Box::new(move |hub| hub.model.field.close(id)),
                     ))
                 });
@@ -105,34 +100,37 @@ impl Hub {
             .flex()
             .gap_2()
             .items_center()
-            .child(btn(
-                ("rewind", id),
-                "rewind",
-                "",
-                p,
-                Box::new(move |hub| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.seek(0.);
-                    }
-                }),
-            ))
+            .child(
+                btn(
+                    ("rewind", id),
+                    "rewind",
+                    "",
+                    Button::Quiet,
+                    Box::new(move |hub| {
+                        if let Some(r) = hub.model.replay(id) {
+                            r.seek(0.);
+                        }
+                    }),
+                )
+                .aria_label("Rewind")
+                .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Rewind (0)").build(w, cx)),
+            )
             .child(
                 btn(
                     ("play", id),
                     if r.is_playing() { "pause" } else { "play" },
                     "",
-                    Palette {
-                        muted: p.on_action,
-                        raised: p.yellow,
-                        ..p
-                    },
+                    Button::Primary,
                     Box::new(move |hub| {
                         if let Some(r) = hub.model.replay(id) {
                             r.transport(duration);
                         }
                     }),
                 )
-                .bg(p.accent),
+                .aria_label("Play or pause")
+                .tooltip(|w, cx| {
+                    gpui_component::tooltip::Tooltip::new("Play or pause (Space)").build(w, cx)
+                }),
             )
             .child(clock(r.t).id(("replay-position", id)).when(compact, |el| {
                 el.tooltip(move |w, cx| {
@@ -150,13 +148,11 @@ impl Hub {
             .items_center()
             .when(!compact, |el| el.child(clock(duration)))
             .child(
-                div()
-                    .id(("speed", id))
-                    .cursor_pointer()
-                    .rounded_md()
-                    .px_2()
-                    .py_1()
-                    .bg(p.raised)
+                Button::Secondary
+                    .render(("speed", id), true, p)
+                    .tooltip(|w, cx| {
+                        gpui_component::tooltip::Tooltip::new("Change playback speed").build(w, cx)
+                    })
                     .child(format!("{}×", r.rate()))
                     .on_click(cx.listener(move |hub, _, window, cx| {
                         speed_focus(hub, window, cx);

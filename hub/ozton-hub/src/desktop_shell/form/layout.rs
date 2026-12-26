@@ -63,31 +63,12 @@ impl Form<'_, '_> {
         )
     }
     pub fn segmented<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
-        self.container(
-            div()
-                .flex()
-                .items_center()
-                .w_full()
-                .gap_0p5()
-                .p_0p5()
-                .rounded_md()
-                .border_1()
-                .border_color(self.p.border)
-                .bg(self.p.bg),
-            body,
-        )
+        self.container(controls::segments(self.p).w_full(), body)
     }
     #[track_caller]
-    pub fn seg<T: PartialEq>(
-        &mut self,
-        value: &mut T,
-        option: T,
-        label: impl ToString,
-        active_bg: Rgba,
-        active_fg: Rgba,
-    ) -> bool {
+    pub fn seg<T: PartialEq>(&mut self, value: &mut T, option: T, label: impl ToString) -> bool {
         let active = *value == option;
-        if self.seg_button(label, active, active_bg, active_fg) && !active {
+        if self.seg_button(label, active) && !active {
             *value = option;
             true
         } else {
@@ -95,56 +76,56 @@ impl Form<'_, '_> {
         }
     }
     #[track_caller]
-    pub fn seg_button(
-        &mut self,
-        label: impl ToString,
-        active: bool,
-        active_bg: Rgba,
-        active_fg: Rgba,
-    ) -> bool {
+    pub fn seg_button(&mut self, label: impl ToString, active: bool) -> bool {
         let label = label.to_string();
         let key = self.key(&label);
-        let enabled = self.enabled;
-        let p = self.p;
-        let node = div()
-            .id(("seg", key))
+        let node = controls::segment(("seg", key), active, self.enabled, self.p)
             .flex_1()
-            .min_w_0()
+            .px_0p5()
+            .child(div().truncate().child(label));
+        self.press(key, self.enabled, node)
+    }
+    fn disclosure(&mut self, id: u64, title: String, open: bool) -> (Stateful<Div>, bool) {
+        let expanded = self.fields.expanded.entry(id).or_insert(open);
+        if self.fields.action == Some(id) {
+            self.fields.action = None;
+            *expanded = !*expanded;
+        }
+        let expanded = *expanded;
+        let p = self.p;
+        let header = controls::interactive(div().id(("disclosure", id)), p)
+            .role(Role::Button)
+            .aria_expanded(expanded)
+            .aria_label(title.clone())
             .flex()
             .items_center()
-            .justify_center()
-            .h(ui_px(26.))
-            .px_0p5()
-            .rounded(ui_px(4.))
-            .text_size(ui_px(12.))
-            .font_weight(if active {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::MEDIUM
-            })
-            .bg(if active { active_bg } else { rgba(0x00000000) })
-            .text_color(if active { active_fg } else { p.muted })
-            .child(div().truncate().child(label))
-            .when(!enabled, |el| el.opacity(0.46))
-            .when(enabled, |el| {
-                el.cursor_pointer()
-                    .when(!active, |el| {
-                        el.hover(move |s| s.bg(p.raised).text_color(p.text))
-                    })
-                    .on_click(self.cx.listener(move |hub, _, window, cx| {
-                        hub.focus.focus(window, cx);
-                        hub.fields.action = Some(key);
+            .justify_between()
+            .gap_2()
+            .w_full()
+            .flex_none()
+            .min_h(ui_px(32.))
+            .px_2p5()
+            .rounded_md()
+            .hover(move |s| s.bg(p.raised))
+            .text_size(ui_px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(p.text)
+            .child(div().min_w_0().truncate().child(title))
+            .child(crate::desktop_shell::icons::icon(
+                if expanded { "down" } else { "right" },
+                p.dim,
+            ))
+            .on_click(
+                self.cx
+                    .listener(move |hub, event: &ClickEvent, window, cx| {
+                        if matches!(event, ClickEvent::Mouse(_)) {
+                            hub.focus.focus(window, cx);
+                        }
+                        hub.fields.action = Some(id);
                         cx.notify();
-                    }))
-            });
-        self.push(node);
-        if enabled && self.fields.action == Some(key) {
-            self.fields.action = None;
-            self.fields.changed = true;
-            true
-        } else {
-            false
-        }
+                    }),
+            );
+        (header, expanded)
     }
     #[track_caller]
     pub fn section<R>(
@@ -153,47 +134,10 @@ impl Form<'_, '_> {
         open: bool,
         body: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        let title = title.to_string();
         let id = self.key("section");
-        let expanded = *self.fields.expanded.entry(id).or_insert(open);
-        let p = self.p;
-        let header = div()
-            .id(("section-hdr", id))
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .h(ui_px(28.))
-            .px_2()
-            .rounded_md()
-            .cursor_pointer()
-            .hover(move |s| s.bg(p.raised))
-            .text_size(ui_px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(if expanded { p.text } else { p.muted })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .min_w_0()
-                    .child(crate::desktop_shell::icons::icon(
-                        if expanded { "down" } else { "right" },
-                        p.dim,
-                    ))
-                    .child(div().truncate().child(title)),
-            )
-            .on_click(self.cx.listener(move |hub, _, window, cx| {
-                hub.focus.focus(window, cx);
-                hub.fields.action = Some(id);
-                cx.notify();
-            }));
+        let (header, expanded) = self.disclosure(id, title.to_string(), open);
         self.push(header);
-        if self.fields.action == Some(id) {
-            self.fields.action = None;
-            self.fields.expanded.insert(id, !expanded);
-        }
-        self.fields.expanded[&id].then(|| {
+        expanded.then(|| {
             self.scope(id, |ui| {
                 ui.container(
                     column()
@@ -213,39 +157,10 @@ impl Form<'_, '_> {
         open: bool,
         body: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
-        let title = title.to_string();
         let id = self.key("card-section");
-        let expanded = *self.fields.expanded.entry(id).or_insert(open);
+        let (header, is_open) = self.disclosure(id, title.to_string(), open);
         let p = self.p;
         let old = std::mem::take(&mut self.nodes);
-        let header = div()
-            .id(("card-hdr", id))
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .h(ui_px(32.))
-            .px_2p5()
-            .cursor_pointer()
-            .hover(move |s| s.bg(p.raised))
-            .text_size(ui_px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.text)
-            .child(title)
-            .child(crate::desktop_shell::icons::icon(
-                if expanded { "down" } else { "right" },
-                p.dim,
-            ))
-            .on_click(self.cx.listener(move |hub, _, window, cx| {
-                hub.focus.focus(window, cx);
-                hub.fields.action = Some(id);
-                cx.notify();
-            }));
-        if self.fields.action == Some(id) {
-            self.fields.action = None;
-            self.fields.expanded.insert(id, !expanded);
-        }
-        let is_open = self.fields.expanded[&id];
         let result = is_open.then(|| {
             self.scope(id, |ui| {
                 ui.container(

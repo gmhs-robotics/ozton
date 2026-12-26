@@ -44,7 +44,9 @@ impl Hub {
                     .px_2()
                     .py_1p5()
                     .rounded_md()
-                    .cursor_pointer()
+                    .map(|el| controls::interactive(el, p))
+                    .role(Role::Button)
+                    .aria_selected(selected)
                     .when(selected, |el| el.bg(p.raised))
                     .hover(move |el| el.bg(p.raised))
                     .child(icon(

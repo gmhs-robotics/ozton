@@ -8,7 +8,7 @@ use super::{
     primitives::kbd_cap,
 };
 use crate::{
-    desktop_shell::{icons::icon_sized, Hub},
+    desktop_shell::{controls, icons::icon_sized, Hub},
     theme::{ui_px, Palette},
 };
 
@@ -107,13 +107,14 @@ impl Hub {
                     list = list.child(
                         div()
                             .id(("settings-result", idx))
+                            .flex_none()
+                            .map(|el| controls::interactive(el, p))
                             .flex()
                             .items_center()
                             .gap_2p5()
                             .px_2p5()
                             .py_1p5()
                             .rounded_lg()
-                            .cursor_pointer()
                             .when(selected, |el| el.bg(p.raised))
                             .hover(move |s| s.bg(p.raised))
                             .child(icon_sized(
@@ -206,13 +207,17 @@ impl Hub {
                     list = list.child(
                         div()
                             .id(("settings-nav", section as usize))
+                            .flex_none()
+                            .map(|el| controls::interactive(el, p))
+                            .role(Role::Button)
+                            .aria_label(section.label())
+                            .aria_selected(active)
                             .h(ui_px(32.))
                             .px_2p5()
                             .rounded_lg()
                             .flex()
                             .items_center()
                             .gap_2p5()
-                            .cursor_pointer()
                             .when(active, |el| el.bg(p.raised))
                             .hover(move |s| s.bg(p.raised))
                             .child(icon_sized(
@@ -279,7 +284,13 @@ impl Hub {
             );
 
         div()
-            .w(ui_px(236.))
+            .w(ui_px(
+                if w.viewport_size().width < ui_px(840.).to_pixels(w.rem_size()) {
+                    196.
+                } else {
+                    236.
+                },
+            ))
             .max_w(relative(0.38))
             .flex_none()
             .h_full()
@@ -288,6 +299,7 @@ impl Hub {
             .border_r_1()
             .border_color(p.border)
             .bg(p.panel)
+            .rounded_l_lg()
             .child(search_bar)
             .child(list)
             .child(footer)

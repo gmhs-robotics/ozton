@@ -1,7 +1,9 @@
 //! Draggable panel splitters for resizing workspace panels and split viewports.
 use super::*;
 mod panels;
+mod terminal;
 pub(super) use panels::Panels;
+pub(super) use terminal::TerminalSize;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PanelTarget {
@@ -29,13 +31,18 @@ impl PanelTarget {
 }
 
 impl Hub {
-    pub(super) fn begin_panel_drag(&mut self, target: PanelTarget, pos: Point<Pixels>) {
+    pub(super) fn begin_panel_drag(
+        &mut self,
+        target: PanelTarget,
+        pos: Point<Pixels>,
+        viewport: Size<Pixels>,
+    ) {
         let (start_value, extent) = match target {
             PanelTarget::Navigator => (self.panels.nav, 0.0),
             PanelTarget::Inspector { .. } => (self.panels.inspector, 0.0),
             PanelTarget::Terminal => {
                 let start = if self.model.terminal.open {
-                    self.model.prefs.terminal_height()
+                    TerminalSize::resolve(&self.model, f32::from(viewport.height)).height
                 } else {
                     0.0
                 };
@@ -106,8 +113,8 @@ impl Hub {
                 }
             }
             PanelTarget::Terminal => {
-                let max = (vh - 140.0).max(160.0);
-                let next = drag.start_value - dy;
+                let max = TerminalSize::resolve(&self.model, vh).limit;
+                let next = drag.start_value - dy / scale;
                 if next >= 64.0 {
                     self.model.terminal.open = true;
                     self.model.terminal.maximized = false;
@@ -167,12 +174,12 @@ impl Hub {
                 .hover(move |s| s.bg(p.accent).opacity(0.45))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |hub, e: &MouseDownEvent, _, cx| {
+                    cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
                         cx.stop_propagation();
                         if e.click_count >= 2 {
                             hub.reset_panel_size(target);
                         } else {
-                            hub.begin_panel_drag(target, e.position);
+                            hub.begin_panel_drag(target, e.position, w.viewport_size());
                         }
                         cx.notify();
                     }),
@@ -208,12 +215,12 @@ impl Hub {
                 .hover(move |s| s.bg(p.accent).opacity(0.45))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |hub, e: &MouseDownEvent, _, cx| {
+                    cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
                         cx.stop_propagation();
                         if e.click_count >= 2 {
                             hub.reset_panel_size(target);
                         } else {
-                            hub.begin_panel_drag(target, e.position);
+                            hub.begin_panel_drag(target, e.position, w.viewport_size());
                         }
                         cx.notify();
                     }),

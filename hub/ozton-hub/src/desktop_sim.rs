@@ -754,33 +754,26 @@ impl Sim {
                 ui.weak("Ready to run");
             }
 
-            let can_run =
-                root.is_some() && !self.building() && !build_blocked && self.bridge.is_none();
-            let run_label = if self.running() {
-                "Running"
-            } else if self.finishing() {
-                "Saving recording…"
-            } else {
-                match self.mode {
+            if !self.running() && !self.finishing() {
+                let run_label = match self.mode {
                     SimMode::Autonomous => "Start Auton",
                     SimMode::Driver => "Start Driver",
                     SimMode::Disabled => "Start Sim",
                     SimMode::Match => "Start Match",
-                }
-            };
-            ui.row(|ui| {
+                };
+                let can_run =
+                    root.is_some() && !self.building() && !build_blocked && self.bridge.is_none();
                 if ui.enabled(can_run, |ui| ui.primary(run_label)) {
                     if let Some(root) = root {
                         self.start(root);
                     }
                 }
-                if self.running() && ui.button("Stop & review") {
+            }
+
+            if self.running() {
+                if ui.button("Stop & review") {
                     self.stop();
                 }
-            });
-
-            // Live competition state switch when running — prominent and 1-click!
-            if self.running() {
                 if let Some(bridge) = &self.bridge {
                     let comp = self
                         .status()
@@ -789,19 +782,19 @@ impl Sim {
                     let is_auton = !is_disabled && (comp & 0x02) != 0;
                     let is_driver = !is_disabled && (comp & 0x02) == 0;
                     ui.segmented(|ui| {
-                        if ui.seg_button("Off", is_disabled, p.yellow, gpui::rgb(0x121317)) {
+                        if ui.seg_button("Off", is_disabled) {
                             self.practice.active = None;
                             bridge.send(ipc::SimCommand::SetCompetition(
                                 ozton_sim_core::competition::DISABLED,
                             ));
                         }
-                        if ui.seg_button("Auton", is_auton, p.green, gpui::rgb(0x121317)) {
+                        if ui.seg_button("Auton", is_auton) {
                             self.practice.active = None;
                             bridge.send(ipc::SimCommand::SetCompetition(
                                 ozton_sim_core::competition::AUTONOMOUS,
                             ));
                         }
-                        if ui.seg_button("Driver", is_driver, p.blue, gpui::rgb(0xFFFFFF)) {
+                        if ui.seg_button("Driver", is_driver) {
                             self.practice.active = None;
                             bridge.send(ipc::SimCommand::SetCompetition(
                                 ozton_sim_core::competition::DRIVER,
@@ -835,7 +828,7 @@ impl Sim {
         if !self.locked() {
             ui.panel(|ui| {
                 ui.weak("Field layout");
-                ui.row(|ui| {
+                ui.stack(|ui| {
                     for layout in self.game.layouts() {
                         if ui.choice(&mut self.layout_id, layout.id, layout.label) {
                             self.practice.timing = ozton_sim_core::competition::MatchTiming::preset(

@@ -1,6 +1,6 @@
 //! Top-bar firmware Build, Upload, and Run action buttons.
 use super::*;
-use crate::theme::ui_px;
+use crate::{desktop_shell::controls::Button, theme::ui_px};
 
 impl Hub {
     pub(super) fn deploy_bar(&self, p: Palette, icon_only: bool, cx: &Context<Self>) -> Div {
@@ -23,29 +23,17 @@ impl Hub {
             } else {
                 accent.unwrap_or(p.text)
             };
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .gap_1p5()
-                .h(ui_px(28.))
-                .px(if icon_only { px(8.) } else { px(10.) })
-                .rounded_md()
-                .text_size(ui_px(12.))
-                .font_weight(FontWeight::MEDIUM)
+            Button::Quiet
+                .render(id, enabled, p)
+                .px(if icon_only { ui_px(7.) } else { ui_px(9.) })
                 .text_color(text_color)
-                .when(!enabled, |el| el.opacity(0.45))
                 .when(enabled, |el| {
-                    el.cursor_pointer()
-                        .hover(move |s| s.bg(p.raised))
-                        .on_click(cx.listener(move |hub, _, window, cx| {
-                            hub.focus.focus(window, cx);
-                            hub.menu = None;
-                            on_click(&mut hub.model);
-                            cx.notify();
-                        }))
+                    el.on_click(cx.listener(move |hub, _, window, cx| {
+                        hub.focus.focus(window, cx);
+                        hub.menu = None;
+                        on_click(&mut hub.model);
+                        cx.notify();
+                    }))
                 })
                 .tooltip(move |w, cx| {
                     gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
@@ -65,18 +53,9 @@ impl Hub {
             };
             return group
                 .child(
-                    div()
-                        .id("deploy-progress")
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .h(ui_px(28.))
-                        .px_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .text_size(ui_px(12.))
+                    Button::Quiet
+                        .render("deploy-progress", true, p)
                         .text_color(p.accent)
-                        .hover(move |s| s.bg(p.raised))
                         .tooltip(|w, cx| {
                             gpui_component::tooltip::Tooltip::new("Show terminal output")
                                 .build(w, cx)
@@ -89,19 +68,9 @@ impl Hub {
                         .when(!icon_only, |el| el.child(build.label)),
                 )
                 .child(
-                    div()
-                        .id("deploy-cancel")
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap_1()
-                        .h(ui_px(28.))
-                        .px_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .text_size(ui_px(12.))
-                        .text_color(p.red)
-                        .hover(move |s| s.bg(p.raised))
+                    Button::Quiet
+                        .render("deploy-cancel", true, p)
+                        .text_color(p.danger)
                         .tooltip(move |w, cx| {
                             gpui_component::tooltip::Tooltip::new(cancel_tip).build(w, cx)
                         })

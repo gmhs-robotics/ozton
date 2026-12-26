@@ -13,20 +13,9 @@ pub(super) fn button(
     action: impl Fn(&mut Hub) + 'static,
 ) -> Stateful<Div> {
     let label = label.into();
-    div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .h(ui_px(32.))
-        .min_w(ui_px(32.))
-        .px_2()
-        .rounded_md()
-        .cursor_pointer()
-        .hover(move |el| el.bg(p.raised))
-        .text_color(p.muted)
+    controls::Button::Quiet
+        .render(id, true, p)
+        .when(label.is_empty(), |el| el.w(ui_px(32.)).px_0())
         .child(icon(glyph, p.muted))
         .when(!label.is_empty(), |el| el.child(label))
         .on_click(cx.listener(move |hub, _, window, cx| {
@@ -225,6 +214,9 @@ impl Hub {
             body = body.child(
                 div()
                     .id(page.label())
+                    .map(|el| controls::interactive(el, p))
+                    .role(Role::Button)
+                    .aria_selected(selected)
                     .flex()
                     .items_center()
                     .h(ui_px(36.))
@@ -235,7 +227,6 @@ impl Hub {
                     .when(selected, |el| {
                         el.bg(p.raised).font_weight(FontWeight::SEMIBOLD)
                     })
-                    .cursor_pointer()
                     .hover(move |el| el.bg(p.raised))
                     .child(icon(glyph, if selected { p.accent } else { p.dim }))
                     .child(page.label())
@@ -258,6 +249,9 @@ impl Hub {
             body = body.child(
                 div()
                     .id(("source", id))
+                    .map(|el| controls::interactive(el, p))
+                    .role(Role::Button)
+                    .aria_selected(active)
                     .mx_2()
                     .px_3()
                     .h(ui_px(36.))
@@ -265,7 +259,6 @@ impl Hub {
                     .gap_2()
                     .items_center()
                     .rounded_md()
-                    .cursor_pointer()
                     .when(active, |el| el.bg(p.raised))
                     .hover(move |el| el.bg(p.raised))
                     .child(icon(
@@ -303,17 +296,13 @@ impl Hub {
             .items_center()
             .gap_1()
             .child(
-                div()
-                    .id("sidebar-settings-btn")
+                controls::Button::Quiet
+                    .render("sidebar-settings-btn", true, p)
+                    .w(ui_px(32.))
+                    .px_0()
+                    .aria_label("Settings")
                     .relative()
-                    .size(ui_px(30.))
-                    .rounded_md()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
                     .when(settings_open, |el| el.bg(p.raised))
-                    .hover(move |el| el.bg(p.raised))
                     .tooltip(|w, cx| {
                         gpui_component::tooltip::Tooltip::new("Settings (Ctrl+,)").build(w, cx)
                     })
@@ -337,15 +326,11 @@ impl Hub {
                     })),
             )
             .child(
-                div()
-                    .id("sidebar-diagnostics-btn")
-                    .size(ui_px(30.))
-                    .rounded_md()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |el| el.bg(p.raised))
+                controls::Button::Quiet
+                    .render("sidebar-diagnostics-btn", true, p)
+                    .w(ui_px(32.))
+                    .px_0()
+                    .aria_label("Diagnostics")
                     .tooltip(|w, cx| {
                         gpui_component::tooltip::Tooltip::new("Hub Diagnostics").build(w, cx)
                     })
@@ -356,15 +341,11 @@ impl Hub {
                     })),
             )
             .child(
-                div()
-                    .id("sidebar-shortcuts-btn")
-                    .size(ui_px(30.))
-                    .rounded_md()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |el| el.bg(p.raised))
+                controls::Button::Quiet
+                    .render("sidebar-shortcuts-btn", true, p)
+                    .w(ui_px(32.))
+                    .px_0()
+                    .aria_label("Keybindings")
                     .tooltip(|w, cx| {
                         gpui_component::tooltip::Tooltip::new("Keybindings").build(w, cx)
                     })

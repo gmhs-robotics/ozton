@@ -9,9 +9,12 @@ use gpui_component::input::{InputState, TextareaState};
 use previews::{scheme_mockup, swatch_orb, system_mockup};
 
 use super::{icons::icon_sized, Hub};
-use crate::theme::{
-    ui_px, Accent, ColorScheme, Palette, ThemeCatalog, ThemeColors, ThemeDef, VariantMode,
-    OZTON_THEME_ID,
+use crate::{
+    desktop_shell::controls::{self, Button},
+    theme::{
+        ui_px, Accent, ColorScheme, Palette, ThemeCatalog, ThemeColors, ThemeDef, VariantMode,
+        OZTON_THEME_ID,
+    },
 };
 
 #[derive(Default)]
@@ -38,7 +41,12 @@ pub(super) struct ThemeEditor {
 }
 
 impl Hub {
-    pub(super) fn appearance_settings_body(&mut self, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn appearance_settings_body(
+        &mut self,
+        p: Palette,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let active_scheme = self.model.prefs.scheme();
         let active_theme_id = self.model.prefs.active_theme_id().to_owned();
         let active_accent = self.model.prefs.accent;
@@ -71,7 +79,24 @@ impl Hub {
                     (l, d)
                 });
 
-        let scheme_cards =
+        let scheme_cards = if compact {
+            controls::segments(p).children(ColorScheme::ALL.map(|(scheme, label)| {
+                controls::segment(
+                    ("scheme", scheme as usize),
+                    active_scheme == scheme,
+                    true,
+                    p,
+                )
+                .flex_1()
+                .px_0p5()
+                .child(label)
+                .on_click(cx.listener(move |hub, _, _, cx| {
+                    hub.model.prefs.set_scheme(scheme);
+                    hub.model.persist_preferences();
+                    cx.notify();
+                }))
+            }))
+        } else {
             div()
                 .flex()
                 .gap_3()
@@ -85,10 +110,14 @@ impl Hub {
                     };
                     div()
                         .id(("scheme", scheme as usize))
+                        .map(|el| controls::interactive(el, p))
+                        .role(Role::RadioButton)
+                        .aria_label(label)
+                        .aria_selected(selected)
                         .flex()
                         .flex_col()
                         .flex_1()
-                        .min_w(ui_px(160.))
+                        .min_w_0()
                         .p_2()
                         .gap_2()
                         .rounded_xl()
@@ -131,7 +160,8 @@ impl Hub {
                             hub.model.persist_preferences();
                             cx.notify();
                         }))
-                }));
+                }))
+        };
 
         let themes_dir_open = themes_dir.clone();
         let themes_header = div()
@@ -152,6 +182,7 @@ impl Hub {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .flex_wrap()
                     .child(icon_btn(
                         "themes-folder",
                         "folder",
@@ -166,7 +197,7 @@ impl Hub {
                             }
                         },
                     ))
-                    .child(action_chip(
+                    .child(theme_action(
                         "create-theme",
                         "brush",
                         "Create theme",
@@ -176,7 +207,7 @@ impl Hub {
                             hub.open_create_theme(w, cx);
                         },
                     ))
-                    .child(action_chip(
+                    .child(theme_action(
                         "add-theme",
                         "plus",
                         "Add theme",
@@ -579,6 +610,7 @@ fn theme_card(
         .flex_col()
         .justify_between()
         .w(ui_px(270.))
+        .max_w_full()
         .min_h(ui_px(126.))
         .p_4()
         .gap_3()
@@ -638,15 +670,11 @@ fn icon_btn(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(ui_px(24.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_sm()
-        .cursor_pointer()
-        .hover(move |s| s.bg(p.raised))
+    Button::Quiet
+        .render(id, true, p)
+        .min_h(ui_px(28.))
+        .w(ui_px(28.))
+        .px_0()
         .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
         .child(icon_sized(glyph, p.dim, 13.))
         .on_click(cx.listener(move |hub, _, w, cx| {
@@ -656,7 +684,7 @@ fn icon_btn(
         }))
 }
 
-fn action_chip(
+fn theme_action(
     id: impl Into<ElementId>,
     glyph: &'static str,
     label: &'static str,
@@ -664,22 +692,8 @@ fn action_chip(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .px_2p5()
-        .py_1p5()
-        .rounded_md()
-        .bg(p.raised)
-        .border_1()
-        .border_color(p.border)
-        .text_size(ui_px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.text)
-        .cursor_pointer()
-        .hover(move |s| s.border_color(p.outline))
+    Button::Secondary
+        .render(id, true, p)
         .child(icon_sized(glyph, p.muted, 13.))
         .child(label)
         .on_click(cx.listener(move |hub, _, w, cx| {

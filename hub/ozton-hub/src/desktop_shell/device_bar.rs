@@ -3,7 +3,7 @@ mod inputs;
 use ozton_v5::{ControllerLink, DeviceKind};
 
 use super::*;
-use crate::theme::ui_px;
+use crate::{desktop_shell::controls::Button, theme::ui_px};
 
 fn battery_color(pct: u8, p: Palette) -> Rgba {
     if pct >= 40 {
@@ -120,17 +120,10 @@ impl Hub {
         let active = v5.popover_open;
         let device =
             |id: &'static str, glyph: &'static str, fg: Rgba, label: String, tip: &'static str| {
-                div()
-                    .id(id)
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_1p5()
-                    .h(ui_px(28.))
-                    .px(if compact { px(8.) } else { px(9.) })
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.raised))
+                Button::Quiet
+                    .render(id, true, p)
+                    .aria_label(tip)
+                    .when(compact, |el| el.w(ui_px(32.)).px_0())
                     .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
                     .child(icon(glyph, fg))
                     .when(!compact, |el| {
@@ -233,18 +226,8 @@ impl Hub {
                         .items_center()
                         .gap_1()
                         .child(
-                            div()
-                                .id("popover-refresh-v5")
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .text_size(ui_px(12.))
-                                .text_color(p.muted)
-                                .hover(move |s| s.bg(p.raised).text_color(p.text))
+                            Button::Quiet
+                                .render("popover-refresh-v5", true, p)
                                 .child(icon("refresh", p.muted))
                                 .child(if v5.refreshing() {
                                     "Refreshing…"
@@ -263,15 +246,10 @@ impl Hub {
                                 })),
                         )
                         .child(
-                            div()
-                                .id("popover-close-v5")
-                                .size(ui_px(26.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(p.raised))
+                            Button::Quiet
+                                .render("popover-close-v5", true, p)
+                                .size(ui_px(32.))
+                                .px_0()
                                 .child(icon("close", p.dim))
                                 .on_click(cx.listener(|hub, _, _, cx| {
                                     hub.model.v5.popover_open = false;
@@ -507,22 +485,8 @@ impl Hub {
 
         // Footer button to open Firmware page
         card = card.child(
-            div()
-                .id("popover-open-firmware")
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .h(ui_px(32.))
-                .rounded_md()
-                .bg(p.raised)
-                .border_1()
-                .border_color(p.border)
-                .cursor_pointer()
-                .text_size(ui_px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(p.text)
-                .hover(move |s| s.border_color(p.outline))
+            Button::Secondary
+                .render("popover-open-firmware", true, p)
                 .child(icon("chip", p.accent))
                 .child("Firmware and slots")
                 .on_click(cx.listener(|hub, _, _, cx| {

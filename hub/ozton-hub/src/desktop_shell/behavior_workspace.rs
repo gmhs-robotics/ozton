@@ -10,6 +10,7 @@ use ozton_sim_core::behavior::{Node, Op};
 
 use super::*;
 use crate::{
+    desktop_shell::controls::Button,
     desktop_sim::behaviors::{
         self,
         graph::{self, ports, Kind, Socket},
@@ -191,28 +192,31 @@ impl Hub {
                 })
             })
             .child(
-                action_button(
-                    compact,
-                    "save-graphs",
-                    "check",
-                    "Save profiles",
-                    p,
-                    cx,
-                    |h| {
-                        if !h.model.busy() && h.model.behaviors.dirty() {
+                Button::Primary
+                    .render("save-graphs", dirty && !busy, p)
+                    .child(icon(
+                        "check",
+                        if dirty && !busy { p.on_action } else { p.muted },
+                    ))
+                    .when_else(
+                        compact,
+                        |el| {
+                            el.w(ui_px(32.))
+                                .px_0()
+                                .tooltip(|w, cx| Tooltip::new("Save profiles").build(w, cx))
+                        },
+                        |el| el.child("Save profiles"),
+                    )
+                    .when(dirty && !busy, |el| {
+                        el.on_click(cx.listener(|h, _, w, cx| {
+                            h.focus.focus(w, cx);
                             match h.model.behaviors.save() {
                                 Ok(()) => h.model.succeed("Behavior profiles saved"),
                                 Err(err) => h.model.fail(err),
                             }
-                        }
-                    },
-                )
-                .when(dirty && !busy, |el| {
-                    el.bg(p.accent)
-                        .text_color(p.on_action)
-                        .hover(move |el| el.bg(p.accent))
-                })
-                .when(!dirty || busy, |el| el.opacity(0.55)),
+                            cx.notify();
+                        }))
+                    }),
             )
             .child(action_button(
                 compact,

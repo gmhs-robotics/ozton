@@ -1,5 +1,5 @@
 use super::{navigator::button, rail, *};
-use crate::{desktop_robot::RobotSection, theme::ui_px};
+use crate::{desktop_robot::RobotSection, desktop_shell::controls::Button, theme::ui_px};
 
 const FIELD_RAIL_ITEMS: [rail::RailItem; 4] = [
     rail::RailItem::new("sim", "Control & Pose"),
@@ -217,22 +217,7 @@ impl Hub {
         if !launch || self.model.feedback.latest().is_some() {
             root = root.child(self.status(p, cx));
         }
-        if self.model.v5.popover_open {
-            root = root.child(self.device_popover(p, cx));
-        }
-        if self.model.command.is_some() {
-            root = root.child(self.command_palette(p, w, cx));
-        }
-        if (self.model.modal_open() && self.model.command.is_none()) || self.menu.is_some() {
-            root = root.child(self.dialog(p, w, cx));
-        }
-        if let Some(modal) = self.settings_modal(p, w, cx) {
-            root = root.child(modal);
-        }
-        if let Some(dialog) = self.appearance_dialog(p, w, cx) {
-            root = root.child(dialog);
-        }
-        root
+        self.with_overlays(root, p, w, cx)
     }
 
     fn robot_inspector_footer(&self, p: Palette, cx: &Context<Self>) -> Div {
@@ -251,63 +236,33 @@ impl Hub {
             .border_color(p.border)
             .bg(p.panel)
             .child(
-                div()
-                    .id("robot-save-btn")
+                Button::Primary
+                    .render("robot-save-btn", can_save, p)
                     .flex_1()
-                    .h(ui_px(30.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap_1p5()
-                    .rounded_md()
-                    .border_1()
-                    .bg(if can_save { p.accent } else { p.raised })
-                    .border_color(if can_save { p.accent } else { p.border })
-                    .text_size(ui_px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if can_save { p.on_action } else { p.dim })
-                    .when(!can_save, |el| el.opacity(0.6))
                     .when(can_save, |el| {
-                        el.cursor_pointer()
-                            .hover(move |s| s.border_color(p.outline))
-                            .on_click(cx.listener(|hub, _, w, cx| {
-                                hub.focus.focus(w, cx);
-                                hub.model.save_robot_changes();
-                                if let Some(view) = hub.views.get_mut(&0) {
-                                    view.dirty = true;
-                                }
-                                cx.notify();
-                            }))
+                        el.on_click(cx.listener(|hub, _, w, cx| {
+                            hub.focus.focus(w, cx);
+                            hub.model.save_robot_changes();
+                            if let Some(view) = hub.views.get_mut(&0) {
+                                view.dirty = true;
+                            }
+                            cx.notify();
+                        }))
                     })
                     .child(if dirty { "Save changes" } else { "Saved" }),
             )
             .child(
-                div()
-                    .id("robot-reload-btn")
-                    .px_2p5()
-                    .h(ui_px(30.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.raised)
-                    .text_size(ui_px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.text)
-                    .when(blocked, |el| el.opacity(0.5))
+                Button::Secondary
+                    .render("robot-reload-btn", !blocked, p)
                     .when(!blocked, |el| {
-                        el.cursor_pointer()
-                            .hover(move |s| s.border_color(p.outline))
-                            .on_click(cx.listener(|hub, _, w, cx| {
-                                hub.focus.focus(w, cx);
-                                hub.model.reload_robot_changes();
-                                if let Some(view) = hub.views.get_mut(&0) {
-                                    view.dirty = true;
-                                }
-                                cx.notify();
-                            }))
+                        el.on_click(cx.listener(|hub, _, w, cx| {
+                            hub.focus.focus(w, cx);
+                            hub.model.reload_robot_changes();
+                            if let Some(view) = hub.views.get_mut(&0) {
+                                view.dirty = true;
+                            }
+                            cx.notify();
+                        }))
                     })
                     .child("Reload"),
             )
@@ -323,22 +278,8 @@ impl Hub {
             .border_color(p.border)
             .bg(p.panel)
             .child(
-                div()
-                    .id("open-tech-inspector")
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .h(ui_px(30.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.raised)
-                    .cursor_pointer()
-                    .text_size(ui_px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.text)
-                    .hover(move |s| s.border_color(p.outline))
+                Button::Secondary
+                    .render("open-tech-inspector", true, p)
                     .child(icon("info", p.accent))
                     .child("Full Robot Inspector…")
                     .on_click(cx.listener(|hub, _, _, cx| {
