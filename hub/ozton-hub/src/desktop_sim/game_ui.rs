@@ -1,8 +1,46 @@
 use std::ops::RangeInclusive;
 
-use ozton_sim_core::games::GameUi;
+use ozton_sim_core::{
+    games::{GameUi, ProjectGame},
+    ScoreRecord,
+};
+use serde_json::Value;
+
+mod override_game;
 
 use super::Form;
+
+/// A native game sidebar can compose arbitrary GPUI elements through Form::push.
+/// Only the simulator owns the bridge. Draft and display state belong to this tab.
+pub(super) struct Sidebar<'a> {
+    pub game: ProjectGame,
+    pub score: &'a ScoreRecord,
+    pub draft: &'a mut Value,
+    pub settings: &'a mut Value,
+    pub send: &'a dyn Fn(String),
+}
+
+impl Sidebar<'_> {
+    pub fn show(mut self, ui: &mut Form) -> bool {
+        ui.scope(self.game.id(), |ui| {
+            // Keep native components alongside their game module. Older snapshots
+            // and games without a component retain the portable form and actions.
+            let rendered = match self.game.id() {
+                "override" => override_game::show(ui, &mut self),
+                _ => false,
+            };
+            if rendered {
+                return true;
+            }
+            let handled = self
+                .game
+                .controls(ui, self.draft, &self.score.state, self.send);
+            self.game.field_settings(ui, self.settings);
+            handled
+        })
+    }
+}
+
 impl GameUi for Form<'_, '_> {
     fn row(&mut self, body: &mut dyn FnMut(&mut dyn GameUi)) {
         Form::row(self, |ui| body(ui));
