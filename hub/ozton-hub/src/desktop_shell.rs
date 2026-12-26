@@ -12,6 +12,7 @@ mod dialogs;
 mod evidence;
 pub(crate) mod feedback_ui;
 mod field_controls;
+mod field_preview;
 pub(crate) mod form;
 mod gestures;
 mod header;
@@ -69,6 +70,7 @@ pub(crate) struct Hub {
     context_menu: Option<context_menu::ContextMenu>,
     brain: brain_overlay::BrainState,
     inspector_window_open: bool,
+    inspector_preview: field_preview::FieldPreview,
     detached: HashSet<u64>,
     pub(crate) model: Model,
     fields: Fields,
@@ -159,6 +161,7 @@ pub(crate) fn run() {
                         context_menu: None,
                         brain: brain_overlay::BrainState::default(),
                         inspector_window_open: false,
+                        inspector_preview: Default::default(),
                         detached: HashSet::new(),
                         fields: Fields::default(),
                         focus,
@@ -251,6 +254,7 @@ impl Render for Hub {
         self.drain_brain_images(cx);
         self.sync_brain_window(cx);
         let content = self.workspace(p, window, cx);
+        self.sync_game_view(p, cx);
         if std::mem::take(&mut self.fields.changed) {
             for view in self.views.values_mut() {
                 view.dirty = true;

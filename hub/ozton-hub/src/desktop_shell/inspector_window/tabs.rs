@@ -7,7 +7,7 @@ use super::{
     badge, card,
     charts::{
         area_chart, event_color, gauge_bar, loc_error_series, mini_sparkline, path_tick_series,
-        session_series, timeline_strip, truth_series, with_alpha, xy_map_plot, ChartSeries,
+        session_series, timeline_strip, truth_series, with_alpha, ChartSeries,
     },
     kpi_tile, kv_row,
 };
@@ -23,6 +23,7 @@ pub(super) fn overview_tab(
     t: f64,
     score: Option<&ozton_sim_core::ScoreRecord>,
     sim: Option<&Sim>,
+    preview: Option<Div>,
     p: Palette,
 ) -> Vec<AnyElement> {
     let mut sections: Vec<AnyElement> = Vec::new();
@@ -158,36 +159,6 @@ pub(super) fn overview_tab(
             .into_any_element(),
     );
 
-    // --- 2D Trajectory Mini-Map + Pose Card ---
-    let mut truth_trail = Vec::new();
-    if let Some(indices) = s.streams.get(sim_events::SIM_POSE_STREAM) {
-        let step = (indices.len() / 160).max(1);
-        for &idx in indices.iter().step_by(step) {
-            if let Some(row) = s.rows.get(idx) {
-                if row.time.is_some_and(|ts| ts <= t) {
-                    if let Some(pose) = row.robot_pose() {
-                        truth_trail.push([pose.x_m as f32, pose.y_m as f32]);
-                    }
-                }
-            }
-        }
-    }
-    let mut est_trail = Vec::new();
-    if let Some(indices) = s.streams.get(sim_events::SIM_POSE_STREAM) {
-        let step = (indices.len() / 100).max(1);
-        for &idx in indices.iter().step_by(step) {
-            if let Some(row) = s.rows.get(idx) {
-                if let Some(ts) = row.time.filter(|ts| *ts <= t) {
-                    if let Some(ep) = scene::estimate_at(s, ts) {
-                        est_trail.push([ep.x, ep.y]);
-                    }
-                }
-            }
-        }
-    }
-    let cur_truth = truth
-        .as_ref()
-        .map(|tr| (tr.pose.x, tr.pose.y, tr.pose.heading));
     let mut pose_rows: Vec<AnyElement> = Vec::new();
     if let Some(tr) = &truth {
         pose_rows.push(
@@ -253,11 +224,12 @@ pub(super) fn overview_tab(
                 .flex()
                 .gap_3()
                 .items_center()
-                .child(xy_map_plot(truth_trail, est_trail, cur_truth, est, p))
+                .flex_wrap()
+                .children(preview)
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(ui_px(200.))
                         .flex()
                         .flex_col()
                         .gap_0p5()

@@ -1,7 +1,6 @@
 //! Override controls. The simulator owns the inventory and all motion.
 pub(super) use super::loaders::DropPlan;
 use super::loaders::{Controls, Entry, Flight, Lift, Loader, Pin, Status};
-pub use crate::catalog::loader::STROKE as LOADER_STROKE_M;
 use crate::simulation::games::GameUi;
 
 pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: impl Fn(DropPlan)) {
