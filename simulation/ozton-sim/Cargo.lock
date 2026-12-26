@@ -1141,6 +1141,7 @@ dependencies = [
  "ab_glyph",
  "cc",
  "fast_image_resize",
+ "libc",
  "ozton-sim-core",
  "png",
  "rustix",

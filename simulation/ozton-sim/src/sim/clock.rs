@@ -1,11 +1,9 @@
 //! Virtual / sprint simulation clock (`OZTON_SIM_SPEED=sprint|<scale>|1`).
 //!
-//! When running in `sprint` (non-realtime) or scaled speed mode on Linux,
-//! monotonic time (`clock_gettime(CLOCK_MONOTONIC)` / `Instant::now()`) and
-//! `clock_nanosleep` are driven by the simulator's fixed 1000 Hz physics clock
-//! so `vexide-async`, `ozton-motion`, `ozton-diagnostics`, and user firmware all
-//! execute at CPU speed with deterministic 1 ms physics steps.
+//! The robot's Instant and SDK timers share a clock. In sprint mode, each
+//! physics step advances firmware timers by 1 ms independent of wall time.
 
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU64, Ordering};
 
 mod pacing;
@@ -22,6 +20,7 @@ pub(super) fn finish_step(next_tick: u64) {
     PACING.finish_step(imp::raw_now_ns(), next_tick);
 }
 
+#[cfg(target_os = "linux")]
 const NS_PER_S: u64 = 1_000_000_000;
 
 pub(super) fn configured_speed() -> SimSpeed {
