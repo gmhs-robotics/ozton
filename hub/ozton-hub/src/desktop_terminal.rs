@@ -14,8 +14,6 @@ use crate::{
     App,
 };
 
-const MAX_VISIBLE_LINES: usize = 1000;
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum LogFilter {
     #[default]
@@ -25,12 +23,8 @@ pub(crate) enum LogFilter {
     Build,
 }
 
-pub(crate) struct TerminalSnapshot {
-    pub lines: Vec<(LineKind, String)>,
-    pub errors: usize,
-    pub warnings: usize,
-    pub sequence: usize,
-}
+mod output;
+pub(crate) use output::TerminalSnapshot;
 
 pub(crate) struct Terminal {
     pub(crate) open: bool,
@@ -112,53 +106,6 @@ impl Terminal {
         self.history_index = next;
         self.command = next.map_or_else(String::new, |i| self.history[i].clone());
         true
-    }
-    pub(crate) fn snapshot(&self) -> TerminalSnapshot {
-        let (sequence, all_lines) = journal::snapshot();
-        let buffer_start = sequence.saturating_sub(all_lines.len());
-        let start = buffer_start.max(self.show_from);
-        let skip = start.saturating_sub(buffer_start);
-        let needle = self.filter.trim().to_ascii_lowercase();
-
-        let mut errors = 0usize;
-        let mut warnings = 0usize;
-        let mut lines = Vec::new();
-
-        for line in all_lines.iter().skip(skip) {
-            let kind = classify_line(line);
-            match kind {
-                LineKind::Error => errors += 1,
-                LineKind::Warning => warnings += 1,
-                _ => {}
-            }
-            let level_match = match self.level {
-                LogFilter::All => true,
-                LogFilter::Errors => kind == LineKind::Error,
-                LogFilter::Warnings => matches!(kind, LineKind::Warning | LineKind::Error),
-                LogFilter::Build => {
-                    let (source, _, _) = parse_header(line);
-                    matches!(
-                        source,
-                        "build" | "upload" | "run" | "build+upload" | "terminal"
-                    ) || matches!(
-                        kind,
-                        LineKind::Build | LineKind::Success | LineKind::Error | LineKind::Warning
-                    )
-                }
-            };
-            if level_match && (needle.is_empty() || line.to_ascii_lowercase().contains(&needle)) {
-                lines.push((kind, line.clone()));
-            }
-        }
-        if lines.len() > MAX_VISIBLE_LINES {
-            lines.drain(..lines.len() - MAX_VISIBLE_LINES);
-        }
-        TerminalSnapshot {
-            lines,
-            errors,
-            warnings,
-            sequence,
-        }
     }
     pub(crate) fn poll(&mut self) {
         if self

@@ -4,9 +4,8 @@ use serde_json::Value;
 
 use super::Replay;
 use crate::{
-    Form,
     log::{FieldValue, Session},
-    scene, theme,
+    scene, theme, Form,
 };
 
 impl Replay {
@@ -103,21 +102,19 @@ impl Replay {
         });
 
         ui.card_section("Streams", false, |ui| {
-            for key in s
+            let mut streams = s
                 .streams
                 .keys()
                 .filter(|k| k.to_lowercase().contains(&filter))
-                .take(self.record_limit)
-            {
-                if let Some(r) = s.latest(key, self.t) {
-                    ui.collapsing(key, |ui| {
-                        for (k, v) in r.fields() {
-                            ui.label(format!("{k}: {v}"));
-                        }
-                    });
-                }
+                .filter_map(|key| s.latest(key, self.t).map(|row| (key, row)));
+            for (key, r) in streams.by_ref().take(self.record_limit) {
+                ui.collapsing(key, |ui| {
+                    for (k, v) in r.fields() {
+                        ui.label(format!("{k}: {v}"));
+                    }
+                });
             }
-            if ui.button("Show more streams") {
+            if streams.next().is_some() && ui.button("Show more streams") {
                 self.record_limit += 200;
             }
         });

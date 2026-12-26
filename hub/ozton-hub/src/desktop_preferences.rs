@@ -242,7 +242,6 @@ impl Preferences {
     pub(crate) fn remember(&mut self, path: &std::path::Path) {
         self.recent.retain(|recent| recent != path);
         self.recent.insert(0, path.to_owned());
-        self.recent.truncate(12);
         self.last_project = Some(path.to_owned());
     }
 }
@@ -273,7 +272,8 @@ mod tests {
             prefs.remember(&PathBuf::from(i.to_string()));
         }
         prefs.remember(std::path::Path::new("5"));
-        assert_eq!(prefs.recent.len(), 12);
+        assert_eq!(prefs.recent.len(), 15);
+        assert_eq!(prefs.recent.last(), Some(&PathBuf::from("0")));
         assert_eq!(prefs.last_project.as_ref(), prefs.recent.first());
         assert_eq!(prefs.recent[1], PathBuf::from("14"));
         assert_eq!(
