@@ -6,7 +6,7 @@ use std::{
 
 use ozton_log::{self as wire, Value};
 
-use crate::desktop_capture::{Recording as Capture, View};
+use crate::replay::capture::{Recording as Capture, View};
 
 pub(super) struct Recording {
     pub path: PathBuf,
@@ -17,7 +17,7 @@ pub(super) struct Recording {
 impl Recording {
     pub(super) fn create(dir: &Path, publisher: &str) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
-        let path = dir.join(crate::desktop_field::capture_name("camera"));
+        let path = dir.join(crate::workspaces::field::capture_name("camera"));
         let mut metadata = Vec::new();
         wire::encode(
             &mut metadata,

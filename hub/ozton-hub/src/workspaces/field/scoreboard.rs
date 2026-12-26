@@ -1,0 +1,218 @@
+//! Top-of-viewport match scoreboard and competition state overlay.
+use gpui::{prelude::*, *};
+use ozton_sim_core::competition::MatchStage;
+
+use crate::{
+    shell::Hub,
+    theme::{self, Palette},
+    workspaces::field::{Data, Source},
+};
+
+fn format_clock(secs: f64) -> String {
+    let whole = secs.max(0.0).floor() as u64;
+    format!("{}:{:02}", whole / 60, whole % 60)
+}
+
+impl Hub {
+    pub(crate) fn scoreboard(&self, id: u64, p: Palette, cx: &Context<Self>) -> Option<Div> {
+        let tab = self.model.field.tabs.iter().find(|t| t.id == id)?;
+        let Data::Telemetry(data) = tab.data.as_ref()? else {
+            return None;
+        };
+        let sim = match &tab.source {
+            Source::Simulation(sim) => Some(sim.as_ref()),
+            _ => None,
+        };
+        let live_status = sim.and_then(|s| s.status());
+        let running = sim.is_some_and(|s| s.running());
+
+        let clock = live_status
+            .as_ref()
+            .filter(|_| running)
+            .and_then(|s| sim?.match_clock(s.time_s));
+        let (mode_label, mode_color, colliding) = if let Some((stage, _)) = clock {
+            match stage {
+                MatchStage::Ready => ("READY", p.yellow, false),
+                MatchStage::Autonomous => ("AUTON", p.green, false),
+                MatchStage::Intermission => ("BREAK", p.yellow, false),
+                MatchStage::Driver => ("DRIVER", p.blue, false),
+                MatchStage::Complete => ("FINAL", p.muted, false),
+            }
+        } else if let Some(s) = live_status.as_ref().filter(|_| running) {
+            if s.colliding {
+                ("CONTACT", p.yellow, true)
+            } else if (s.comp_status & 0x01) != 0 {
+                ("DISABLED", p.yellow, false)
+            } else if (s.comp_status & 0x02) != 0 {
+                ("AUTON", p.green, false)
+            } else {
+                ("DRIVER", p.blue, false)
+            }
+        } else if let Some(session) = &data.session {
+            if let Some(status) = session.latest(session.competition_stream(), tab.replay.t) {
+                match status.text("mode") {
+                    "disabled" => ("DISABLED", p.yellow, false),
+                    "autonomous" => ("AUTON", p.green, false),
+                    "driver_control" => ("DRIVER", p.blue, false),
+                    _ => ("REPLAY", p.muted, false),
+                }
+            } else if running {
+                ("READY", p.dim, false)
+            } else if data.simulator {
+                ("REPLAY", p.muted, false)
+            } else {
+                return None;
+            }
+        } else if sim.is_some_and(|s| s.building()) {
+            ("BUILDING", p.yellow, false)
+        } else if running {
+            ("STARTING", p.yellow, false)
+        } else {
+            return None;
+        };
+
+        let clock_secs = if let Some(s) = live_status.as_ref().filter(|_| running) {
+            if let Some((_, remaining)) = clock {
+                remaining as f64
+            } else {
+                s.time_s
+            }
+        } else {
+            tab.replay.t
+        };
+
+        let score = data.score(&tab.replay);
+
+        let center = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .px_3()
+            .py_1()
+            .min_w(px(96.))
+            .child(
+                div()
+                    .font_family(theme::mono_font())
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(p.text)
+                    .line_height(px(18.))
+                    .child(format_clock(clock_secs)),
+            )
+            .child(
+                div().flex().items_center().gap_1().child(
+                    div()
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(if colliding { p.yellow } else { mode_color })
+                        .child(mode_label),
+                ),
+            );
+
+        let mut bar = div()
+            .flex()
+            .items_stretch()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.panel)
+            .overflow_hidden()
+            .shadow_md()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    hub.open_context_menu(e.position, hub.viewport_menu_items(id), w, cx);
+                }),
+            );
+
+        if let Some(sc) = score {
+            let is_skills = matches!(
+                sc.mode,
+                ozton_sim_core::MatchMode::CodingSkills | ozton_sim_core::MatchMode::DriverSkills
+            );
+            if is_skills {
+                bar = bar.child(center).child(div().w_px().bg(p.border)).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .px_4()
+                        .py_1()
+                        .bg(p.accent)
+                        .text_color(p.on_action)
+                        .child(
+                            div()
+                                .font_family(theme::mono_font())
+                                .text_size(px(18.))
+                                .font_weight(FontWeight::BOLD)
+                                .line_height(px(18.))
+                                .child(sc.skills_score.to_string()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("SKILLS"),
+                        ),
+                );
+            } else {
+                let side = |label: &'static str, value: i32, bg: Rgba, bonus: i32, awp: bool| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .min_w(px(58.))
+                        .px_3()
+                        .py_1()
+                        .bg(bg)
+                        .text_color(rgb(0xFFFFFF))
+                        .child(
+                            div()
+                                .font_family(theme::mono_font())
+                                .text_size(px(18.))
+                                .font_weight(FontWeight::BOLD)
+                                .line_height(px(18.))
+                                .child(value.to_string()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(if awp {
+                                    format!("{label} · AWP")
+                                } else if bonus > 0 {
+                                    format!("{label} +{bonus}")
+                                } else {
+                                    label.to_owned()
+                                }),
+                        )
+                };
+                bar = bar
+                    .child(side(
+                        "RED",
+                        sc.red_score,
+                        p.red,
+                        sc.red_auton_bonus,
+                        sc.red_awp,
+                    ))
+                    .child(center)
+                    .child(side(
+                        "BLUE",
+                        sc.blue_score,
+                        p.blue,
+                        sc.blue_auton_bonus,
+                        sc.blue_awp,
+                    ));
+            }
+        } else {
+            bar = bar.child(center);
+        }
+
+        Some(bar)
+    }
+}

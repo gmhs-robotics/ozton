@@ -234,7 +234,7 @@ impl Listener {
                     tokio::select! {
                         result = serve => {
                             if let Err(error) = result {
-                                crate::desktop_journal::event("ERROR", "companion", error.to_string());
+                                crate::app::journal::event("ERROR", "companion", error.to_string());
                             }
                         }
                         _ = stopped => {}
