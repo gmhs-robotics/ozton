@@ -42,7 +42,9 @@ fn make_row(kind: &str, time_ms: u64, fields: &[(&str, FieldValue<'_>)], ordinal
     Row::from_packet(&packet, ordinal)
 }
 
-fn build_session(specs: Vec<(&str, u64, Vec<(&str, FieldValue<'_>)>)>) -> Session {
+type RecordedRow<'a> = (&'a str, u64, Vec<(&'a str, FieldValue<'a>)>);
+
+fn build_session(specs: Vec<RecordedRow<'_>>) -> Session {
     let rows = specs
         .into_iter()
         .enumerate()

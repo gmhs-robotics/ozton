@@ -90,18 +90,20 @@ Open a USB, simulation, or phone tab from **+ Source**. Configure the source in 
 
 ## Workspaces overview
 
-Open any robot project folder to unlock all tabs. Toggle the built-in terminal anytime with `Ctrl+\``.
+Open a robot project to access its workspaces. Use the status bar to show the terminal or review build progress.
 
 | Tab | What you do there |
 | --- | --- |
 | **Robot** | 3D robot preview paired with `robot.yaml`. Add motors and sensors in 3 clicks (type → port → mount). Import Onshape CAD or GLB models. |
 | **Field** | Start USB, Replay, Simulation, or iPhone camera sessions from **+ Source**. Tile multiple sessions side by side with **Layout**. |
 | **Behaviors** | Create [teammate graphs](/docs/simulator/#program-simulated-teammates), connect nodes, and assign profiles to routes for autonomous and driver simulations. |
-| **Recordings** | Browse, filter, import, open, and clean up `.log` files in your project’s `runs/` folder. |
+| **Devices** | Manage V5 Brains, controllers, and paired iPhones. Combine multiple iPhones into a single pose source. |
 | **Firmware** | Build standard or logging profiles, inspect staged builds in `.ozton/builds`, upload to slots `1`–`8`, and start/stop slots. |
-| **Settings** | *(under More)* Switch theme, accent color, UI scale, and copy the `ozton-cli mcp` command. |
+| **Settings** | Change appearance, UI scale, and keybindings. Manage stored recordings under **Recordings** and review or export Hub logs under **Diagnostics**. |
 
 In **Field**, select a replay and open **Recording diagnostics** in the Inspector to review events, sensor health, and profiling or export the run report. Click an event timestamp to seek to that point in the replay. Use **Compare recordings…** in the Inspector to compare two or more logs.
+
+When you open a recording, its Field tab appears immediately and the timeline grows as the file loads. Right-click the viewport or session tab and choose **Inspect Robot** to open the separate Trace, State, Console, and Profiler window.
 
 ## Terminal and Output
 
@@ -109,7 +111,8 @@ Open a project and press **Ctrl + backtick** to show the bottom panel. **Termina
 
 - Drag to select text, then use **Ctrl+Shift+C** to copy or **Ctrl+Shift+V** to paste. On macOS, use **Cmd+C** and **Cmd+V**. **Ctrl+C** interrupts the foreground command.
 - Scroll or use **Shift+Page Up** and **Shift+Page Down** to review earlier output.
-- **Build**, **Upload**, and **Run** use the selected firmware profile, device and slot. Their progress and cancellation controls appear above either tab. If the panel is closed, the task opens **Output**.
+- **Build** compiles firmware locally. **Upload** writes it to the selected Brain slot. **Upload & Run** also starts the program immediately. For a local simulation, choose **Field → Set up simulation**. Progress and cancellation controls appear above either terminal tab. If the panel is closed, the task opens **Output**.
+- For uploads, connect one V5 Brain over USB or one V5 serial controller linked to the Brain. Refresh the device list if Hub reports no connection. A HID gamepad only controls the simulator.
 - Use **Output** to filter or copy Hub logs. Its command field runs one command in the project folder and adds the command and output to the logs. Interactive shell input stays out of these logs.
 
 ## Navigate a 3D view
@@ -136,12 +139,16 @@ Click the viewport to give it keyboard focus. On a trackpad, use your system's s
 Both Wi-Fi and USB tethering work—no cloud needed.
 
 1. Connect the iPhone and computer to the same private Wi-Fi (or plug in via USB with **Personal Hotspot** turned on).
-2. In Hub, open **Field → + Source → Phone camera**.
+2. In Hub, open **Devices** and find the iPhone connection controls.
 3. In **Phone connection**, pick the reachable interface under **Choose network interface** (default port `8710`).
 4. Click **Start private listener**, then **Show pairing QR**.
 5. On iPhone, open **Ozton Hub → Hub → Scan pairing QR** and point at the screen.
 6. Open **Tools → Field scan** on iPhone and tap **Share live pose**.
 7. In the Hub tab, select the phone and click **Start recording**. The saved replay contains the recorded camera and robot poses.
+
+### Combine iPhone pose streams
+
+Pair each iPhone and start sharing its pose. Mount the phones where they can see the same robot tag and register them to the same field map. In **Devices**, select two or more publishers. **Open Combined View in Field** shows the fused robot pose and the contributing cameras. Use **Start Combined Recording**, then **Stop & Fuse Recording**, to save and open the combined recording.
 
 > [!NOTE]
 > Keep your pairing QR private—it grants access while the listener is running. If you restart the listener or force-quit the iPhone app, scan the new QR code.
@@ -165,24 +172,7 @@ Omit `interfaces` for USB only.
 
 ## Keyboard shortcuts
 
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl+K` / `Ctrl+P` / `F1` | Quick actions palette |
-| `Ctrl+\`` | Toggle Terminal / Output panel |
-| `Ctrl+O` | Open `.log` recording(s) |
-| `Ctrl+S` | Save robot settings and behavior profiles |
-| `Ctrl+W` | Close the active field tab or project |
-| `Ctrl+Q` | Quit after finishing recordings and resolving unsaved changes |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo or redo a behavior edit |
-| `Ctrl+Shift+B` | Build and stage firmware |
-| `Ctrl+Shift+U` | Build and upload |
-| `Ctrl+Shift+R` | Build, upload, and run |
-| `F5` | Play / open recording |
-| `Space` / `K` | Play / pause replay (Field and detached windows) |
-| `J` / `L` | Seek backward / forward 5 s (`Shift` for 1 s) |
-| `,` / `.` | Step backward / forward one logged sample (pauses playback) |
-| `[` / `]` | Decrease / increase playback speed (`0.25×`–`4×`) |
-| `0` / `End` | Jump to start / end |
+Open **Settings → Keybindings** to review and edit workspace, zoom, replay, and simulation field controls. Right-click a Field view, loader, replay timeline, or Behaviors canvas to see the actions and shortcuts available there.
 
 ## Compare poses (Robot vs. Sim or iPhone)
 

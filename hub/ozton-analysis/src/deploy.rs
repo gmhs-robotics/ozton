@@ -29,7 +29,10 @@ mod artifacts;
 pub use artifacts::{artifacts, clean_artifacts, delete_artifact, verify, Artifact};
 use artifacts::{directory, make_build_id};
 mod upload;
-pub use upload::{erase_slot, run_slot, stop_slot, upload, upload_with_after, upload_with_events};
+pub use upload::{
+    erase_slot, erase_slot_on, run_slot, run_slot_on, stop_slot, stop_slot_on, upload,
+    upload_to_with_events, upload_with_after, upload_with_events,
+};
 fn git(root: &Path, args: &[&str]) -> Option<String> {
     let o = Command::new("git")
         .current_dir(root)

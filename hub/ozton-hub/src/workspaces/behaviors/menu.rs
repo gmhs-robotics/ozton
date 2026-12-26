@@ -8,7 +8,7 @@ use std::rc::Rc;
 use super::{tabs::delete_profile, *};
 use crate::{
     shell::context_menus::{act, MenuItem as HubMenuItem},
-    ui::context_menu::MenuItem as UiMenuItem,
+    ui::context_menu::{MenuAction, MenuItem as UiMenuItem},
 };
 
 const CATEGORIES: [&str; 5] = [
@@ -62,7 +62,7 @@ pub(super) enum CanvasEntry {
         shortcut: Option<ShortcutAction>,
         danger: bool,
         enabled: bool,
-        run: Rc<dyn Fn(&mut Hub, &mut Window, &mut Context<Hub>)>,
+        run: MenuAction<Hub>,
     },
     Submenu(&'static str),
     Back(&'static str),

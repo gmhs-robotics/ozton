@@ -48,7 +48,6 @@ struct PaletteItem {
     glyph: &'static str,
     title: String,
     subtitle: Option<String>,
-    shortcut: &'static [&'static str],
     enabled: bool,
     run: fn(&mut Hub),
 }
@@ -63,13 +62,7 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
     let slot = m.deployment.target_slot();
     let build_blocked = m.build_blocked();
     let pipe_blocked = m.pipeline_blocked();
-    let brain_ready = m.v5.brain_device().is_some()
-        || m.v5.snapshot.as_ref().is_some_and(|s| {
-            matches!(
-                s.link,
-                ozton_v5::ControllerLink::Tethered | ozton_v5::ControllerLink::Wireless
-            )
-        });
+    let slot_blocked = m.slot_port().err();
     let scheme = m.prefs.scheme();
 
     vec![
@@ -79,7 +72,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "robot",
             title: "Go to Robot".into(),
             subtitle: Some("Geometry, hardware devices, sensor mounts".into()),
-            shortcut: &[],
             enabled: has_project,
             run: |h| nav_page(h, Page::Robot),
         },
@@ -88,7 +80,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "field",
             title: "Go to Field".into(),
             subtitle: Some("Live USB, camera, simulation, and replay".into()),
-            shortcut: &[],
             enabled: true,
             run: |h| nav_page(h, Page::Field),
         },
@@ -97,7 +88,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "nodes",
             title: "Go to Behaviors".into(),
             subtitle: Some("Edit simulated teammate profiles and route assignments".into()),
-            shortcut: &[],
             enabled: has_project,
             run: |h| nav_page(h, Page::Behaviors),
         },
@@ -106,7 +96,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "record",
             title: "Manage Recordings".into(),
             subtitle: Some("Browse, import, and clean up telemetry logs in Settings".into()),
-            shortcut: &[],
             enabled: true,
             run: |h| {
                 h.model.open_settings_requested =
@@ -118,7 +107,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "chip",
             title: "Go to Firmware".into(),
             subtitle: Some("Brain slots, build profiles, and staged artifacts".into()),
-            shortcut: &[],
             enabled: has_project,
             run: |h| nav_page(h, Page::Deploy),
         },
@@ -127,7 +115,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "gear",
             title: "Open Settings".into(),
             subtitle: Some("General, appearance, workspace, 3D, firmware, MCP".into()),
-            shortcut: &["Ctrl", ","],
             enabled: true,
             run: |h| {
                 h.model.open_settings_requested =
@@ -142,25 +129,22 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             subtitle: build_blocked
                 .map(str::to_owned)
                 .or_else(|| Some(format!("Target Slot {slot}"))),
-            shortcut: &["Ctrl", "Shift", "B"],
             enabled: build_blocked.is_none(),
             run: |h| h.model.start_build(),
         },
         PaletteItem {
             group: Group::Firmware,
             glyph: "upload",
-            title: format!("Build and upload to Slot {slot}"),
+            title: format!("Build and upload to Brain slot {slot}"),
             subtitle: pipe_blocked.map(str::to_owned),
-            shortcut: &["Ctrl", "Shift", "U"],
             enabled: pipe_blocked.is_none(),
             run: |h| h.model.start_upload(),
         },
         PaletteItem {
             group: Group::Firmware,
             glyph: "play",
-            title: format!("Build, upload and run Slot {slot}"),
+            title: format!("Build, upload and run Brain slot {slot}"),
             subtitle: pipe_blocked.map(str::to_owned),
-            shortcut: &["Ctrl", "Shift", "R"],
             enabled: pipe_blocked.is_none(),
             run: |h| h.model.start_run(),
         },
@@ -168,11 +152,10 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             group: Group::Firmware,
             glyph: "play",
             title: format!("Run Brain Slot {slot}"),
-            subtitle: (!brain_ready).then(|| "Connect a V5 Brain".into()),
-            shortcut: &[],
-            enabled: brain_ready && !m.deployment.busy(),
+            subtitle: slot_blocked.map(str::to_owned),
+            enabled: slot_blocked.is_none(),
             run: |h| {
-                match h.model.deployment.run_target_slot() {
+                match h.model.run_target_slot() {
                     Ok(msg) => h.model.succeed(msg),
                     Err(e) => h.model.fail(e),
                 }
@@ -183,11 +166,10 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             group: Group::Firmware,
             glyph: "stop",
             title: format!("Stop Brain Slot {slot}"),
-            subtitle: (!brain_ready).then(|| "Connect a V5 Brain".into()),
-            shortcut: &[],
-            enabled: brain_ready && !m.deployment.busy() && !m.field.usb_active(),
+            subtitle: slot_blocked.map(str::to_owned),
+            enabled: slot_blocked.is_none(),
             run: |h| {
-                match h.model.deployment.stop_target_slot() {
+                match h.model.stop_target_slot() {
                     Ok(msg) => h.model.succeed(msg),
                     Err(e) => h.model.fail(e),
                 }
@@ -199,7 +181,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "refresh",
             title: "Refresh connected V5 devices".into(),
             subtitle: Some("Re-scan USB ports, Brain slots, and batteries".into()),
-            shortcut: &[],
             enabled: !m.v5.paused_for_io,
             run: |h| h.model.v5.trigger_refresh(),
         },
@@ -209,7 +190,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "plus",
             title: "New robot project…".into(),
             subtitle: None,
-            shortcut: &[],
             enabled: !m.busy() && !m.has_changes() && !m.recordings_active(),
             run: |h| h.model.new_project(),
         },
@@ -218,7 +198,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "folder",
             title: "Open project folder…".into(),
             subtitle: None,
-            shortcut: &[],
             enabled: !m.busy(),
             run: |h| h.model.pick_project(),
         },
@@ -227,7 +206,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "check",
             title: "Save changes".into(),
             subtitle: (!m.has_changes()).then(|| "No unsaved changes".into()),
-            shortcut: &["Ctrl", "S"],
             enabled: has_project && m.has_changes() && !m.busy(),
             run: |h| {
                 h.model.save_changes();
@@ -238,7 +216,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "close",
             title: "Close project".into(),
             subtitle: None,
-            shortcut: &[],
             enabled: has_project && !m.busy() && !m.field.usb_active(),
             run: |h| h.model.close_project(),
         },
@@ -247,7 +224,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "terminal",
             title: "Toggle Terminal panel".into(),
             subtitle: None,
-            shortcut: &["Ctrl", "`"],
             enabled: true,
             run: |h| h.model.terminal.toggle(),
         },
@@ -257,7 +233,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "record",
             title: "Open recording…".into(),
             subtitle: None,
-            shortcut: &["Ctrl", "O"],
             enabled: !m.recordings.busy(),
             run: |h| h.model.open_recording(),
         },
@@ -266,7 +241,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "plus",
             title: "Import recordings…".into(),
             subtitle: None,
-            shortcut: &[],
             enabled: has_project && !m.recordings.busy(),
             run: |h| h.model.import_dialog(),
         },
@@ -275,7 +249,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "compare",
             title: "Compare recordings…".into(),
             subtitle: None,
-            shortcut: &[],
             enabled: !m.recordings.busy(),
             run: |h| h.model.compare_dialog(),
         },
@@ -284,7 +257,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "play",
             title: "Play / Run recording".into(),
             subtitle: None,
-            shortcut: &["F5"],
             enabled: has_project && !m.recordings.busy(),
             run: |h| h.model.run_recording(),
         },
@@ -293,7 +265,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "export",
             title: "Export to Blender…".into(),
             subtitle: Some("Export the active Field recording as a .blend scene".into()),
-            shortcut: &[],
             enabled: m
                 .field
                 .tabs
@@ -310,7 +281,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "export",
             title: "Export run report…".into(),
             subtitle: None,
-            shortcut: &[],
             enabled: has_project && m.field.recording().is_some(),
             run: |h| h.model.export_report(),
         },
@@ -320,7 +290,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "moon",
             title: "Switch to Dark theme".into(),
             subtitle: (scheme == ColorScheme::Dark).then(|| "Active".into()),
-            shortcut: &[],
             enabled: true,
             run: |h| {
                 h.model.prefs.set_scheme(ColorScheme::Dark);
@@ -332,7 +301,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "sun",
             title: "Switch to Light theme".into(),
             subtitle: (scheme == ColorScheme::Light).then(|| "Active".into()),
-            shortcut: &[],
             enabled: true,
             run: |h| {
                 h.model.prefs.set_scheme(ColorScheme::Light);
@@ -344,7 +312,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "display",
             title: "Follow System appearance".into(),
             subtitle: (scheme == ColorScheme::System).then(|| "Active".into()),
-            shortcut: &[],
             enabled: true,
             run: |h| {
                 h.model.prefs.set_scheme(ColorScheme::System);
@@ -356,7 +323,6 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "refresh",
             title: "Reset UI scale to 100%".into(),
             subtitle: None,
-            shortcut: &[],
             enabled: m.prefs.scale.is_some(),
             run: |h| {
                 h.model.prefs.scale = None;
@@ -569,24 +535,7 @@ impl Hub {
                                         )
                                     },
                                 ),
-                        )
-                        .when(!item.shortcut.is_empty(), |el| {
-                            el.child(div().flex().flex_none().items_center().gap_1().children(
-                                item.shortcut.iter().map(|key| {
-                                    div()
-                                        .px_1p5()
-                                        .py(ui_px(1.))
-                                        .rounded_sm()
-                                        .bg(p.bg)
-                                        .border_1()
-                                        .border_color(p.border)
-                                        .font_family(mono_font())
-                                        .text_size(ui_px(10.))
-                                        .text_color(p.dim)
-                                        .child(*key)
-                                }),
-                            ))
-                        }),
+                        ),
                 );
             }
         }

@@ -3,6 +3,7 @@ use std::sync::{Arc, LazyLock};
 
 use super::{navigator::button, *};
 use crate::{
+    app::keybindings::ShortcutAction,
     theme::ui_px,
     ui::{self, Button},
 };
@@ -196,9 +197,14 @@ impl Hub {
                     .bottom_1()
                     .h(ui_px(32.))
                     .px_2()
-                    .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new("Settings (Ctrl+,)").build(w, cx)
-                    })
+                    .tooltip(ui::tooltip_with_kbd(
+                        "Settings",
+                        self.model
+                            .prefs
+                            .keybindings
+                            .display_for(ShortcutAction::OpenSettings),
+                        p,
+                    ))
                     .child(icon("gear", p.muted))
                     .child("Settings")
                     .on_click(cx.listener(|hub, _, w, cx| hub.toggle_settings(w, cx))),

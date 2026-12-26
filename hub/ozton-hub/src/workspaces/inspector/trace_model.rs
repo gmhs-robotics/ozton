@@ -247,9 +247,11 @@ fn parse_quoted_route_name(message: &str) -> String {
         .to_owned()
 }
 
+type RouteStart = (String, f64, String, Vec<(String, String)>);
+
 fn extract_route_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> usize {
     let mut count = 0usize;
-    let mut active: Option<(String, f64, String, Vec<(String, String)>)> = None;
+    let mut active: Option<RouteStart> = None;
 
     for row in &s.rows {
         let Some(t) = row.time else { continue };

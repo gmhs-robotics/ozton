@@ -113,6 +113,14 @@ impl Pane {
     }
 }
 impl Model {
+    pub(crate) fn setup_simulation(&mut self) {
+        if self.project.is_some() {
+            self.field.add(Source::Simulation(Default::default()));
+            self.page = Page::Field;
+            self.field.inspector_open = Some(true);
+        }
+    }
+
     pub(crate) fn replay(&mut self, id: u64) -> Option<&mut Replay> {
         if id == 0 {
             Some(&mut self.preview)
@@ -159,12 +167,12 @@ impl Hub {
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(crate::theme::ui_px(18.))
-                        .child("Choose a field source"),
+                        .child("Open a field session"),
                 )
                 .child(
                     div()
                         .text_color(p.muted)
-                        .child("Review a recording or start a live session."),
+                        .child("Use + Source for a USB robot or phone camera."),
                 )
                 .child(
                     div()
@@ -182,7 +190,19 @@ impl Hub {
                             )
                             .bg(p.raised),
                         )
-                        .child(self.source_button("empty-source", true, p, cx)),
+                        .when(self.model.project.is_some(), |row| {
+                            row.child(
+                                navigator::button(
+                                    "empty-simulation",
+                                    "sim",
+                                    "Set up simulation",
+                                    p,
+                                    cx,
+                                    |hub| hub.model.setup_simulation(),
+                                )
+                                .bg(p.raised),
+                            )
+                        }),
                 );
         }
         if ids.len() == 2 {
