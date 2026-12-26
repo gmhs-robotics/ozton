@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from package_linux import check_linux_binaries, debian
 from package_macos import disk_image
 from package_windows import installer, sign_binaries
 from release_assets import DESKTOP
@@ -73,38 +74,6 @@ def smoke(binaries, version):
                 raise SystemExit(f"Missing or inconsistent SDK source: {source}")
 
 
-def debian(package, version, output):
-    work = package.parent
-    root = work / "deb"
-    prefix = root / "usr"
-    docs = prefix / "share/doc/ozton-hub"
-    docs.mkdir(parents=True)
-    for filename in DOCUMENTS:
-        shutil.copy2(package / filename, docs)
-    shutil.copytree(package / "bin", prefix / "bin")
-    shutil.copytree(package / "share", prefix / "share", dirs_exist_ok=True)
-    for directory, source, name in [
-        ("applications", RESOURCES / "ozton-hub.desktop", "ozton-hub.desktop"),
-        ("pixmaps", ICON, "ozton-hub.png"),
-    ]:
-        destination = prefix / "share" / directory
-        destination.mkdir()
-        shutil.copy2(source, destination / name)
-
-    # Debian sorts '~' before the final release with the same numeric version.
-    control = (RESOURCES / "control").read_text(encoding="utf-8")
-    metadata = root / "DEBIAN"
-    metadata.mkdir()
-    (metadata / "control").write_text(
-        control.format(version=version.replace("-rc.", "~rc.")), encoding="utf-8"
-    )
-    subprocess.run(
-        ["dpkg-deb", "--root-owner-group", "--build", root, output], check=True
-    )
-    subprocess.run(["dpkg-deb", "--extract", output, work / "installed"], check=True)
-    smoke(work / "installed/usr/bin", version)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
@@ -135,7 +104,9 @@ def main():
         work = Path(directory).resolve()
         package = work / name
         stage(package, args.build_dir)
-        if sys.platform == "win32":
+        if sys.platform == "linux":
+            check_linux_binaries(package / "bin", RESOURCES / "control")
+        elif sys.platform == "win32":
             sign_binaries(package / "bin")
 
         archive = shutil.make_archive(
@@ -160,7 +131,7 @@ def main():
         elif sys.platform == "darwin":
             disk_image(package, args.version, artifact, ICON, smoke)
         else:
-            debian(package, args.version, artifact)
+            debian(package, args.version, artifact, RESOURCES, ICON, smoke)
 
 
 if __name__ == "__main__":

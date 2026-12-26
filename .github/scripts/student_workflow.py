@@ -19,9 +19,12 @@ def student_workflow(cli: Path, folder: Path):
         return json.loads(data)["result"]
 
     original = folder / "New project"
-    run("init", original, "Starter", "drivetrain")
+    created = run("init", original, "Starter", "drivetrain")
     project = original.rename(folder / "Student Robot")
-    if run("validate", project)["project"]["name"] != "Starter":
+    loaded = run("validate", project)
+    if created["warnings"] != loaded["warnings"] or not loaded["project"]["geometry_measured"]:
+        raise RuntimeError("The starter did not load its drivetrain geometry consistently")
+    if loaded["project"]["name"] != "Starter":
         raise RuntimeError("The template replaced the project name")
     run("build", project, "competition")
     result = run("sim-run", project, "Drivetrain Test", "empty", "6.2", "42")
