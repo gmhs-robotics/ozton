@@ -1,13 +1,12 @@
 //! Override controls. The simulator owns the inventory and all motion.
 pub(super) use super::loaders::DropPlan;
-use super::loaders::{Entry, Flight, Lift, Loader, Pin, Status};
+use super::loaders::{Controls, Entry, Flight, Lift, Loader, Pin, Status};
+pub use crate::catalog::loader::STROKE as LOADER_STROKE_M;
 use crate::simulation::games::GameUi;
 
 pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: impl Fn(DropPlan)) {
     let Some(c) = &s.controls else { return };
-    if p.pin.is_some() && !c.pins.iter().any(|(pin, _)| Some(*pin) == p.pin) {
-        p.pin = None;
-    }
+    sync_pin(p, c);
     ui.panel(&mut |ui| {
         ui.strong(if c.west {
             "Red match loaders"
@@ -56,52 +55,64 @@ pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: 
             ui.choice(&mut p.entry, Entry::Top, "Top");
             ui.choice(&mut p.entry, Entry::Back, "Raised side gap");
         });
-        if let Some(pin) = p.pin.filter(|pin| *pin != Pin::Yellow) {
-            ui.toggle(&mut p.color_up, &format!("{pin:?} end up"));
-        }
-        if p.cup {
-            ui.toggle(&mut p.gray_up, "Gray end up");
-        }
-        if p.cup && p.pin.is_some() {
-            ui.toggle(&mut p.pin_below, "Pin below cup");
-        }
-        let stock = c
-            .pins
-            .iter()
-            .find(|(pin, _)| Some(*pin) == p.pin)
-            .map_or(u8::MAX, |(_, n)| *n);
-        let max = if p.cup {
-            stock.min(c.cups)
-        } else if p.pin.is_some() {
-            stock
-        } else {
-            0
-        };
-        ui.row(&mut |ui| {
-            ui.label("Quantity");
-            ui.quantity(&mut p.quantity, Some(1..=u8::MAX), "×");
-        });
-        if p.quantity > 1 {
-            ui.row(&mut |ui| {
-                ui.label("Interval");
-                ui.number(&mut p.interval_s, Some(0.05..=60.), "s");
-            });
-        }
-        ui.card_section("Release pose and curve", false, &mut |ui| pose(ui, p));
-        let blocked = p.entry == Entry::Back && c.lifts[i] == Lift::Down;
-        let label = if blocked {
-            "Select Auto or Up".to_string()
-        } else if max == 0 {
-            "Select available stock".into()
-        } else if p.quantity > max {
-            format!("Only {max} available")
-        } else {
-            format!("Drop × {}", p.quantity)
-        };
-        if ui.action(!blocked && p.quantity <= max, false, &label) {
+        release_options(ui, p);
+        let blocked = drop_blocker(p, c);
+        let enabled = blocked.is_none();
+        let label = blocked.unwrap_or_else(|| format!("Drop × {}", p.quantity));
+        if ui.action(enabled, false, &label) {
             send(*p);
         }
     });
+}
+
+/// Clear a pin type absent from this alliance or format. Keep depleted types visible.
+pub fn sync_pin(p: &mut DropPlan, c: &Controls) {
+    if p.pin.is_some() && !c.pins.iter().any(|(pin, _)| Some(*pin) == p.pin) {
+        p.pin = None;
+    }
+}
+
+/// Both the native sidebar and fallback editor use the same release limits.
+pub fn drop_blocker(p: &DropPlan, c: &Controls) -> Option<String> {
+    if p.entry == Entry::Back && c.lifts[p.loader as usize] == Lift::Down {
+        return Some("Select Auto or Up for side loading".into());
+    }
+    let pins = p.pin.map(|pin| {
+        c.pins
+            .iter()
+            .find(|(candidate, _)| *candidate == pin)
+            .map_or(0, |(_, n)| *n)
+    });
+    let available = match (pins, p.cup) {
+        (Some(n), true) => n.min(c.cups),
+        (Some(n), false) => n,
+        (None, true) => c.cups,
+        (None, false) => return Some("Select a pin or cup".into()),
+    };
+    (p.quantity > available).then(|| format!("Only {available} available"))
+}
+
+pub fn release_options(ui: &mut dyn GameUi, p: &mut DropPlan) {
+    if let Some(pin) = p.pin.filter(|pin| *pin != Pin::Yellow) {
+        ui.toggle(&mut p.color_up, &format!("{pin:?} end up"));
+    }
+    if p.cup {
+        ui.toggle(&mut p.gray_up, "Gray end up");
+    }
+    if p.cup && p.pin.is_some() {
+        ui.toggle(&mut p.pin_below, "Pin below cup");
+    }
+    ui.row(&mut |ui| {
+        ui.label("Quantity");
+        ui.quantity(&mut p.quantity, Some(1..=u8::MAX), "×");
+    });
+    if p.quantity > 1 {
+        ui.row(&mut |ui| {
+            ui.label("Interval");
+            ui.number(&mut p.interval_s, Some(0.05..=60.), "s");
+        });
+    }
+    ui.card_section("Release pose and curve", false, &mut |ui| pose(ui, p));
 }
 
 pub(super) fn pose(ui: &mut dyn GameUi, p: &mut DropPlan) {
@@ -157,3 +168,6 @@ pub(super) fn pose(ui: &mut dyn GameUi, p: &mut DropPlan) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
