@@ -90,6 +90,8 @@ impl Hub {
             .relative()
             .flex()
             .flex_1()
+            .min_h_0()
+            .overflow_hidden()
             .items_center()
             .justify_center()
             .child(
