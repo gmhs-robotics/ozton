@@ -58,8 +58,12 @@ pub(super) fn create(
             )?;
         }
         if drivetrain {
-            let robot = "cad/robot.ozcad";
-            super::sdk::copy_bundle(&example.join(robot), &root.join(robot))?;
+            use ozton_sim_core::{RobotCadBundle, BUNDLE_DIR};
+            super::sdk::copy_bundle(&example.join(BUNDLE_DIR), &root.join(BUNDLE_DIR))?;
+            // Once attached, the physical description owns the robot's name.
+            let mut bundle = RobotCadBundle::load_from_project(root).map_err(io::Error::other)?;
+            bundle.manifest.name = name.to_owned();
+            bundle.save().map_err(io::Error::other)?;
         }
         for (name, content) in [
             (".cargo/config.toml", CONFIG.as_bytes()),

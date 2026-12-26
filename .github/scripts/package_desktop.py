@@ -14,6 +14,7 @@ from package_windows import installer, sign_binaries
 from release_assets import DESKTOP
 from release_version import validate_version
 from stage_sdk import stage_sdk
+from student_workflow import student_workflow
 
 ROOT = Path(__file__).resolve().parents[2]
 ICON = ROOT / "ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
@@ -115,6 +116,10 @@ def main():
         action="store_true",
         help="Install and uninstall on a disposable Windows runner",
     )
+    parser.add_argument(
+        "--test-project", action="store_true",
+        help="Build and simulate a fresh drivetrain project from the extracted archive",
+    )
     args = parser.parse_args()
     validate_version(args.version)
     name = f"ozton-{args.version}-{args.target}"
@@ -140,7 +145,12 @@ def main():
             base_dir=name,
         )
         shutil.unpack_archive(archive, work / "portable")
-        smoke(work / "portable" / name / "bin", args.version)
+        portable_bin = work / "portable" / name / "bin"
+        smoke(portable_bin, args.version)
+        if args.test_project:
+            binary = "ozton-cli.exe" if sys.platform == "win32" else "ozton-cli"
+            with TemporaryDirectory() as folder:
+                student_workflow(portable_bin / binary, Path(folder))
 
         artifact = output / (name + native)
         if sys.platform == "win32":
