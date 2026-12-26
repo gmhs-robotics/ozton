@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    desktop_journal::line::LineKind,
+    desktop_journal::line::{parse_header, LineKind},
     desktop_terminal::{Terminal, TerminalSnapshot},
 };
 
@@ -79,6 +79,22 @@ impl Output {
                     .when_some(stripe, |el, color| el.border_l_2().border_color(color))
                     .text_color(fg)
                     .child(div().min_w_0().flex_1().child(line.clone()))
+                    .when(
+                        *kind == LineKind::Error
+                            && parse_header(line).2 == ozton_analysis::deploy::CARGO_MISSING,
+                        |row| {
+                            row.child(
+                                div()
+                                    .id(("install-rust", index))
+                                    .ml_2()
+                                    .text_color(p.blue)
+                                    .cursor_pointer()
+                                    .hover(|style| style.underline())
+                                    .child("Install Rust…")
+                                    .on_click(|_, _, cx| cx.open_url("https://rustup.rs/")),
+                            )
+                        },
+                    )
                     .into_any_element()
             })
             .size_full(),

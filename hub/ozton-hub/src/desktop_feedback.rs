@@ -68,6 +68,22 @@ impl Feedback {
             &text,
         );
 
+        self.show(text, kind);
+    }
+
+    pub fn task_error(&mut self, source: &str, text: String, output_visible: bool) {
+        if text == "Operation cancelled" {
+            self.info(text);
+            return;
+        }
+        crate::desktop_journal::event("ERROR", source, &text);
+        self.last_error = Some(text.clone());
+        if !output_visible {
+            self.show(text, NoticeKind::Error);
+        }
+    }
+
+    fn show(&mut self, text: String, kind: NoticeKind) {
         let id = self.next_id;
         self.next_id += 1;
         self.toasts.push_front(Notice {
