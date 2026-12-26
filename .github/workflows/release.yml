@@ -100,7 +100,7 @@ jobs:
       - name: Build and smoke-test portable and native packages
         shell: bash
         run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist --test-install --test-project
-      - name: Install and open a starter project in a clean Ubuntu desktop
+      - name: Simulate, build and open the installed starter on a clean Ubuntu desktop
         if: runner.os == 'Linux'
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/.github/scripts:/checks:ro" ubuntu:24.04 bash -euc '
@@ -108,8 +108,10 @@ jobs:
             apt-get update
             apt-get install -y --no-install-recommends /dist/*.deb
             apt-get install -y --no-install-recommends \
+              rustup build-essential ca-certificates python3 \
               xvfb xauth xdotool xkb-data jq mesa-vulkan-drivers fonts-dejavu-core dbus-x11
-            bash /checks/check_installed_linux.sh
+            useradd --create-home student
+            runuser -u student -- bash /checks/check_installed_linux.sh
           '
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
