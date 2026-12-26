@@ -3,37 +3,22 @@ mod board;
 mod cards;
 mod menu;
 mod tabs;
+mod toolbar;
 mod wires;
 use glam::Vec2;
 use gpui::{prelude::*, *};
-use gpui_component::tooltip::Tooltip;
 use ozton_sim_core::behavior::{Node, Op};
 
 use crate::{
-    shell::{navigator, Hub},
+    shell::Hub,
     sim::behaviors::{
         self,
         graph::{self, ports, Kind, Socket},
     },
     theme::{ui_px, Palette},
-    ui::{icons::icon, Button, Form},
+    ui::{icons::icon, Button, ButtonSize, Form},
     workspaces::field::Source,
 };
-
-fn action_button(
-    compact: bool,
-    id: &'static str,
-    glyph: &str,
-    label: &'static str,
-    p: Palette,
-    cx: &Context<Hub>,
-    action: impl Fn(&mut Hub) + 'static,
-) -> Stateful<Div> {
-    let text = if compact { "" } else { label };
-    navigator::button(id, glyph, text, p, cx, action).when(compact, |el| {
-        el.tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
-    })
-}
 
 impl Hub {
     pub(crate) fn behavior_workspace(
@@ -45,7 +30,6 @@ impl Hub {
         let Some(root) = self.model.root().map(ToOwned::to_owned) else {
             return div();
         };
-        let busy = self.model.busy();
         let width =
             f32::from(w.viewport_size().width) / self.model.prefs.ui_scale() - self.panels.nav;
         let sidebar_width = (width - 420.).clamp(260., 308.);
@@ -125,131 +109,27 @@ impl Hub {
             editor.item_form(&mut form);
             form.finish()
         });
-        let dirty = editor.dirty();
         let hidden = editor.hide_properties;
+        let start_mode = editor.preview.start;
         let board_width = if hidden { width } else { width - sidebar_width };
         let compact = board_width < 680.;
-        let enabled = !editor.name.is_empty();
-        let name = if enabled {
-            editor.name.clone()
+        let sidebar_title = if start_mode {
+            "Robot start"
         } else {
-            "Behaviors".into()
+            "Properties"
         };
-        let zoom = editor.view.zoom;
-        let hint = if !editor.view.hint.is_empty() {
-            editor.view.hint.clone()
-        } else {
-            "Shift+A  Add   ·   Drag between matching dots   ·   Right-click for options   ·   Scroll to zoom"
-                .into()
-        };
-        let bar = div()
-            .flex()
-            .items_center()
-            .flex_none()
-            .h(ui_px(46.))
-            .px_2()
-            .gap_1()
-            .bg(p.panel)
-            .border_b_1()
-            .border_color(p.border)
-            .child(icon("nodes", p.accent))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(name),
-            )
-            .when(enabled, |el| {
-                el.child(
-                    action_button(compact, "add-node", "plus", "Add node", p, cx, |h| {
-                        let v = &mut h.model.behaviors.view;
-                        if v.menu.is_some() {
-                            v.cancel()
-                        } else {
-                            v.open_menu(v.size() * 0.5)
-                        }
-                    })
-                    .bg(p.raised),
-                )
-                .child(action_button(
-                    compact,
-                    "arrange",
-                    "nodes",
-                    "Arrange",
-                    p,
-                    cx,
-                    |h| h.model.behaviors.arrange(),
-                ))
-                .child(action_button(compact, "fit", "corner", "Fit", p, cx, |h| {
-                    h.model.behaviors.fit()
-                }))
-                .when(board_width >= 380., |el| {
-                    el.child(
-                        div()
-                            .text_size(ui_px(11.))
-                            .text_color(p.dim)
-                            .child(format!("{:.0}%", zoom * 100.)),
-                    )
-                })
-            })
-            .child(
-                Button::Primary
-                    .render("save-graphs", dirty && !busy, p)
-                    .child(icon(
-                        "check",
-                        if dirty && !busy { p.on_action } else { p.muted },
-                    ))
-                    .when_else(
-                        compact,
-                        |el| {
-                            el.w(ui_px(32.))
-                                .px_0()
-                                .tooltip(|w, cx| Tooltip::new("Save profiles").build(w, cx))
-                        },
-                        |el| el.child("Save profiles"),
-                    )
-                    .when(dirty && !busy, |el| {
-                        el.on_click(cx.listener(|h, _, w, cx| {
-                            h.focus.focus(w, cx);
-                            match h.model.behaviors.save() {
-                                Ok(()) => h.model.succeed("Behavior profiles saved"),
-                                Err(err) => h.model.fail(err),
-                            }
-                            cx.notify();
-                        }))
-                    }),
-            )
-            .child(action_button(
-                compact,
-                "start-position",
-                "corner",
-                if editor.preview.start {
-                    "Edit node"
-                } else {
-                    "Robot start"
-                },
-                p,
-                cx,
-                |h| {
-                    let e = &mut h.model.behaviors;
-                    e.preview.start = !e.preview.start;
-                    e.hide_properties = false;
-                },
-            ))
-            .child(action_button(
-                true,
-                "properties",
-                "side",
-                "Toggle properties",
-                p,
-                cx,
-                |h| {
-                    let e = &mut h.model.behaviors;
-                    e.hide_properties = !e.hide_properties
-                },
-            ));
+        let close_sidebar = Button::Quiet
+            .builder("close-behavior-properties", p)
+            .size(ButtonSize::IconSm)
+            .left_icon("close")
+            .aria_label("Hide properties")
+            .tooltip("Hide properties")
+            .into_div()
+            .on_click(cx.listener(|h, _, w, cx| {
+                h.focus.focus(w, cx);
+                h.model.behaviors.hide_properties = true;
+                cx.notify();
+            }));
         let sidebar = div()
             .flex()
             .flex_col()
@@ -263,21 +143,24 @@ impl Hub {
                 div()
                     .flex()
                     .items_center()
-                    .h(ui_px(46.))
+                    .gap_2()
+                    .h(ui_px(44.))
                     .flex_none()
-                    .px_3()
+                    .pl_3()
+                    .pr_2()
                     .border_b_1()
                     .border_color(p.border)
                     .child(
                         div()
                             .flex_1()
-                            .text_color(if dirty { p.accent } else { p.dim })
-                            .child(if dirty {
-                                "Unsaved changes"
-                            } else {
-                                "Properties"
-                            }),
-                    ),
+                            .min_w_0()
+                            .truncate()
+                            .text_size(ui_px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(sidebar_title),
+                    )
+                    .child(close_sidebar),
             )
             .child(
                 div()
@@ -289,7 +172,7 @@ impl Hub {
                     .child(properties),
             );
         let tabs = self.behavior_tabs(compact, p, cx);
-        let board = self.graph_board(p, &active, item_form, cx);
+        let board = self.graph_board(board_width, p, &active, item_form, cx);
         div()
             .flex()
             .flex_1()
@@ -303,24 +186,17 @@ impl Hub {
                     .min_w_0()
                     .child(tabs)
                     .when_some(rename, |el, row| {
-                        el.child(div().bg(p.panel).p_2().child(row))
+                        el.child(
+                            div()
+                                .bg(p.panel)
+                                .border_b_1()
+                                .border_color(p.border)
+                                .px_3()
+                                .py_2()
+                                .child(row),
+                        )
                     })
-                    .child(bar)
-                    .child(board)
-                    .child(
-                        div()
-                            .h(ui_px(30.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .px_3()
-                            .bg(p.panel)
-                            .border_t_1()
-                            .border_color(p.border)
-                            .text_size(ui_px(11.))
-                            .text_color(p.muted)
-                            .child(div().truncate().child(hint)),
-                    ),
+                    .child(board),
             )
             .when(!hidden, |el| el.child(sidebar))
     }
