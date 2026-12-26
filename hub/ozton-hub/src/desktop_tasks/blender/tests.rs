@@ -1,7 +1,6 @@
 use std::time::Duration;
 
-use glam::{Mat4, Quat, Vec3};
-use gltf::animation::util::ReadOutputs;
+use glam::Mat4;
 use ozton_log::{self as wire, PoseMethod, Value};
 use ozton_sim_core::RobotCadBundle;
 
@@ -47,86 +46,37 @@ fn recording(method: PoseMethod, reset: bool) -> Arc<Session> {
     Arc::new(log::parse(bytes.as_slice()).unwrap().remove(0))
 }
 
-fn footprint(session: Arc<Session>) -> Export {
-    Export {
-        session,
-        clockwise: true,
-        field: vec![],
-        cad: false,
-        robot: capture_geometry(|| {
-            scene::draw_live_robot([0.; 3], &scene::Config::default(), None)
-        }),
-    }
-}
-
 #[test]
-fn registered_route_preserves_timing_heading_and_existing_files() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("route.glb");
-    let session = recording(PoseMethod::Estimated, false);
-    footprint(session.clone()).save(&path).unwrap();
-    let bytes = std::fs::read(&path).unwrap();
-    assert!(footprint(session).save(&path).is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    let glb = gltf::Gltf::from_slice(&bytes).unwrap();
-    let animation = glb.animations().next().unwrap();
-    assert_eq!(animation.name(), Some("robot estimate"));
-    for channel in animation.channels() {
-        let reader = channel.reader(|_| glb.blob.as_deref());
-        assert_eq!(
-            reader.read_inputs().unwrap().collect::<Vec<_>>(),
-            [0., 0.1, 0.4]
-        );
-        match reader.read_outputs().unwrap() {
-            ReadOutputs::Translations(values) => assert_eq!(
-                values.collect::<Vec<_>>(),
-                [[0., 0., -0.75], [0.2, 0., -0.75], [0.5, 0., -0.75]]
-            ),
-            ReadOutputs::Rotations(values) => {
-                let q: Vec<_> = values.into_f32().map(Quat::from_array).collect();
-                assert!(q[0].dot(q[1]) > 0.99);
-                assert!(q[0].dot(Quat::from_rotation_y(-3.1)).abs() > 0.999);
-            }
-            _ => panic!("unexpected channel"),
-        }
-    }
-    let missing = dir.path().join("empty.glb");
-    assert!(footprint(Arc::default()).save(&missing).is_err());
-    assert!(!missing.exists());
-}
-
-#[test]
-fn registration_breaks_trail_and_holds_until_next_pose() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("reset.glb");
-    let export = footprint(recording(PoseMethod::Estimated, true));
-    export.save(&path).unwrap();
-    let glb = gltf::Gltf::open(&path).unwrap();
-    let trail = glb
-        .nodes()
-        .find(|node| node.name() == Some("Traveled route"))
-        .unwrap();
-    let mesh = trail.children().next().unwrap().mesh().unwrap();
+fn full_recording_includes_all_sessions_and_preserves_cuts() {
+    let session = recording(PoseMethod::Estimated, true);
+    let duration = session.duration;
+    let keys =
+        motion::Motion::recording(&[session.clone(), session], true, [0., duration * 2.]).unwrap();
+    let keys = serde_json::to_value(keys).unwrap();
+    let keys = keys.as_array().unwrap();
+    assert_eq!(keys[0]["seconds"], 0.);
+    assert_eq!(keys.last().unwrap()["seconds"], duration * 2.);
     assert_eq!(
-        mesh.primitives().next().unwrap().indices().unwrap().count(),
-        6
-    );
-    let animation = glb.animations().next().unwrap();
-    let channel = animation.channels().next().unwrap();
-    let reader = channel.reader(|_| glb.blob.as_deref());
-    let times: Vec<_> = reader.read_inputs().unwrap().collect();
-    assert_eq!(times, [0., 0.1, 0.4_f32.next_down(), 0.4]);
-    let ReadOutputs::Translations(values) = reader.read_outputs().unwrap() else {
-        panic!("missing translations")
-    };
-    assert_eq!(
-        values.map(|v| v[0]).collect::<Vec<_>>(),
-        [0., 0.2, 0.2, 0.5]
+        keys.iter().filter(|k| k["discontinuity"] == true).count(),
+        3
     );
 }
 
 #[test]
-fn simulated_route_exports_full_project_cad_and_bundled_field() {
+fn range_interpolates_start_and_holds_through_registration_cut() {
+    let session = recording(PoseMethod::Estimated, true);
+    let keys = motion::Motion::recording(&[session], true, [0.15, 0.35]).unwrap();
+    let keys = serde_json::to_value(keys).unwrap();
+    let keys = keys.as_array().unwrap();
+    assert_eq!(keys.len(), 3);
+    assert_eq!(keys[0]["seconds"], 0.);
+    assert!((keys[0]["position"][0].as_f64().unwrap() - 0.1).abs() < 1e-6);
+    assert!((keys[2]["position"][0].as_f64().unwrap() - 0.2).abs() < 1e-6);
+}
+
+#[test]
+#[ignore = "requires Blender 4.5 or later on PATH or in OZTON_BLENDER"]
+fn native_scene_contains_full_cad_field_camera_and_animation() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
     let spec = RobotCadBundle::load_from_project(&root)
         .unwrap()
@@ -135,30 +85,58 @@ fn simulated_route_exports_full_project_cad_and_bundled_field() {
     let path = root.join(&spec.cad.as_ref().unwrap().glb_path);
     let model = models::RobotModel::load_sim(&spec, &path, None).unwrap();
     let field = models::Assets::bundled(Default::default(), 3.5668, 3.5668, true).unwrap();
+    let session = recording(PoseMethod::Truth, false);
+    let mut settings = Settings::new(&Default::default(), Default::default(), session.duration, 1);
+    settings.follow = true;
     let export = Export {
-        session: recording(PoseMethod::Truth, false),
+        settings,
+        sessions: vec![session],
         clockwise: true,
         field: capture_geometry(|| field.draw_field(scene::FieldLayout::Match)),
         robot: capture_geometry(|| model.draw(Mat4::IDENTITY)),
         cad: true,
     };
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("simulation.glb");
-    export.save(&path).unwrap();
-    let glb = gltf::Gltf::open(&path).unwrap();
-    let robot = glb.nodes().find(|n| n.name() == Some("Robot CAD")).unwrap();
-    assert_eq!(robot.children().count(), 377);
-    assert!(glb.nodes().count() > glb.meshes().count());
-    assert!(glb
-        .nodes()
-        .any(|n| n.name() == Some("Field") && n.children().count() > 5));
-    assert!(glb.nodes().any(|n| n.name() == Some("Traveled route")));
-    let (position, rotation, _) = robot.transform().decomposed();
-    assert_eq!(Vec3::from_array(position), Vec3::new(0., 0.125, -0.75));
+    let path = dir.path().join("recording.blend");
+    export.write_scene(&path).unwrap();
+    assert!(export.write_scene(&path).is_err());
+    let output = Command::new(&export.settings.blender)
+        .env("ALSOFT_DRIVERS", "null")
+        .args(["--background", "-noaudio", "--disable-autoexec"])
+        .arg(&path)
+        .args([
+            "--python-exit-code",
+            "1",
+            "--python-expr",
+            r#"
+import bpy
+scene = bpy.context.scene
+robot = bpy.data.objects["Robot CAD"]
+assert len(robot.children) == 377
+assert len(bpy.data.collections["Field"].objects) > 5
+assert len(bpy.data.collections) == 3
+assert scene.render.engine == "CYCLES" and scene.cycles.use_denoising
+assert scene.render.fps == 60 and scene.frame_start == 1 and scene.frame_end == 31
+assert scene.camera.constraints[0].target == robot
+assert all(m.use_nodes for m in bpy.data.materials)
+assert abs(robot.location.y - 0.75) < 1e-6 and abs(robot.location.z - 0.125) < 1e-6
+before = scene.camera.matrix_world.translation.copy()
+scene.frame_set(scene.frame_end)
+assert abs(robot.location.x - 0.5) < 1e-6
+assert abs(scene.camera.matrix_world.translation.x - before.x - 0.5) < 1e-6
+scene.render.resolution_percentage = 20
+scene.cycles.samples = 4
+scene.render.filepath = bpy.data.filepath + ".png"
+bpy.ops.render.render(write_still=True)
+"#,
+        ])
+        .output()
+        .unwrap();
     assert!(
-        Quat::from_array(rotation)
-            .dot(Quat::from_rotation_y(3.1))
-            .abs()
-            > 0.999
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
     );
+    assert!(dir.path().join("recording.blend.png").is_file());
 }

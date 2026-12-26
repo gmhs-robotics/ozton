@@ -1,5 +1,6 @@
 //! Background recording jobs and their progress in the desktop workspace.
 mod blender;
+pub(crate) mod export;
 
 use std::{
     fs,
@@ -58,7 +59,7 @@ impl Loaded {
 }
 
 enum Job {
-    Blender(blender::Export, PathBuf),
+    Blender(Box<blender::Export>, PathBuf),
     Open(PathBuf, bool),
     Compare(Vec<PathBuf>),
     Import(PathBuf, Vec<PathBuf>),

@@ -98,14 +98,15 @@ Use `ozton-cli compact original.log compact.log` to archive an existing run or `
 
 </details>
 
-## Review lighting and export a route to Blender
+## Review lighting and export a Blender scene
 
 Use the sun button in the 3D toolbar to try **High quality lighting** in one view. On a narrow Field pane, open **View**. To keep it on for new views, choose **Settings → Viewport & 3D → Rendering → High quality lighting**. This option adds roughness-dependent highlights, a cool rim light and a wider filter for shadows. It costs extra GPU time. Check **Render statistics** on your machine. **Full CAD geometry** is independent.
 
-1. Open the robot project for its CAD, then select a recording session or run a simulation in **Field**. Choose the field layout you want to include. Wait for CAD to load.
-2. Select **Export to Blender** on the recording viewport. During a simulation, use **View → Export to Blender** once the route has recorded motion. **F1 → Export to Blender** also works for the active tab. Save to a new `.glb` filename. Hub leaves existing files untouched. A live export includes the available history at the time you click. Open the saved log for the complete run.
-3. In Blender, set your frame rate, then choose **File → Import → glTF 2.0**. Start playback at frame 0 and extend the timeline to the last key. Hide **Traveled route** to remove the gold strip from the render.
+1. Open a recording or simulation in **Field**. Open the robot project for full CAD and choose the field layout to include.
+2. Select **Export** in the viewport toolbar or use **F1 → Export…**. The **Full recording** option exports every session in the file in sequence. Use **Custom range** to enter the start and end in seconds from the start of the file. A live export uses the history available when you open the dialog.
+3. Choose **Overview**, **Top down**, or **Current view**. Enable **Follow robot** to move the camera with the chassis. Choose Cycles or EEVEE, the output size, and the frame rate.
+4. Select **Save .blend…** and open the resulting file directly in Blender. Hub uses Blender 4.5 or later to create the scene. If Blender is outside your system path, use **Browse…** in the export dialog to locate its executable.
 
-The animation starts at the first usable pose and preserves sample intervals in seconds. It needs at least two distinct timestamps. Hub prefers ground truth, including height, pitch and roll. For recordings it uses registered robot estimates or compatible fused or camera observations. Gaps longer than half a second and registration changes break the trail. Blender imports metres with X right, Y forward and Z up.
+The scene includes editable field and robot geometry, physically based materials, studio lights, and a render camera. The timeline starts at frame 1 and covers the exported interval. Hub uses simulator ground truth when available, including height, pitch, and roll. Recordings use registered robot estimates or compatible fused or camera observations. The animation holds the last pose across tracking gaps and cuts when tracking resumes. Coordinates are in metres with X right, Y forward, and Z up.
 
-The GLB includes the full loaded CAD as a rigid assembly, or a footprint when CAD is unavailable. The field and its starting pieces are static. CAD finishes use base color, metallic and roughness. Set lighting and cameras in Blender. Mechanism motion, moving game pieces and Hub viewport effects stay in Hub.
+The robot animates as a rigid assembly, with a footprint if CAD is unavailable. The scene uses the selected field layout and its starting game pieces. Mechanism articulation and moving game pieces are outside the export.

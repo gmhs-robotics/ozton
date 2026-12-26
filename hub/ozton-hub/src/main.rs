@@ -74,6 +74,7 @@ struct App {
     open_settings_requested: bool,
     command: Option<desktop_commands::QuickActions>,
     recordings: Runs,
+    export: Option<desktop_tasks::export::Dialog>,
     runs: Vec<desktop_tasks::RunEntry>,
     run_filter: String,
     feedback: Feedback,

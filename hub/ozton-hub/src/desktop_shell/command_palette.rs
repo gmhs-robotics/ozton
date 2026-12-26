@@ -287,8 +287,8 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Recordings,
             glyph: "export",
-            title: "Export to Blender…".into(),
-            subtitle: Some("Save the active Field route as an animated GLB".into()),
+            title: "Export…".into(),
+            subtitle: Some("Export the active Field recording".into()),
             shortcut: &[],
             enabled: m
                 .field
@@ -297,7 +297,7 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
                 .any(|tab| Some(tab.id) == m.field.active && tab.has_route_history()),
             run: |h| {
                 if let Some(id) = h.model.field.active {
-                    h.model.export_blender(id);
+                    h.model.open_export(id);
                 }
             },
         },
