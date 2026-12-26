@@ -22,7 +22,7 @@ mod discovery;
 pub use discovery::{discover, Firmware};
 mod process;
 use process::run;
-pub use process::{cargo_progress, query_cargo, run as run_streaming};
+pub use process::{cargo_progress, query_cargo, run as run_streaming, CARGO_MISSING};
 mod build;
 pub use build::{build, build_cancellable};
 mod artifacts;

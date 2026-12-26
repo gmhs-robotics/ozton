@@ -44,6 +44,15 @@ impl Operation {
         )
     }
 
+    fn source(self) -> &'static str {
+        match self {
+            Self::Build => "build",
+            Self::Upload => "upload",
+            Self::BuildAndUpload => "build+upload",
+            Self::BuildUploadAndRun => "run",
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Build => "Building release firmware",
@@ -327,12 +336,7 @@ impl Deployment {
         self.active = Some((operation, cancel, rx));
         self.status = operation.label().into();
         std::thread::spawn(move || {
-            let source = match operation {
-                Operation::Build => "build",
-                Operation::Upload => "upload",
-                Operation::BuildAndUpload => "build+upload",
-                Operation::BuildUploadAndRun => "run",
-            };
+            let source = operation.source();
             crate::desktop_journal::event(
                 "INFO",
                 source,
@@ -397,19 +401,18 @@ impl Deployment {
                         })
                 }
             };
-            match &result {
-                Ok(a) => crate::desktop_journal::event(
+            if let Ok(a) = &result {
+                crate::desktop_journal::event(
                     "INFO",
                     source,
                     format!("completed artifact={}", a.id),
-                ),
-                Err(e) => crate::desktop_journal::event("ERROR", source, e),
+                );
             }
             let _ = tx_ev.send(Message::Done(result.map(Box::new)));
         });
     }
 
-    pub fn poll(&mut self) -> Option<Result<&'static str, String>> {
+    pub fn poll(&mut self) -> Option<Result<&'static str, (&'static str, String)>> {
         let (operation, _, receiver) = self.active.as_ref()?;
         let operation = *operation;
         let mut outcome = None;
@@ -470,7 +473,7 @@ impl Deployment {
             }
             Err(error) => {
                 self.status.clone_from(&error);
-                Err(error)
+                Err((operation.source(), error))
             }
         })
     }

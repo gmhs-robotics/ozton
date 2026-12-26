@@ -488,13 +488,12 @@ impl Sim {
                 },
             )
             .map_err(|e| e.to_string());
-            match &res {
-                Ok(bin) => crate::desktop_journal::event(
+            if let Ok(bin) = &res {
+                crate::desktop_journal::event(
                     "INFO",
                     "build",
                     format!("completed simulation binary {}", bin.display()),
-                ),
-                Err(e) => crate::desktop_journal::event("ERROR", "build", e),
+                );
             }
             let _ = tx.send(SimBuildMessage::Done(res));
         });

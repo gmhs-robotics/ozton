@@ -39,6 +39,9 @@ pub fn cargo_progress(line: &str) -> Option<(u32, u32)> {
     (total > 0 && done <= total).then_some((done, total))
 }
 
+pub const CARGO_MISSING: &str =
+    "Cannot find Cargo. Install Rust from https://rustup.rs and reopen Hub.";
+
 pub fn run(
     mut cmd: Command,
     cancel: Option<&Arc<AtomicBool>>,
@@ -55,8 +58,7 @@ pub fn run(
         if e.kind() == std::io::ErrorKind::NotFound
             && tool.file_stem().is_some_and(|stem| stem == "cargo")
         {
-            return "Cannot find Cargo. Install Rust from https://rustup.rs and reopen Hub."
-                .to_owned();
+            return CARGO_MISSING.to_owned();
         }
         format!("Could not launch {}: {e}", tool.display())
     })?;

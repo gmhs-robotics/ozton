@@ -300,6 +300,15 @@ impl App {
         }
     }
 
+    fn task_error(&mut self, source: &str, message: String) {
+        let output = &self.terminal;
+        let visible = output.open
+            && !output.shell_active
+            && output.follow_tail
+            && output.filter.trim().is_empty();
+        self.feedback.task_error(source, message, visible);
+    }
+
     pub(crate) fn poll(&mut self, dt: f64) {
         self.geometry_cache.poll(&mut self.feedback);
         let v5_paused = self.deployment.busy() || self.field.usb_active() || self.terminal.busy();
@@ -314,7 +323,7 @@ impl App {
                         self.transition = None;
                         self.draining = false;
                     }
-                    self.fail(error);
+                    self.task_error("field", error);
                 }
             }
         }
@@ -372,7 +381,7 @@ impl App {
                         self.page = Page::Field;
                     }
                 }
-                Err(error) => self.fail(error),
+                Err((source, error)) => self.task_error(source, error),
             }
         }
     }
