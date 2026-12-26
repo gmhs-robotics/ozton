@@ -1,4 +1,6 @@
 //! Non-blocking background monitor for plugged-in V5 Brains and Controllers.
+mod target;
+
 use std::{
     collections::HashMap,
     sync::mpsc,
@@ -89,7 +91,11 @@ impl V5Monitor {
                     self.last_scan = Some(now);
                     let prev_empty = self.devices.is_empty();
                     self.devices = outcome.devices;
-                    if self.devices.is_empty() {
+                    if !self
+                        .devices
+                        .iter()
+                        .any(|device| device.kind != DeviceKind::Unknown)
+                    {
                         self.snapshot = None;
                         self.ini_cache.clear();
                         self.last_error = outcome.error;
@@ -105,7 +111,9 @@ impl V5Monitor {
                             self.snapshot = Some(snap);
                             self.last_updated = Some(now);
                             self.last_error = outcome.error;
-                        } else if outcome.error.is_some() {
+                        } else {
+                            self.snapshot = None;
+                            self.ini_cache.clear();
                             self.last_error = outcome.error;
                         }
                     } else if prev_empty && !self.devices.is_empty() {
@@ -117,6 +125,8 @@ impl V5Monitor {
                     self.in_flight = None;
                     self.manual_scan = false;
                     self.last_scan = Some(Instant::now());
+                    self.snapshot = None;
+                    self.ini_cache.clear();
                 }
             }
         }

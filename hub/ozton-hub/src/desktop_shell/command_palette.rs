@@ -63,13 +63,7 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
     let slot = m.deployment.target_slot();
     let build_blocked = m.build_blocked();
     let pipe_blocked = m.pipeline_blocked();
-    let brain_ready = m.v5.brain_device().is_some()
-        || m.v5.snapshot.as_ref().is_some_and(|s| {
-            matches!(
-                s.link,
-                ozton_v5::ControllerLink::Tethered | ozton_v5::ControllerLink::Wireless
-            )
-        });
+    let slot_blocked = m.slot_port().err();
     let scheme = m.prefs.scheme();
 
     vec![
@@ -145,7 +139,7 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Firmware,
             glyph: "upload",
-            title: format!("Build and upload to Slot {slot}"),
+            title: format!("Build and upload to Brain slot {slot}"),
             subtitle: pipe_blocked.map(str::to_owned),
             shortcut: &["Ctrl", "Shift", "U"],
             enabled: pipe_blocked.is_none(),
@@ -154,7 +148,7 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Firmware,
             glyph: "play",
-            title: format!("Build, upload and run Slot {slot}"),
+            title: format!("Build, upload and run Brain slot {slot}"),
             subtitle: pipe_blocked.map(str::to_owned),
             shortcut: &["Ctrl", "Shift", "R"],
             enabled: pipe_blocked.is_none(),
@@ -164,11 +158,11 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             group: Group::Firmware,
             glyph: "play",
             title: format!("Run Brain Slot {slot}"),
-            subtitle: (!brain_ready).then(|| "Connect a V5 Brain".into()),
+            subtitle: slot_blocked.map(str::to_owned),
             shortcut: &[],
-            enabled: brain_ready && !m.deployment.busy(),
+            enabled: slot_blocked.is_none(),
             run: |h| {
-                match h.model.deployment.run_target_slot() {
+                match h.model.run_target_slot() {
                     Ok(msg) => h.model.succeed(msg),
                     Err(e) => h.model.fail(e),
                 }
@@ -179,11 +173,11 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             group: Group::Firmware,
             glyph: "stop",
             title: format!("Stop Brain Slot {slot}"),
-            subtitle: (!brain_ready).then(|| "Connect a V5 Brain".into()),
+            subtitle: slot_blocked.map(str::to_owned),
             shortcut: &[],
-            enabled: brain_ready && !m.deployment.busy() && !m.field.usb_active(),
+            enabled: slot_blocked.is_none(),
             run: |h| {
-                match h.model.deployment.stop_target_slot() {
+                match h.model.stop_target_slot() {
                     Ok(msg) => h.model.succeed(msg),
                     Err(e) => h.model.fail(e),
                 }

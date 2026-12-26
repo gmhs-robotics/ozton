@@ -1,7 +1,7 @@
 //! Native GPUI Firmware (Build & deploy) workspace with visual Brain slot grid.
 use gpui::{prelude::*, *};
 use gpui_component::input::InputState;
-use ozton_v5::{ControllerLink, V5BrainSnapshot};
+use ozton_v5::V5BrainSnapshot;
 
 use super::format::{format_bytes, format_j2000, icon_label};
 use crate::{
@@ -91,10 +91,7 @@ impl Hub {
         let show_hw = self.model.deployment.show_hardware_details;
         let snap = self.model.v5.snapshot.clone();
         let v5_paused = self.model.v5.paused_for_io;
-        let brain_ready = self.model.v5.brain_device().is_some()
-            || snap.as_ref().is_some_and(|s| {
-                matches!(s.link, ControllerLink::Tethered | ControllerLink::Wireless)
-            });
+        let connection_error = self.model.v5.deployment_port().err();
 
         // Header section
         let header = div()
@@ -168,7 +165,7 @@ impl Hub {
         // Brain slots visual grid card
         let slots_card = render_slots_card(
             snap.as_ref(),
-            brain_ready,
+            connection_error,
             v5_paused,
             target_slot,
             cold,
@@ -245,8 +242,14 @@ impl Hub {
         });
 
         // Staged builds card
-        let builds_card =
-            self.render_builds_card(&search_input, target_slot, live_blocked, busy, p, cx);
+        let builds_card = self.render_builds_card(
+            &search_input,
+            target_slot,
+            self.model.pipeline_blocked().is_some(),
+            busy,
+            p,
+            cx,
+        );
 
         // Status footer
         let status_text = if self.model.deployment.status.is_empty() {
@@ -370,7 +373,7 @@ fn profile_picker(
 #[allow(clippy::too_many_arguments)]
 fn render_slots_card(
     snap: Option<&V5BrainSnapshot>,
-    brain_ready: bool,
+    connection_error: Option<&'static str>,
     v5_paused: bool,
     target_slot: u8,
     cold: bool,
@@ -620,11 +623,13 @@ fn render_slots_card(
     };
 
     let target_occupied = snap.is_some_and(|s| s.slots[usize::from(target_slot - 1)].occupied);
-    let can_upload = !busy && !live_blocked && has_selected_build;
-    let can_ctrl = !busy && !live_blocked && brain_ready;
+    let can_upload = !busy && !live_blocked && connection_error.is_none() && has_selected_build;
+    let can_ctrl = !busy && !live_blocked && connection_error.is_none();
 
     let blocked_hint = if live_blocked {
         Some("Stop Live USB capture or terminal job to deploy or control slots.")
+    } else if connection_error.is_some() {
+        connection_error
     } else if !has_selected_build {
         Some("Select or build a staged artifact below to upload.")
     } else {
@@ -642,7 +647,7 @@ fn render_slots_card(
                     .render("slot-erase-confirm", true, p)
                     .child(format!("Confirm erase S{target_slot}"))
                     .on_click(cx.listener(|hub, _, _, cx| {
-                        match hub.model.deployment.erase_target_slot() {
+                        match hub.model.erase_target_slot() {
                             Ok(msg) => hub.model.succeed(msg),
                             Err(err) => hub.model.fail(err),
                         }
@@ -780,7 +785,7 @@ fn render_slots_card(
                             p,
                             cx,
                             |hub| {
-                                match hub.model.deployment.run_target_slot() {
+                                match hub.model.run_target_slot() {
                                     Ok(msg) => hub.model.succeed(msg),
                                     Err(err) => hub.model.fail(err),
                                 }
@@ -795,7 +800,7 @@ fn render_slots_card(
                             p,
                             cx,
                             |hub| {
-                                match hub.model.deployment.stop_target_slot() {
+                                match hub.model.stop_target_slot() {
                                     Ok(msg) => hub.model.succeed(msg),
                                     Err(err) => hub.model.fail(err),
                                 }
