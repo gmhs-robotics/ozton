@@ -1,5 +1,6 @@
 //! Opt-in private connection used by the field companion.
 mod cameras;
+pub(crate) mod fusion;
 mod http;
 mod journal;
 mod pairing;
@@ -29,7 +30,7 @@ pub(crate) const STALE_AFTER: Duration = Duration::from_secs(2);
 const CAMERA_TTL: Duration = Duration::from_secs(30);
 // Allow for the iPhone's 1.5-second poll interval and 3-second request timeout.
 const STATUS_TTL: Duration = Duration::from_secs(6);
-const MAX_CAMERAS: usize = 8;
+pub(crate) const MAX_CAMERAS: usize = 8;
 
 #[derive(Clone)]
 pub(crate) struct Frame {
@@ -131,6 +132,10 @@ impl Camera {
         Some(&self.recording.as_ref()?.path)
     }
 
+    pub fn recording_enabled(&self) -> bool {
+        self.recording_enabled
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.frame
             .as_ref()
@@ -172,6 +177,10 @@ pub(crate) struct Listener {
 impl Listener {
     #[cfg(test)]
     pub fn start(address: SocketAddr) -> Result<Self, String> {
+        Self::bind(address, None)
+    }
+
+    pub fn start_live(address: SocketAddr) -> Result<Self, String> {
         Self::bind(address, None)
     }
 
@@ -234,7 +243,7 @@ impl Listener {
                     tokio::select! {
                         result = serve => {
                             if let Err(error) = result {
-                                crate::desktop_journal::event("ERROR", "companion", error.to_string());
+                                crate::app::journal::event("ERROR", "companion", error.to_string());
                             }
                         }
                         _ = stopped => {}
@@ -292,6 +301,65 @@ impl Listener {
                     .map_err(|error| format!("Could not save camera recording: {error}"))
             });
             let _ = send.send(result);
+        });
+        receive
+    }
+
+    /// Start synchronized recording across all selected active iPhones together.
+    /// Returns the number of cameras that began recording.
+    pub fn start_cameras(&self, publishers: &[String]) -> Result<usize, String> {
+        let unique = fusion::normalize_selection(publishers);
+        if unique.is_empty() {
+            return Err("Select at least one iPhone camera".into());
+        }
+        let mut started = 0usize;
+        for publisher in unique {
+            let ok = cameras::store(&self.data, publisher, |camera, _, _| {
+                if !camera.active() || camera.recording_enabled {
+                    return Err(axum::http::StatusCode::CONFLICT);
+                }
+                camera.recording_enabled = true;
+                Ok(axum::http::StatusCode::NO_CONTENT)
+            })
+            .is_ok();
+            if ok {
+                started += 1;
+            }
+        }
+        if started == 0 {
+            Err("No selected iPhone cameras are active and available to record".into())
+        } else {
+            Ok(started)
+        }
+    }
+
+    /// Stop recording cleanly across all selected iPhones and return every saved `.log` path.
+    pub fn stop_cameras(
+        &self,
+        publishers: Vec<String>,
+    ) -> std::sync::mpsc::Receiver<Vec<Result<Option<PathBuf>, String>>> {
+        let data = Arc::clone(&self.data);
+        let unique = fusion::normalize_selection(&publishers);
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut results = Vec::with_capacity(unique.len());
+            for publisher in unique {
+                let mut recording = None;
+                let result = cameras::store(&data, publisher, |camera, _, _| {
+                    camera.recording_enabled = false;
+                    recording = camera.recording.take();
+                    Ok(axum::http::StatusCode::NO_CONTENT)
+                })
+                .map_err(|status| format!("Could not close camera recording ({status})"))
+                .and_then(|_| {
+                    recording
+                        .map(|recording| recording.finish().map(|()| recording.path.clone()))
+                        .transpose()
+                        .map_err(|error| format!("Could not save camera recording: {error}"))
+                });
+                results.push(result);
+            }
+            let _ = send.send(results);
         });
         receive
     }

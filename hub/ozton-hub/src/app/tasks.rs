@@ -1,0 +1,416 @@
+//! Background recording jobs and their progress in the desktop workspace.
+mod blender;
+pub(crate) mod export;
+pub(crate) mod stream;
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{mpsc, Arc},
+};
+
+use ozton_analysis::{analysis, log, pose_comparison, project, recording_timing};
+use serde_json::{json, Value};
+pub(crate) use stream::{StreamPoll, StreamingRun};
+
+use crate::{open_dialog, shell::Page, workspaces::field::Source, write_json, App};
+
+#[derive(Clone)]
+pub(crate) struct RunEntry {
+    pub path: PathBuf,
+    pub bytes: u64,
+    pub modified_unix_ms: Option<u64>,
+}
+
+pub struct Loaded {
+    pub path: PathBuf,
+    pub sessions: Vec<Arc<log::Session>>,
+    pub reports: Vec<Arc<Value>>,
+    pub pose_sources: Vec<Vec<String>>,
+    pub stream_timing: Vec<Vec<(String, recording_timing::StreamTiming)>>,
+}
+
+impl Loaded {
+    pub(crate) fn placeholder(path: PathBuf) -> Self {
+        Self::from_partial(path, vec![log::Session::default()])
+    }
+
+    pub(crate) fn from_partial(path: PathBuf, sessions: Vec<log::Session>) -> Self {
+        let count = sessions.len();
+        Self {
+            path,
+            sessions: sessions.into_iter().map(Arc::new).collect(),
+            reports: (0..count).map(|_| Arc::new(Value::Null)).collect(),
+            pose_sources: vec![Vec::new(); count],
+            stream_timing: (0..count).map(|_| Vec::new()).collect(),
+        }
+    }
+
+    pub(crate) fn from_complete(
+        path: PathBuf,
+        sessions: Vec<log::Session>,
+    ) -> Result<Self, String> {
+        if sessions.iter().all(|session| session.rows.is_empty()) {
+            return Err(format!("{}: No complete records found", path.display()));
+        }
+        let reports = sessions
+            .iter()
+            .map(|session| Arc::new(analysis::summary(session)))
+            .collect();
+        let pose_sources = sessions.iter().map(pose_comparison::sources).collect();
+        let stream_timing = sessions
+            .iter()
+            .map(|session| {
+                recording_timing::streams(session)
+                    .map(|(name, timing)| (name.to_owned(), timing))
+                    .collect()
+            })
+            .collect();
+        let sessions = sessions.into_iter().map(Arc::new).collect();
+        Ok(Self {
+            path,
+            sessions,
+            reports,
+            pose_sources,
+            stream_timing,
+        })
+    }
+
+    fn read(path: PathBuf) -> Result<Self, String> {
+        let sessions = log::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        Self::from_complete(path, sessions)
+    }
+}
+
+enum Job {
+    Blender(Box<blender::Export>, PathBuf),
+    Compare(Vec<PathBuf>),
+    Import(PathBuf, Vec<PathBuf>),
+}
+
+enum Completed {
+    Exported(String),
+    Compared(Value),
+    Imported { count: usize, errors: Vec<String> },
+}
+
+enum Message {
+    Progress(usize),
+    Done(Result<Completed, String>),
+}
+
+struct Active {
+    receiver: mpsc::Receiver<Message>,
+    label: &'static str,
+    total: Option<usize>,
+    completed: usize,
+}
+
+#[derive(Default)]
+pub struct Runs {
+    pub comparison: Option<Value>,
+    pub show_comparison: bool,
+    active: Option<Active>,
+}
+
+impl Runs {
+    pub fn busy(&self) -> bool {
+        self.active.is_some()
+    }
+
+    pub fn progress(&self) -> Option<(&'static str, Option<f32>)> {
+        let job = self.active.as_ref()?;
+        Some((
+            job.label,
+            job.total.map(|total| job.completed as f32 / total as f32),
+        ))
+    }
+
+    fn start(&mut self, job: Job) {
+        if self.busy() {
+            return;
+        }
+        let (label, total) = match &job {
+            Job::Blender(..) => ("Exporting to Blender", None),
+            Job::Compare(paths) => ("Comparing recordings", Some(paths.len())),
+            Job::Import(_, paths) if paths.is_empty() => return,
+            Job::Import(_, paths) => ("Importing recordings", Some(paths.len())),
+        };
+        let (sender, receiver) = mpsc::channel();
+        self.active = Some(Active {
+            receiver,
+            label,
+            total,
+            completed: 0,
+        });
+        std::thread::spawn(move || {
+            let result = job.run(|done| {
+                let _ = sender.send(Message::Progress(done));
+            });
+            let _ = sender.send(Message::Done(result));
+        });
+    }
+
+    fn poll(&mut self) -> Option<Result<Completed, String>> {
+        let active = self.active.as_mut()?;
+        let outcome = loop {
+            match active.receiver.try_recv() {
+                Ok(Message::Progress(count)) => active.completed = count,
+                Ok(Message::Done(result)) => break result,
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    break Err("Recording worker stopped".into())
+                }
+            }
+        };
+        self.active = None;
+        Some(outcome)
+    }
+}
+
+impl Job {
+    fn run(self, progress: impl Fn(usize)) -> Result<Completed, String> {
+        match self {
+            Self::Blender(export, path) => export.save(&path).map(Completed::Exported),
+            Self::Compare(paths) => {
+                let mut runs = Vec::with_capacity(paths.len());
+                for (index, path) in paths.into_iter().enumerate() {
+                    let run = Loaded::read(path)?;
+                    runs.push(json!({"path": run.path, "sessions": run.reports}));
+                    progress(index + 1);
+                }
+                Ok(Completed::Compared(json!({
+                    "schema_version": 1, "runs": runs,
+                    "warning": "Compare equivalent trials; estimated pose is not ground truth."
+                })))
+            }
+            Self::Import(root, paths) => {
+                let mut count = 0;
+                let mut errors = Vec::new();
+                for (index, path) in paths.into_iter().enumerate() {
+                    match project::import(&root, &path) {
+                        Ok(_) => count += 1,
+                        Err(error) => errors.push(format!("{}: {error}", path.display())),
+                    }
+                    progress(index + 1);
+                }
+                Ok(Completed::Imported { count, errors })
+            }
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn refresh_runs(&mut self) {
+        self.runs = self
+            .root()
+            .and_then(|root| fs::read_dir(root.join("runs")).ok())
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let path = entry.path();
+                if !path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("log"))
+                {
+                    return None;
+                }
+                let metadata = fs::metadata(&path).ok()?;
+                let modified_unix_ms = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64);
+                metadata.is_file().then_some(RunEntry {
+                    path,
+                    bytes: metadata.len(),
+                    modified_unix_ms,
+                })
+            })
+            .collect();
+        self.runs.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+
+    pub(crate) fn load_run(&mut self, path: PathBuf) {
+        self.start_streaming_run(path, false);
+    }
+
+    fn start_streaming_run(&mut self, path: PathBuf, autoplay: bool) {
+        let placeholder = Arc::new(Loaded::placeholder(path.clone()));
+        let loader = StreamingRun::start(path, autoplay);
+        let id = self.field.add(Source::Replay {
+            run: placeholder,
+            index: 0,
+            loader: Some(loader),
+        });
+        if let Some(tab) = self.field.tab_mut(id) {
+            tab.data = tab
+                .telemetry()
+                .map(crate::workspaces::field::Data::Telemetry);
+        }
+        self.page = Page::Field;
+    }
+
+    pub(crate) fn open_recording(&mut self) {
+        if let Some(paths) = rfd::FileDialog::new()
+            .add_filter("Ozton logs", &["log"])
+            .pick_files()
+        {
+            self.field.pending_recordings.extend(paths);
+        }
+    }
+
+    pub(crate) fn run_recording(&mut self) {
+        if let Some((run, index)) = self.field.recording() {
+            let duration = run.sessions.get(index).map_or(0.0, |s| s.duration);
+            if let Some(id) = self.field.last_replay {
+                self.field.focus(id);
+                if let Some(tab) = self.field.tab_mut(id) {
+                    if duration > 0.0 {
+                        tab.replay.play(duration);
+                    } else if let Source::Replay {
+                        loader: Some(stream),
+                        ..
+                    } = &mut tab.source
+                    {
+                        stream.autoplay = true;
+                    }
+                    self.page = Page::Field;
+                }
+            }
+        } else if let Some(path) = open_dialog(&["log"]) {
+            self.start_streaming_run(path, true);
+        }
+    }
+
+    pub(crate) fn compare_dialog(&mut self) {
+        if self.recordings.busy() {
+            return;
+        }
+        if let Some(paths) = rfd::FileDialog::new()
+            .add_filter("Ozton logs", &["log"])
+            .pick_files()
+        {
+            if paths.len() < 2 {
+                self.fail("Select at least two recordings for comparison");
+            } else {
+                self.recordings.start(Job::Compare(paths));
+            }
+        }
+    }
+
+    pub(crate) fn import_dialog(&mut self) {
+        if self.recordings.busy() {
+            return;
+        }
+        if let Some(root) = self.root().map(Path::to_path_buf) {
+            if let Some(paths) = rfd::FileDialog::new()
+                .add_filter("Ozton logs", &["log"])
+                .pick_files()
+            {
+                self.recordings.start(Job::Import(root, paths));
+                self.open_settings_requested =
+                    Some(crate::workspaces::settings::SettingsSection::Recordings);
+            }
+        } else {
+            self.open_recording();
+        }
+    }
+
+    pub(crate) fn export_report(&mut self) {
+        if self.field.recording_loading() {
+            return self.fail("Wait for the recording to finish loading");
+        }
+        let Some((run, _)) = self.field.recording() else {
+            return;
+        };
+        self.export_recording_report(&Arc::clone(run));
+    }
+
+    pub(crate) fn export_recording_report(&mut self, run: &Loaded) {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_file_name("run-report.json")
+            .add_filter("JSON", &["json"])
+            .save_file()
+        {
+            let report = json!({"schema_version": 1, "path": run.path, "sessions": run.reports});
+            match write_json(&path, &report) {
+                Ok(()) => self.succeed("Report exported"),
+                Err(error) => self.fail(error),
+            }
+        }
+    }
+
+    fn task_error(&mut self, source: &str, message: String) {
+        let output = &self.terminal;
+        let visible = output.open
+            && !output.shell_active
+            && output.follow_tail
+            && output.filter.trim().is_empty();
+        self.feedback.task_error(source, message, visible);
+    }
+
+    pub(crate) fn poll(&mut self, dt: f64) {
+        self.geometry_cache.poll(&mut self.feedback);
+        let v5_paused =
+            self.deployment.reserves_serial() || self.field.usb_active() || self.terminal.busy();
+        self.v5.poll(v5_paused, self.page == Page::Deploy);
+        let root = self.root().map(Path::to_path_buf);
+        for result in self.field.poll(root.as_deref(), dt) {
+            self.refresh_runs();
+            match result {
+                Ok(message) => self.succeed(message),
+                Err(error) => {
+                    if self.draining {
+                        self.transition = None;
+                        self.draining = false;
+                    }
+                    self.task_error("field", error);
+                }
+            }
+        }
+        if !self.finish_transition() {
+            while let Some(path) = self.field.pending_recordings.pop_front() {
+                self.load_run(path);
+            }
+        }
+        if let Some(result) = self.recordings.poll() {
+            match result {
+                Ok(Completed::Exported(message)) => self.succeed(message),
+                Ok(Completed::Compared(report)) => {
+                    self.recordings.comparison = Some(report);
+                    self.recordings.show_comparison = true;
+                    self.page = Page::Field;
+                    self.field.select_inspector(3);
+                    self.succeed("Comparison ready");
+                }
+                Ok(Completed::Imported { count, errors }) => {
+                    self.refresh_runs();
+                    if count != 0 {
+                        self.succeed(format!("Imported {count} recording(s)"));
+                    }
+                    if !errors.is_empty() {
+                        self.fail(errors.join("\n"));
+                    }
+                }
+                Err(error) => self.fail(error),
+            }
+        }
+        if let Some(result) = self.deployment.poll() {
+            self.v5.trigger_refresh();
+            match result {
+                Ok(message) => {
+                    self.succeed(message);
+                    if self.deployment.take_run_completed() {
+                        let mut live = crate::app::live::Live::default();
+                        live.autoconnect();
+                        self.field.add(Source::Usb(live));
+                        self.page = Page::Field;
+                    }
+                }
+                Err((source, error)) => self.task_error(source, error),
+            }
+        }
+    }
+}

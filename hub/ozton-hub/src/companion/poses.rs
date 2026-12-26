@@ -164,12 +164,12 @@ fn record(
     frames: &[u8],
 ) -> Result<(), StatusCode> {
     let disk_error = |error: std::io::Error| {
-        crate::desktop_journal::event("ERROR", "camera recording", error.to_string());
+        crate::app::journal::event("ERROR", "camera recording", error.to_string());
         StatusCode::SERVICE_UNAVAILABLE
     };
     if camera.recording.is_none() {
         let recording = Recording::create(runs, publisher).map_err(disk_error)?;
-        crate::desktop_journal::event(
+        crate::app::journal::event(
             "INFO",
             "camera recording",
             recording.path.display().to_string(),
