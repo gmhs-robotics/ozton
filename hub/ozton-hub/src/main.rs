@@ -66,10 +66,8 @@ struct App {
     project: Option<Project>,
     manifest: Option<PathBuf>,
     dirty: bool,
-    new_name: String,
-    new_drivetrain: bool,
+    creation: Option<desktop_shell::NewProject>,
     updating_sdk: bool,
-    show_new: bool,
     transition: Option<desktop_transition::Transition>,
     draining: bool,
     exit: bool,
@@ -258,7 +256,7 @@ impl App {
     }
 
     fn busy(&self) -> bool {
-        self.updating_sdk || self.deployment.busy()
+        self.creating_project() || self.updating_sdk || self.deployment.busy()
             || self.recordings.busy()
             || self.terminal.busy()
             || self.sim_building()

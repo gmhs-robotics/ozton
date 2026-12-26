@@ -101,11 +101,15 @@ impl Hub {
             cx.stop_propagation();
             return;
         }
+        if self.model.creating_project() {
+            cx.stop_propagation();
+            return;
+        }
         let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
             if self.menu.take().is_some() || m.modal_open() && m.command.is_none() {
-                m.show_new = false;
+                m.creation = None;
                 m.transition = None;
                 m.feedback.dismiss_details();
                 self.focus.focus(window, cx);
@@ -119,7 +123,7 @@ impl Hub {
             self.appearance.dialog = None;
             m.command = None;
             self.palette.was_open = false;
-            m.show_new = false;
+            m.creation = None;
             m.robot_ui.clear_modes();
             self.focus.focus(window, cx);
         }
