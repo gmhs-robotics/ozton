@@ -1,4 +1,4 @@
-"""Create, sign and mount a drag-to-Applications image."""
+"""Create and sign a drag-to-Applications image, optionally mounting it for a smoke test."""
 
 import os
 import plistlib
@@ -93,6 +93,9 @@ def disk_image(package, version, output, icon, smoke):
         )
         run("xcrun", "stapler", "staple", output)
         run("xcrun", "stapler", "validate", output)
+
+    if smoke is None:
+        return
 
     mount = work / "mounted"
     run("hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, output)

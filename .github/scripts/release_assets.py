@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import tarfile
 from pathlib import Path
 
 # Portable and native downloads, both built and exercised on the target OS.
@@ -20,6 +21,34 @@ def expected_assets(version):
         for target, suffixes in DESKTOP.items()
         for suffix in suffixes
     } | {prefix + "docs.tar.gz", prefix + "v5-example.tar.gz"}
+
+
+def shared_files(archive):
+    """Read portable SDK and theme contents without extracting or running binaries."""
+    root = archive.name.removesuffix(".tar.gz")
+    files = {}
+    with tarfile.open(archive, "r|gz") as package:
+        for member in package:
+            if member.isdir() or not member.name.startswith(f"{root}/share/ozton-hub/"):
+                continue
+            name = member.name.removeprefix(f"{root}/share/ozton-hub/")
+            if not member.isfile() or name in files:
+                raise SystemExit(f"Invalid entry in {archive.name}: {name}")
+            with package.extractfile(member) as source:
+                files[name] = hashlib.file_digest(source, "sha256").digest()
+    if not {"themes/ozton.toml", "sdk/Cargo.toml"} <= files.keys():
+        raise SystemExit(f"Missing theme or project SDK in {archive.name}")
+    return files
+
+
+def verify_macos_payloads(directory, version):
+    linux = shared_files(directory / f"ozton-{version}-x86_64-unknown-linux-gnu.tar.gz")
+    for target in DESKTOP:
+        if target.endswith("-apple-darwin"):
+            mac = shared_files(directory / f"ozton-{version}-{target}.tar.gz")
+            if mac != linux:
+                changed = sorted(k for k in mac.keys() | linux.keys() if mac.get(k) != linux.get(k))
+                raise SystemExit(f"{target} differs from the tested Linux package: {changed}")
 
 
 def checksums(directory, version):
@@ -49,4 +78,5 @@ if __name__ == "__main__":
     parser.add_argument("version")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
+    verify_macos_payloads(args.directory, args.version)
     checksums(args.directory, args.version)

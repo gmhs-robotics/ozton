@@ -4,6 +4,13 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Build Mac packages or rehearse the complete release on all platforms
+        type: choice
+        options: [macos, all]
+        default: macos
+        required: true
 
 permissions:
   contents: read
@@ -14,6 +21,7 @@ concurrency:
 
 jobs:
   version:
+    if: github.event_name == 'push' || inputs.scope == 'all'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -58,6 +66,33 @@ jobs:
     needs: version
     uses: ./.github/workflows/ios.yml
 
+  macos:
+    needs: version
+    if: ${{ !cancelled() && (needs.version.result == 'success' || inputs.scope == 'macos') }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Build and package Hub and CLI
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash .github/scripts/build_macos.sh "$TARGET" dist
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+
   desktop:
     needs: version
     strategy:
@@ -66,10 +101,6 @@ jobs:
         include:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-          - runner: macos-15
-            target: aarch64-apple-darwin
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
@@ -148,7 +179,7 @@ jobs:
           compression-level: 0
 
   checksums:
-    needs: [version, robot, hub, docs, ios, desktop, firmware-example]
+    needs: [version, robot, hub, docs, ios, macos, desktop, firmware-example]
     runs-on: ubuntu-24.04
     outputs:
       manifest: ${{ steps.hash.outputs.manifest }}
