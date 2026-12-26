@@ -3,13 +3,15 @@ use std::io::Write;
 use ozton_sim_core::{
     local_socket::UnixStream,
     protocol::{
-        decode_joints, decode_score, encode_joints, encode_score, ControllerInput, WireJoint,
-        CMD_CONTROLLER, CMD_QUIT, CMD_SET_COMP, MSG_OZLOG, MSG_TRUTH,
+        decode_joints, decode_score, encode_frame, encode_joints, encode_score, ControllerInput,
+        WireJoint, CMD_CONTROLLER, CMD_QUIT, CMD_SAMPLE_SCENE, CMD_SET_COMP, MSG_OZLOG, MSG_TRUTH,
     },
     MatchMode, ScoreRecord,
 };
 
 use super::*;
+
+mod connection;
 
 fn robot_output() -> ozton_sim_core::launch::Output {
     ozton_sim_core::launch::Output::redirect(&mut std::process::Command::new("unused")).unwrap()
@@ -241,7 +243,8 @@ fn viewport_samples_arrive_without_a_recorded_piece_frame() {
     client
         .write_all(&encode_frame(MSG_TRUTH, &truth.encode()))
         .unwrap();
-    drop(client);
+    // sample() requested another frame while the last snapshot was in flight.
+    ozton_sim_core::local_socket::finish_telemetry(client).unwrap();
     worker.join().unwrap().unwrap();
     let recorded = crate::log::read(&capture_path).unwrap();
     assert!(!recorded[0]
@@ -295,7 +298,7 @@ fn capture_records_sim_events_into_unified_session_and_log() {
             .for_route("default")
             .id,
     );
-    let mut cap = Some(Capture::open(&path, Arc::clone(&view), &clock).unwrap());
+    let mut cap = Capture::open(&path, Arc::clone(&view), &clock);
     let mut telemetry = super::capture::Telemetry::new();
     let mut buf = Vec::new();
     let mut receive_firmware = |buf: &[u8]| {

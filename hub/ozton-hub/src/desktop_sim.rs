@@ -7,6 +7,7 @@ mod field_control;
 mod game_ui;
 pub(crate) mod gamepad;
 mod ipc;
+mod lifecycle;
 use ozton_sim_core::games::ProjectGame;
 mod practice;
 mod timing;
@@ -128,6 +129,7 @@ pub struct Sim {
     pub seed: u64,
     build: Option<SimBuild>,
     child: Option<Child>,
+    exit_error: Option<String>,
     stopping_since: Option<Instant>,
     bridge: Option<ipc::IpcBridge>,
     socket_dir: Option<tempfile::TempDir>,
@@ -160,6 +162,7 @@ impl Default for Sim {
             seed: 0x2800_2A00_CAFE_BABE,
             build: None,
             child: None,
+            exit_error: None,
             stopping_since: None,
             bridge: None,
             socket_dir: None,
@@ -176,12 +179,6 @@ impl Default for Sim {
             last_sent_controllers: [ControllerInput::idle(0), ControllerInput::idle(1)],
             last_controller_send: Instant::now(),
         }
-    }
-}
-
-impl Drop for Sim {
-    fn drop(&mut self) {
-        self.terminate_child();
     }
 }
 
@@ -237,15 +234,6 @@ impl Sim {
 
     pub fn take_pending_error(&mut self) -> Option<String> {
         self.pending_error.take()
-    }
-
-    pub fn running(&self) -> bool {
-        self.child.is_some() && self.stopping_since.is_none()
-    }
-
-    /// Keep setup fixed from the start of a build through the final recording flush.
-    pub fn locked(&self) -> bool {
-        self.building() || self.bridge.is_some()
     }
 
     pub fn touch(&self, x: i16, y: i16) {
@@ -403,46 +391,6 @@ impl Sim {
         self.mode == SimMode::Driver
     }
 
-    pub fn stop(&mut self) {
-        self.ui_controller = ControllerInput::default();
-        self.last_sent_controllers = [ControllerInput::idle(0), ControllerInput::idle(1)];
-        if let Some(bridge) = &self.bridge {
-            if self.stopping_since.is_none() {
-                bridge.send(ipc::SimCommand::Quit);
-                self.stopping_since = Some(Instant::now());
-            }
-        }
-    }
-
-    fn terminate_child(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-
-    pub fn finishing(&self) -> bool {
-        self.bridge.is_some() && !self.running()
-    }
-
-    pub fn take_finished_capture(&mut self) -> Option<Result<PathBuf, String>> {
-        if !self.finishing() || self.child.is_some() || !self.bridge.as_ref()?.worker.is_finished()
-        {
-            return None;
-        }
-        self.socket_dir = None;
-        self.stopping_since = None;
-        let bridge = self.bridge.take()?;
-        Some(
-            bridge
-                .worker
-                .join()
-                .map_err(|_| "Simulator recording worker stopped unexpectedly".to_owned())
-                .and_then(|result| result)
-                .map(|()| bridge.capture_path),
-        )
-    }
-
     pub(crate) fn reset_run(&mut self) {
         self.practice.active = None;
         self.load_plan = Default::default();
@@ -503,33 +451,7 @@ impl Sim {
         if let Some(result) = self.behaviors.batch.poll() {
             return Some(result);
         }
-        let exited = self
-            .child
-            .as_mut()
-            .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_))));
-        if exited {
-            self.child = None;
-            self.stop();
-        } else if self.child.is_some()
-            && self
-                .stopping_since
-                .is_some_and(|start| start.elapsed() >= Duration::from_secs(2))
-        {
-            // A wedged robot program may never service CMD_QUIT.
-            crate::desktop_journal::event(
-                "WARN",
-                "sim",
-                "Simulator did not exit after quit. Forcing shutdown.",
-            );
-            self.terminate_child();
-        } else if self.running()
-            && self
-                .bridge
-                .as_ref()
-                .is_some_and(|bridge| bridge.worker.is_finished())
-        {
-            self.stop();
-        }
+        self.poll_child();
 
         // Drain streamed build output and check completion
         let mut outcome = None;
