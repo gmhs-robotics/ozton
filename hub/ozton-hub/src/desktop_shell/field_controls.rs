@@ -75,7 +75,6 @@ pub(super) fn overlay(
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text)
                     .bg(p.panel)
-                    .hover(move |el| el.bg(p.raised).border_color(p.accent))
                     .gap_2()
                     .child(control.label.clone())
                     .when_some(control.readout.clone(), |el, text| {
