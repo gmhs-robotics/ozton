@@ -2,7 +2,7 @@
 
 pub(crate) mod behaviors;
 mod dashboard;
-mod field_actions;
+pub(crate) mod field_actions;
 mod field_control;
 mod game_ui;
 pub(crate) mod gamepad;

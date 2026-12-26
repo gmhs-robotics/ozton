@@ -373,6 +373,117 @@ impl Hub {
         }
     }
 
+    fn live_override_details(
+        &self,
+        id: u64,
+    ) -> Option<ozton_sim_core::games::override_game::wire::Details> {
+        let tab = self.model.field.tabs.iter().find(|t| t.id == id)?;
+        let Source::Simulation(sim) = &tab.source else {
+            return None;
+        };
+        if !sim.running() || !tab.replay.follow_live {
+            return None;
+        }
+        if tab.replay.current_scene(tab.default_view()) == SceneView::Robot
+            && tab.geometry.robot().is_some()
+        {
+            return None;
+        }
+        let layout = match &tab.data {
+            Some(crate::workspaces::field::Data::Telemetry(data)) => {
+                tab.replay.field_layout(data.layout)
+            }
+            _ => tab.replay.field_layout(None),
+        };
+        if layout == scene::FieldLayout::Empty {
+            return None;
+        }
+        self.views
+            .get(&id)
+            .and_then(|pane| pane.sim_score.as_ref())
+            .and_then(crate::sim::field_actions::parse_override_details)
+            .or_else(|| sim.latest_override_details())
+    }
+
+    fn update_sim_field_hover(&mut self, id: u64, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if id == 0 || event.pressed_button.is_some() {
+            return;
+        }
+        let busy = self
+            .views
+            .get(&id)
+            .is_some_and(|p| p.drag.is_some() || p.placement_drag.is_some());
+        if busy {
+            return;
+        }
+        let next_hover = self.live_override_details(id).and_then(|details| {
+            let (origin, step) = self.views.get(&id)?.pick_ray(event.position)?;
+            scene::field_picking::pick(origin, step, Some(&details)).map(|hit| hit.target)
+        });
+        if let Some(pane) = self.views.get_mut(&id) {
+            if pane.sim_hover != next_hover {
+                pane.sim_hover = next_hover;
+                pane.dirty = true;
+                cx.notify();
+            }
+        }
+    }
+
+    fn handle_sim_field_click(
+        &mut self,
+        id: u64,
+        event: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(details) = self.live_override_details(id) else {
+            return false;
+        };
+        let picked = self
+            .views
+            .get(&id)
+            .and_then(|pane| pane.pick_ray(event.position))
+            .and_then(|(origin, step)| scene::field_picking::pick(origin, step, Some(&details)));
+        let Some(hit) = picked else {
+            if let Some(pane) = self.views.get_mut(&id) {
+                if pane.sim_selected.take().is_some() || pane.sim_popover_open {
+                    pane.sim_popover_open = false;
+                    pane.dirty = true;
+                    cx.notify();
+                }
+            }
+            return false;
+        };
+
+        match hit.target {
+            scene::FieldPickTarget::Loader(loader_id) => {
+                let status = details.loaders.as_ref();
+                let controllable = hit.target.is_controllable_loader(status);
+                let end = hit
+                    .target
+                    .loader_end()
+                    .unwrap_or(ozton_sim_core::games::override_game::loaders::Loader::North);
+                if controllable && (event.click_count >= 2 || event.modifiers.shift) {
+                    self.run_sim_field_action(id, move |sim| sim.toggle_override_loader(end), cx);
+                    if let Some(pane) = self.views.get_mut(&id) {
+                        pane.sim_selected = Some(scene::FieldPickTarget::Loader(loader_id));
+                        pane.dirty = true;
+                    }
+                } else {
+                    self.select_sim_field_target(
+                        id,
+                        scene::FieldPickTarget::Loader(loader_id),
+                        true,
+                        cx,
+                    );
+                }
+            }
+            scene::FieldPickTarget::Goal(_) | scene::FieldPickTarget::Toggle(_) => {
+                self.select_sim_field_target(id, hit.target, true, cx);
+            }
+        }
+        true
+    }
+
     pub(crate) fn gestures(&self, id: u64, focus: &FocusHandle, cx: &mut Context<Self>) -> Div {
         let mut area = div().absolute().inset_0().size_full().track_focus(focus);
         if let Some(pane) = self.views.get(&id) {
@@ -380,6 +491,8 @@ impl Hub {
                 area = area.cursor_grabbing();
             } else if pane.placement_hover.is_some() {
                 area = area.cursor_grab();
+            } else if pane.sim_hover.is_some() {
+                area = area.cursor_pointer();
             }
         }
         let view = cx.weak_entity();
@@ -394,6 +507,7 @@ impl Hub {
                             let _ = view_move.update(cx, |hub, cx| {
                                 hub.move_camera(id, event, cx);
                                 hub.update_start_pose_pointer(id, event, cx);
+                                hub.update_sim_field_hover(id, event, cx);
                                 if id == 0 && hub.model.robot_ui.connecting_from.is_some() {
                                     hub.model.robot_ui.pointer_in_viewport = hub
                                         .views
@@ -426,7 +540,8 @@ impl Hub {
                     if id != 0 {
                         hub.model.field.focus(id);
                         if button == MouseButton::Left
-                            && hub.begin_start_pose_drag(id, event.position, cx)
+                            && (hub.begin_start_pose_drag(id, event.position, cx)
+                                || hub.handle_sim_field_click(id, event, cx))
                         {
                             cx.stop_propagation();
                             cx.notify();
