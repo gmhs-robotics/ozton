@@ -4,6 +4,7 @@ pub use ozton_analysis::log;
 
 pub(crate) mod app;
 mod brain_screen;
+mod build_progress;
 mod clipboard;
 mod companion;
 pub(crate) mod geometry;

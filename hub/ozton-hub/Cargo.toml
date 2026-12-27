@@ -30,6 +30,8 @@ arboard = { version = "3", features = ["wayland-data-control"] }
 tempfile = "3"
 vex-v5-serial = { version = "0.5.1", default-features = false, features = ["serial"] }
 tokio = { version = "1", features = ["rt", "time", "net", "sync"] }
+tokio-util = "0.7"
+once_cell = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
