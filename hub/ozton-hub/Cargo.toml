@@ -70,7 +70,7 @@ lucide-icons = "1.95.0"
 alacritty_terminal = { version = "0.26.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31.4", features = ["net"] }
+nix = { version = "0.31.4", features = ["net", "user"] }
 
 [lints]
 

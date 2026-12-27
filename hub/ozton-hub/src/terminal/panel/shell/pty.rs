@@ -1,6 +1,7 @@
 //! The PTY reader and VT parser run on Alacritty's event loop. Only display
 //! invalidation and terminal replies cross back onto the UI thread.
 use std::{
+    collections::HashMap,
     io,
     path::PathBuf,
     sync::{
@@ -66,13 +67,18 @@ pub(super) struct Session {
 
 impl Session {
     pub fn start(root: PathBuf, size: WindowSize) -> io::Result<(Self, UnboundedReceiver<Event>)> {
+        let mut env = HashMap::from([
+            ("TERM".into(), "xterm-256color".into()),
+            ("COLORTERM".into(), "truecolor".into()),
+        ]);
+        let shell = account_shell_override();
+        if let Some(ref shell) = shell {
+            env.insert("SHELL".into(), shell.clone());
+        }
         let opts = tty::Options {
+            shell: shell.map(|program| tty::Shell::new(program, Vec::new())),
             working_directory: Some(root),
-            env: [
-                ("TERM".into(), "xterm-256color".into()),
-                ("COLORTERM".into(), "truecolor".into()),
-            ]
-            .into(),
+            env,
             drain_on_exit: true,
             ..Default::default()
         };
@@ -127,4 +133,24 @@ impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.sender.send(Msg::Shutdown);
     }
+}
+
+/// Prefer the account's login shell when a parent environment (such as a Nix
+/// dev shell) overrides `SHELL`.
+#[cfg(unix)]
+fn account_shell_override() -> Option<String> {
+    let user = nix::unistd::User::from_uid(nix::unistd::Uid::current()).ok()??;
+    if user.shell.as_os_str().is_empty() || !user.shell.is_file() {
+        return None;
+    }
+    let current = std::env::var_os("SHELL")?;
+    if current == user.shell.as_os_str() {
+        return None;
+    }
+    user.shell.into_os_string().into_string().ok()
+}
+
+#[cfg(not(unix))]
+fn account_shell_override() -> Option<String> {
+    None
 }
