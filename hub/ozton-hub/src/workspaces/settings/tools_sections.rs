@@ -112,6 +112,7 @@ impl Hub {
             .gap_7()
             .child(defaults_section)
             .child(project_section)
+            .child(self.toolchain_row(p, cx))
     }
 
     pub(super) fn render_companion_settings(&self, p: Palette, cx: &Context<Self>) -> Div {

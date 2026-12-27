@@ -1,5 +1,5 @@
 //! V5 status and connection details.
-mod inputs;
+
 use gpui_component::{button::ButtonGroup, Selectable as _};
 use ozton_v5::{ControllerLink, DeviceKind};
 
@@ -65,16 +65,12 @@ impl Hub {
         let v5 = &self.model.v5;
         let snap = v5.snapshot.as_ref();
         let brain_dev = v5.brain_device();
-        let ctrl_dev = v5.controller_device();
+
         let brain_count = v5.brains_count();
-        let ctrl_count = v5.controllers_count();
 
         let brain_via_ctrl = snap
             .is_some_and(|s| matches!(s.link, ControllerLink::Tethered | ControllerLink::Wireless));
         let brain_connected = brain_dev.is_some() || brain_via_ctrl;
-        let ctrl_connected = ctrl_dev.is_some()
-            || snap.is_some_and(|s| s.radio_connected || s.controller_battery_pct.is_some());
-
         let brain_icon_color = if v5.paused_for_io {
             p.yellow
         } else if brain_connected {
@@ -110,49 +106,12 @@ impl Hub {
         };
 
         let hid = self.model.gamepads.count();
-        let ctrl_icon_color = if v5.paused_for_io && ctrl_dev.is_some() {
-            p.yellow
-        } else if hid > 0
-            || snap.is_some_and(|s| {
-                s.radio_connected
-                    || matches!(s.link, ControllerLink::Tethered | ControllerLink::Wireless)
-            })
-        {
-            p.green
-        } else if ctrl_connected {
-            p.yellow
-        } else {
-            p.dimmer
+        let ctrl_icon_color = if hid > 0 { p.green } else { p.muted };
+        let ctrl_label = match hid {
+            0 => "Keyboard".into(),
+            1 => "Gamepad".into(),
+            n => format!("{n} gamepads"),
         };
-        let ctrl_label = if hid > 0 {
-            if hid == 1 {
-                "HID gamepad".into()
-            } else {
-                format!("{hid} HID gamepads")
-            }
-        } else if ctrl_count > 1 {
-            format!("{ctrl_count} controllers")
-        } else if ctrl_connected {
-            let link = match snap.map(|s| s.link) {
-                Some(ControllerLink::Wireless) => "Radio",
-                Some(ControllerLink::DirectBrain) if snap.is_some_and(|s| s.radio_connected) => {
-                    "Radio"
-                }
-                Some(ControllerLink::Tethered) => "Tethered",
-                Some(ControllerLink::ControllerOnly) => "Serial (unlinked)",
-                _ => "Serial",
-            };
-            let mut text = snap
-                .and_then(|s| s.controller_battery_pct)
-                .map_or_else(|| link.to_owned(), |pct| format!("{link}  {pct}%"));
-            if snap.is_some_and(|s| s.has_partner_controller) {
-                text.push_str(" +P");
-            }
-            text
-        } else {
-            "No controller".to_owned()
-        };
-
         let popover_open = v5.popover_open;
         let icon_px = ButtonSize::Sm.icon_px();
         let item = |id: &'static str,
@@ -233,15 +192,16 @@ impl Hub {
             "top-controller",
             "controller",
             ctrl_icon_color,
-            hid > 0 || ctrl_connected,
-            popover_open,
+            true,
+            false,
             ctrl_label,
-            "Controller connections and simulator input",
-            "Controller connections and simulator input".to_owned(),
+            "Driving inputs",
+            "Driving inputs".to_owned(),
         )
         .on_click(cx.listener(|hub, _, window, cx| {
             hub.focus.focus(window, cx);
-            hub.model.v5.popover_open = !hub.model.v5.popover_open;
+            hub.model.v5.popover_open = false;
+            hub.show_inputs();
             hub.menu = None;
             cx.notify();
         }));
@@ -352,7 +312,7 @@ impl Hub {
                 ),
         );
 
-        card = card.child(self.simulator_inputs(p, cx)).child(
+        card = card.child(
             div()
                 .border_t_1()
                 .border_color(p.border)

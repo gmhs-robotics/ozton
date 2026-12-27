@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod tools;
-pub use tools::cargo_command;
+pub use tools::{cargo_command, host_command};
 mod discovery;
 pub use discovery::{discover, Firmware};
 mod process;
@@ -31,7 +31,7 @@ pub use upload::{
     upload_to_with_events, upload_with_after, upload_with_events,
 };
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new("git")
+    let o = host_command("git")
         .current_dir(root)
         .args(args)
         .output()

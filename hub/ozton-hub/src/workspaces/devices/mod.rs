@@ -1,4 +1,4 @@
-//! Unified Devices workspace for V5 Brains, controllers/HID gamepads, and multi-iPhone sync.
+//! Device capabilities grouped by the task they serve.
 mod array;
 mod category;
 mod controllers;

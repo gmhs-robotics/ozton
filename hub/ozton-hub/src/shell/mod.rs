@@ -4,10 +4,12 @@ mod agents;
 pub(crate) mod command_palette;
 pub(crate) mod commands;
 pub(crate) mod context_menus;
+mod controller;
 pub(crate) mod deploy_bar;
 pub(crate) mod detached;
 pub(crate) mod device_bar;
 pub(crate) mod dialogs;
+mod driver;
 pub(crate) mod feedback_ui;
 pub(crate) mod header;
 pub(crate) mod launch;
@@ -58,6 +60,8 @@ pub(crate) enum Menu {
 }
 
 pub(crate) struct Hub {
+    driver: Option<driver::Fullscreen>,
+    controller: controller::Navigation,
     pub(crate) menu: Option<Menu>,
     pub(crate) context_menu: Option<ContextMenu>,
     pub(crate) brain: brain_overlay::BrainState,
@@ -137,6 +141,7 @@ pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>
                                     t.replay.is_playing() || t.source.streaming() || t.is_loading()
                                 }) || hub.views.values().any(|v| v.dirty || v.pending())
                                     || hub.has_view_transitions()
+                                    || hub.controller.connected()
                                 {
                                     16
                                 } else if hub.model.active_task().is_some() {
@@ -199,6 +204,8 @@ impl Hub {
             runs_search: None,
             runs_sort: RunSort::Newest,
             runs_confirm_delete: None,
+            driver: None,
+            controller: Default::default(),
             titlebar: titlebar::TitlebarState::new(window, cx),
             last: Instant::now(),
             last_palette: None,
@@ -245,6 +252,9 @@ impl Render for Hub {
             self.keys.pressed.clear();
             self.fields.held = None;
         }
+        m.gamepads.poll();
+        self.navigate_with_controller(dt, window, cx);
+        let m = &mut self.model;
         m.update_sim_input(&self.keys);
         if m.exit {
             cx.quit();
@@ -257,6 +267,7 @@ impl Render for Hub {
             self.last_palette = Some(p);
         }
 
+        self.sync_driver_view(window, cx);
         self.step_view_transitions(dt.min(0.1) as f32);
         self.sync_views(cx);
         self.drain_brain_images(cx);
@@ -335,5 +346,6 @@ impl Render for Hub {
             .child(content)
             .children(toasts)
             .children(ctx_menu)
+            .children(self.controller.overlay(p))
     }
 }

@@ -2,6 +2,7 @@
 mod cad;
 mod cad_joints;
 mod description;
+pub mod github;
 mod recordings;
 mod scene;
 pub mod sdk;

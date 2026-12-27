@@ -13,7 +13,9 @@ impl Hub {
         if matches!(
             command,
             SessionCommand::Simulation(
-                SimulationCommand::Start | SimulationCommand::RunBehaviorBatch
+                SimulationCommand::Start
+                    | SimulationCommand::StartDriver
+                    | SimulationCommand::RunBehaviorBatch
             )
         ) {
             if let Some(root) = &root {

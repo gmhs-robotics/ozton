@@ -24,11 +24,19 @@ Hub includes a working six-motor drivetrain and the corresponding CAD model.
 4. Choose **Practice** and click **Start practice**. Practice starts in Driver by default.
 5. Drive with **W/S** (forward/back) and **←/→** (steer)—or plug in a V5 Controller / gamepad.
 
+### Fullscreen driving
+
+Select the expand button beside **View** or press **F11**. **Start driver** starts untimed practice. Use the bottom bar to disable input, reset the robot or field, check the Brain, recharge, cool motors or stop the run. **Exit fullscreen**, **Escape** and **F11** return to the workspace without stopping the simulation.
+
+On a [Steam Deck](/docs/hub/#steam-deck) or gamepad, move the pointer with the left stick, click or drag with **A** and scroll with the right stick. **B** sends Escape, **L1/R1** move focus and **Y** toggles fullscreen in a simulation. To enter text, select a text field, press **X**, move with the D-pad and type with **A**. Use **Y** for shift, **L1** to delete, **R1** for a space and **B** to finish.
+
+During driver control, the sticks and buttons go to the robot. Press **Menu/Start** to navigate Hub and press it again to resume driving. Release the sticks and buttons when switching. Hub sends neutral controls while navigating.
+
 ### Two controllers
 
-Click the Brain or controller in the toolbar to open **Devices**. Use **Refresh devices** after reconnecting a controller. A V5 Controller in serial mode connects to a Brain for firmware uploads. For simulator input, the computer must recognize the controller as an HID gamepad.
+Use **Devices → Driving inputs** to assign **Primary** and **Partner** for each simulation. **Automatic** keeps each gamepad in its slot through reconnects and lets the keyboard and on-screen controls share Primary unless assigned elsewhere. For a keyboard driver and a gamepad operator, choose **Keyboard** for Primary and assign the pad to Partner.
 
-Under **Simulator input**, select a simulation and assign **Primary** and **Partner**. Each simulation remembers its own assignments. **Automatic** keeps each gamepad in its slot throughout the session. To drive with the keyboard and use a gamepad for mechanisms, choose **Keyboard / virtual** for Primary and assign the pad to Partner.
+A V5 Controller must appear as a USB HID gamepad to drive. Use **Robot connections** for serial communication through a Brain or Controller, and **Tracking** for iPhone pose streams.
 
 Close **Devices** to drive. In a split, click a pane to give it both controller slots. The controller icon marks the selected simulation. Selecting a recording, leaving Field, or moving focus away from the main Hub window releases the controls. For a detached simulation, select it in **Devices** and keep the main window focused.
 

@@ -541,22 +541,17 @@ impl Sim {
         if !self.running() {
             return;
         }
-        let mut inputs = self.pads.inputs(pads);
-        if self.is_driver_active() && active_sim_source && ctx.active {
-            let keyboard = if ctx.typing {
-                ControllerInput::idle(0)
-            } else {
-                poll_keyboard_controller(ctx)
-            };
-            inputs[0] = combine_controller(
-                combine_controller(inputs[0], keyboard),
-                std::mem::take(&mut self.ui_controller),
-            );
+        let keyboard = if ctx.typing {
+            ControllerInput::default()
         } else {
-            self.ui_controller = ControllerInput::idle(0);
+            poll_keyboard_controller(ctx)
+        };
+        let mut inputs = self
+            .pads
+            .inputs(pads, keyboard, std::mem::take(&mut self.ui_controller));
+        if !self.is_driver_active() || !active_sim_source || !ctx.active {
             inputs = inputs.map(ControllerInput::released);
         }
-
         let refresh = self.last_controller_send.elapsed() >= CONTROLLER_SEND_INTERVAL;
         if refresh || inputs != self.last_sent_controllers {
             if let Some(bridge) = &self.bridge {
@@ -661,8 +656,11 @@ impl Sim {
 
     fn controller_widget(&mut self, ui: &mut Form, p: Palette) {
         let driver = self.is_driver_active();
-        let active_input = self.last_sent_controllers[0];
-        ui.collapsing("Virtual primary controller", |ui| {
+        let Some(slot) = self.pads.screen_slot() else {
+            return;
+        };
+        let active_input = self.last_sent_controllers[slot];
+        ui.collapsing(if slot == 0 {"On-screen primary controller"} else {"On-screen partner controller"}, |ui| {
             if !driver {
                 ui.label(
                     "Switch to Driver Control to drive with keyboard or virtual controller.",
@@ -801,18 +799,5 @@ fn poll_keyboard_controller(ctx: &crate::shell::Keys) -> ControllerInput {
         right_x: axis("right", "left"),
         right_y: axis("up", "down"),
         buttons,
-    }
-}
-
-fn combine_controller(kb: ControllerInput, ui: ControllerInput) -> ControllerInput {
-    let pick = |a: i8, b: i8| if b != 0 { b } else { a };
-    ControllerInput {
-        id: 0,
-        connected: true,
-        left_x: pick(kb.left_x, ui.left_x),
-        left_y: pick(kb.left_y, ui.left_y),
-        right_x: pick(kb.right_x, ui.right_x),
-        right_y: pick(kb.right_y, ui.right_y),
-        buttons: kb.buttons | ui.buttons,
     }
 }

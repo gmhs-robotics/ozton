@@ -15,6 +15,9 @@ fn format_clock(secs: f64) -> String {
 
 impl Hub {
     pub(crate) fn scoreboard(&self, id: u64, p: Palette, cx: &Context<Self>) -> Option<Div> {
+        let driver = self.driver_id() == Some(id);
+        let caption = if driver { 14. } else { 10. };
+        let value_size = if driver { 22. } else { 18. };
         let tab = self.model.field.tabs.iter().find(|t| t.id == id)?;
         let Data::Telemetry(data) = tab.data.as_ref()? else {
             return None;
@@ -94,17 +97,17 @@ impl Hub {
             .child(
                 div()
                     .font_family(theme::mono_font())
-                    .text_size(px(16.))
+                    .text_size(px(if driver { 20. } else { 16. }))
                     .font_weight(FontWeight::BOLD)
                     .text_color(p.text)
-                    .line_height(px(18.))
+                    .line_height(px(value_size))
                     .child(format_clock(clock_secs)),
             )
             .when_some(mode_label, |el, label| {
                 el.child(
                     div().flex().items_center().gap_1().child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(px(caption))
                             .font_weight(FontWeight::BOLD)
                             .text_color(if colliding { p.yellow } else { mode_color })
                             .child(label),
@@ -149,14 +152,14 @@ impl Hub {
                         .child(
                             div()
                                 .font_family(theme::mono_font())
-                                .text_size(px(18.))
+                                .text_size(px(value_size))
                                 .font_weight(FontWeight::BOLD)
-                                .line_height(px(18.))
+                                .line_height(px(value_size))
                                 .child(sc.skills_score.to_string()),
                         )
                         .child(
                             div()
-                                .text_size(px(10.))
+                                .text_size(px(caption))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child("SKILLS"),
                         ),
@@ -176,14 +179,14 @@ impl Hub {
                         .child(
                             div()
                                 .font_family(theme::mono_font())
-                                .text_size(px(18.))
+                                .text_size(px(value_size))
                                 .font_weight(FontWeight::BOLD)
-                                .line_height(px(18.))
+                                .line_height(px(value_size))
                                 .child(value.to_string()),
                         )
                         .child(
                             div()
-                                .text_size(px(10.))
+                                .text_size(px(caption))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(if awp {
                                     format!("{label} · AWP")

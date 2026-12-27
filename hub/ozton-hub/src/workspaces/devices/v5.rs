@@ -42,6 +42,8 @@ impl Hub {
             ("Serial busy", p.yellow)
         } else if brain_connected {
             ("Connected", p.green)
+        } else if v5.controller_device().is_some() {
+            ("Controller USB · no Brain link", p.yellow)
         } else {
             ("Disconnected", p.dim)
         };
@@ -186,6 +188,23 @@ impl Hub {
             } else if let Some(sys) = &s.running_system_program {
                 rows.push(detail_row("Running", sys.clone(), p.green, p).into_any_element());
             }
+            if let Some(pct) = s.controller_battery_pct {
+                rows.push(
+                    detail_row(
+                        "V5 Controller battery",
+                        format!("{pct}%"),
+                        battery_color(pct, p),
+                        p,
+                    )
+                    .into_any_element(),
+                );
+            }
+            if s.has_partner_controller {
+                let partner = s
+                    .partner_battery_pct
+                    .map_or_else(|| "Connected".to_owned(), |pct| format!("{pct}%"));
+                rows.push(detail_row("Partner controller", partner, p.green, p).into_any_element());
+            }
             rows.extend(super::hardware::brain_hardware_rows(s, p));
         } else if v5.devices.is_empty() {
             rows.push(
@@ -262,8 +281,8 @@ impl Hub {
             );
         }
 
-        SectionBlock::new("V5 Brain", p)
-            .description("Inspect the Brain, its connection, and attached hardware.")
+        SectionBlock::new("Robot connections", p)
+            .description("Use Brain USB for telemetry and uploads, or a linked V5 Controller for wireless uploads.")
             .rows(rows)
             .into_div()
     }

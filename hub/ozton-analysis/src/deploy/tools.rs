@@ -1,32 +1,43 @@
-//! Desktop launchers may omit rustup's bin directory from PATH.
+//! Steam and desktop launchers can omit user-installed tools from PATH.
+//! Keep the invoking environment first (in particular an active Nix shell).
 use std::{env, path::PathBuf, process::Command};
 
-fn rust_tool(name: &str) -> Command {
+pub fn host_command(name: &str) -> Command {
     let binary = format!("{name}{}", env::consts::EXE_SUFFIX);
-    let path = env::var_os("PATH").unwrap_or_default();
-    if env::split_paths(&path).any(|dir| dir.is_absolute() && dir.join(&binary).is_file()) {
-        return Command::new(name);
+    let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .filter(|dir| dir.is_absolute())
+        .collect();
+    if let Some(home) = env::home_dir() {
+        #[cfg(unix)]
+        dirs.extend([
+            home.join(".nix-profile/bin"),
+            home.join(".local/state/nix/profile/bin"),
+            PathBuf::from("/nix/var/nix/profiles/default/bin"),
+            home.join(".local/bin"),
+        ]);
+        dirs.push(
+            env::var_os("CARGO_HOME")
+                .map_or_else(|| home.join(".cargo"), PathBuf::from)
+                .join("bin"),
+        );
     }
-    let home = env::var_os("CARGO_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|dir| dir.join(".cargo")));
-    if let Some(bin) = home.map(|dir| dir.join("bin")) {
-        if bin.is_absolute() && bin.join(&binary).is_file() {
-            let mut command = Command::new(bin.join(binary));
-            if let Ok(search) = env::join_paths(std::iter::once(bin).chain(env::split_paths(&path)))
-            {
-                command.env("PATH", search);
-            }
-            return command;
-        }
+    dirs.retain(|p| p.is_absolute());
+    let mut command = Command::new(
+        dirs.iter()
+            .map(|p| p.join(&binary))
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from(name)),
+    );
+    if let Ok(path) = env::join_paths(dirs) {
+        command.env("PATH", path);
     }
-    Command::new(name)
+    command
 }
 
 pub fn cargo_command() -> Command {
-    rust_tool("cargo")
+    host_command("cargo")
 }
 
 pub(super) fn rustup() -> Command {
-    rust_tool("rustup")
+    host_command("rustup")
 }

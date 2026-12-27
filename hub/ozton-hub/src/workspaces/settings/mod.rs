@@ -33,6 +33,8 @@ pub(crate) struct SettingsUi {
     pub(crate) highlighted_id: Option<&'static str>,
     pub(crate) capturing_shortcut: Option<ShortcutAction>,
     pub(crate) shortcut_conflict: Option<keybindings::KeybindingConflict>,
+    checking_tools: bool,
+    tool_report: Option<(std::path::PathBuf, String)>,
     mcp_port: Option<Entity<InputState>>,
     pub(crate) diag_search: Option<Entity<InputState>>,
     pub(crate) diag_level: diagnostics::DiagLevel,

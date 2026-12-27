@@ -85,16 +85,6 @@ impl App {
         let active = self
             .controller_target()
             .filter(|_| !self.modal_open() && !self.v5.popover_open);
-        if self.project.is_some()
-            || self.v5.popover_open
-            || self
-                .field
-                .tabs
-                .iter()
-                .any(|tab| matches!(tab.source, Source::Simulation(_)))
-        {
-            self.gamepads.poll();
-        }
         for tab in &mut self.field.tabs {
             if let Source::Simulation(sim) = &mut tab.source {
                 sim.poll_driver_input(ctx, Some(tab.id) == active, &self.gamepads);

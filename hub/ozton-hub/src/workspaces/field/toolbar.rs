@@ -13,7 +13,7 @@ impl Hub {
     pub(crate) fn scene_tools(
         &mut self,
         id: u64,
-        _compact: bool,
+        compact: bool,
         _tool_space: f32,
         p: Palette,
         cx: &Context<Self>,
@@ -29,6 +29,29 @@ impl Hub {
             .border_1()
             .border_color(p.border)
             .occlude()
+            .when(
+                self.driver_id().is_none()
+                    && self.model.field.tabs.iter().any(|tab| {
+                        tab.id == id
+                            && !tab.detached
+                            && matches!(tab.source, super::Source::Simulation(_))
+                    }),
+                |row| {
+                    row.child(
+                        crate::ui::Button::Secondary
+                            .component(("fullscreen-sim", id), true, p)
+                            .h(crate::theme::ui_px(40.))
+                            .child(icon("maximize", p.text))
+                            .when(!compact, |button| button.child("Fullscreen"))
+                            .accessibility_label("Fullscreen simulation")
+                            .tooltip("Fullscreen simulation")
+                            .on_click(cx.listener(move |hub, _, w, cx| {
+                                hub.model.field.focus(id);
+                                hub.toggle_driver_view(w, cx);
+                            })),
+                    )
+                },
+            )
             .child(popup_menus::popup_button(
                 Button::new(("field-view", id))
                     .label("View")

@@ -113,6 +113,7 @@ pub(crate) enum Command {
     CloseMenu,
     CloseRulebook,
     OpenRecentProject(PathBuf),
+    CloneGitHub,
     ChooseNewProjectFolder,
     CancelNewProject,
     SeekField(Option<u64>, f64),
@@ -136,6 +137,7 @@ impl Command {
         let app = &hub.model;
         match self {
             Self::Action(action) => action.enabled(app),
+            Self::CloneGitHub => Action::New.enabled(app),
             Self::Navigate(Page::Field) => true,
             Self::Navigate(_) => app.project.is_some(),
             Self::Preference(command) => command.enabled(hub),
@@ -412,6 +414,7 @@ impl Hub {
             Command::CloseMenu => self.menu = None,
             Command::CloseRulebook => self.rules.close(),
             Command::OpenRecentProject(path) => self.model.open_project(path),
+            Command::CloneGitHub => self.model.creation = Some(super::NewProject::github()),
             Command::ChooseNewProjectFolder => {
                 let Some(project) = &mut self.model.creation else {
                     return false;
@@ -419,6 +422,14 @@ impl Hub {
                 project.choose_folder(cx);
             }
             Command::CancelNewProject => {
+                if self
+                    .model
+                    .creation
+                    .as_ref()
+                    .is_some_and(|dialog| dialog.cancel_clone())
+                {
+                    return true;
+                }
                 if self.model.creating_project() {
                     return false;
                 }
