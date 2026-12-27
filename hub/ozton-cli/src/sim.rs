@@ -20,7 +20,7 @@ fn resolve_field_id(
     spec: &SimRobotSpec,
     route: &str,
     field: Option<&str>,
-) -> Result<String, String> {
+) -> Result<String, crate::CommandError> {
     let game = ozton_sim_core::games::ProjectGame::read(root)?;
     let start = spec
         .start_poses
@@ -47,7 +47,7 @@ pub struct Options {
     stress: bool,
 }
 impl Options {
-    pub fn parse(args: &[String], offset: usize) -> Result<Self, String> {
+    pub fn parse(args: &[String], offset: usize) -> Result<Self, crate::CommandError> {
         let mode = match args.get(offset).map(String::as_str) {
             None | Some("auto") => None,
             Some(
@@ -77,18 +77,18 @@ pub fn run_with_options(
     duration_s: f64,
     seed: u64,
     options: Options,
-) -> Result<Value, String> {
-    ozton_sim_opt::batch::rollout_duration(duration_s).map_err(|e| e.to_string())?;
+) -> Result<Value, crate::CommandError> {
+    ozton_sim_opt::batch::rollout_duration(duration_s)?;
     let seed = if seed == 0 {
         SimRng::DEFAULT_SEED
     } else {
         seed
     };
-    let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
+    let spec = SimRobotSpec::discover(project_root)?;
     let field_id = resolve_field_id(project_root, &spec, route, field_opt)?;
     FieldRegistry::resolve(&field_id)?;
 
-    let binary = build_host_sim_binary(project_root).map_err(|e| e.to_string())?;
+    let binary = build_host_sim_binary(project_root)?;
 
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -123,7 +123,7 @@ pub fn run_with_options(
         env_overrides: &env_overrides,
         robot_spec: Some(&spec),
     };
-    let outcome = run_single_rollout(&req).map_err(|e| e.to_string())?;
+    let outcome = run_single_rollout(&req)?;
 
     let summary = crate::log::read(&capture_path)
         .ok()
@@ -186,8 +186,8 @@ pub fn batch(
     [jitter_mm, heading_deg]: [f64; 2],
     workers: usize,
     options: Options,
-) -> Result<Value, String> {
-    let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
+) -> Result<Value, crate::CommandError> {
+    let spec = SimRobotSpec::discover(project_root)?;
     let field_id = resolve_field_id(project_root, &spec, route, field_opt)?;
     FieldRegistry::resolve(&field_id)?;
 
@@ -214,7 +214,7 @@ pub fn batch(
         heading_jitter_rad: heading_deg.to_radians(),
         workers,
     };
-    let report = run_parallel_batch(&cfg).map_err(|e| e.to_string())?;
+    let report = run_parallel_batch(&cfg)?;
     Ok(json!({
         "robot": spec.name,
         "field_id": field_id,
@@ -228,14 +228,14 @@ pub fn batch(
 /// Import an Onshape assembly exclusively from an Onshape URL (credentials loaded from
 /// `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY` or `~/.config/ozton/onshape.json`) into the
 /// project's canonical `cad/robot.ozcad/` bundle (`sim-import-onshape`).
-pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, String> {
+pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, crate::CommandError> {
     use ozton_sim_onshape::{OnshapeRef, PreparedImport};
 
-    let reference = OnshapeRef::parse_url(url).map_err(|error| error.to_string())?;
-    let config = ozton_sim_onshape::client::load_config().map_err(|error| error.to_string())?;
-    let prepared = PreparedImport::from_onshape(&config, &reference, project_root)
-        .map_err(|error| error.to_string())?;
-    let res = prepared.save().map_err(|error| error.to_string())?;
+    let reference = OnshapeRef::parse_url(url).map_err(ozton_sim_onshape::ImportError::from)?;
+    let config =
+        ozton_sim_onshape::client::load_config().map_err(ozton_sim_onshape::ImportError::from)?;
+    let prepared = PreparedImport::from_onshape(&config, &reference, project_root)?;
+    let res = prepared.save()?;
     Ok(json!({
         "url": url,
         "bundle_dir": res.bundle.bundle_dir,
@@ -261,7 +261,7 @@ pub fn fields() -> Value {
             }),
             Err(err) => json!({
                 "id": id,
-                "error": err,
+                "error": err.to_string(),
             }),
         })
         .collect();

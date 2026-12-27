@@ -7,7 +7,9 @@ pub(crate) struct Tool {
     pub description: &'static str,
     pub keys: &'static [&'static str],
     pub schema: fn() -> serde_json::Map<String, serde_json::Value>,
-    pub decode: fn(serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Value, String>,
+    pub decode: fn(
+        serde_json::Map<String, serde_json::Value>,
+    ) -> Result<serde_json::Value, crate::CommandError>,
     pub session: bool,
     pub read_only: bool,
 }
@@ -41,8 +43,8 @@ macro_rules! tool {
             },
             decode: |input| {
                 let args: Arguments = serde_json::from_value(serde_json::Value::Object(input))
-                    .map_err(|error| error.to_string())?;
-                serde_json::to_value(args).map_err(|error| error.to_string())
+                    ?;
+                serde_json::to_value(args).map_err(Into::into)
             },
             session: $session,
             read_only: $read_only,

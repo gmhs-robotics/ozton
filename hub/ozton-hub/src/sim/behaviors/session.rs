@@ -44,7 +44,7 @@ impl Session {
             }
             if editor.dirty() && ui.enabled_action(!self.batch.running(), "Save profiles") {
                 if let Err(err) = editor.save() {
-                    editor.notice = err;
+                    editor.notice = err.to_string();
                 }
             }
             if !editor.notice.is_empty() {

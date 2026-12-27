@@ -124,7 +124,11 @@ pub trait Referee: Send + Sync {
     fn slide_target(&self, _index: usize) -> f64 {
         0.
     }
-    fn action(&mut self, _id: &str, _frame: &Frame<'_>) -> Result<Option<Release>, String> {
+    fn action(
+        &mut self,
+        _id: &str,
+        _frame: &Frame<'_>,
+    ) -> Result<Option<Release>, crate::simulation::GameError> {
         Err("Unknown field action".into())
     }
     /// One synchronous behavior action. A blocked release must never outlive its gate.
@@ -134,13 +138,19 @@ pub trait Referee: Send + Sync {
         _velocity: Option<[f64; 3]>,
         _stress: bool,
         _frame: &Frame<'_>,
-    ) -> Result<Release, String> {
+    ) -> Result<Release, crate::simulation::GameError> {
         Err("This game has no behavior actions".into())
     }
     fn pending(&self, _frame: &Frame<'_>) -> Option<Release> {
         None
     }
-    fn released(&mut self, _release: &Release, _time: f64, _result: Result<(), &str>) {}
+    fn released(
+        &mut self,
+        _release: &Release,
+        _time: f64,
+        _result: Result<(), &dyn std::error::Error>,
+    ) {
+    }
 }
 
 /// A force-limited vertical carriage, built from a group of obstacle colliders.

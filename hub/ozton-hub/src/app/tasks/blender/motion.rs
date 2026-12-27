@@ -138,7 +138,7 @@ impl Motion {
         sessions: &[std::sync::Arc<Session>],
         clockwise: bool,
         [start, end]: [f64; 2],
-    ) -> Result<Vec<Sample>, String> {
+    ) -> Result<Vec<Sample>, crate::HubError> {
         let mut keys = Vec::new();
         let mut offset = 0.;
         for session in sessions {

@@ -1,7 +1,7 @@
 use super::*;
 
 impl PhysicsWorld {
-    pub fn game_action(&mut self, id: &str) -> Result<(), String> {
+    pub fn game_action(&mut self, id: &str) -> Result<(), crate::SimulationError> {
         let mut judge = self
             .judging
             .referee
@@ -9,6 +9,7 @@ impl PhysicsWorld {
             .ok_or("No referee for this field")?;
         let result = judge
             .action(id, &self.frame())
+            .map_err(crate::SimulationError::from)
             .and_then(|request| match request {
                 Some(release) => self.release(judge.as_mut(), release),
                 None => Ok(()),
@@ -21,17 +22,20 @@ impl PhysicsWorld {
         &mut self,
         judge: &mut dyn Referee,
         release: Release,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::SimulationError> {
         let result = self.insert_release(&release);
         judge.released(
             &release,
             self.sim_time_s,
-            result.as_ref().map(|_| ()).map_err(String::as_str),
+            result
+                .as_ref()
+                .map(|_| ())
+                .map_err(|e| e as &dyn std::error::Error),
         );
         result
     }
 
-    fn insert_release(&mut self, release: &Release) -> Result<(), String> {
+    fn insert_release(&mut self, release: &Release) -> Result<(), crate::SimulationError> {
         let default = Default::default();
         let material = self
             .field_impl

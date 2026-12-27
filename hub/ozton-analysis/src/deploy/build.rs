@@ -6,7 +6,7 @@ fn ensure_lockfile(
     root: &Path,
     cancel: Option<&CancellationToken>,
     log: &mut impl FnMut(&str),
-) -> Result<(), String> {
+) -> Result<(), crate::AnalysisError> {
     if root.join("Cargo.lock").is_file() {
         return Ok(());
     }
@@ -28,7 +28,11 @@ fn ensure_lockfile(
     Ok(())
 }
 
-pub fn build(root: &Path, logging: bool, log: impl FnMut(&str)) -> Result<Artifact, String> {
+pub fn build(
+    root: &Path,
+    logging: bool,
+    log: impl FnMut(&str),
+) -> Result<Artifact, crate::AnalysisError> {
     build_cancellable(root, logging, None, log)
 }
 
@@ -37,13 +41,13 @@ pub fn build_cancellable(
     logging: bool,
     cancel: Option<CancellationToken>,
     mut log: impl FnMut(&str),
-) -> Result<Artifact, String> {
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+) -> Result<Artifact, crate::AnalysisError> {
+    let root = root.canonicalize()?;
     let f = discover(&root)?;
     if logging && !f.logging_available {
         return Err("This Cargo package has no logging feature".into());
     }
-    fs::create_dir_all(root.join(".ozton")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(root.join(".ozton"))?;
     let ignore = root.join(".ozton/.gitignore");
     if !ignore.exists() {
         use std::io::Write;
@@ -52,15 +56,15 @@ pub fn build_cancellable(
             .create_new(true)
             .open(&ignore)
         {
-            Ok(mut f) => f.write_all(b"*\n").map_err(|e| e.to_string())?,
+            Ok(mut f) => f.write_all(b"*\n")?,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(e.into()),
         }
     }
     let _guard = build_lock(&root)?;
     let description = ozton_sim_core::project_description_path(&root);
     if description.is_file() {
-        ozton_sim_core::load_project_description(&root).map_err(|e| e.to_string())?;
+        ozton_sim_core::load_project_description(&root)?;
         log(&format!(
             "Validated configuration: {}",
             description.display()
@@ -136,15 +140,11 @@ pub fn build_cancellable(
         return Err("Multiple executable paths returned; refusing ambiguous build".into());
     }
     let elf = elf.ok_or("Cargo did not report the requested executable")?;
-    let bytes =
-        ozton_v5::objcopy(&fs::read(elf).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let bytes = ozton_v5::objcopy(&fs::read(elf)?)?;
     let sha256 = hash(&bytes);
-    let time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_millis() as u64;
+    let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
     let base_id = make_build_id(time, logging, source_revision.as_deref(), &sha256);
-    fs::create_dir_all(cache(&root)).map_err(|e| e.to_string())?;
+    fs::create_dir_all(cache(&root))?;
     let id = if cache(&root).join(&base_id).exists() {
         format!("{base_id}-{:03}", time % 1000)
     } else {
@@ -163,18 +163,17 @@ pub fn build_cancellable(
         ozton_revision,
         ozton_dirty,
     };
-    let tmp = tempfile::tempdir_in(cache(&root)).map_err(|e| e.to_string())?;
-    fs::write(tmp.path().join("firmware.bin"), bytes).map_err(|e| e.to_string())?;
+    let tmp = tempfile::tempdir_in(cache(&root))?;
+    fs::write(tmp.path().join("firmware.bin"), bytes)?;
     serde_json::to_writer_pretty(
-        fs::File::create(tmp.path().join("artifact.json")).map_err(|e| e.to_string())?,
+        fs::File::create(tmp.path().join("artifact.json"))?,
         &artifact,
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
     let dest = cache(&root).join(&id);
     if dest.exists() {
         return Err("Artifact ID collision".into());
     }
-    fs::rename(tmp.path(), &dest).map_err(|e| e.to_string())?;
+    fs::rename(tmp.path(), &dest)?;
     log(&format!(
         "Staged {} bytes, SHA-256 {}",
         artifact.bytes, artifact.sha256

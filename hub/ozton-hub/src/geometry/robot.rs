@@ -19,7 +19,7 @@ pub(super) struct RobotLoad {
 }
 
 impl RobotLoad {
-    fn run(self) -> Result<RobotModel, String> {
+    fn run(self) -> Result<RobotModel, crate::HubError> {
         RobotModel::load_sim(&self.spec, &self.path, self.joints.as_ref())
     }
 }
@@ -38,7 +38,7 @@ impl RobotAsset {
         self.result.get().is_none()
     }
 
-    fn complete(&self, result: Result<RobotModel, String>, feedback: &mut Feedback) {
+    fn complete(&self, result: Result<RobotModel, crate::HubError>, feedback: &mut Feedback) {
         let model = result
             .map_err(|error| feedback.error(format!("Could not load robot CAD bundle: {error}")))
             .ok();
@@ -48,7 +48,7 @@ impl RobotAsset {
 
 struct ActiveLoad {
     asset: Weak<RobotAsset>,
-    worker: JoinHandle<Result<RobotModel, String>>,
+    worker: JoinHandle<Result<RobotModel, crate::HubError>>,
 }
 
 #[derive(Default)]
@@ -109,7 +109,7 @@ impl RobotCache {
                     worker,
                 })
             }
-            Err(error) => asset.complete(Err(error.to_string()), feedback),
+            Err(error) => asset.complete(Err(error.into()), feedback),
         }
     }
 }

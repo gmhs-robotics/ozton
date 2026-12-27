@@ -21,7 +21,7 @@ pub(super) struct Editor {
 struct Model {
     path: PathBuf,
     occurrences: bool,
-    choices: Result<Vec<(Selector, String)>, String>,
+    choices: Result<Vec<(Selector, String)>, crate::HubError>,
 }
 
 impl Editor {

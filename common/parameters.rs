@@ -2,7 +2,34 @@ use std::fmt::Write;
 
 use toml::{Table, Value};
 
-pub type Error = Box<dyn std::error::Error>;
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Serialize(#[from] toml::ser::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Format(#[from] std::fmt::Error),
+    #[error(transparent)]
+    Environment(#[from] std::env::VarError),
+    #[error(transparent)]
+    Toml(#[from] toml::de::Error),
+    #[error("{0}")]
+    Invalid(String),
+}
+
+impl From<String> for Error {
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
+}
+
+impl From<&str> for Error {
+    fn from(message: &str) -> Self {
+        Self::Invalid(message.into())
+    }
+}
+
 pub type Files = std::collections::BTreeMap<String, Table>;
 
 /// File names are stable product IDs. Sorting makes generated tables reproducible.
@@ -68,7 +95,7 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-fn render(value: &Value) -> Result<(String, String), String> {
+fn render(value: &Value) -> Result<(String, String), Error> {
     Ok(match value {
         Value::Float(value) if value.is_finite() => ("f64".into(), format!("{value:?}")),
         Value::Integer(value) => ("i64".into(), value.to_string()),
@@ -91,6 +118,6 @@ fn render(value: &Value) -> Result<(String, String), String> {
                 )
             }
         }
-        _ => return Err(format!("unsupported parameter {value}")),
+        _ => return Err(format!("unsupported parameter {value}").into()),
     })
 }

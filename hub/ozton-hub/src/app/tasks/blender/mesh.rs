@@ -34,7 +34,7 @@ impl Geometry {
         &mut self,
         draws: &[MeshDraw],
         output: &mut impl Write,
-    ) -> Result<Vec<Instance>, String> {
+    ) -> Result<Vec<Instance>, crate::HubError> {
         draws
             .iter()
             .filter(|(mesh, _, _)| !mesh.indices.is_empty())
@@ -63,7 +63,7 @@ impl Geometry {
         &mut self,
         data: &crate::models::gpu::GpuMeshData,
         output: &mut impl Write,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::HubError> {
         let vertices = &data.vertices;
         if vertices
             .iter()
@@ -113,7 +113,7 @@ impl Geometry {
                 });
             bytes.extend(face.iter().copied().chain([id]).flat_map(u32::to_le_bytes));
         }
-        output.write_all(&bytes).map_err(|e| e.to_string())?;
+        output.write_all(&bytes)?;
         self.meshes.push(Mesh {
             offset: self.offset,
             vertices: vertices.len(),

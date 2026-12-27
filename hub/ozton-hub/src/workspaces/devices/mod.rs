@@ -25,7 +25,7 @@ pub(crate) enum CombinedCapture {
     Recording {
         publishers: Vec<String>,
     },
-    Fusing(mpsc::Receiver<Result<PathBuf, String>>),
+    Fusing(mpsc::Receiver<Result<PathBuf, crate::HubError>>),
 }
 
 #[derive(Default)]
@@ -74,7 +74,10 @@ impl DevicesState {
         }
     }
 
-    pub(crate) fn begin_fusing(&mut self, receiver: mpsc::Receiver<Result<PathBuf, String>>) {
+    pub(crate) fn begin_fusing(
+        &mut self,
+        receiver: mpsc::Receiver<Result<PathBuf, crate::HubError>>,
+    ) {
         self.combined_capture = CombinedCapture::Fusing(receiver);
     }
 
@@ -82,7 +85,7 @@ impl DevicesState {
         self.combined_capture = CombinedCapture::Idle;
     }
 
-    pub(crate) fn poll_combined(&mut self) -> Option<Result<PathBuf, String>> {
+    pub(crate) fn poll_combined(&mut self) -> Option<Result<PathBuf, crate::HubError>> {
         let CombinedCapture::Fusing(rx) = &self.combined_capture else {
             return None;
         };
@@ -100,7 +103,7 @@ impl DevicesState {
                 self.last_fusion_error = None;
             }
             Err(err) => {
-                self.last_fusion_error = Some(err.clone());
+                self.last_fusion_error = Some(err.to_string());
             }
         }
         Some(outcome)

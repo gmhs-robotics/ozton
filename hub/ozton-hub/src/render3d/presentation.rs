@@ -31,7 +31,7 @@ impl Image {
         _: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: wgpu::CommandEncoder,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         queue.submit([encoder.finish()]);
         Ok(self.clone())
     }
@@ -99,7 +99,7 @@ impl Target {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         mut encoder: wgpu::CommandEncoder,
-    ) -> Result<Image, String> {
+    ) -> Result<Image, crate::HubError> {
         let (width, height) = (self.resolve_tex.width(), self.resolve_tex.height());
         encoder.copy_texture_to_buffer(
             self.resolve_tex.as_image_copy(),
@@ -119,18 +119,10 @@ impl Target {
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| e.to_string())?;
-        rx.recv()
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
+        device.poll(wgpu::PollType::wait_indefinitely())?;
+        rx.recv()??;
         let mut bytes = Vec::with_capacity(width as usize * height as usize * 4);
-        for row in slice
-            .get_mapped_range()
-            .map_err(|e| e.to_string())?
-            .chunks_exact(self.stride as usize)
-        {
+        for row in slice.get_mapped_range()?.chunks_exact(self.stride as usize) {
             bytes.extend_from_slice(&row[..width as usize * 4]);
         }
         self.staging.unmap();

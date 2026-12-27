@@ -110,7 +110,7 @@ impl SimSpeed {
 
 enum SimBuildMessage {
     Line(String),
-    Done(Result<PathBuf, String>),
+    Done(Result<PathBuf, crate::HubError>),
 }
 
 struct SimBuild {
@@ -279,7 +279,7 @@ impl Sim {
         let game = match root.map(ProjectGame::read).transpose() {
             Ok(game) => game.unwrap_or_default(),
             Err(error) => {
-                self.last_error = Some(error);
+                self.last_error = Some(error.to_string());
                 return;
             }
         };
@@ -417,8 +417,7 @@ impl Sim {
                     crate::app::journal::event("INFO", "build", line);
                     let _ = tx.send(SimBuildMessage::Line(line.to_owned()));
                 },
-            )
-            .map_err(|e| e.to_string());
+            );
             if let Ok(bin) = &res {
                 crate::app::journal::event(
                     "INFO",
@@ -426,11 +425,11 @@ impl Sim {
                     format!("completed simulation binary {}", bin.display()),
                 );
             }
-            let _ = tx.send(SimBuildMessage::Done(res));
+            let _ = tx.send(SimBuildMessage::Done(res.map_err(Into::into)));
         });
     }
 
-    pub fn poll(&mut self, root: Option<&Path>) -> Option<Result<&'static str, String>> {
+    pub fn poll(&mut self, root: Option<&Path>) -> Option<Result<&'static str, crate::HubError>> {
         self.refresh_routes(root);
 
         if let Some(result) = self.behaviors.batch.poll() {
@@ -466,7 +465,7 @@ impl Sim {
                         match self.spawn_binary(root, &bin) {
                             Ok(()) => Ok("Simulation started"),
                             Err(err) => {
-                                self.last_error = Some(err.clone());
+                                self.last_error = Some(err.to_string());
                                 Err(err)
                             }
                         }
@@ -475,7 +474,7 @@ impl Sim {
                     }
                 }
                 Err(err) => {
-                    self.last_error = Some(err.clone());
+                    self.last_error = Some(err.to_string());
                     Err(err)
                 }
             });
@@ -522,7 +521,7 @@ impl Sim {
         }
     }
 
-    fn spawn_binary(&mut self, root: &Path, binary: &Path) -> Result<(), String> {
+    fn spawn_binary(&mut self, root: &Path, binary: &Path) -> Result<(), crate::HubError> {
         let runs_dir = root.join("runs");
         std::fs::create_dir_all(&runs_dir)
             .map_err(|error| format!("Could not create runs folder: {error}"))?;
@@ -544,9 +543,7 @@ impl Sim {
         if !profiles.assigned(&self.route).is_empty() {
             settings.set(
                 ozton_sim_core::behavior::Trace::ENV,
-                std::path::absolute(trace)
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy(),
+                std::path::absolute(trace)?.to_string_lossy(),
             );
             if self.behaviors.stress {
                 settings.set("OZTON_SIM_BEHAVIOR_STRESS", "1");
@@ -555,14 +552,11 @@ impl Sim {
         self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
         settings.remove("OZTON_SIM_TIMING");
         if let Some(timing) = self.practice.active {
-            settings.set(
-                "OZTON_SIM_TIMING",
-                serde_json::to_string(&timing).map_err(|e| e.to_string())?,
-            );
+            settings.set("OZTON_SIM_TIMING", serde_json::to_string(&timing)?);
         }
         settings.set(
             "OZTON_SIM_FIDELITY",
-            serde_json::to_string(&self.practice.fidelity).map_err(|e| e.to_string())?,
+            serde_json::to_string(&self.practice.fidelity)?,
         );
         settings.remove("OZTON_SIM_START_POSE");
         if self.practice.custom {
@@ -587,11 +581,8 @@ impl Sim {
             settings.set("OZTON_SIM_SD_DIRECTORY", path);
         }
         let mut cmd = Command::new(binary);
-        settings
-            .configure_child(&mut cmd)
-            .map_err(|e| e.to_string())?;
-        let output =
-            ozton_sim_core::launch::Output::redirect(&mut cmd).map_err(|e| e.to_string())?;
+        settings.configure_child(&mut cmd)?;
+        let output = ozton_sim_core::launch::Output::redirect(&mut cmd)?;
         let bridge = ipc::IpcBridge::bind(
             socket_path,
             capture_path,

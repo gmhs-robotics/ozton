@@ -18,9 +18,9 @@ pub fn run(
     cmd: Command,
     cancel: Option<&CancellationToken>,
     on_line: impl FnMut(bool, &str),
-) -> Result<bool, String> {
+) -> Result<bool, crate::AnalysisError> {
     let tool = PathBuf::from(cmd.get_program());
-    crate::io_runtime()?
+    Ok(crate::io_runtime()?
         .block_on(ozton_v5::process::run(cmd.into(), cancel, on_line))
         .map(|status| status.success())
         .map_err(|error| match error {
@@ -32,7 +32,7 @@ pub fn run(
                 CARGO_MISSING.into()
             }
             e => format!("Could not run {}: {e}", tool.display()),
-        })
+        })?)
 }
 
 /// Even "cargo --version" may start a toolchain download on a fresh machine.
@@ -41,7 +41,7 @@ pub fn query_cargo(
     command: Command,
     cancel: Option<&CancellationToken>,
     mut log: impl FnMut(&str),
-) -> Result<String, String> {
+) -> Result<String, crate::AnalysisError> {
     let mut result = String::new();
     let mut diagnostic = String::new();
     let success = run(command, cancel, |err, line| {
@@ -56,7 +56,7 @@ pub fn query_cargo(
     if success && !result.is_empty() {
         Ok(result)
     } else if !diagnostic.is_empty() {
-        Err(diagnostic)
+        Err(diagnostic.into())
     } else {
         Err("Cargo did not return a result".into())
     }

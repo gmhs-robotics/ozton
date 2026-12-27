@@ -112,8 +112,7 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
     if cfg.behavior_stress {
         env.insert("OZTON_SIM_BEHAVIOR_STRESS".into(), "1".into());
     }
-    let profiles =
-        ozton_sim_core::behavior::Library::load(&cfg.project_root).map_err(OptError::Sim)?;
+    let profiles = ozton_sim_core::behavior::Library::load(&cfg.project_root)?;
     let captures = if profiles.assigned(&cfg.route).is_empty() {
         None
     } else {

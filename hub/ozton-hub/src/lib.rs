@@ -1,5 +1,7 @@
 //! Native Ozton engineering workspace.
 #![recursion_limit = "256"]
+mod error;
+pub(crate) use error::HubError;
 pub use ozton_analysis::log;
 
 pub(crate) mod app;

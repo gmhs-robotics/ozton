@@ -47,7 +47,7 @@ pub(super) struct Stream<'a> {
 }
 
 impl<'a> Stream<'a> {
-    pub(super) fn read(recording: Recording<'a>) -> Result<Self, String> {
+    pub(super) fn read(recording: Recording<'a>) -> Result<Self, crate::AnalysisError> {
         let (selector, requested_stream) = match recording.source.rsplit_once('@') {
             Some((selector, id)) => (
                 selector,
@@ -109,7 +109,8 @@ impl<'a> Stream<'a> {
                 return Err(format!(
                     "Pose selector {} spans multiple stream IDs",
                     recording.source
-                ));
+                )
+                .into());
             }
             metadata.check(row, header)?;
             while registration_lines
@@ -139,7 +140,8 @@ impl<'a> Stream<'a> {
                 return Err(format!(
                     "Conflicting or unordered pose timestamp at row {}",
                     row.line
-                ));
+                )
+                .into());
             }
             untrusted_samples += usize::from(row.value("trusted") == Some(FieldValue::Bool(false)));
             samples.push(sample);
@@ -174,7 +176,10 @@ impl<'a> Stream<'a> {
         ((session.origin - offset) * 1000.0).round() as i128
     }
 
-    pub(super) fn shared_clock(&self, other: &Self) -> Result<([i128; 2], Value), String> {
+    pub(super) fn shared_clock(
+        &self,
+        other: &Self,
+    ) -> Result<([i128; 2], Value), crate::AnalysisError> {
         let origin = self.samples[0].time_us.min(other.samples[0].time_us);
         Ok((
             [origin; 2],
@@ -182,7 +187,7 @@ impl<'a> Stream<'a> {
         ))
     }
 
-    pub(super) fn check_field_frame(&self, other: &Self) -> Result<(), String> {
+    pub(super) fn check_field_frame(&self, other: &Self) -> Result<(), crate::AnalysisError> {
         self.metadata.check_field_frame(&other.metadata)
     }
 
@@ -225,7 +230,7 @@ impl<'a> Stream<'a> {
     }
 }
 
-fn selector_parts(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'static str> {
+fn selector_parts(value: &str) -> Result<(&str, Option<&str>, Option<u64>), crate::AnalysisError> {
     let mut parts = value.split(':');
     let source = parts.next().unwrap_or_default();
     let publisher = parts.next();
@@ -241,7 +246,7 @@ fn selector_parts(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'st
                 .map_err(|_| "Invalid camera tag ID")?;
             Ok((source, Some(id), tag_id))
         }
-        _ => Err("source must be robot, truth, fusion, camera or camera:PUBLISHER[:TAG_ID]"),
+        _ => Err("source must be robot, truth, fusion, camera or camera:PUBLISHER[:TAG_ID]".into()),
     }
 }
 

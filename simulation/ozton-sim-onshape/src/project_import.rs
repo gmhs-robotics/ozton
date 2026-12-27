@@ -304,7 +304,7 @@ fn preserve_configuration(
         if let Some(route) = &band.route {
             if let Err(error) = band
                 .spec
-                .ok_or_else(|| "missing catalog model".to_owned())
+                .ok_or_else(|| ozton_sim_core::SimulationError::from("missing catalog model"))
                 .and_then(|spec| route.validate_connectors(&constraints.connectors, spec.model))
             {
                 warnings.push(format!("Review rubber band '{id}': {error}"));

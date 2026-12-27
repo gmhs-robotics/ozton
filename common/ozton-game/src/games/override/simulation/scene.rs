@@ -107,7 +107,7 @@ impl Scene for Layout {
         }
         placements
     }
-    fn fixtures(&self) -> Result<(Vec<Placement>, Vec<Moving>), String> {
+    fn fixtures(&self) -> Result<(Vec<Placement>, Vec<Moving>), crate::simulation::GameError> {
         let spec = OverrideCompetitionField.build_spec(MatchMode::HeadToHead);
         let tr = |x, y, z| Mat4::from_translation(vec3(x, y, z));
         let mut out = vec![Placement {

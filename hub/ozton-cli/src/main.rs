@@ -24,11 +24,11 @@ fn main() -> std::process::ExitCode {
     } else {
         let mut out = io::BufWriter::new(io::stdout().lock());
         if mode == "serve" {
-            serve(&mut out).map_err(|error| error.to_string())
+            serve(&mut out).map_err(ozton_cli::CommandError::from)
         } else {
             diagnostics::operation(name, || {
                 let result = run(name, args, &parser, &mut out);
-                let flushed = out.flush().map_err(|error| error.to_string());
+                let flushed = out.flush().map_err(ozton_cli::CommandError::from);
                 result.and(flushed)
             })
         }
@@ -66,7 +66,7 @@ fn run(
     args: &clap::ArgMatches,
     parser: &clap::Command,
     out: &mut impl Write,
-) -> Result<(), String> {
+) -> Result<(), ozton_cli::CommandError> {
     let value = |name| {
         args.get_one::<String>(name)
             .map(String::as_str)
@@ -84,21 +84,21 @@ fn run(
         serde_json::to_writer_pretty(
             &mut *out,
             &serde_json::json!({"schema_version":1,"uploaded":a,"slot":slot}),
-        )
-        .map_err(|e| e.to_string())?;
-        writeln!(out).map_err(|e| e.to_string())
+        )?;
+        writeln!(out).map_err(ozton_cli::CommandError::from)
     } else if name == "export" {
         ozton_cli::log::export(std::path::Path::new(value("LOG")?), value("FORMAT")?, out)
+            .map_err(Into::into)
     } else {
         match agent::dispatch(&ozton_cli::cli::agent_args(name, args, parser)) {
             Ok(value) => serde_json::to_writer_pretty(&mut *out, &value)
-                .map_err(|e| e.to_string())
-                .and_then(|_| writeln!(out).map_err(|e| e.to_string())),
+                .map_err(ozton_cli::CommandError::from)
+                .and_then(|_| writeln!(out).map_err(ozton_cli::CommandError::from)),
             Err(error) => {
                 let _ = writeln!(
                     out,
                     "{}",
-                    serde_json::json!({"schema_version":1,"error":error})
+                    serde_json::json!({"schema_version":1,"error":error.to_string()})
                 );
                 Err(error)
             }

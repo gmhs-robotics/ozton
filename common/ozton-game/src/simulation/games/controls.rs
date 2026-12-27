@@ -34,7 +34,7 @@ pub struct ItemNode {
     pub adjust: fn(&mut Value, &str),
     pub describe: fn(&Value) -> String,
     pub edit: fn(&mut dyn GameUi, &mut Value),
-    pub validate: fn(&Value) -> Result<(), String>,
+    pub validate: fn(&Value) -> Result<(), crate::simulation::GameError>,
     pub preview: fn(&Value, bool, f64) -> Option<Preview>,
 }
 pub trait GameUi {

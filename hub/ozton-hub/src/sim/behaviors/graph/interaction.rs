@@ -102,7 +102,7 @@ impl Editor {
         if let Some(p) = self.draft.profiles.get_mut(&self.name) {
             match ports::connect(&mut p.nodes, &from, &to, i) {
                 Ok(()) => self.selected = to,
-                Err(e) => self.view.hint = e.into(),
+                Err(e) => self.view.hint = e.to_string(),
             }
         }
     }

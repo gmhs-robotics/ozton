@@ -19,20 +19,28 @@ impl Metadata {
         }
     }
 
-    pub(super) fn check(&self, row: &Row, header: Option<&Row>) -> Result<(), String> {
+    pub(super) fn check(
+        &self,
+        row: &Row,
+        header: Option<&Row>,
+    ) -> Result<(), crate::AnalysisError> {
         if !matches(row, header, IDENTITY_FIELDS, &self.identity) {
             return Err(format!(
                 "Multiple pose identities or field maps at row {}; select a camera publisher and tag when applicable",
                 row.line
-            ));
+            ).into());
         }
         if !matches(row, header, CLOCK_FIELDS, &self.clock) {
-            return Err(format!("Pose clock changes at row {}", row.line));
+            return Err(format!("Pose clock changes at row {}", row.line).into());
         }
         Ok(())
     }
 
-    pub(super) fn shared_clock(&self, other: &Self, origin_us: i128) -> Result<Value, String> {
+    pub(super) fn shared_clock(
+        &self,
+        other: &Self,
+        origin_us: i128,
+    ) -> Result<Value, crate::AnalysisError> {
         // Clock names describe units or epochs. Only the same recorded clock
         // instance identifies timestamps that can be used together directly.
         let clock_id = text(&self.clock, "clock_id");
@@ -54,7 +62,7 @@ impl Metadata {
         }
     }
 
-    pub(super) fn check_field_frame(&self, other: &Self) -> Result<(), String> {
+    pub(super) fn check_field_frame(&self, other: &Self) -> Result<(), crate::AnalysisError> {
         for field in ["field_map_id", "field_map_revision"] {
             if self
                 .identity
@@ -62,7 +70,7 @@ impl Metadata {
                 .zip(other.identity.get(field))
                 .is_some_and(|(left, right)| left != right)
             {
-                return Err(format!("Recorded field maps disagree on {field}"));
+                return Err(format!("Recorded field maps disagree on {field}").into());
             }
         }
         Ok(())
@@ -72,7 +80,7 @@ impl Metadata {
 pub(super) fn header(
     session: &Session,
     stream_id: ozton_log::StreamId,
-) -> Result<Option<&Row>, String> {
+) -> Result<Option<&Row>, crate::AnalysisError> {
     let mut headers = session
         .rows
         .iter()
@@ -86,9 +94,9 @@ pub(super) fn header(
                 .any(|key| first.value(key).map(json_value) != row.value(key).map(json_value))
         })
     }) {
-        return Err(format!(
-            "Conflicting STREAM_CONTEXT declarations for stream {stream_id}"
-        ));
+        return Err(
+            format!("Conflicting STREAM_CONTEXT declarations for stream {stream_id}").into(),
+        );
     }
     Ok(first)
 }

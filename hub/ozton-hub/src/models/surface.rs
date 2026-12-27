@@ -14,7 +14,7 @@ const SMOOTH_COSINE: f32 = 0.866_025_4; // Preserve creases of 30 degrees or mor
 pub(super) fn prepare(
     positions: &[Vec3],
     indices: &[u32],
-) -> Result<Vec<(Face, [Vec3; 3])>, String> {
+) -> Result<Vec<(Face, [Vec3; 3])>, crate::HubError> {
     // CAD exports can split vertices even on a continuous surface. Weld for
     // topology only at micron precision, retaining the original coordinates.
     let keys: Vec<_> = positions

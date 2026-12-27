@@ -86,7 +86,8 @@ mod tests {
     }
 
     #[test]
-    fn preserves_action_order_input_order_and_short_branches() -> Result<(), String> {
+    fn preserves_action_order_input_order_and_short_branches() -> Result<(), crate::SimulationError>
+    {
         let profile = Profile {
             nodes: vec![
                 node("output", &["short", "long", "short"]),

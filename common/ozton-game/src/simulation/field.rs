@@ -126,7 +126,9 @@ impl FieldRegistry {
         })
     }
 
-    pub fn resolve(id_or_path: &str) -> Result<(Box<dyn CompetitionField>, FieldSpec), String> {
+    pub fn resolve(
+        id_or_path: &str,
+    ) -> Result<(Box<dyn CompetitionField>, FieldSpec), crate::simulation::GameError> {
         if let Some(layout) = Self::builtin(id_or_path) {
             let field = (layout.create)();
             let spec = field.build_spec(layout.mode);
@@ -161,7 +163,8 @@ impl FieldRegistry {
             Err(format!(
                 "unknown field layout '{id_or_path}'; built-in options: {:?}",
                 Self::list_ids()
-            ))
+            )
+            .into())
         }
     }
 }

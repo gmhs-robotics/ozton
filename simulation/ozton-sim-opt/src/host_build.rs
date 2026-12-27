@@ -145,8 +145,7 @@ pub fn build_host_sim_binary_streaming(
             stderr_tail.push_back(line.to_owned());
         }
         on_line(line);
-    })
-    .map_err(OptError::Sim)?;
+    })?;
 
     if !ok {
         let details = stderr_tail.into_iter().collect::<Vec<_>>().join("\n");
@@ -201,7 +200,7 @@ fn cargo_command(
     } else {
         (local_cargo(), local_version)
     };
-    let selected_version = selected_version.map_err(OptError::Sim)?;
+    let selected_version = selected_version?;
     let release = selected_version.split_whitespace().nth(1).and_then(|v| {
         let mut components = v.split('.');
         Some((

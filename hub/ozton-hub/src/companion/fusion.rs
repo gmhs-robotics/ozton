@@ -208,7 +208,10 @@ fn quality_weight(reference: &RobotReference) -> f64 {
 
 /// Pairwise-fuse 2 or more synchronized iPhone `.log` recordings into a single
 /// fused `.log` recording using [`ozton_analysis::pose_comparison::fuse_to_recording`].
-pub(crate) fn fuse_recordings(paths: &[PathBuf], output_dir: &Path) -> Result<PathBuf, String> {
+pub(crate) fn fuse_recordings(
+    paths: &[PathBuf],
+    output_dir: &Path,
+) -> Result<PathBuf, crate::HubError> {
     if paths.len() < 2 {
         return Err("At least two saved camera recordings are required to fuse".into());
     }
@@ -293,7 +296,7 @@ pub(crate) fn fuse_recordings(paths: &[PathBuf], output_dir: &Path) -> Result<Pa
             for tmp in temp_files {
                 let _ = std::fs::remove_file(tmp);
             }
-            return Err(err);
+            return Err(err.into());
         }
 
         current_path = out_path;

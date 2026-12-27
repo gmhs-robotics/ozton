@@ -9,7 +9,7 @@ mod parameters;
 #[path = "build/scene.rs"]
 mod scene;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), crate::parameters::Error> {
     println!("cargo:rerun-if-changed=catalog");
     let mut game: toml::Table = fs::read_to_string("catalog/game.toml")?.parse()?;
     let mut parts = parameters::files("catalog/override")?;

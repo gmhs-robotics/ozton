@@ -22,8 +22,8 @@ pub fn manifest_for(path: &Path) -> PathBuf {
 }
 
 /// Only IDE/display metadata is persisted when the robot model owns hardware.
-pub fn metadata_value(p: &Project, path: &Path) -> Result<Value, String> {
-    let mut value = serde_json::to_value(p).map_err(|e| e.to_string())?;
+pub fn metadata_value(p: &Project, path: &Path) -> Result<Value, crate::AnalysisError> {
+    let mut value = serde_json::to_value(p)?;
     let root = path.parent().unwrap_or(Path::new("."));
     if ozton_sim_core::project_description_path(root).is_file() {
         if let Some(root_obj) = value.as_object_mut() {
@@ -48,29 +48,28 @@ pub fn metadata_value(p: &Project, path: &Path) -> Result<Value, String> {
     Ok(value)
 }
 
-pub fn load(path: &Path) -> Result<Project, String> {
+pub fn load(path: &Path) -> Result<Project, crate::AnalysisError> {
     let path = manifest_for(path);
     let root = path.parent().unwrap_or(Path::new("."));
     let mut p: Project = if !path.exists() && path.file_name().is_some_and(|n| n == "ozton.json") {
         Project::new(crate::deploy::discover(root)?.package)
     } else {
-        serde_json::from_reader(fs::File::open(&path).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?
+        serde_json::from_reader(fs::File::open(&path)?)?
     };
     attach_description(root, &mut p)?;
     p.validate()?;
     Ok(p)
 }
 
-fn attach_description(root: &Path, p: &mut Project) -> Result<(), String> {
+fn attach_description(root: &Path, p: &mut Project) -> Result<(), crate::AnalysisError> {
     if ozton_sim_core::project_description_path(root).is_file() {
-        let robot = ozton_sim_core::load_project_description(root).map_err(|e| e.to_string())?;
+        let robot = ozton_sim_core::load_project_description(root)?;
         apply_description(p, &robot)?;
     }
     Ok(())
 }
 
-pub fn read_scene(path: &Path) -> Result<Config, String> {
+pub fn read_scene(path: &Path) -> Result<Config, crate::AnalysisError> {
     if path.is_dir()
         || path
             .file_name()
@@ -85,14 +84,13 @@ pub fn read_scene(path: &Path) -> Result<Config, String> {
             return Ok(load(root)?.scene);
         }
     }
-    let data: Value = serde_json::from_reader(fs::File::open(path).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    let data: Value = serde_json::from_reader(fs::File::open(path)?)?;
     let mut scene = if data.get("schema_version").is_some() {
-        let p: Project = serde_json::from_value(data).map_err(|e| e.to_string())?;
+        let p: Project = serde_json::from_value(data)?;
         p.validate()?;
         p.scene
     } else {
-        serde_json::from_value(data).map_err(|e| e.to_string())?
+        serde_json::from_value(data)?
     };
     scene.validate()?;
     if let Some(dir) = &mut scene.asset_dir {
@@ -109,16 +107,16 @@ pub fn read_scene(path: &Path) -> Result<Config, String> {
     Ok(scene)
 }
 
-pub fn init(root: &Path, name: String) -> Result<Value, String> {
+pub fn init(root: &Path, name: String) -> Result<Value, crate::AnalysisError> {
     initialize(root, name, false)
 }
 
 /// Start with the working CAD, autonomous routine and controller mapping.
-pub fn init_drivetrain(root: &Path, name: String) -> Result<Value, String> {
+pub fn init_drivetrain(root: &Path, name: String) -> Result<Value, crate::AnalysisError> {
     initialize(root, name, true)
 }
 
-fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, String> {
+fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, crate::AnalysisError> {
     let mut p = Project::new(name);
     p.validate()?;
     let path = root.join("ozton.json");
@@ -133,14 +131,14 @@ fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, Stri
             crate::deploy::discover(root)?;
             attach_description(root, &mut p)?;
             for folder in ["runs", "cad"] {
-                fs::create_dir_all(root.join(folder)).map_err(|e| e.to_string())?;
+                fs::create_dir_all(root.join(folder))?;
             }
-            write_metadata(root, &p).map_err(|e| e.to_string())?
+            write_metadata(root, &p)?
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             super::starter::create(root, p, drivetrain)?
         }
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(e.into()),
     };
     Ok(json!({"project": path, "warnings": warnings}))
 }

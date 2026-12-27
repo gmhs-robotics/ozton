@@ -34,7 +34,7 @@ impl Default for BatteryModelSpec {
 }
 
 impl BatteryModelSpec {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), crate::SimulationError> {
         if !self.capacity_wh.is_finite() || self.capacity_wh <= 0.0 {
             return Err("battery capacity_wh must be positive and finite".into());
         }

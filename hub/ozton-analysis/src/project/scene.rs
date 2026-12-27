@@ -70,7 +70,7 @@ impl Config {
         self.initial_objects = true;
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), crate::AnalysisError> {
         if ![
             self.width_m,
             self.length_m,
@@ -99,7 +99,7 @@ impl Config {
                     .all(|v| v.is_finite())
                 || m.height_m < 0.0
             {
-                return Err(format!("Invalid sensor mount {index}"));
+                return Err(format!("Invalid sensor mount {index}").into());
             }
         }
         for o in &self.obstacles {

@@ -17,7 +17,7 @@ pub struct LinearSlide {
 }
 
 impl LinearSlide {
-    pub fn validate(&self, robot: &SimRobotSpec) -> Result<(), String> {
+    pub fn validate(&self, robot: &SimRobotSpec) -> Result<(), crate::SimulationError> {
         let lower = connector(robot, &self.lower)?;
         let upper = connector(robot, &self.upper)?;
         let pin = connector(robot, &self.carriage)?;

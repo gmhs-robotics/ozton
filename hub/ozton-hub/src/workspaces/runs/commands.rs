@@ -57,7 +57,7 @@ impl Hub {
                 for path in targets {
                     match self.delete_library_recording(&path) {
                         Ok(()) => deleted += 1,
-                        Err(error) => errors.push(error),
+                        Err(error) => errors.push(error.to_string()),
                     }
                 }
                 self.model.refresh_runs();
@@ -88,7 +88,7 @@ impl Hub {
         }
     }
 
-    fn delete_library_recording(&mut self, path: &Path) -> Result<(), String> {
+    fn delete_library_recording(&mut self, path: &Path) -> Result<(), crate::HubError> {
         if !self.model.runs.iter().any(|entry| entry.path == path) {
             return Err("Recording is no longer in the current project library".into());
         }

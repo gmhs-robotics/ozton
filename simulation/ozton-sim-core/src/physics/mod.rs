@@ -142,8 +142,8 @@ impl PhysicsWorld {
         field_id_or_path: &str,
         start_pose: (f64, f64, f64),
         seed: u64,
-    ) -> Result<Self, String> {
-        robot.validate().map_err(|e| e.to_string())?;
+    ) -> Result<Self, crate::SpecError> {
+        robot.validate()?;
         let (field_impl, field_spec) = FieldRegistry::resolve(field_id_or_path)?;
         Ok(Self::from_parts(
             robot, field_impl, field_spec, start_pose, seed,

@@ -120,18 +120,29 @@ impl RangeGate {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Rejection {
+    #[error("missing range reading")]
     Missing,
+    #[error("duplicate range reading")]
     Duplicate,
+    #[error("range sensor is occluded")]
     Occluded,
+    #[error("distance outside the accepted range")]
     OutOfRange,
+    #[error("range confidence below threshold")]
     LowConfidence,
+    #[error("stale range reading")]
     Stale,
+    #[error("no surface in sensor range")]
     NoSurface,
+    #[error("unexpected surface")]
     WrongSurface,
+    #[error("measurement near a surface edge")]
     NearEdge,
+    #[error("grazing incidence")]
     Grazing,
+    #[error("range uncertainty too high")]
     Uncertain,
 }
 

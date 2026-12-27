@@ -3,7 +3,10 @@ use rapier3d_f64::prelude::Vector;
 use super::{Cable, Release};
 use crate::{CadConnector, SimRobotSpec};
 
-pub(super) fn connector<'a>(robot: &'a SimRobotSpec, id: &str) -> Result<&'a CadConnector, String> {
+pub(super) fn connector<'a>(
+    robot: &'a SimRobotSpec,
+    id: &str,
+) -> Result<&'a CadConnector, crate::SimulationError> {
     let mut matches = robot
         .cad
         .iter()
@@ -17,7 +20,7 @@ pub(super) fn connector<'a>(robot: &'a SimRobotSpec, id: &str) -> Result<&'a Cad
         || !robot.bodies.iter().any(|b| b.id == c.body_id)
         || !Vector::from(c.position_body_m).is_finite()
     {
-        return Err(format!("invalid or ambiguous connector '{id}'"));
+        return Err(format!("invalid or ambiguous connector '{id}'").into());
     }
     Ok(c)
 }
@@ -65,7 +68,7 @@ impl Cable {
         &self,
         robot: &SimRobotSpec,
         mut bind: impl FnMut(&CadConnector) -> P,
-    ) -> Result<Route<P>, String> {
+    ) -> Result<Route<P>, crate::SimulationError> {
         let find = |id: &str| connector(robot, id);
         let start = find(&self.start)?;
         let end = find(&self.end)?;
@@ -86,7 +89,8 @@ impl Cable {
                 return Err(format!(
                     "pulley {} needs one support and a wrap at least as long as the chord",
                     i + 1
-                ));
+                )
+                .into());
             }
             if let Some(r) = p.release
                 && (!r.slack_m.is_finite()
@@ -97,7 +101,8 @@ impl Cable {
                 return Err(format!(
                     "pulley {} needs positive release slack and nonnegative duration",
                     i + 1
-                ));
+                )
+                .into());
             }
             guides.push(Guide {
                 entry: bind(entry),
@@ -128,7 +133,7 @@ impl Cable {
     }
 
     /// Length of the taut path at the CAD pose, including all fixed wraps.
-    pub fn initial_path_m(&self, robot: &SimRobotSpec) -> Result<f64, String> {
+    pub fn initial_path_m(&self, robot: &SimRobotSpec) -> Result<f64, crate::SimulationError> {
         let route = self.route(robot, |c| position(robot, c))?;
         let mut valid = true;
         let length = route.measure(|a, b| {
@@ -142,7 +147,7 @@ impl Cable {
         Ok(length)
     }
 
-    pub fn validate(&self, robot: &SimRobotSpec) -> Result<(), String> {
+    pub fn validate(&self, robot: &SimRobotSpec) -> Result<(), crate::SimulationError> {
         let (diameter, modulus, strength) = self.rope.properties();
         if [
             diameter,

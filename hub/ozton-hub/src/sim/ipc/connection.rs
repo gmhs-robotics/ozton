@@ -20,7 +20,10 @@ pub(super) struct Connection {
 }
 
 impl Connection {
-    pub fn accept(listener: UnixListener, commands: Receiver<SimCommand>) -> Result<Self, String> {
+    pub fn accept(
+        listener: UnixListener,
+        commands: Receiver<SimCommand>,
+    ) -> Result<Self, crate::HubError> {
         let start = Instant::now();
         let mut pending = Vec::new();
         let mut quit = false;
@@ -40,7 +43,9 @@ impl Connection {
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {}
-                Err(error) => return Err(format!("Could not open simulator telemetry: {error}")),
+                Err(error) => {
+                    return Err(format!("Could not open simulator telemetry: {error}").into())
+                }
             }
             if quit || start.elapsed() >= Duration::from_secs(8) {
                 return Err("Simulator ended before recording telemetry".into());

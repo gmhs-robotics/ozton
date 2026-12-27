@@ -15,7 +15,7 @@ pub(crate) enum Binding<Id> {
 
 #[derive(Default)]
 pub(crate) struct Gamepads {
-    backend: Option<Result<Box<Gilrs>, String>>,
+    backend: Option<Result<Box<Gilrs>, Box<gilrs::Error>>>,
 }
 
 #[derive(Default)]
@@ -39,7 +39,7 @@ impl Gamepads {
                 .add_mappings(V5_LINUX)
                 .build()
                 .map(Box::new)
-                .map_err(|e| e.to_string())
+                .map_err(Box::new)
         });
         if let Ok(pads) = backend {
             while pads.next_event().is_some() {}

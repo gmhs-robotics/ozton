@@ -71,7 +71,7 @@ impl Editor {
         match super::ProjectGame::read(root) {
             Ok(game) => self.game = game,
             Err(error) => {
-                self.notice = error;
+                self.notice = error.to_string();
                 return;
             }
         }
@@ -111,10 +111,10 @@ impl Editor {
                 self.checkpoint();
                 self.notice.clear();
             }
-            Err(e) => self.notice = e,
+            Err(e) => self.notice = e.to_string(),
         }
     }
-    pub fn save(&mut self) -> Result<(), String> {
+    pub fn save(&mut self) -> Result<(), crate::HubError> {
         self.checkpoint();
         let Some(root) = &self.root else {
             return Err("No project open".into());
@@ -126,8 +126,8 @@ impl Editor {
                 Ok(())
             }
             Err(e) => {
-                self.notice.clone_from(&e);
-                Err(e)
+                self.notice = e.to_string();
+                Err(e.into())
             }
         }
     }

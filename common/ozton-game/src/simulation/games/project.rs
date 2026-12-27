@@ -95,32 +95,33 @@ impl ProjectGame {
     pub fn inspect_robot(self, robot: &impl RobotModel) -> Vec<Finding> {
         self.inspect(robot.inspection())
     }
-    pub fn read(root: &std::path::Path) -> Result<Self, String> {
+    pub fn read(root: &std::path::Path) -> Result<Self, crate::simulation::GameError> {
         #[derive(Deserialize)]
         struct Metadata {
             #[serde(default)]
             game: ProjectGame,
         }
         match std::fs::File::open(root.join("ozton.json")) {
-            Ok(file) => serde_json::from_reader::<_, Metadata>(file)
+            Ok(file) => Ok(serde_json::from_reader::<_, Metadata>(file)
                 .map(|m| m.game)
-                .map_err(|e| format!("ozton.json: {e}")),
+                .map_err(|e| format!("ozton.json: {e}"))?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(e.into()),
         }
     }
-    pub fn layout(self, id: &str) -> Result<&'static Layout, String> {
-        self.layouts()
+    pub fn layout(self, id: &str) -> Result<&'static Layout, crate::simulation::GameError> {
+        Ok(self
+            .layouts()
             .iter()
             .find(|l| l.id == id || l.aliases.contains(&id))
-            .ok_or_else(|| format!("Field {id:?} does not belong to {self:?}."))
+            .ok_or_else(|| format!("Field {id:?} does not belong to {self:?}."))?)
     }
     pub fn resolve(
         self,
         route: &str,
         requested: Option<&str>,
         start: Option<&str>,
-    ) -> Result<&'static Layout, String> {
+    ) -> Result<&'static Layout, crate::simulation::GameError> {
         // Older CAD bundles used "empty" for a start without a layout preference.
         let start = start
             .filter(|s| !matches!(*s, "empty" | "practice" | "calibration_arena" | ""))
@@ -136,7 +137,7 @@ impl ProjectGame {
     }
 }
 #[test]
-fn project_rejects_field_substitution() -> Result<(), String> {
+fn project_rejects_field_substitution() -> Result<(), crate::simulation::GameError> {
     let g = ProjectGame::default();
     for id in ["arbitrary.yaml", "another-game"] {
         assert!(g.resolve("default", Some(id), None).is_err());

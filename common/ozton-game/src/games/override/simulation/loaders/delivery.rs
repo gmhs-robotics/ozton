@@ -111,7 +111,10 @@ fn zero_offset(offset: &[f64; 3]) -> bool {
 }
 
 impl DropPlan {
-    pub(super) fn velocity(&self, fitted: Option<[f64; 3]>) -> Result<Vector, String> {
+    pub(super) fn velocity(
+        &self,
+        fitted: Option<[f64; 3]>,
+    ) -> Result<Vector, crate::simulation::GameError> {
         self.validate_pose()?;
         let v = if let Some([inward, north, down]) = fitted {
             Vector::new(inward, north, -down)

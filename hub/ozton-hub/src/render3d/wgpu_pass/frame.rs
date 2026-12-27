@@ -7,7 +7,7 @@ impl Frame {
         queue: &wgpu::Queue,
         renderer: &mut SceneRenderer,
         shadow_draws: Option<&[MeshDraw]>,
-    ) -> Result<crate::render3d::presentation::Image, String> {
+    ) -> Result<crate::render3d::presentation::Image, crate::HubError> {
         use wgpu::util::DeviceExt;
         let mut encoder = device.create_command_encoder(&Default::default());
         let [width, height] = self.size;

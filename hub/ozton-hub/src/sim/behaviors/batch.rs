@@ -14,8 +14,8 @@ pub(in crate::sim) struct Sweep {
     seconds: f64,
     jitter_mm: f64,
     heading_deg: f64,
-    running: Option<Receiver<Result<BatchReport, String>>>,
-    report: Option<Result<BatchReport, String>>,
+    running: Option<Receiver<Result<BatchReport, crate::HubError>>>,
+    report: Option<Result<BatchReport, crate::HubError>>,
 }
 impl Default for Sweep {
     fn default() -> Self {
@@ -33,7 +33,7 @@ impl Sweep {
     pub(in crate::sim) fn running(&self) -> bool {
         self.running.is_some()
     }
-    pub(in crate::sim) fn poll(&mut self) -> Option<Result<&'static str, String>> {
+    pub(in crate::sim) fn poll(&mut self) -> Option<Result<&'static str, crate::HubError>> {
         let result = match self.running.as_ref()?.try_recv() {
             Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => Err("Simulation worker stopped".into()),
@@ -43,7 +43,7 @@ impl Sweep {
         let notice = result
             .as_ref()
             .map(|_| "Behavior tests finished")
-            .map_err(Clone::clone);
+            .map_err(|e| crate::HubError::from(e.to_string()));
         self.report = Some(result);
         Some(notice)
     }
@@ -179,7 +179,7 @@ impl Sim {
         sweep.running = Some(rx);
         sweep.report = None;
         std::thread::spawn(move || {
-            let _ = tx.send(run_parallel_batch(&cfg).map_err(|e| e.to_string()));
+            let _ = tx.send(run_parallel_batch(&cfg).map_err(Into::into));
         });
         true
     }

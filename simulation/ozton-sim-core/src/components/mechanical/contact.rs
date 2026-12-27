@@ -2,7 +2,10 @@
 use rapier3d_f64::prelude::*;
 
 use crate::SimRobotSpec;
-pub(crate) fn validate(pairs: &[[String; 2]], robot: &SimRobotSpec) -> Result<(), String> {
+pub(crate) fn validate(
+    pairs: &[[String; 2]],
+    robot: &SimRobotSpec,
+) -> Result<(), crate::SimulationError> {
     if pairs.len() > 30 {
         return Err("at most 30 explicit self-contact pairs".into());
     }
@@ -16,7 +19,7 @@ pub(crate) fn validate(pairs: &[[String; 2]], robot: &SimRobotSpec) -> Result<()
                     .any(|body| body.id == id.as_str() && !body.colliders.is_empty())
             })
         {
-            return Err(format!("invalid self-contact pair {a}, {b}"));
+            return Err(format!("invalid self-contact pair {a}, {b}").into());
         }
     }
     Ok(())

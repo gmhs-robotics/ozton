@@ -1,5 +1,13 @@
 //! Non-blocking background monitor for plugged-in V5 Brains and Controllers.
 mod target;
+#[derive(Debug, Copy, Clone, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct Blocked(pub &'static str);
+impl From<&'static str> for Blocked {
+    fn from(label: &'static str) -> Self {
+        Self(label)
+    }
+}
 
 use std::{
     collections::HashMap,

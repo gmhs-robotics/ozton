@@ -7,7 +7,7 @@ impl Tick<'_> {
         s: &mut State,
         prior: &[State],
         program: &[Instruction],
-    ) -> Result<bool, String> {
+    ) -> Result<bool, crate::SimulationError> {
         use Op::*;
         let id = &step.node.id;
         let args = &step.args;
@@ -122,7 +122,7 @@ impl Tick<'_> {
                 let triggered = args.len() == 2;
                 if (!triggered && s.start.is_none()) || (triggered && rising) {
                     if s.pending {
-                        return Err(format!("{message} (retriggered before success)"));
+                        return Err(format!("{message} (retriggered before success)").into());
                     }
                     s.start = Some(now);
                     s.pending = true;
@@ -133,14 +133,14 @@ impl Tick<'_> {
                         s.pending = false;
                         self.emit(id, "passed", message)
                     } else if now - s.start.unwrap() + 1e-9 >= *timeout_s {
-                        return Err(message.clone());
+                        return Err(message.clone().into());
                     }
                 }
                 s.start.is_some() && !s.pending
             }
             Fail { message } => {
                 if high {
-                    return Err(message.clone());
+                    return Err(message.clone().into());
                 }
                 false
             }

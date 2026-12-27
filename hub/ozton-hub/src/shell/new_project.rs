@@ -90,7 +90,7 @@ impl NewProject {
                     }
                     Err(error) => {
                         if let Some(form) = &mut model.creation {
-                            form.state = Creation::Failed(error);
+                            form.state = Creation::Failed(error.to_string());
                         }
                     }
                 }

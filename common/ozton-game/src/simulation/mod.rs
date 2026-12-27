@@ -1,5 +1,8 @@
 //! Host simulation. Game definitions own the layout, scoring and referee.
 //! A host supplies observations and executes requested physical actions.
+mod error;
+pub use error::GameError;
+
 pub mod field;
 pub mod games;
 pub mod surfaces {

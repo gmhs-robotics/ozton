@@ -167,7 +167,7 @@ pub struct Point {
     pub offset_m: [f64; 3],
 }
 /// Least squares fit to ballistic samples, with a fixed release origin.
-pub fn fit(points: &[Point]) -> Result<[f64; 3], String> {
+pub fn fit(points: &[Point]) -> Result<[f64; 3], crate::SimulationError> {
     let mut sum = [0.; 3];
     let mut norm = 0.;
     for p in points {

@@ -101,7 +101,7 @@ fn is_accents_empty(a: &ThemeAccents) -> bool {
 }
 
 impl ThemeDef {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), crate::HubError> {
         if self.name.trim().is_empty() {
             return Err("Theme name cannot be empty.".into());
         }
@@ -116,9 +116,8 @@ impl ThemeDef {
         fallback_id: Option<&str>,
         base_light: ThemeColors,
         base_dark: ThemeColors,
-    ) -> Result<Self, String> {
-        let parsed: RawThemeFile =
-            toml::from_str(raw).map_err(|e| format!("Invalid theme TOML: {e}"))?;
+    ) -> Result<Self, crate::HubError> {
+        let parsed: RawThemeFile = toml::from_str(raw)?;
         let name = parsed.name.trim().to_owned();
         if name.is_empty() {
             return Err("Theme TOML must include a non-empty `name`.".into());
@@ -176,7 +175,7 @@ impl ThemeDef {
         Ok(def)
     }
 
-    pub fn to_toml(&self) -> Result<String, String> {
+    pub fn to_toml(&self) -> Result<String, crate::HubError> {
         let mut variants = BTreeMap::new();
         for var in &self.variants {
             variants.insert(
@@ -199,7 +198,7 @@ impl ThemeDef {
             accents: self.accents.clone(),
             variants,
         };
-        toml::to_string_pretty(&doc).map_err(|e| e.to_string())
+        toml::to_string_pretty(&doc).map_err(Into::into)
     }
 
     pub fn light_variant(
@@ -472,18 +471,17 @@ impl ThemeCatalog {
         }
     }
 
-    pub fn save_user_theme(&mut self, mut theme: ThemeDef) -> Result<PathBuf, String> {
+    pub fn save_user_theme(&mut self, mut theme: ThemeDef) -> Result<PathBuf, crate::HubError> {
         theme.builtin = false;
         theme.validate()?;
         let dir = Self::user_dir();
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        fs::create_dir_all(&dir)?;
         let path = dir.join(format!("{}.toml", slugify_id(&theme.id)));
         let content = theme.to_toml()?;
-        let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
-        std::io::Write::write_all(temp.as_file_mut(), content.as_bytes())
-            .map_err(|e| e.to_string())?;
-        temp.as_file().sync_all().map_err(|e| e.to_string())?;
-        temp.persist(&path).map_err(|e| e.to_string())?;
+        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        std::io::Write::write_all(temp.as_file_mut(), content.as_bytes())?;
+        temp.as_file().sync_all()?;
+        temp.persist(&path)?;
         theme.source_path = Some(path.clone());
         if let Some(stamp) = file_stamp(&path) {
             self.cache
@@ -492,7 +490,7 @@ impl ThemeCatalog {
         Ok(path)
     }
 
-    pub fn import_toml(&mut self, raw: &str) -> Result<ThemeDef, String> {
+    pub fn import_toml(&mut self, raw: &str) -> Result<ThemeDef, crate::HubError> {
         let (base_light, base_dark) = self.base_colors();
         let mut def = ThemeDef::from_toml(raw, None, base_light, base_dark)?;
         def.builtin = false;
@@ -501,11 +499,11 @@ impl ThemeCatalog {
         Ok(def)
     }
 
-    pub fn delete_user_theme(&mut self, id: &str) -> Result<(), String> {
+    pub fn delete_user_theme(&mut self, id: &str) -> Result<(), crate::HubError> {
         let slug = slugify_id(id);
         let path = Self::user_dir().join(format!("{slug}.toml"));
         if path.is_file() {
-            fs::remove_file(&path).map_err(|e| e.to_string())?;
+            fs::remove_file(&path)?;
         }
         self.cache.remove(&slug);
         Ok(())

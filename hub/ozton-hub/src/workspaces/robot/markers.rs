@@ -376,7 +376,7 @@ impl Hub {
                                         }
                                         Err(msg) => {
                                             hub.model.robot_ui.notice =
-                                                Some((false, msg.to_owned()));
+                                                Some((false, msg.to_string()));
                                         }
                                     }
                                 }

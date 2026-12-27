@@ -68,7 +68,11 @@ impl Stock {
         stock
     }
 
-    pub fn command(&mut self, id: &str, f: &Frame) -> Result<Option<Release>, String> {
+    pub fn command(
+        &mut self,
+        id: &str,
+        f: &Frame,
+    ) -> Result<Option<Release>, crate::simulation::GameError> {
         self.submit(DropPlan::parse(id)?, f, None)
     }
 
@@ -78,8 +82,8 @@ impl Stock {
         velocity: Option<[f64; 3]>,
         stress: bool,
         f: &Frame<'_>,
-    ) -> Result<Release, String> {
-        let plan: DropPlan = serde_json::from_value(item.clone()).map_err(|e| e.to_string())?;
+    ) -> Result<Release, crate::simulation::GameError> {
+        let plan: DropPlan = serde_json::from_value(item.clone())?;
         if plan.quantity != 1 || plan.cancel || (!plan.cup && plan.pin.is_none()) {
             return Err("Each sequence entry must be one pin, cup or nested pair".into());
         }
@@ -92,7 +96,7 @@ impl Stock {
         plan: DropPlan,
         f: &Frame<'_>,
         behavior: Option<Attempt>,
-    ) -> Result<Option<Release>, String> {
+    ) -> Result<Option<Release>, crate::simulation::GameError> {
         let Attempt {
             stress,
             velocity: curve,
@@ -170,12 +174,12 @@ impl Stock {
             .find_map(|j| j.plan.release(f, j.velocity))
     }
 
-    pub fn released(&mut self, end: usize, time: f64, result: Result<(), &str>) {
+    pub fn released(&mut self, end: usize, time: f64, result: Result<(), &dyn std::error::Error>) {
         let Some(job) = &mut self.jobs[end] else {
             return;
         };
         if let Err(err) = result {
-            self.last = Some(err.into());
+            self.last = Some(err.to_string());
             if job.accepted {
                 job.next = time + 0.05;
             } else {

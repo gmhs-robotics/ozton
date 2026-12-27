@@ -16,10 +16,14 @@ impl Referee for Judge {
     fn slide_target(&self, index: usize) -> f64 {
         self.stock.target(index)
     }
-    fn action(&mut self, id: &str, f: &Frame) -> Result<Option<Release>, String> {
+    fn action(
+        &mut self,
+        id: &str,
+        f: &Frame,
+    ) -> Result<Option<Release>, crate::simulation::GameError> {
         let result = self.stock.command(id, f);
         if let Err(e) = &result {
-            self.stock.last = Some(e.clone());
+            self.stock.last = Some(e.to_string());
         }
         result
     }
@@ -29,13 +33,13 @@ impl Referee for Judge {
         velocity: Option<[f64; 3]>,
         stress: bool,
         f: &Frame<'_>,
-    ) -> Result<Release, String> {
+    ) -> Result<Release, crate::simulation::GameError> {
         self.stock.behavior(item, velocity, stress, f)
     }
     fn pending(&self, f: &Frame) -> Option<Release> {
         self.stock.pending(f)
     }
-    fn released(&mut self, r: &Release, time: f64, result: Result<(), &str>) {
+    fn released(&mut self, r: &Release, time: f64, result: Result<(), &dyn std::error::Error>) {
         self.stock.released(r.source, time, result);
     }
 }

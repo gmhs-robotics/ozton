@@ -15,7 +15,7 @@ pub struct Artifact {
     pub ozton_dirty: Option<bool>,
 }
 
-pub(super) fn directory(root: &Path, id: &str) -> Result<PathBuf, String> {
+pub(super) fn directory(root: &Path, id: &str) -> Result<PathBuf, crate::AnalysisError> {
     if id.is_empty()
         || id.starts_with('-')
         || !id
@@ -68,13 +68,13 @@ pub(super) fn make_build_id(
     format!("{stamp}-{profile}-{rev}-{short_sha}")
 }
 
-pub fn artifacts(root: &Path) -> Result<Vec<Artifact>, String> {
+pub fn artifacts(root: &Path) -> Result<Vec<Artifact>, crate::AnalysisError> {
     let mut items = vec![];
     if !cache(root).exists() {
         return Ok(items);
     }
-    for e in fs::read_dir(cache(root)).map_err(|e| e.to_string())? {
-        let e = e.map_err(|e| e.to_string())?;
+    for e in fs::read_dir(cache(root))? {
+        let e = e?;
         if let Ok(file) = fs::File::open(e.path().join("artifact.json")) {
             if let Ok(a) = serde_json::from_reader::<_, Artifact>(file) {
                 if a.schema_version == 1 && e.file_name().to_str() == Some(a.id.as_str()) {
@@ -87,15 +87,15 @@ pub fn artifacts(root: &Path) -> Result<Vec<Artifact>, String> {
     Ok(items)
 }
 
-pub fn delete_artifact(root: &Path, id: &str) -> Result<(), String> {
+pub fn delete_artifact(root: &Path, id: &str) -> Result<(), crate::AnalysisError> {
     let dir = directory(root, id)?;
     if !dir.exists() {
-        return Err(format!("Staged build not found: {id}"));
+        return Err(format!("Staged build not found: {id}").into());
     }
-    fs::remove_dir_all(&dir).map_err(|e| format!("Could not remove build {id}: {e}"))
+    Ok(fs::remove_dir_all(&dir).map_err(|e| format!("Could not remove build {id}: {e}"))?)
 }
 
-pub fn clean_artifacts(root: &Path) -> Result<usize, String> {
+pub fn clean_artifacts(root: &Path) -> Result<usize, crate::AnalysisError> {
     let items = artifacts(root)?;
     let mut removed = 0;
     for item in items {
@@ -109,16 +109,13 @@ pub fn clean_artifacts(root: &Path) -> Result<usize, String> {
     Ok(removed)
 }
 
-pub fn verify(root: &Path, id: &str) -> Result<Artifact, String> {
+pub fn verify(root: &Path, id: &str) -> Result<Artifact, crate::AnalysisError> {
     let dir = directory(root, id)?;
-    let a: Artifact = serde_json::from_reader(
-        fs::File::open(dir.join("artifact.json")).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    let a: Artifact = serde_json::from_reader(fs::File::open(dir.join("artifact.json"))?)?;
     if a.schema_version != 1 || a.id != id {
         return Err("Artifact metadata mismatch".into());
     }
-    let data = fs::read(dir.join("firmware.bin")).map_err(|e| e.to_string())?;
+    let data = fs::read(dir.join("firmware.bin"))?;
     if a.bytes != data.len() as u64 || data.is_empty() || hash(&data) != a.sha256 {
         return Err("Staged binary checksum mismatch; rebuild explicitly".into());
     }

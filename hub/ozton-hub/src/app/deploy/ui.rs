@@ -88,7 +88,7 @@ impl Hub {
         let show_hw = self.model.deployment.show_hardware_details;
         let snap = self.model.v5.snapshot.clone();
         let v5_paused = self.model.v5.paused_for_io;
-        let connection_error = self.model.v5.deployment_port().err();
+        let connection_error = self.model.v5.deployment_port().err().map(|e| e.0);
 
         // Header section
         let header = div()

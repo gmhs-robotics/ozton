@@ -7,11 +7,11 @@ impl Gear {
     pub(crate) fn install(
         robot: &mut SimRobotSpec,
         parts: &[crate::CadGearMeta],
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::SimulationError> {
         if let Some(cad) = &robot.cad {
             for key in robot.components.gears.keys() {
                 if cad.component_occurrences.contains_key(key) {
-                    return Err(format!("gear ID {key} is already used by a device"));
+                    return Err(format!("gear ID {key} is already used by a device").into());
                 }
             }
         }
@@ -51,7 +51,7 @@ impl Gear {
                         .is_some_and(|cad| cad.component_occurrences.contains_key(&key))
                         && !gears.contains_key(&key)
                     {
-                        return Err(format!("gear ID {key} is already used by a device"));
+                        return Err(format!("gear ID {key} is already used by a device").into());
                     }
                     gears
                         .entry(key.clone())
@@ -81,7 +81,7 @@ impl Gear {
                 if let (Some(cad), Some(part)) = (&mut robot.cad, part) {
                     let size = SpurGear::from_cad(part);
                     if gear.size.is_some_and(|requested| requested != size) {
-                        return Err(format!("gear {key} size disagrees with its CAD part"));
+                        return Err(format!("gear {key} size disagrees with its CAD part").into());
                     }
                     gear.size = Some(size);
                     gear.occurrence.clone_from(&part.occurrence);

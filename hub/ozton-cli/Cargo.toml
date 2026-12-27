@@ -14,6 +14,7 @@ name = "ozton-cli"
 path = "src/main.rs"
 
 [dependencies]
+thiserror = "2"
 clap = { version = "4.6" }
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }
 schemars = "1.2"

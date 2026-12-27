@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use super::*;
 
 impl Library {
-    pub(super) fn expand(&self, source: &Profile) -> Result<Profile, String> {
+    pub(super) fn expand(&self, source: &Profile) -> Result<Profile, crate::SimulationError> {
         let mut nodes = Vec::new();
         for n in &source.nodes {
             if n.id.contains('/') || n.inputs.iter().any(|v| v.contains('/')) {
@@ -15,10 +15,7 @@ impl Library {
                 continue;
             };
             if !n.inputs.is_empty() {
-                return Err(format!(
-                    "{}: group inputs come from the source profile",
-                    n.id
-                ));
+                return Err(format!("{}: group inputs come from the source profile", n.id).into());
             }
             let p = self
                 .profiles
@@ -45,7 +42,8 @@ impl Library {
                 if !original.op.group_condition() {
                     return Err(format!(
                         "{profile}/{id}: groups can only include conditions and logic"
-                    ));
+                    )
+                    .into());
                 }
                 queue.extend(&original.inputs);
                 nodes.push(Node {

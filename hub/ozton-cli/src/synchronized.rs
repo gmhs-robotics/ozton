@@ -7,7 +7,7 @@ use ozton_analysis::{
 };
 use serde_json::{json, Value};
 
-pub(crate) fn dispatch(command: &str, args: &[String]) -> Result<Value, String> {
+pub(crate) fn dispatch(command: &str, args: &[String]) -> Result<Value, crate::CommandError> {
     match (command, args) {
         ("session", [manifest, start, end]) => {
             let combined = SynchronizedSession::open(Path::new(manifest))?;
@@ -35,10 +35,10 @@ pub(crate) fn dispatch(command: &str, args: &[String]) -> Result<Value, String> 
             let alignment = Alignment::Synchronized { left: left_clock, right: right_clock };
             let gap = gap.parse().map_err(|_| "invalid interpolation gap")?;
             match (command, rest) {
-                ("session-compare", []) => pose_comparison::compare(left, right, alignment, gap),
+                ("session-compare", []) => Ok(pose_comparison::compare(left, right, alignment, gap)?),
                 ("session-fuse", [opts, output]) => {
-                    let options: FusionOptions = serde_json::from_str(opts).map_err(|e| e.to_string())?;
-                    pose_comparison::fuse_to_recording(left, right, alignment, gap, options, Path::new(output))
+                    let options: FusionOptions = serde_json::from_str(opts)?;
+                    Ok(pose_comparison::fuse_to_recording(left, right, alignment, gap, options, Path::new(output))?)
                 }
                 _ => Err("session-fuse requires fusion options JSON and a new output path".into()),
             }

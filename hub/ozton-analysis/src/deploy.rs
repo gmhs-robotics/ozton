@@ -56,27 +56,26 @@ fn cache(root: &Path) -> PathBuf {
     root.join(".ozton").join("builds")
 }
 
-pub(crate) fn build_lock(root: &Path) -> Result<fs::File, String> {
+pub(crate) fn build_lock(root: &Path) -> Result<fs::File, crate::AnalysisError> {
     lock(&root.join(".ozton/build.lock"))
 }
 
-fn lock(path: &Path) -> Result<fs::File, String> {
+fn lock(path: &Path) -> Result<fs::File, crate::AnalysisError> {
     if let Some(p) = path.parent() {
-        fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        fs::create_dir_all(p)?;
     }
     let f = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(path)
-        .map_err(|e| e.to_string())?;
+        .open(path)?;
     f.try_lock()
         .map_err(|e| format!("Another operation may be running: {e}"))?;
     Ok(f)
 }
 
-fn upload_lock() -> Result<fs::File, String> {
+fn upload_lock() -> Result<fs::File, crate::AnalysisError> {
     let base =
         crate::paths::user_settings_dir().ok_or("No user config directory for upload lock")?;
     lock(&base.join("upload.lock"))

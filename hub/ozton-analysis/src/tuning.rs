@@ -2,17 +2,17 @@
 use serde_json::{json, Value};
 
 use crate::log::Session;
-fn channel<'a>(s: &'a Session, k: &str) -> Result<&'a [[f64; 2]], String> {
-    s.series
+fn channel<'a>(s: &'a Session, k: &str) -> Result<&'a [[f64; 2]], crate::AnalysisError> {
+    Ok(s.series
         .get(k)
         .map(Vec::as_slice)
-        .ok_or_else(|| format!("Unknown channel {k}; run channels"))
+        .ok_or_else(|| format!("Unknown channel {k}; run channels"))?)
 }
 fn held(data: &[[f64; 2]], t: f64, age: f64) -> Option<f64> {
     let p = data[data.partition_point(|p| p[0] <= t).checked_sub(1)?];
     (t - p[0] <= age).then_some(p[1])
 }
-fn bounds(s: &Session, start: f64, end: f64) -> Result<(), String> {
+fn bounds(s: &Session, start: f64, end: f64) -> Result<(), crate::AnalysisError> {
     if !start.is_finite()
         || !end.is_finite()
         || start < 0.0
@@ -30,7 +30,7 @@ pub fn error(
     start: f64,
     end: f64,
     age: f64,
-) -> Result<Value, String> {
+) -> Result<Value, crate::AnalysisError> {
     bounds(s, start, end)?;
     if !age.is_finite() || age <= 0.0 {
         return Err("max_age must be positive".into());
@@ -58,7 +58,7 @@ pub fn step(
     initial: f64,
     target: f64,
     band: f64,
-) -> Result<Value, String> {
+) -> Result<Value, crate::AnalysisError> {
     bounds(s, start, end)?;
     if ![initial, target, band].iter().all(|v| v.is_finite())
         || target == initial

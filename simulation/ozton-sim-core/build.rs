@@ -11,7 +11,7 @@ mod parameters;
 #[path = "build/products.rs"]
 mod products;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), crate::parameters::Error> {
     let out = PathBuf::from(env::var("OUT_DIR")?);
     println!("cargo:rerun-if-changed=catalog");
     components::compile(&out)?;

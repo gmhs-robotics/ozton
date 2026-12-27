@@ -13,9 +13,9 @@ pub struct Firmware {
     pub logging_available: bool,
 }
 
-pub fn discover(root: &Path) -> Result<Firmware, String> {
-    let raw = fs::read_to_string(root.join("Cargo.toml")).map_err(|e| e.to_string())?;
-    let t: toml::Value = toml::from_str(&raw).map_err(|e| e.to_string())?;
+pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
+    let raw = fs::read_to_string(root.join("Cargo.toml"))?;
+    let t: toml::Value = toml::from_str(&raw)?;
     let p = t
         .get("package")
         .ok_or("Select the actual Rust application folder, not a virtual workspace")?;

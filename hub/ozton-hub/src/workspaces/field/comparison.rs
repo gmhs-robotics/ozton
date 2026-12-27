@@ -52,7 +52,7 @@ impl Timing {
     }
 }
 
-type Outcome = Result<Value, String>;
+type Outcome = Result<Value, crate::HubError>;
 
 struct Work {
     receiver: mpsc::Receiver<Outcome>,
@@ -160,9 +160,9 @@ impl Comparison {
                         gap_s,
                     );
                     if let Err(message) = &outcome {
-                        crate::app::journal::event("WARN", "pose comparison", message);
+                        crate::app::journal::event("WARN", "pose comparison", message.to_string());
                     }
-                    let _ = sender.send(outcome);
+                    let _ = sender.send(outcome.map_err(Into::into));
                 });
             }
         }

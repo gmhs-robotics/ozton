@@ -48,7 +48,7 @@ fn verified(bytes: &[u8]) -> bool {
     bytes.len() as u64 == BYTES && format!("{:x}", Sha256::digest(bytes)) == HASH
 }
 
-fn download() -> Result<Vec<u8>, String> {
+fn download() -> Result<Vec<u8>, crate::HubError> {
     let bytes = ureq::get(URL)
         .config()
         .timeout_global(Some(Duration::from_secs(45)))
@@ -68,7 +68,7 @@ fn download() -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub(super) fn load() -> Result<Book, String> {
+pub(super) fn load() -> Result<Book, crate::HubError> {
     let dir = ozton_analysis::journal::settings_dir().join("manuals");
     let path = dir.join("vex-v5-override-game-manual-v2.2.pdf");
     if let Ok(file) = fs::File::open(&path) {
@@ -92,15 +92,15 @@ pub(super) fn load() -> Result<Book, String> {
     extract(bytes)
 }
 
-fn extract(bytes: Vec<u8>) -> Result<Book, String> {
-    let pdf = pdf_oxide::PdfDocument::from_bytes(bytes).map_err(|e| e.to_string())?;
+fn extract(bytes: Vec<u8>) -> Result<Book, crate::HubError> {
+    let pdf = pdf_oxide::PdfDocument::from_bytes(bytes)?;
     let mut pages = BTreeMap::new();
     let mut book = Book::new();
     for &(code, first, last, end) in SECTIONS {
         let mut text = String::new();
         for page in first..=last {
             if let std::collections::btree_map::Entry::Vacant(slot) = pages.entry(page) {
-                let content = pdf.extract_text(page - 1).map_err(|e| e.to_string())?;
+                let content = pdf.extract_text(page - 1)?;
                 let mut body = String::new();
                 // Chromium paints the callout title last. On these continuation
                 // pages it precedes the first paragraph in reading order.

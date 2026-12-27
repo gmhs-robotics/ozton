@@ -73,7 +73,7 @@ impl RobotCadBundle {
         bundle.validate_mesh()?;
         bundle.validate_hardware()?;
         if let Some(root) = project_root {
-            let game = crate::games::ProjectGame::read(root).map_err(SpecError::Validation)?;
+            let game = crate::games::ProjectGame::read(root)?;
             for (route, pose) in &bundle.overrides.start_poses {
                 game.resolve(route, None, pose.field_id.as_deref())
                     .map_err(|e| SpecError::Validation(format!("Start pose {route:?}: {e}")))?;
@@ -125,10 +125,7 @@ impl RobotCadBundle {
     pub fn save(&self) -> Result<(), SpecError> {
         self.validate_hardware()?;
         self.validate_mesh()?;
-        self.overrides
-            .battery_model
-            .validate()
-            .map_err(SpecError::Validation)?;
+        self.overrides.battery_model.validate()?;
         let mut manifest = self.manifest.clone();
         manifest.schema_version = BUNDLE_SCHEMA_VERSION;
         let document = Document {

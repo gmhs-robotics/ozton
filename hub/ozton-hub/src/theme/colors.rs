@@ -9,7 +9,7 @@ use strum::{EnumMessage, VariantArray};
 use super::Palette;
 
 /// Parses `#RRGGBB`, `RRGGBB`, or `#RGB` into a packed `0xRRGGBB` value.
-pub fn parse_hex(input: &str) -> Result<u32, String> {
+pub fn parse_hex(input: &str) -> Result<u32, crate::HubError> {
     let raw = input.trim().trim_start_matches('#');
     match raw.len() {
         3 => {
@@ -22,8 +22,8 @@ pub fn parse_hex(input: &str) -> Result<u32, String> {
             }
             Ok(value)
         }
-        6 => u32::from_str_radix(raw, 16).map_err(|_| format!("invalid hex color '{input}'")),
-        _ => Err(format!("expected #RRGGBB hex color, got '{input}'")),
+        6 => Ok(u32::from_str_radix(raw, 16).map_err(|_| format!("invalid hex color '{input}'"))?),
+        _ => Err(format!("expected #RRGGBB hex color, got '{input}'").into()),
     }
 }
 
@@ -193,7 +193,7 @@ impl ThemeColors {
         }
     }
 
-    pub fn merge_partial(mut self, partial: &PartialThemeColors) -> Result<Self, String> {
+    pub fn merge_partial(mut self, partial: &PartialThemeColors) -> Result<Self, crate::HubError> {
         for (&key, value) in partial {
             self.set(key, parse_hex(value)?);
         }

@@ -168,7 +168,7 @@ impl Editor {
                             edited |= ui.choice(&mut model, option, option.label());
                         }
                     });
-                    let error = route.validate_connectors(anchors, model).err();
+                    let error = route.validate_connectors(anchors, model).err().map(crate::HubError::from);
                     if edited {
                         band.apply_spec(RubberBandSpec::new(model, 1, 1));
                     }
@@ -176,7 +176,7 @@ impl Editor {
                 } else {
                     let rest_spacing = anchor_spacing(&anchor_positions, &band.anchors);
                     edit_band(ui, &visible_anchors, anchors, band, rest_spacing, palette);
-                    validate(anchors, band).err().map(str::to_owned)
+                    validate(anchors, band).err()
                 };
                 if let Some(error) = &error {
                     ui.colored_label(palette.yellow, error);
@@ -252,14 +252,14 @@ fn anchor_label(anchors: &[CadConnector], id: &str) -> String {
     }
 }
 
-pub(super) fn validate(anchors: &[CadConnector], band: &RubberBand) -> Result<(), &'static str> {
+pub(super) fn validate(anchors: &[CadConnector], band: &RubberBand) -> Result<(), crate::HubError> {
     let [Some(a), Some(b)] = band.anchors.each_ref().map(|id| lookup(anchors, id)) else {
-        return Err("Choose two imported mate connectors.");
+        return Err("Choose two imported mate connectors.".into());
     };
     if a.body_id == b.body_id {
-        return Err("Choose connectors on two different rigid bodies.");
+        return Err("Choose connectors on two different rigid bodies.".into());
     }
-    band.validate_curve()
+    Ok(band.validate_curve()?)
 }
 
 fn edit_band(

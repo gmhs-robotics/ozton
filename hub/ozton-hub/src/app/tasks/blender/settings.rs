@@ -54,7 +54,7 @@ impl Settings {
         }
     }
 
-    pub(in crate::app::tasks) fn range(&self) -> Result<[f64; 2], String> {
+    pub(in crate::app::tasks) fn range(&self) -> Result<[f64; 2], crate::HubError> {
         let [start, end] = if self.trimmed {
             [
                 self.start.trim().parse().unwrap_or(f64::NAN),
@@ -64,10 +64,7 @@ impl Settings {
             [0., self.duration]
         };
         if !(0. <= start && start < end && end <= self.duration) {
-            return Err(format!(
-                "Enter a start and end between 0 and {} s",
-                self.duration
-            ));
+            return Err(format!("Enter a start and end between 0 and {} s", self.duration).into());
         }
         if ((end - start) * self.fps as f64).ceil() >= 1_048_574. {
             return Err(

@@ -46,7 +46,7 @@ impl Reader {
         let rule = match &self.book {
             Some(Ok(book)) => book.get(parent),
             Some(Err(error)) => {
-                return body.child(error.clone()).child(
+                return body.child(error.to_string()).child(
                     controls::Button::Secondary
                         .component("retry-rule", true, p)
                         .child("Retry")

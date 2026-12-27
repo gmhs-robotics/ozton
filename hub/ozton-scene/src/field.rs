@@ -17,7 +17,7 @@ impl Layout {
         &self,
         original: &str,
         tint: Option<&str>,
-    ) -> Result<crate::materials::Finish, String> {
+    ) -> Result<crate::materials::Finish, crate::SceneError> {
         crate::materials::library()?.get(self.finish_id(original, tint))
     }
 }

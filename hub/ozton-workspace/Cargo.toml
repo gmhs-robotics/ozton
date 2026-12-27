@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+thiserror = "2"
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
 serde = { version = "1", features = ["derive"] }

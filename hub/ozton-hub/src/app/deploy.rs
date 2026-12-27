@@ -26,7 +26,7 @@ pub(crate) enum BuildFilter {
 enum Message {
     Line(String),
     Upload(UploadEvent),
-    Done(Result<Box<Artifact>, String>),
+    Done(Result<Box<Artifact>, ozton_analysis::AnalysisError>),
 }
 
 #[derive(Clone, Copy)]
@@ -227,7 +227,7 @@ impl Deployment {
                     self.logging = firmware.logging_available;
                     self.firmware = Some(firmware);
                 }
-                Err(error) => self.status = error,
+                Err(error) => self.status = error.to_string(),
             }
             self.refresh();
         }
@@ -265,7 +265,7 @@ impl Deployment {
                         self.selected = self.artifacts.first().map(|a| a.id.clone());
                     }
                 }
-                Err(error) => self.status = error,
+                Err(error) => self.status = error.to_string(),
             }
         }
     }
@@ -319,7 +319,9 @@ impl Deployment {
                         )
                         .map(|artifact| artifact.id)
                     } else {
-                        id.ok_or_else(|| "Select a staged build".to_owned())
+                        id.ok_or_else(|| {
+                            ozton_analysis::AnalysisError::from("Select a staged build")
+                        })
                     };
                     let after = if matches!(operation, Operation::BuildUploadAndRun) {
                         "run"
@@ -392,8 +394,8 @@ impl Deployment {
                 Ok(operation.completed())
             }
             Err(error) => {
-                self.status.clone_from(&error);
-                Err((operation.source(), error))
+                self.status = error.to_string();
+                Err((operation.source(), error.to_string()))
             }
         })
     }
@@ -438,15 +440,16 @@ impl App {
     }
 
     pub(crate) fn pipeline_blocked(&self) -> Option<&'static str> {
-        self.build_blocked().or_else(|| self.slot_port().err())
+        self.build_blocked()
+            .or_else(|| self.slot_port().err().map(|e| e.0))
     }
 
-    pub(crate) fn slot_port(&self) -> Result<&str, &'static str> {
+    pub(crate) fn slot_port(&self) -> Result<&str, super::v5::Blocked> {
         if self.field.usb_active() {
-            return Err("Disconnect the Live USB capture before uploading");
+            return Err("Disconnect the Live USB capture before uploading".into());
         }
         if self.deployment.busy() || self.terminal.busy() || self.sim_building() {
-            return Err("Wait for the current task to finish");
+            return Err("Wait for the current task to finish".into());
         }
         self.v5.deployment_port()
     }
@@ -503,23 +506,24 @@ impl App {
 
     fn control_slot(
         &mut self,
-        action: fn(Option<&str>, u8) -> Result<String, String>,
+        action: fn(Option<&str>, u8) -> Result<String, ozton_analysis::AnalysisError>,
         label: &str,
-    ) -> Result<String, String> {
+    ) -> Result<String, crate::HubError> {
         let slot = self.deployment.target_slot();
         let port = self.slot_port()?;
         let result = action(Some(port), slot).map(|port| format!("{label} slot {slot} via {port}"));
         self.deployment.status = match &result {
-            Ok(msg) | Err(msg) => msg.clone(),
+            Ok(msg) => msg.clone(),
+            Err(error) => error.to_string(),
         };
-        result
+        result.map_err(Into::into)
     }
 
-    pub(crate) fn run_target_slot(&mut self) -> Result<String, String> {
+    pub(crate) fn run_target_slot(&mut self) -> Result<String, crate::HubError> {
         self.control_slot(deploy::run_slot_on, "Started")
     }
 
-    pub(crate) fn stop_target_slot(&mut self) -> Result<String, String> {
+    pub(crate) fn stop_target_slot(&mut self) -> Result<String, crate::HubError> {
         self.control_slot(deploy::stop_slot_on, "Stopped")
     }
 
@@ -527,7 +531,7 @@ impl App {
         self.deployment.confirm_erase_slot = slot;
     }
 
-    pub(crate) fn erase_target_slot(&mut self) -> Result<String, String> {
+    pub(crate) fn erase_target_slot(&mut self) -> Result<String, crate::HubError> {
         if self.deployment.confirm_erase_slot.take() != Some(self.deployment.target_slot()) {
             return Err("Confirm the current slot before erasing".into());
         }

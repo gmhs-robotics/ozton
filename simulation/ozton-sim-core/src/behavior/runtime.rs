@@ -54,7 +54,12 @@ impl Tick<'_> {
     }
 }
 impl Runner {
-    pub fn new(doc: &Library, route: &str, seed: u64, stress: bool) -> Result<Self, String> {
+    pub fn new(
+        doc: &Library,
+        route: &str,
+        seed: u64,
+        stress: bool,
+    ) -> Result<Self, crate::SimulationError> {
         doc.validate()?;
         let mut instances = Vec::new();
         for name in doc.assigned(route) {
@@ -157,7 +162,7 @@ impl Runner {
                         s.high = high;
                     }
                     Err(reason) => {
-                        tick.emit(&step.node.id, "failure", reason);
+                        tick.emit(&step.node.id, "failure", reason.to_string());
                         inst.failed = true;
                         if inst
                             .program

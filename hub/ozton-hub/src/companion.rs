@@ -173,49 +173,44 @@ pub(crate) struct Listener {
 }
 
 impl Listener {
-    pub fn start_live(address: SocketAddr) -> Result<Self, String> {
+    pub fn start_live(address: SocketAddr) -> Result<Self, crate::HubError> {
         Self::bind(address, None)
     }
 
-    pub fn start_recording(address: SocketAddr, project: &Path) -> Result<Self, String> {
+    pub fn start_recording(address: SocketAddr, project: &Path) -> Result<Self, crate::HubError> {
         let runs = project.join("runs");
-        std::fs::create_dir_all(&runs).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(&runs)?;
         Self::bind(address, Some(runs))
     }
 
-    fn bind(address: SocketAddr, runs_dir: Option<PathBuf>) -> Result<Self, String> {
+    fn bind(address: SocketAddr, runs_dir: Option<PathBuf>) -> Result<Self, crate::HubError> {
         let direct = matches!(address.ip(), std::net::IpAddr::V4(ip) if ip.is_private());
         if !direct {
             check_address(address)?;
         }
         let mut random = [0; 24];
-        getrandom::fill(&mut random).map_err(|error| error.to_string())?;
+        getrandom::fill(&mut random)?;
         let mut token = String::with_capacity(random.len() * 2);
         for byte in random {
-            write!(token, "{byte:02x}").map_err(|error| error.to_string())?;
+            write!(token, "{byte:02x}")?;
         }
         let listener = if direct {
             tls::bind(address)
         } else {
             TcpListener::bind(address)
-        }
-        .map_err(|error| error.to_string())?;
-        let address = listener.local_addr().map_err(|error| error.to_string())?;
+        }?;
+        let address = listener.local_addr()?;
         let identity = direct
             .then(|| tls::Identity::generate(address))
-            .transpose()
-            .map_err(|error| error.to_string())?;
+            .transpose()?;
         let certificate_fingerprint = identity.as_ref().map(|tls| tls.fingerprint().to_owned());
-        listener
-            .set_nonblocking(true)
-            .map_err(|error| error.to_string())?;
+        listener.set_nonblocking(true)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
-            .build()
-            .map_err(|error| error.to_string())?;
+            .build()?;
         let listener = {
             let _entered = runtime.enter();
-            tokio::net::TcpListener::from_std(listener).map_err(|error| error.to_string())?
+            tokio::net::TcpListener::from_std(listener)?
         };
         let (stop, stopped) = oneshot::channel();
         let data = Arc::new(Mutex::new(Data {
@@ -242,8 +237,7 @@ impl Listener {
                         _ = stopped => {}
                     }
                 });
-            })
-            .map_err(|error| error.to_string())?;
+            })?;
         Ok(Self {
             address,
             token,
@@ -261,7 +255,7 @@ impl Listener {
             .camera_snapshots()
     }
 
-    pub fn start_camera(&self, publisher: &str) -> Result<(), String> {
+    pub fn start_camera(&self, publisher: &str) -> Result<(), crate::HubError> {
         cameras::store(&self.data, publisher.to_owned(), |camera, _, _| {
             if !camera.active() || camera.recording_enabled {
                 return Err(axum::http::StatusCode::CONFLICT);
@@ -276,7 +270,7 @@ impl Listener {
     pub fn stop_camera(
         &self,
         publisher: String,
-    ) -> std::sync::mpsc::Receiver<Result<Option<PathBuf>, String>> {
+    ) -> std::sync::mpsc::Receiver<Result<Option<PathBuf>, crate::HubError>> {
         let data = Arc::clone(&self.data);
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -286,12 +280,16 @@ impl Listener {
                 recording = camera.recording.take();
                 Ok(axum::http::StatusCode::NO_CONTENT)
             })
-            .map_err(|status| format!("Could not close camera recording ({status})"))
+            .map_err(|status| {
+                crate::HubError::from(format!("Could not close camera recording ({status})"))
+            })
             .and_then(|_| {
                 recording
                     .map(|recording| recording.finish().map(|()| recording.path.clone()))
                     .transpose()
-                    .map_err(|error| format!("Could not save camera recording: {error}"))
+                    .map_err(|error| {
+                        crate::HubError::from(format!("Could not save camera recording: {error}"))
+                    })
             });
             let _ = send.send(result);
         });
@@ -300,7 +298,7 @@ impl Listener {
 
     /// Start synchronized recording across all selected active iPhones together.
     /// Returns the number of cameras that began recording.
-    pub fn start_cameras(&self, publishers: &[String]) -> Result<usize, String> {
+    pub fn start_cameras(&self, publishers: &[String]) -> Result<usize, crate::HubError> {
         let unique = fusion::normalize_selection(publishers);
         if unique.is_empty() {
             return Err("Select at least one iPhone camera".into());
@@ -330,7 +328,7 @@ impl Listener {
     pub fn stop_cameras(
         &self,
         publishers: Vec<String>,
-    ) -> std::sync::mpsc::Receiver<Vec<Result<Option<PathBuf>, String>>> {
+    ) -> std::sync::mpsc::Receiver<Vec<Result<Option<PathBuf>, crate::HubError>>> {
         let data = Arc::clone(&self.data);
         let unique = fusion::normalize_selection(&publishers);
         let (send, receive) = std::sync::mpsc::channel();
@@ -343,12 +341,18 @@ impl Listener {
                     recording = camera.recording.take();
                     Ok(axum::http::StatusCode::NO_CONTENT)
                 })
-                .map_err(|status| format!("Could not close camera recording ({status})"))
+                .map_err(|status| {
+                    crate::HubError::from(format!("Could not close camera recording ({status})"))
+                })
                 .and_then(|_| {
                     recording
                         .map(|recording| recording.finish().map(|()| recording.path.clone()))
                         .transpose()
-                        .map_err(|error| format!("Could not save camera recording: {error}"))
+                        .map_err(|error| {
+                            crate::HubError::from(format!(
+                                "Could not save camera recording: {error}"
+                            ))
+                        })
                 });
                 results.push(result);
             }
@@ -401,7 +405,7 @@ impl Drop for Listener {
     }
 }
 
-fn check_address(address: SocketAddr) -> Result<(), String> {
+fn check_address(address: SocketAddr) -> Result<(), crate::HubError> {
     let allowed = match address.ip() {
         ip if ip.is_loopback() => true,
         std::net::IpAddr::V4(ip)

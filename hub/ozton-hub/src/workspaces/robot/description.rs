@@ -25,12 +25,12 @@ pub struct DescriptionEditor {
     new_file: bool,
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), crate::HubError> {
     let parent = path.parent().unwrap_or(Path::new("."));
-    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    temp.write_all(bytes).map_err(|e| e.to_string())?;
-    temp.as_file().sync_all().map_err(|e| e.to_string())?;
-    temp.persist(path).map_err(|e| e.to_string())?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path)?;
     Ok(())
 }
 
@@ -45,19 +45,18 @@ impl DescriptionEditor {
             return;
         }
         match fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
+            .map_err(crate::HubError::from)
             .and_then(|source| {
                 let robot = if self.cad {
                     let bundle = ozton_sim_core::RobotCadBundle::load_from_dir(
                         &ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root),
                         Some(root),
-                    )
-                    .map_err(|e| e.to_string())?;
+                    )?;
                     self.reserved_component_ids =
                         bundle.hardware.components.keys().cloned().collect();
                     bundle.description()
                 } else {
-                    Robot::parse(&source).map_err(|e| e.to_string())?
+                    Robot::parse(&source)?
                 };
                 Ok((source, robot))
             }) {
@@ -66,7 +65,7 @@ impl DescriptionEditor {
                 self.baseline = source;
                 self.draft = Some(robot);
             }
-            Err(e) => self.message = e,
+            Err(e) => self.message = e.to_string(),
         }
     }
 
@@ -136,7 +135,7 @@ impl DescriptionEditor {
         res.err().map(|e| e.to_string())
     }
 
-    pub fn save_draft(&mut self) -> Result<Robot, String> {
+    pub fn save_draft(&mut self) -> Result<Robot, crate::HubError> {
         let root = self.root.as_ref().ok_or("No project")?;
         let draft = self.draft.as_ref().ok_or("No description")?;
         let path = ozton_sim_core::project_description_path(root);
@@ -144,19 +143,16 @@ impl DescriptionEditor {
             if path.exists() {
                 return Err("Robot description already exists; reopen project".into());
             }
-        } else if fs::read_to_string(&path).map_err(|e| e.to_string())? != self.baseline {
+        } else if fs::read_to_string(&path)? != self.baseline {
             return Err("Robot model changed elsewhere; reload before saving".into());
         }
         if self.cad {
             let directory = ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root);
-            let mut bundle = ozton_sim_core::RobotCadBundle::load_from_dir(&directory, Some(root))
-                .map_err(|e| e.to_string())?;
-            bundle
-                .update_description(draft)
-                .map_err(|e| e.to_string())?;
-            bundle.save().map_err(|e| e.to_string())?;
+            let mut bundle = ozton_sim_core::RobotCadBundle::load_from_dir(&directory, Some(root))?;
+            bundle.update_description(draft)?;
+            bundle.save()?;
             let robot = bundle.description();
-            self.baseline = fs::read_to_string(path).map_err(|e| e.to_string())?;
+            self.baseline = fs::read_to_string(path)?;
             self.draft = Some(robot.clone());
             self.reserved_component_ids = bundle.hardware.components.keys().cloned().collect();
             self.dirty = false;
@@ -164,7 +160,7 @@ impl DescriptionEditor {
             return Ok(robot);
         }
         let source = if self.dirty {
-            draft.to_yaml().map_err(|e| e.to_string())?
+            draft.to_yaml()?
         } else {
             self.baseline.clone()
         };

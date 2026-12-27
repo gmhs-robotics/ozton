@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use crate::{agent, commands::Tool, instance};
 
-pub(super) fn call(name: &str, tool: &Tool, input: &Value) -> Result<Value, String> {
+pub(super) fn call(name: &str, tool: &Tool, input: &Value) -> Result<Value, crate::CommandError> {
     if matches!(name, "compare_poses" | "fuse_poses") {
         let left = !input["left_origin_s"].is_null();
         let right = !input["right_origin_s"].is_null();
@@ -23,7 +23,7 @@ pub(super) fn call(name: &str, tool: &Tool, input: &Value) -> Result<Value, Stri
             if source.use_live_hub {
                 args.push(source.log.clone());
                 if let Some(result) = instance::query_session_command(&args) {
-                    return result;
+                    return Ok(result?);
                 }
             }
             return agent::inspect(&source.log);
@@ -39,7 +39,7 @@ pub(super) fn call(name: &str, tool: &Tool, input: &Value) -> Result<Value, Stri
         );
         if source.use_live_hub {
             if let Some(result) = instance::query_session_command(&args) {
-                return result;
+                return Ok(result?);
             }
         }
     } else {
@@ -86,7 +86,7 @@ struct SessionSource {
 }
 
 impl SessionSource {
-    fn resolve(input: &Value) -> Result<Self, String> {
+    fn resolve(input: &Value) -> Result<Self, crate::CommandError> {
         let explicit_log = input["log"].as_str();
         let explicit_session = input["session"].as_u64();
         let state = instance::query_state().unwrap_or(Value::Null);

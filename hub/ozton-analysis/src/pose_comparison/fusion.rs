@@ -35,7 +35,7 @@ pub(super) struct Fusion {
 }
 
 impl Fusion {
-    pub(super) fn new(options: FusionOptions) -> Result<Self, String> {
+    pub(super) fn new(options: FusionOptions) -> Result<Self, crate::AnalysisError> {
         let weight = options.left_weight;
         if !weight.is_finite() || weight <= 0.0 || weight >= 1.0 {
             return Err("left_weight must be strictly between zero and one".into());

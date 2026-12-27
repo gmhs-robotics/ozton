@@ -184,7 +184,7 @@ fn missing_shared_clock_requires_explicit_origins() {
         0.1,
     )
     .unwrap_err();
-    assert!(error.contains("elapsed origins"));
+    assert!(error.to_string().contains("elapsed origins"));
 }
 
 #[test]

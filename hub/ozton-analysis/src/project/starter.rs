@@ -14,7 +14,7 @@ pub(super) fn create(
     root: &Path,
     mut project: super::Project,
     drivetrain: bool,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, crate::AnalysisError> {
     let (dependency, bundle) = super::sdk::firmware()?;
     let example = super::sdk::installed_sdk()
         .unwrap_or_else(super::sdk::checkout)
@@ -29,13 +29,7 @@ pub(super) fn create(
         .replace("__PACKAGE__", &package_name(&project.name))
         .replace("__DEPENDENCY__", &dependency);
     fs::create_dir_all(root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
-    if fs::read_dir(root)
-        .map_err(|e| e.to_string())?
-        .next()
-        .transpose()
-        .map_err(|e| e.to_string())?
-        .is_some()
-    {
+    if fs::read_dir(root)?.next().transpose()?.is_some() {
         return Err("Choose an empty directory or an existing Rust robot project".into());
     }
 
@@ -79,7 +73,7 @@ pub(super) fn create(
         }
         super::storage::write_metadata(root, &project)
     })();
-    result.map_err(|error| {
+    Ok(result.map_err(|error| {
         for file in files.into_iter().rev() {
             let _ = fs::remove_file(file);
         }
@@ -87,7 +81,7 @@ pub(super) fn create(
             let _ = fs::remove_dir_all(dir);
         }
         format!("Cannot initialize {}: {error}", root.display())
-    })
+    })?)
 }
 
 pub(super) fn write_new(path: &Path, content: &[u8]) -> io::Result<()> {

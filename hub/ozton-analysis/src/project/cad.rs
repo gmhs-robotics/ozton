@@ -15,7 +15,7 @@ pub struct Cad {
 }
 
 impl Cad {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), crate::AnalysisError> {
         let scale = self.metres_per_unit as f32;
         let rotation_norm_squared = self
             .rotation_xyzw

@@ -2,17 +2,22 @@
 mod channels;
 use ozton_analysis::{analysis, log, tuning};
 use serde_json::{json, Value};
-pub fn arg(a: &[String], i: usize) -> Result<&str, String> {
-    a.get(i)
+pub fn arg(a: &[String], i: usize) -> Result<&str, crate::WorkspaceError> {
+    Ok(a.get(i)
         .map(String::as_str)
-        .ok_or_else(|| format!("Missing argument {i}; run capabilities"))
+        .ok_or_else(|| format!("Missing argument {i}; run capabilities"))?)
 }
-pub fn num<T: std::str::FromStr>(a: &[String], i: usize) -> Result<T, String> {
+pub fn num<T: std::str::FromStr>(a: &[String], i: usize) -> Result<T, crate::WorkspaceError> {
     arg(a, i)?
         .parse()
         .map_err(|_| format!("Invalid numeric argument {i}"))
+        .map_err(Into::into)
 }
-fn page<T>(items: impl Iterator<Item = T>, offset: usize, limit: usize) -> Result<Value, String>
+fn page<T>(
+    items: impl Iterator<Item = T>,
+    offset: usize,
+    limit: usize,
+) -> Result<Value, crate::WorkspaceError>
 where
     T: serde::Serialize,
 {
@@ -24,7 +29,7 @@ where
     let next = iter.next().map(|_| offset + data.len());
     Ok(json!({"offset":offset,"count":data.len(),"next_offset":next,"items":data}))
 }
-fn window(a: &[String], start: usize) -> Result<(f64, f64), String> {
+fn window(a: &[String], start: usize) -> Result<(f64, f64), crate::WorkspaceError> {
     let lo: f64 = num(a, start)?;
     let hi: f64 = num(a, start + 1)?;
     if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || hi < lo {
@@ -39,7 +44,7 @@ pub fn dispatch_on_session(
     s: &log::Session,
     path: &str,
     session_index: usize,
-) -> Result<Value, String> {
+) -> Result<Value, crate::WorkspaceError> {
     let cmd = a.first().map(String::as_str).unwrap_or("");
     let result = match cmd {
         "inspect" => json!({
@@ -100,7 +105,7 @@ pub fn dispatch_on_session(
             num(a, 7)?,
             num(a, 8)?,
         )?,
-        _ => return Err(format!("Command {cmd} is not session-scoped")),
+        _ => return Err(format!("Command {cmd} is not session-scoped").into()),
     };
     Ok(json!({"schema_version": 1, "command": cmd, "result": result}))
 }
@@ -110,7 +115,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pagination_only_advertises_existing_pages() -> Result<(), String> {
+    fn pagination_only_advertises_existing_pages() -> Result<(), crate::WorkspaceError> {
         assert_eq!(
             page(0..5, 2, 2)?,
             json!({"offset":2,"count":2,"next_offset":4,"items":[2,3]})
@@ -127,6 +132,9 @@ mod tests {
         for (lo, hi) in [("nan", "1"), ("1", "inf"), ("-1", "1"), ("2", "1")] {
             assert!(window(&[lo.into(), hi.into()], 0).is_err());
         }
-        assert_eq!(window(&["1".into(), "1".into()], 0), Ok((1.0, 1.0)));
+        assert!(matches!(
+            window(&["1".into(), "1".into()], 0),
+            Ok((1.0, 1.0))
+        ));
     }
 }

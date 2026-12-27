@@ -6,14 +6,14 @@ pub(super) struct Instruction {
     pub args: Vec<usize>,
 }
 impl Profile {
-    pub(super) fn compile(&self) -> Result<Vec<Instruction>, String> {
+    pub(super) fn compile(&self) -> Result<Vec<Instruction>, crate::SimulationError> {
         if self.nodes.is_empty() || self.nodes.len() > 256 {
             return Err("Add 1–256 nodes".into());
         }
         let mut ids = BTreeSet::new();
         for n in &self.nodes {
             if n.id.trim().is_empty() || !ids.insert(&n.id) {
-                return Err(format!("Missing or duplicate ID: {}", n.id));
+                return Err(format!("Missing or duplicate ID: {}", n.id).into());
             }
         }
         let steps = self.schedule();
@@ -41,7 +41,7 @@ impl Profile {
                         };
                         items.clone()
                     }
-                    _ => return Err(format!("{}: connect a game item to Previous", n.id)),
+                    _ => return Err(format!("{}: connect a game item to Previous", n.id).into()),
                 };
                 item_nodes.insert(program.len());
                 items.push(item.clone());
@@ -54,7 +54,7 @@ impl Profile {
                 args.clear();
             }
             if !valid(&compiled, &program, &args) {
-                return Err(format!("{}: invalid parameters or input types", n.id));
+                return Err(format!("{}: invalid parameters or input types", n.id).into());
             }
             program.push(Instruction {
                 node: compiled,

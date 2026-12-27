@@ -5,8 +5,9 @@ mod student;
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+mod error;
 use clap::Parser;
+use error::Result;
 
 #[derive(Parser)]
 enum Task {

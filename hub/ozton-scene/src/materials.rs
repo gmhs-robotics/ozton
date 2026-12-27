@@ -45,13 +45,13 @@ pub(crate) fn lookup<T: Copy>(table: &[(&str, T)], key: &str) -> Option<T> {
     Some(table[index].1)
 }
 
-pub fn library() -> Result<&'static Library, String> {
+pub fn library() -> Result<&'static Library, crate::SceneError> {
     Ok(&LIBRARY)
 }
 
 impl Library {
-    pub fn get(&self, name: &str) -> Result<Finish, String> {
-        lookup(self.finishes, name).ok_or_else(|| format!("Unknown material {name}"))
+    pub fn get(&self, name: &str) -> Result<Finish, crate::SceneError> {
+        Ok(lookup(self.finishes, name).ok_or_else(|| format!("Unknown material {name}"))?)
     }
     /// Identify each surface inside the matched part even if CAD reorders primitives.
     pub(crate) fn slots(

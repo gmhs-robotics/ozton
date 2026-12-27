@@ -21,7 +21,7 @@ pub struct ClockMap {
 }
 
 impl ClockMap {
-    pub fn validate(self) -> Result<(), String> {
+    pub fn validate(self) -> Result<(), crate::AnalysisError> {
         if self.second.is_some_and(|end| {
             end.elapsed_us <= self.first.elapsed_us || end.session_us <= self.first.session_us
         }) {

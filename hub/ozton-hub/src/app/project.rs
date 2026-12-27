@@ -122,6 +122,7 @@ impl App {
         match project
             .validate()
             .and_then(|_| project::metadata_value(project, path))
+            .map_err(crate::HubError::from)
             .and_then(|value| write_json(path, &value))
         {
             Ok(()) => {

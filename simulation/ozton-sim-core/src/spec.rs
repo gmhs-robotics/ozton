@@ -41,6 +41,10 @@ pub const SIM_SPEC_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum SpecError {
+    #[error(transparent)]
+    Simulation(#[from] crate::SimulationError),
+    #[error(transparent)]
+    Game(#[from] ozton_game::simulation::GameError),
     #[error("failed to access robot CAD at {path}: {source}")]
     Io {
         path: std::path::PathBuf,
