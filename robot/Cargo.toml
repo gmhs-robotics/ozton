@@ -52,6 +52,22 @@ cast_lossless = "deny"
 uninlined_format_args = "deny"
 semicolon_if_nothing_returned = "deny"
 
+[profile.dev.package."*"]
+opt-level = 3
+
+# Keep Ozton path dependencies outside this workspace at the dev optimization level.
+[profile.dev.package.ozton-game]
+opt-level = 0
+
+[profile.dev.package.ozton-log]
+opt-level = 0
+
+[profile.dev.package.ozton-math]
+opt-level = 0
+
+[profile.dev.package.ozton-robot]
+opt-level = 0
+
 [profile.release]
 strip = true
 opt-level = 3
