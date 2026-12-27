@@ -17,7 +17,6 @@ pub(crate) fn draw_sim(
     bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
     score: Option<&ozton_sim_core::ScoreRecord>,
     show_judgments: bool,
-    show_screen: bool,
     colliding: bool,
 ) {
     if let Some(session) = s {
@@ -58,7 +57,7 @@ pub(crate) fn draw_sim(
 
     // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
     if let Some(pose_3d) = truth_3d {
-        let world = chassis_3d(pose_3d, cfg, robot_model, bodies, show_screen);
+        let world = chassis_3d(pose_3d, cfg, robot_model, bodies);
         let ring = if colliding {
             Color::new(0.88, 0.25, 0.29, 0.95)
         } else {

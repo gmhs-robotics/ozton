@@ -3,10 +3,18 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     app::{preferences::Preferences, tasks::Runs},
-    project,
+    geometry, project,
     shell::Page,
+    workspaces::robot::sim_config::SimConfigPanel,
     write_json, App,
 };
+
+pub(crate) struct PendingProject {
+    path: PathBuf,
+    project: project::Project,
+    sim_config: SimConfigPanel,
+    geometry: geometry::Geometry,
+}
 
 impl App {
     pub(crate) fn new() -> Self {
@@ -80,26 +88,81 @@ impl App {
     }
 
     pub(crate) fn load_project(&mut self, path: PathBuf) {
-        match project::load(&path) {
-            Ok(project) => {
-                self.project = Some(project);
-                self.deployment.set_root(path.parent());
-                self.deployment.apply_defaults(
-                    self.prefs.default_slot,
-                    self.prefs.default_logging_build,
-                    self.prefs.default_cold_upload,
-                );
-                self.reset_project_views();
-                self.description
-                    .open(path.parent().unwrap_or(Path::new(".")));
-                self.prefs.remember(&path);
-                self.manifest = Some(path);
-                self.refresh_runs();
-                self.persist_preferences();
-                self.succeed("Project opened");
-            }
+        match self.prepare_project(path) {
+            Ok(project) => self.pending_project = Some(project),
             Err(error) => self.fail(error),
         }
+        self.poll_project_load();
+    }
+
+    fn prepare_project(&mut self, path: PathBuf) -> Result<PendingProject, crate::HubError> {
+        let root = path.parent().unwrap_or(Path::new("."));
+        let project = project::load(&path)?;
+        let mut sim_config = self.sim_config.for_project(root)?;
+        let (spec, revision) = sim_config.robot_spec(root);
+        let mut geometry = geometry::Geometry::default();
+        self.geometry_cache.prepare(
+            &mut geometry,
+            root,
+            Some(&project),
+            spec,
+            revision,
+            false,
+            None,
+            &mut self.feedback,
+        );
+        Ok(PendingProject {
+            path,
+            project,
+            sim_config,
+            geometry,
+        })
+    }
+
+    pub(crate) fn loading_project(&self) -> bool {
+        self.pending_project.is_some()
+    }
+
+    pub(super) fn poll_project_load(&mut self) {
+        let Some(pending) = self.pending_project.as_ref() else {
+            return;
+        };
+        if pending.geometry.robot_loading() {
+            return;
+        }
+        let Some(PendingProject {
+            path,
+            project,
+            sim_config,
+            geometry,
+        }) = self.pending_project.take()
+        else {
+            return;
+        };
+        if sim_config.bundle().is_some() && geometry.robot().is_none() {
+            // The CAD cache has already reported the decoding error.
+            return;
+        }
+
+        let recordings = std::mem::take(&mut self.field.pending_recordings);
+        self.reset_project_views();
+        self.field.pending_recordings = recordings;
+        self.project = Some(project);
+        self.sim_config = sim_config;
+        self.preview_geometry = geometry;
+        self.deployment.set_root(path.parent());
+        self.deployment.apply_defaults(
+            self.prefs.default_slot,
+            self.prefs.default_logging_build,
+            self.prefs.default_cold_upload,
+        );
+        self.description
+            .open(path.parent().unwrap_or(Path::new(".")));
+        self.prefs.remember(&path);
+        self.manifest = Some(path);
+        self.refresh_runs();
+        self.persist_preferences();
+        self.succeed("Project opened");
     }
 
     pub(crate) fn close_project(&mut self) {

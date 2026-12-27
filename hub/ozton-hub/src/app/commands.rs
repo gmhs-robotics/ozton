@@ -71,7 +71,8 @@ impl App {
     }
 
     pub(crate) fn modal_open(&self) -> bool {
-        self.creation.is_some()
+        self.loading_project()
+            || self.creation.is_some()
             || self.transition.is_some()
             || self.palette_open
             || self.export.is_some()
@@ -79,7 +80,11 @@ impl App {
     }
 
     pub(crate) fn dialogs(&mut self, ui: &mut Form) {
-        if let Some(target) = self.transition.clone() {
+        if self.loading_project() {
+            ui.heading("Opening project…");
+            ui.weak("Loading robot CAD.");
+            crate::app::feedback::progress(ui, 0., None);
+        } else if let Some(target) = self.transition.clone() {
             self.transition_dialog(target, ui);
         } else if let Some(dialog) = &mut self.creation {
             dialog.dialog(ui);

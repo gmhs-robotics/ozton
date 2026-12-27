@@ -28,52 +28,5 @@ pub(super) fn chassis(p: Pose, cfg: &Config, robot_model: Option<&crate::models:
         model.draw(p.world_transform(cfg));
         outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
         center_markers(p, cfg);
-        return;
     }
-    let a = cfg.robot_width_m / 2.0;
-    let b = cfg.robot_length_m / 2.0;
-    let h = cfg.robot_height_m;
-    let corners = [(-a, -b), (a, -b), (a, b), (-a, b)];
-    let mut vertices = Vec::with_capacity(24);
-    let mut indices = Vec::with_capacity(36);
-    let point = |i: usize| {
-        let (x, y) = corners[i % 4];
-        p.at(
-            x + cfg.robot_center_right_m,
-            y + cfg.robot_center_forward_m,
-            if i < 4 { 0.0 } else { h },
-            cfg,
-        )
-    };
-    let faces = [
-        ([0, 1, 2, 3], Color::new(0.13, 0.26, 0.36, 1.0)),
-        ([4, 7, 6, 5], Color::new(0.36, 0.72, 0.93, 1.0)),
-        ([0, 4, 5, 1], Color::new(0.20, 0.43, 0.60, 1.0)),
-        ([1, 5, 6, 2], Color::new(0.25, 0.52, 0.73, 1.0)),
-        ([2, 6, 7, 3], Color::new(0.30, 0.62, 0.83, 1.0)),
-        ([3, 7, 4, 0], Color::new(0.18, 0.39, 0.55, 1.0)),
-    ];
-    for (face, color) in faces {
-        let i = vertices.len() as u16;
-        for v in face {
-            vertices.push(Vertex::new2(point(v), Vec2::ZERO, color));
-        }
-        indices.extend_from_slice(&[i, i + 1, i + 2, i, i + 2, i + 3]);
-    }
-    draw_mesh(&Mesh {
-        vertices,
-        indices,
-        texture: None,
-    });
-    for i in 0..4 {
-        overlays::stroke(
-            point(i),
-            point(i + 4),
-            1.2,
-            Color::new(0.95, 0.96, 0.98, 0.65),
-            false,
-        );
-    }
-    outline(p, cfg, h + 0.001, Color::new(0.95, 0.96, 0.98, 0.95), true);
-    center_markers(p, cfg);
 }

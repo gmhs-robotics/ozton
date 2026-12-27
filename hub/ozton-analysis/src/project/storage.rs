@@ -133,6 +133,7 @@ fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, crat
             for folder in ["runs", "cad"] {
                 fs::create_dir_all(root.join(folder))?;
             }
+            super::starter::add_empty_cad_if_missing(root)?;
             write_metadata(root, &p)?
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

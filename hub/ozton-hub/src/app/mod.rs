@@ -48,6 +48,7 @@ pub(crate) struct App {
     pub(crate) behaviors: sim::behaviors::Editor,
     pub(crate) project: Option<Project>,
     pub(crate) manifest: Option<PathBuf>,
+    pub(crate) pending_project: Option<project::PendingProject>,
     pub(crate) dirty: bool,
     pub(crate) creation: Option<NewProject>,
     pub(crate) updating_sdk: bool,
@@ -239,7 +240,8 @@ impl App {
     }
 
     pub(crate) fn busy(&self) -> bool {
-        self.creating_project()
+        self.loading_project()
+            || self.creating_project()
             || self.updating_sdk
             || self.deployment.busy()
             || self.recordings.busy()

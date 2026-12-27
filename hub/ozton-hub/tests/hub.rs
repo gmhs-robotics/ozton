@@ -22,6 +22,42 @@ use crate::{
 };
 
 #[test]
+fn project_requires_its_own_cad() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let name = "blank";
+    fs::write(root.join("Cargo.toml"), "[package]\nname = \"blank\"\n").unwrap();
+
+    let mut app = App::default();
+    app.open_project(root.to_owned());
+    assert!(app.project.is_none());
+    assert!(app
+        .feedback
+        .last_error()
+        .unwrap()
+        .contains("Project CAD is required"));
+
+    crate::project::init(root, name.into()).unwrap();
+    let sim_config = app.sim_config.for_project(root).unwrap();
+    assert!(sim_config.bundle().is_none());
+
+    // An incomplete real bundle must surface its error even beside the template scene.
+    fs::create_dir(root.join(ozton_sim_core::BUNDLE_DIR)).unwrap();
+    assert!(sim_config.for_project(root).is_err());
+}
+
+#[test]
+fn project_with_a_cad_bundle_waits_for_the_robot_mesh() {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
+    let mut app = App::default();
+    app.open_project(root);
+    assert!(app.loading_project(), "{:?}", app.feedback.last_error());
+    assert!(app.project.is_none());
+    assert!(app.manifest.is_none());
+}
+
+#[test]
 fn project_history_and_shortcuts_survive_a_settings_upgrade() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
