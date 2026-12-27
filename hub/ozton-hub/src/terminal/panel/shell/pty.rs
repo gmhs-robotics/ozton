@@ -80,7 +80,8 @@ impl Session {
             working_directory: Some(root),
             env,
             drain_on_exit: true,
-            ..Default::default()
+            #[cfg(target_os = "windows")]
+            escape_args: false,
         };
         let pty = tty::new(&opts, size, 0)?;
         let (events, rx) = mpsc::unbounded_channel();
