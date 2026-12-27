@@ -55,8 +55,6 @@ fn project_firmware_choices_survive_save_and_override_app_defaults() {
         "[package]\nname = \"robot\"\n[features]\nlogging = []\ntelemetry = []\n",
     )
     .unwrap();
-    let mut app = App::default();
-    app.manifest = Some(root.join("ozton.json"));
     let mut project = crate::project::Project::new("Robot".into());
     project.firmware = crate::project::FirmwareSettings {
         slot: Some(7),
@@ -64,16 +62,22 @@ fn project_firmware_choices_survive_save_and_override_app_defaults() {
         cold_upload: Some(true),
         features: vec!["telemetry".into()],
     };
-    app.project = Some(project);
-    app.dirty = true;
+    let mut app = App {
+        manifest: Some(root.join("ozton.json")),
+        project: Some(project),
+        dirty: true,
+        ..App::default()
+    };
     assert!(app.save_changes());
 
     let restored = crate::project::load(root).unwrap();
     assert_eq!(restored.firmware, app.project.unwrap().firmware);
-    let mut defaults = Preferences::default();
-    defaults.default_slot = Some(2);
-    defaults.default_logging_build = Some(true);
-    defaults.default_cold_upload = Some(false);
+    let defaults = Preferences {
+        default_slot: Some(2),
+        default_logging_build: Some(true),
+        default_cold_upload: Some(false),
+        ..Preferences::default()
+    };
     app.deployment.set_root(Some(root));
     app.deployment
         .apply_project_settings(&restored.firmware, &defaults);
