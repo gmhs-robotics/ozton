@@ -19,11 +19,19 @@ the Xcode command-line tools. See the Windows setup below for MSVC.
 cargo run -p ozton-hub
 ```
 
-The root Cargo workspace covers desktop, shared libraries, and simulation.
-Cargo reuses build artifacts in `target/` across runs with the same profile and
-toolchain. On NixOS, the shell supplies dependencies and Cargo still owns that
-cache. The independent workspace in `robot/` has its own lockfile, workspace
-profile, V5 Cargo configuration, and cache in `robot/target/`.
+Run Cargo from the checkout root or one of its subdirectories to share the
+checkout's root `target/` across the desktop, robot, simulator SDK, and example
+workspaces. Cargo puts V5 artifacts under `target/thumbv7a-vex-v5/`. Each Git
+worktree has its own outputs. Hub's simulated robot builds use the robot
+project's `.ozton/sim-target` to keep the executable separate from firmware.
+
+Dev builds keep source line information for backtraces and skip the incremental
+compilation cache. For a session that needs full debug info or incremental
+rebuilds, set `CARGO_PROFILE_DEV_DEBUG=2` or `CARGO_INCREMENTAL=1`, respectively.
+
+`cargo clean` clears the shared checkout target directory. If an older checkout
+left a nested cache, clear that directory explicitly. For example, from the
+checkout root run `cargo clean --target-dir hub/target` to clear the old Hub cache.
 
 See the [release workflow](docs/releases.md) for versioning, packaging, and publication.
 
