@@ -36,7 +36,7 @@ Run `ozton` to open Hub or `ozton /path/to/1.log` to open a recording. The deskt
 ### Steam Deck
 
 1. In Desktop Mode, extract the Linux x86-64 `.tar.gz` to your home folder. Keep `bin` and `share` together. Add `bin/ozton` to Steam as a non-Steam game and choose a **Gamepad** layout in Steam Input. Run the native Linux executable at 1280 × 800.
-2. For simulation, provide Git, Cargo 1.97 or newer and a native C compiler and linker. With Nix and flakes already installed, run `nix profile add .#simulation-tools` from an Ozton checkout to install the toolset in your user profile. You can also use [rustup](https://rustup.rs/) with Git and a system compiler. Hub checks your existing PATH first, then user Nix and Cargo profiles. Opening a recording requires none of these tools.
+2. The portable archive needs Git, Cargo 1.97 or newer and a native C compiler and linker for simulation. Use [rustup](https://rustup.rs/) with Git and a system compiler, or [run the full Hub with Nix](#linux-with-nix-flakes) to get the bundled toolchain. You can open recordings without build tools.
 3. Choose **Clone from GitHub…** on the start screen or in the project menu. Enter `owner/repository` or an HTTPS GitHub URL. For a private repo, sign in through a Git credential helper first. Keep credentials out of the URL.
 4. In **Settings → Firmware Defaults**, choose **Check Cargo** to verify the project's compiler selection. Outside an active Nix shell, Hub uses the project's `flake.nix` when Nix is available. Otherwise the local Cargo installation handles the project, including rustup toolchain pins. Only check, build or simulate a trusted project. These actions can run project code and download dependencies.
 5. Go to **Field → + Source → Simulation** and expand the viewport for [driver controls](/docs/simulator/#fullscreen-driving).
@@ -69,14 +69,7 @@ On NixOS, add `inputs.ozton.url = "github:gmhs-robotics/ozton";` to your system 
 
 Pass `inputs` to the configuration through your flake's `specialArgs` or import the module directly in the flake's `modules` list. After applying the configuration, open **Ozton Hub** from the app launcher. The module installs Hub, registers its V5 USB rules, and sets up iPhone USB pairing and tether access. If you previously imported `nix/iphone-companion.nix`, remove that import and its `services.ozton-iphone-companion` settings when switching to this module.
 
-The Nix package includes the pinned Rust toolchain and can also be installed in a user profile:
-
-```sh
-nix profile add github:gmhs-robotics/ozton
-ozton
-```
-
-With a user-profile installation, manage device permissions, USB tethering and firewall access through your own OS configuration.
+Run `nix run github:gmhs-robotics/ozton` to launch the full Hub with Git, the pinned Rust toolchain and native build tools. From a local checkout, run `nix run .`. Without the NixOS module, manage device permissions, USB tethering and firewall access through your OS configuration.
 
 For development on NixOS, launch the Hub from the repository root with `nix develop -c cargo run --locked -p ozton-hub`. If you already loaded the development shell, run Cargo directly.
 

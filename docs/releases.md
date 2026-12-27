@@ -19,7 +19,7 @@ Quit Hub and stop any MCP clients first. Find downloads in **Settings → About 
 - **macOS** — Open the disk image, drag **Ozton Hub** to **Applications**, replace the previous copy when prompted, and eject the image. Launch the installed app. Run `"/Applications/Ozton Hub.app/Contents/MacOS/ozton" --version` in Terminal. Remove the app from Applications to uninstall.
 - **Ubuntu** — From the download directory run `sudo apt install ./ozton-1.0.0-x86_64-unknown-linux-gnu.deb`, substituting your version. Launch Ozton Hub from the applications menu or run `ozton`. Check `ozton --version`. Uninstall with `sudo apt remove ozton-hub`. The package installs local files and does not add a software repository.
 - **Portable** — Extract to a fresh directory and keep `bin/` and `share/` together. Launch `bin/ozton` or `bin\ozton.exe`. Linux archives require an Ubuntu 24.04-compatible runtime with graphics drivers and Wayland/X11, XKB, fontconfig, FreeType and udev libraries.
-- **Linux with Nix flakes** — Run `nix profile add github:gmhs-robotics/ozton/v1.0.0` with the desired tag, then launch `ozton`.
+- **Linux with Nix flakes** — Run `nix run github:gmhs-robotics/ozton/v1.0.0` with the desired tag to launch Hub.
 
 The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. Use **Settings → About → Install Rust** for the rustup installer. On Windows include the C++ desktop build tools, on macOS install Xcode Command Line Tools, and on Ubuntu install `build-essential`. Allow the first build to download the pinned toolchain and Cargo dependencies.
 

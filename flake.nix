@@ -36,12 +36,6 @@
           shellHook = env.replayShellHook;
         };
 
-        # User profile for the portable Linux Hub, including SteamOS desktop launches.
-        packages.simulation-tools = pkgs.buildEnv {
-          name = "ozton-simulation-tools";
-          paths = [ env.rustToolchain pkgs.git pkgs.stdenv.cc pkgs.pkg-config ];
-          pathsToLink = [ "/bin" ];
-        };
         packages.default = import ./nix/ozton-hub.nix {
           inherit pkgs;
           inherit (env) rustToolchain replayLibraries replayDevLibraries replayPkgConfigPath;
