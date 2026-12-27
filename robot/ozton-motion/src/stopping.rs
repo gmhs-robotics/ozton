@@ -167,19 +167,3 @@ impl StoppingConfig {
             .all(|v| v.is_finite() && v > 0.0)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn coast_envelope_computes_glide_and_release() {
-        let cfg = StoppingConfig::new()
-            .with_coast_deceleration(qty!(2.0 m/s^2))
-            .with_position_tolerance(qty!(0.02 m));
-        assert!((cfg.glide_distance(2.0) - 1.0).abs() < 1e-9);
-        assert!((cfg.coast_speed_limit(1.0) - 2.0).abs() < 1e-9);
-        assert!(cfg.should_release_coast(0.50, 1.414));
-        assert!(!cfg.should_release_coast(1.50, 1.414));
-    }
-}

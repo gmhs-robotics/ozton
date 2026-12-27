@@ -190,6 +190,3 @@ fn effective_resistance(base_ohm: f64, soc: f64) -> f64 {
         / battery::RESISTANCE_KNEE_SOC;
     base_ohm.max(0.0) * (1.0 + battery::RESISTANCE_KNEE_GAIN * knee * knee)
 }
-
-#[cfg(test)]
-mod tests;

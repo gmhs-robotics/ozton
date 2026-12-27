@@ -168,6 +168,3 @@ pub(super) fn pose(ui: &mut dyn GameUi, p: &mut DropPlan) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

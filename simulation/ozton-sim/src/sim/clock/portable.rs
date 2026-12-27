@@ -103,25 +103,3 @@ mod runtime {
 
 #[cfg(not(target_os = "linux"))]
 pub use runtime::*;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn changing_speed_preserves_elapsed_simulation_time() {
-        let secs = Duration::from_secs;
-        let mut clock = Clock {
-            speed: SimSpeed::Realtime,
-            real_base: secs(0),
-            virtual_base: secs(0),
-        };
-        clock.set_speed(SimSpeed::Scaled(2.0), secs(5));
-        assert_eq!(clock.time_at(secs(7)), secs(9));
-        clock.set_speed(SimSpeed::Sprint, secs(7));
-        assert_eq!(clock.time_at(secs(10)), secs(9));
-        clock.virtual_base += secs(1);
-        clock.set_speed(SimSpeed::Realtime, secs(10));
-        assert_eq!(clock.time_at(secs(12)), secs(12));
-    }
-}

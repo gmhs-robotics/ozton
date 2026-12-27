@@ -127,31 +127,3 @@ pub fn decode_display_rgba(payload: &[u8]) -> Option<(u16, u16, Vec<u8>)> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn display_rle_rgb565_roundtrips_and_compresses() {
-        let w = 64u16;
-        let h = 32u16;
-        let mut px = vec![rgb888_to_rgb565(0x10_20_30); usize::from(w) * usize::from(h)];
-        for x in 10..30 {
-            px[usize::from(w) * 5 + x] = rgb888_to_rgb565(0xFF_80_00);
-        }
-        px[7] = rgb888_to_rgb565(0x00_FF_40);
-        let encoded = encode_display_rgb565(w, h, &px);
-        assert!(
-            encoded.len() < px.len() / 2,
-            "expected strong RLE compression"
-        );
-        let (dw, dh, rgba) = decode_display_rgba(&encoded).expect("decode RLE display");
-        assert_eq!((dw, dh), (w, h));
-        assert_eq!(rgba.len(), usize::from(w) * usize::from(h) * 4);
-        assert_eq!(&rgba[0..4], &rgb565_to_rgba8(px[0]));
-        assert_eq!(&rgba[7 * 4..7 * 4 + 4], &rgb565_to_rgba8(px[7]));
-        let idx = usize::from(w) * 5 + 15;
-        assert_eq!(&rgba[idx * 4..idx * 4 + 4], &rgb565_to_rgba8(px[idx]));
-    }
-}

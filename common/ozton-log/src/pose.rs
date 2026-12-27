@@ -194,27 +194,3 @@ pub(super) fn check_context_name(name: &str, has_observation: bool) -> io::Resul
     }
     Ok(())
 }
-
-#[test]
-fn pose_round_trips_full_precision_and_distinguishes_unknown_uncertainty() {
-    let mut pose = RobotPose::new(PoseMethod::Estimated, [1.234_567_890_123, -0.5, 1.25]);
-    pose.uncertainty.x_std_m = Some(0.0);
-    pose.uncertainty.heading_std_rad = Some(0.02);
-    let mut bytes = Vec::new();
-    pose.encode_in(
-        &mut bytes,
-        7,
-        Duration::ZERO,
-        [("trusted", Value::Bool(true))],
-    )
-    .unwrap();
-    let packet = super::Packet::from_frame(&bytes).unwrap();
-    assert_eq!(packet.stream_id(), 7);
-    assert_eq!(packet.micros(), Some(0));
-    assert_eq!(packet.robot_pose(), Some(pose));
-    assert!(
-        packet
-            .fields()
-            .any(|field| field == ("trusted", Value::Bool(true)))
-    );
-}

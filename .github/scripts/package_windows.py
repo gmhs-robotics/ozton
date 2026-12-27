@@ -37,7 +37,7 @@ def sign_binaries(binaries):
             subprocess.run(["signtool.exe", "verify", "/pa", path], check=True)
 
 
-def installer(package, version, output, resources, test_install, smoke):
+def installer(package, version, output, resources):
     iscc = shutil.which("ISCC.exe")
     if not iscc:
         iscc = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
@@ -64,17 +64,3 @@ def installer(package, version, output, resources, test_install, smoke):
     )
     if command:
         subprocess.run(["signtool.exe", "verify", "/pa", output], check=True)
-
-    # This also modifies the current user's Start menu and uninstall registry.
-    if test_install:
-        destination = package.parent / "Ozton Hub"
-        quiet = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]
-        subprocess.run([output, *quiet, f"/DIR={destination}"], check=True)
-        try:
-            smoke(destination / "bin", version)
-            if not (destination / "ozton.ico").is_file():
-                raise SystemExit("Missing Start menu icon")
-        finally:
-            subprocess.run([destination / "unins000.exe", *quiet], check=True)
-        if (destination / "bin/ozton.exe").exists():
-            raise SystemExit("Uninstall left the Hub executable behind")

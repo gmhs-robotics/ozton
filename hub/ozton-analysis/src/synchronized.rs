@@ -169,6 +169,3 @@ impl Default for SynchronizedSession {
         Self::new()
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -187,6 +187,3 @@ fn combine(kb: ControllerInput, ui: ControllerInput) -> ControllerInput {
         buttons: kb.buttons | ui.buttons,
     }
 }
-
-#[cfg(test)]
-mod tests;

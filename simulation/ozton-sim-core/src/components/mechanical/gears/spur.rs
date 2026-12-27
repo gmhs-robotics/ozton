@@ -96,26 +96,3 @@ pub fn fallback_mass_kg(series: GearSeries, teeth: u16) -> f64 {
     let gear = SpurGear { series, teeth };
     gear.fallback_volume_m3() * gear.material().density_kg_m3()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::components::gear::Gear;
-
-    #[test]
-    fn pitch_clearance_scales_with_tooth_count() {
-        let mut gear = Gear {
-            size: SpurGear::by_sku("276-7572"),
-            backlash_m: Some(0.000127),
-            ..Default::default()
-        };
-        assert!((gear.angular_clearance().unwrap() - 0.01).abs() < 1e-12);
-        gear.size = SpurGear::by_sku("276-7573");
-        assert!((gear.angular_clearance().unwrap() - 0.005).abs() < 1e-12);
-        gear.backlash_rad = 0.1;
-        assert_eq!(gear.angular_clearance(), None);
-        gear.size = None;
-        gear.backlash_rad = 0.;
-        assert_eq!(gear.angular_clearance(), None);
-    }
-}

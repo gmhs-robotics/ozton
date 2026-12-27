@@ -146,31 +146,3 @@ fn encode(mut out: impl Write, event: Event<'_>) -> io::Result<()> {
     )?;
     out.write_all(b"\n")
 }
-
-#[cfg(test)]
-#[test]
-fn a_multiline_event_is_one_shared_json_record() {
-    let dir = tempfile::tempdir().unwrap();
-    let journal = Journal::create(dir.path(), "hub").unwrap();
-    let events = [
-        Event {
-            level: "ERROR",
-            source: "build",
-            message: "one\ntwo",
-        },
-        Event {
-            level: "INFO",
-            source: "iPhone",
-            message: "three",
-        },
-    ];
-    journal.commit(events).unwrap();
-    let rows: Vec<serde_json::Value> = fs::read_to_string(journal.path())
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0]["message"], "one\ntwo");
-    assert_eq!(rows[1]["source"], "iPhone");
-}

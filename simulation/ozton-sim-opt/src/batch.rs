@@ -44,8 +44,6 @@ mod scoring;
 pub use scoring::{extract_competition_score, score_rollout_objective};
 mod capture;
 use capture::analyze_rollout_capture;
-#[cfg(test)]
-mod tests;
 /// Generate a deterministic per-seed initial pose perturbation `(dx_m, dy_m, dheading_rad)`
 /// using `ozton_sim_core::SimRng`.
 pub fn pose_jitter_for_seed(

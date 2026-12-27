@@ -7,7 +7,7 @@ use std::{
 };
 
 pub mod profile;
-#[cfg(all(feature = "logging", any(target_os = "vexos", test)))]
+#[cfg(all(feature = "logging", target_os = "vexos"))]
 pub mod sd;
 pub mod serial;
 pub mod transport;

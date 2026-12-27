@@ -85,15 +85,7 @@ impl<'a, D: MotionDrive> MotionContext<'a, D> {
 
     pub async fn wait_tick(&mut self) -> Duration {
         let deadline = self.last_tick + self.period;
-        #[cfg(not(test))]
         vexide::time::sleep_until(deadline).await;
-        #[cfg(test)]
-        {
-            let rem = deadline.saturating_duration_since(Instant::now());
-            if !rem.is_zero() {
-                std::thread::sleep(rem);
-            }
-        }
         let now = Instant::now();
         let dt = now
             .saturating_duration_since(self.last_tick)

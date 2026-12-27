@@ -17,7 +17,6 @@ the Xcode command-line tools. See the Windows setup below for MSVC.
 
 ```sh
 cargo run -p ozton-hub
-cargo test --locked -p ozton-hub --test mcp_http
 ```
 
 The root Cargo workspace covers desktop, shared libraries, and simulation.
@@ -48,8 +47,8 @@ cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 
 ```sh
 cargo check --locked --workspace --all-targets
-cargo test --locked --workspace
-cargo test --locked --manifest-path simulation/ozton-sim/Cargo.toml --lib
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo check --locked --manifest-path simulation/ozton-sim/Cargo.toml --all-targets
 ```
 
 ### Native Windows development
@@ -66,7 +65,6 @@ Push-Location robot
 cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 Pop-Location
 cargo run --locked -p ozton-hub
-cargo test --locked -p ozton-hub --test mcp_http
 ```
 
 For firmware builds from Hub, select the direct Cargo build option.

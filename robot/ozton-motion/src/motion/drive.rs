@@ -25,14 +25,7 @@ where
     }
 
     fn motion_active(&self) -> bool {
-        #[cfg(not(test))]
-        {
-            vexide::competition::mode() != vexide::competition::CompetitionMode::Disabled
-        }
-        #[cfg(test)]
-        {
-            true
-        }
+        vexide::competition::mode() != vexide::competition::CompetitionMode::Disabled
     }
 
     fn traveled_meters(&self) -> Option<f64> {

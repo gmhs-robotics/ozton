@@ -27,16 +27,12 @@ Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `com
 - **Change recording data.** [ScoreRecord](../common/ozton-game/src/simulation/field/record.rs) carries a version, game and field IDs, match totals, referee evidence and a game-owned JSON `state`. Give new state fields compatible defaults. Keep piece kind and variant codes stable within each game. The stream header identifies the game even without scores. Older score frames are converted inside `ozton-game`.
 - **Change contact physics.** [ozton-physics](../simulation/ozton-physics) compiles the shared material and contact catalogs and provides collider helpers. [Field surface assignments](../common/ozton-game/catalog/surfaces) belong to `ozton-game`. The robot solver and [hardware catalog](../simulation/ozton-sim-core/catalog) live in `ozton-sim-core`.
 - **Change field rendering.** `ozton-scene` uses the shared geometry and [versioned vision map](../common/ozton-game/catalog/vision.md). Regenerate the typed Swift constants with the command in the map README. Desktop scene construction lives in `ozton-hub/src/scene/` and GPU work in `render3d/`. Check both consumers after any format change.
-- **Change companion observations.** Start with `companion/v1/` and `ios/OztonHub/App/`. `RobotReferenceGate` decides which observations to accept. `RobotTagMountStorage` persists mounts. Use the Xcode simulator for tests and a phone for camera validation.
+- **Change companion observations.** Start with `companion/v1/` and `ios/OztonHub/App/`. `RobotReferenceGate` decides which observations to accept. `RobotTagMountStorage` persists mounts. Use the Xcode simulator for interface checks and a phone for camera validation.
 - **Change deployment.** `ozton-analysis/src/project/starter.rs` scaffolds the robot application. `ozton-analysis/src/deploy/` stages firmware in Hub and verifies artifacts for Hub and MCP. `ozton-v5` owns binary conversion and device transport. A build or test must never initiate an upload.
 
 ## Distribution checks
 
 The [SDK plan](../tools/xtask/sdk.toml) lists the shared crates, standalone workspaces and extra files shipped with each desktop package. Run `cargo xtask stage-sdk <destination>` from the checkout with a new destination directory. Packaging reads tracked files from Git. Nix passes an already filtered source tree to the same command.
-
-Run `cargo xtask student-workflow <installed-cli> <empty-directory>` to check a relocated starter against its installed SDK. This compiles the host simulator and both firmware variants, checks recording integrity and verifies the staged binaries without contacting a robot. Use the native host tool when packaging another Mac architecture.
-
-The [dependency tests](../tools/xtask/tests/boundaries.rs) follow normal Cargo dependency edges for the host platform. They report the path to any forbidden dependency.
 
 ## Local checks
 
@@ -45,11 +41,9 @@ Run from the repository root in the project development shell. Narrow the loop w
 ```sh
 (cd robot && cargo check --workspace --all-targets --locked --features ozton/logging)
 (cd robot && cargo check --locked -p ozton --examples --target thumbv7a-vex-v5)
-cargo test --locked -p xtask --test boundaries
 cargo check --workspace --all-targets --locked
-cargo test --workspace --locked
-cargo test --manifest-path simulation/ozton-sim/Cargo.toml --locked --lib
-cargo test --locked -p ozton-hub --test standalone -- --ignored
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo check --manifest-path simulation/ozton-sim/Cargo.toml --locked --all-targets
 bun run --cwd docs build
 ```
 

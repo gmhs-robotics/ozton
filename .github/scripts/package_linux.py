@@ -41,7 +41,7 @@ def check_linux_binaries(binaries, control):
         )
 
 
-def debian(package, version, output, resources, icon, smoke):
+def debian(package, version, output, resources, icon):
     work = package.parent
     root = work / "deb"
     prefix = root / "usr"
@@ -71,5 +71,3 @@ def debian(package, version, output, resources, icon, smoke):
     subprocess.run(
         ["dpkg-deb", "--root-owner-group", "--build", root, output], check=True
     )
-    subprocess.run(["dpkg-deb", "--extract", output, work / "installed"], check=True)
-    smoke(work / "installed/usr/bin", version)

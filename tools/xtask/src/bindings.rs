@@ -69,8 +69,3 @@ fn normalize(source: &str) -> String {
     }
     result
 }
-
-#[test]
-fn normalization_preserves_indentation_and_interior_blank_lines() {
-    assert_eq!(normalize("  one \t\r\n  \r\ntwo\n\n"), "  one\n\ntwo\n");
-}

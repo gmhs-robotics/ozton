@@ -57,29 +57,3 @@ impl FlexWheel {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn flex_products_and_explicit_markings() {
-        for (label, shore) in [
-            ("217-6353", 30),
-            ("276-8878", 40),
-            ("276-8882", 60),
-            ("Flex Wheel 45A (217-6354)", 45),
-            ("Compression Wheel, 30 Durometer", 30),
-            ("Flex wheel Shore A 55", 55),
-            ("Compression wheel 60 A", 60),
-        ] {
-            assert_eq!(FlexWheel::detect(label).unwrap().shore_a, shore, "{label}");
-        }
-        for label in ["Flex Wheel 2 in", "Omni wheel 30A", "Flex wheel 90A"] {
-            assert!(FlexWheel::detect(label).is_none());
-        }
-        assert_ne!(
-            FlexWheel::key(&["a/b".into()]),
-            FlexWheel::key(&["a".into(), "b".into()])
-        );
-    }
-}

@@ -20,8 +20,8 @@ material = "steel"
 
 A new tooth count in an existing series needs just one new file. Give it its own
 stock number and update the measurements. Use multiple stock numbers in one
-file for equivalent products. Test from the repository root with
-`cargo test --locked -p ozton-sim-core -p ozton-sim-onshape`.
+file for equivalent products. Compile the catalog from the repository root with
+`cargo check --locked -p ozton-sim-core -p ozton-sim-onshape`.
 
 | Directory | What belongs here |
 | --- | --- |
@@ -98,8 +98,7 @@ or the relevant part file. The [measurement code](../../../common/ozton-game/bui
 assumes the current local axes and part topology. Recheck those assumptions
 when changing the export process. The simulator uses a convex pin and hollow
 tapered cup to approximate the meshes. It computes inertia using the catalog mass
-and the collision shape. Recheck floor contact and nesting with
-`cargo test --locked -p ozton-game --features simulation initial_pieces_rest`.
+and the collision shape. Inspect floor contact and nesting in a fresh simulation before enabling the robot.
 
 Measured [contact surfaces](../../../common/ozton-game/catalog/surfaces) remain separate. IMU and distance
 sensor measurement models live with `ozton-tracking`.

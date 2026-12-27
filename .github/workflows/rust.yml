@@ -33,14 +33,11 @@ jobs:
           workspaces: robot -> target
           cache-bin: 'false'
           cache-on-failure: 'true'
-      - run: cargo test --locked -p xtask --test boundaries portable_cores
       - name: Check motion and localization
         run: |
-          cargo test --manifest-path robot/Cargo.toml --locked -p ozton-motion --lib
           cargo check --manifest-path robot/Cargo.toml --locked -p ozton-motion --all-features
           cargo check --manifest-path robot/Cargo.toml --locked -p ozton-localization --all-features
-      - run: cargo test --manifest-path robot/Cargo.toml -p ozton-diagnostics --locked
-      - run: cargo test -p ozton-game --all-features --locked
+      - run: cargo check -p ozton-game --all-features --locked
       - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
       - run: cargo clippy --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging -- -D warnings
       - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked

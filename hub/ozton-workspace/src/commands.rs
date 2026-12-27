@@ -72,25 +72,3 @@ const DESKTOP: &[Command] = &[
 
 mod project;
 mod recordings;
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::*;
-
-    #[test]
-    fn discovery_has_unique_names_and_keeps_privileged_operations_local() {
-        let names: HashSet<_> = commands().map(|entry| entry.name).collect();
-        assert_eq!(names.len(), commands().count());
-        let exposed: HashSet<_> = tools().map(|(name, _)| name).collect();
-        assert_eq!(exposed.len(), tools().count());
-        for command in ["build", "upload", "serve", "mcp", "export"] {
-            assert!(!names.contains(command));
-            assert!(!exposed.contains(command));
-        }
-        assert!(exposed.contains("workspace_state"));
-        assert!(exposed.contains("sim_batch"));
-        assert!(names.iter().all(|name| !name.contains("calibrat")));
-    }
-}

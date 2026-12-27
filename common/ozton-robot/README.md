@@ -16,8 +16,6 @@ Generation writes src/robot_config.rs and refuses to overwrite a handwritten fil
 
 In Override, robot.ron and generated Rust are checked in; build.rs refuses source mismatch or tracking topology inconsistent with the handwritten survey. Custom mechanism behavior, autonomous and driver code are unchanged. New device kinds, ADI devices, non-differential models, additional units and settings can be introduced as schema variants without introducing arbitrary Rust expressions into configuration. GUI edits serialize a normalized RON representation and do not preserve comments. Historical logs do not yet embed a description snapshot.
 
-See fixtures/override for the actual migrated survey. Hub CI parses it, compares generated Rust against the fixture and compiles the footprint against ozton-math.
-
 ## Build integration
 
 The Hub provides `scaffold-build DIRECTORY` and a Generate build.rs action for applications without an existing build script. The template uses shared dependency-free `build_support.rs` from the sibling Ozton checkout. Existing build scripts are never overwritten. For applications already using host-side ozton-math, `path_support.rs` supplies the shared precomputed path writer; use `build::generate_file` for each handwritten generator. No new Cargo dependency is required for this migration.

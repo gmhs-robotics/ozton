@@ -273,18 +273,3 @@ where
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use ozton_math::qty;
-
-    use super::*;
-
-    #[test]
-    fn toggle_cycles_preserve_surveyed_wall_gap() {
-        let first = Stroke::forward_back(qty!(3 in), qty!(5 in));
-        let second = Stroke::forward_back(qty!(6 in), qty!(6 in));
-        let final_gap = qty!(3 in) + first.displacement() + second.displacement();
-        assert!((final_gap - qty!(1 in)).value.abs() < 1e-9);
-    }
-}

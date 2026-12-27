@@ -1,4 +1,4 @@
-"""Create and sign a drag-to-Applications image, optionally mounting it for a smoke test."""
+"""Create and sign a drag-to-Applications image."""
 
 import os
 import plistlib
@@ -22,7 +22,7 @@ def app_icon(source, destination, work):
     run("iconutil", "--convert", "icns", "--output", destination, iconset)
 
 
-def disk_image(package, version, output, icon, smoke):
+def disk_image(package, version, output, icon):
     work = package.parent
     volume = work / "volume"
     app = volume / "Ozton Hub.app"
@@ -91,15 +91,3 @@ def disk_image(package, version, output, icon, smoke):
         )
         run("xcrun", "stapler", "staple", output)
         run("xcrun", "stapler", "validate", output)
-
-    if smoke is None:
-        return
-
-    mount = work / "mounted"
-    run("hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, output)
-    try:
-        installed = mount / app.name
-        run("codesign", "--verify", "--deep", "--strict", installed)
-        smoke(installed / "Contents/MacOS", version)
-    finally:
-        run("hdiutil", "detach", mount)

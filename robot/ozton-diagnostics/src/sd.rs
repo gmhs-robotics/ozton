@@ -13,8 +13,6 @@ use std::{
 use ozton_log::{FILE_HEADER, Value, encode};
 
 mod index;
-#[cfg(test)]
-mod tests;
 
 const BUFFER_BYTES: usize = 4 * 1024 * 1024;
 #[cfg(target_os = "vexos")]

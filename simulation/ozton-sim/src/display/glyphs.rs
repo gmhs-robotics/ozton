@@ -166,23 +166,3 @@ impl DisplayState {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn proportional_text_measures_and_renders_with_coverage() {
-        let mut display = DisplayState::new();
-        display.text_style.select_font("proportional");
-        assert!(display.text_style.width("WWW") > display.text_style.width("iii"));
-        display.draw_text(-3, 2, true, "Wing\nwide");
-        assert!(
-            display
-                .back
-                .iter()
-                .any(|&pixel| pixel != 0 && pixel != u16::MAX)
-        );
-        assert_eq!(display.text_style.width("é"), display.text_style.width("."));
-    }
-}

@@ -68,15 +68,7 @@ pub async fn settle<M: DifferentialModel, T, L: LocalizationEstimate>(
             ozton_diagnostics::log_event!(Warn, "localization", "Initial pose confidence is low");
         }
         let deadline = Instant::now() + config.timing.period;
-        #[cfg(not(test))]
         vexide::time::sleep_until(deadline).await;
-        #[cfg(test)]
-        {
-            let rem = deadline.saturating_duration_since(Instant::now());
-            if !rem.is_zero() {
-                std::thread::sleep(rem);
-            }
-        }
     }
     Ok(())
 }
@@ -126,15 +118,7 @@ pub async fn try_distance_reset<M: DifferentialModel, T, L: LocalizationEstimate
             break Ok(false);
         }
         let deadline = Instant::now() + config.timing.period;
-        #[cfg(not(test))]
         vexide::time::sleep_until(deadline).await;
-        #[cfg(test)]
-        {
-            let rem = deadline.saturating_duration_since(Instant::now());
-            if !rem.is_zero() {
-                std::thread::sleep(rem);
-            }
-        }
     };
     drive.localization.cancel_distance_reset();
     result

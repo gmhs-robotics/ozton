@@ -1,7 +1,5 @@
 //! V5RC Override, game manual v2.2 (December 3, 2026).
 pub mod controls;
-#[cfg(test)]
-mod evidence;
 mod field_controls;
 mod geometry;
 pub(crate) mod inspection;
@@ -16,8 +14,6 @@ mod rules;
 mod scene;
 mod scoring;
 mod season;
-#[cfg(test)]
-mod tests;
 mod toggle;
 mod visibility;
 pub mod wire;

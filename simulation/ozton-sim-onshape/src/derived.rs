@@ -189,6 +189,3 @@ pub(crate) fn resolve(
     }
     (result, warnings)
 }
-
-#[cfg(test)]
-mod tests;

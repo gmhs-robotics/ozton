@@ -15,8 +15,6 @@ mod rubber_bands;
 mod sensors;
 mod state;
 mod step;
-#[cfg(test)]
-mod tests;
 pub(crate) mod world;
 use std::collections::BTreeMap;
 

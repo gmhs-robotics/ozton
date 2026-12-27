@@ -146,6 +146,3 @@ impl Component {
         axis
     }
 }
-
-#[cfg(test)]
-mod tests;

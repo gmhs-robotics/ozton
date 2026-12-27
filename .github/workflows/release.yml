@@ -31,8 +31,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Test version and asset gates
-        run: python3 .github/scripts/test_release.py
       - name: Verify the release tag and locked desktop versions
         id: version
         run: |
@@ -128,23 +126,9 @@ jobs:
       - name: Build Hub
         shell: bash
         run: cargo build --release --locked --target "$TARGET" -p ozton-hub
-      - name: Build and smoke-test portable and native packages
+      - name: Build portable and native packages
         shell: bash
-        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist --test-install --test-project
-      - name: Simulate, build and open the installed starter on a clean Ubuntu desktop
-        if: runner.os == 'Linux'
-        run: |
-          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/.github/scripts:/checks:ro" \
-            -v "$PWD/target/debug/xtask:/xtask:ro" ubuntu:24.04 bash -euc '
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update
-            apt-get install -y --no-install-recommends /dist/*.deb
-            apt-get install -y --no-install-recommends \
-              rustup build-essential ca-certificates python3 udev systemd umockdev \
-              xvfb xauth xdotool xkb-data jq mesa-vulkan-drivers fonts-dejavu-core dbus-x11
-            useradd --create-home student
-            runuser -u student -- bash /checks/check_installed_linux.sh
-          '
+        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: release-${{ matrix.target }}

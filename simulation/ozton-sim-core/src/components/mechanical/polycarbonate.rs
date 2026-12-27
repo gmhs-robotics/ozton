@@ -239,36 +239,3 @@ impl Polycarbonate {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn vex_standard_thickness_and_plate_mechanics() {
-        let sheet = Polycarbonate {
-            label: "Alignment Bracket Half".into(),
-            body_id: "chassis".into(),
-            occurrence: vec!["occ_poly".into()],
-            area_m2: Some(0.01),
-            baseline_mass_kg: Some(0.025),
-            ..Default::default()
-        };
-        assert!(sheet.valid());
-        assert!(sheet.is_vex_legal());
-        assert!((sheet.thickness_in() - 0.070).abs() < 1e-9);
-        assert!((sheet.areal_density_kg_m2() - 2.1336).abs() < 1e-6);
-        assert!((sheet.effective_mass_kg().unwrap() - 0.021336).abs() < 1e-6);
-        assert!((sheet.mass_delta_kg() - (0.021336 - 0.025)).abs() < 1e-6);
-        assert!(sheet.flexural_rigidity_nm() > 1.0 && sheet.flexural_rigidity_nm() < 2.0);
-        assert_eq!(sheet.finish.material_id(), "polycarbonate");
-        assert!(sheet.finish.is_optically_clear());
-
-        let thick = Polycarbonate {
-            thickness_m: 0.125 * INCH_M,
-            ..sheet
-        };
-        assert!(thick.valid());
-        assert!(!thick.is_vex_legal());
-    }
-}

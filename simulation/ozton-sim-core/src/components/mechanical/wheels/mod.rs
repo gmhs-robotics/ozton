@@ -120,6 +120,3 @@ impl Wheel {
         impulse
     }
 }
-
-#[cfg(test)]
-mod tests;

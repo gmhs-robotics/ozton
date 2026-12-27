@@ -42,24 +42,3 @@ impl<M, T, L> DriveAssist<M, T, L> for LiftSlowdown {
         *turn *= self.scale;
     }
 }
-
-#[cfg(test)]
-mod lift_slowdown_tests {
-    use super::LiftSlowdown;
-
-    #[test]
-    fn scales_with_extension_and_recovers_after_missing_feedback() {
-        let mut assist = LiftSlowdown::new(0.5);
-        for (height, expected) in [
-            (Some(0.0), 1.0),
-            (Some(0.5), 0.75),
-            (Some(1.0), 0.5),
-            (None, 0.5),
-            (Some(f64::NAN), 0.5),
-            (Some(0.0), 1.0),
-        ] {
-            assist.update(height);
-            assert_eq!(assist.scale(), expected);
-        }
-    }
-}

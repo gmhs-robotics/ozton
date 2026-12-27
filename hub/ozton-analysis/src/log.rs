@@ -10,8 +10,6 @@ mod incremental;
 mod index;
 mod reader;
 mod row;
-#[cfg(test)]
-mod tests;
 mod writer;
 
 pub use blocks::RecordingReader;

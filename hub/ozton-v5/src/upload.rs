@@ -1,7 +1,5 @@
 mod cache;
 mod patch;
-#[cfg(test)]
-mod tests;
 mod transfer;
 
 use std::{

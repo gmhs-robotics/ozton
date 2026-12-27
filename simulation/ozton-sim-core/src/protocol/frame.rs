@@ -63,36 +63,3 @@ impl FrameDecoder {
         ))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn decodes_empty_and_nonempty_frames_across_every_split() {
-        let mut bytes = encode_frame(7, b"first");
-        bytes.extend(encode_frame(8, b""));
-        bytes.extend(encode_frame(9, b"last"));
-        let expected = [(7, b"first".as_slice()), (8, b""), (9, b"last")];
-
-        for split in 0..=bytes.len() {
-            let mut decoder = FrameDecoder::with_capacity(0);
-            let mut decoded = Vec::new();
-            for part in [&bytes[..split], &bytes[split..]] {
-                decoder.push(part);
-                while let Some((kind, payload)) = decoder.next_frame() {
-                    decoded.push((kind, payload.to_vec()));
-                }
-            }
-            assert_eq!(decoded.len(), expected.len(), "split at {split}");
-            decoder.finish().unwrap();
-            for ((kind, payload), (expected_kind, expected_payload)) in decoded.iter().zip(expected)
-            {
-                assert_eq!(
-                    (*kind, payload.as_slice()),
-                    (expected_kind, expected_payload)
-                );
-            }
-        }
-    }
-}

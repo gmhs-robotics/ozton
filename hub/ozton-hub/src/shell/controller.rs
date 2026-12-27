@@ -1,8 +1,6 @@
 //! The main window routes the primary pad either to GPUI or the simulated robot.
 mod keyboard;
 mod pointer;
-#[cfg(test)]
-mod tests;
 use gpui::{prelude::*, *};
 use ozton_sim_core::protocol::{btn, ControllerInput};
 

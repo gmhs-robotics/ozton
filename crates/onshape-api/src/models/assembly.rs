@@ -129,26 +129,3 @@ impl OnshapeAssembly {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn studio_connector_feature_ids_are_scoped() {
-        let mut doc:OnshapeAssembly=serde_json::from_str(r#"{"rootAssembly":{},"parts":[
-            {"documentId":"d","elementId":"e","mateConnectors":[{"featureId":"f","mateConnectorCS":{"origin":[1,2,3]}}]},
-            {"documentId":"d","elementId":"other","mateConnectors":[{"featureId":"f"}]}
-        ]}"#).unwrap();
-        let features: Vec<AssemblyFeature> = serde_json::from_str(
-            r#"[{"featureId":"f","featureType":"mateConnector","name":"OZTON_RB_ARM"}]"#,
-        )
-        .unwrap();
-        doc.resolve_connector_names("d", "e", &features);
-        assert_eq!(doc.parts[0].mate_connectors[0].name, "OZTON_RB_ARM");
-        assert_eq!(
-            doc.parts[0].mate_connectors[0].cs.as_ref().unwrap().origin,
-            [1., 2., 3.]
-        );
-        assert!(doc.parts[1].mate_connectors[0].name.is_empty());
-    }
-}

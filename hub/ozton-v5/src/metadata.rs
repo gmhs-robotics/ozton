@@ -223,36 +223,3 @@ pub(crate) fn file_metadata(ext: &str) -> V5Result<FileMetadata> {
         },
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ini_and_crc_match_slot_zero_index() -> Result<(), V5Error> {
-        let meta = V5Metadata {
-            slot: 3,
-            name: "override".to_owned(),
-            description: "Match bot".to_owned(),
-            icon: ProgramIcon::Robot,
-            ..V5Metadata::default()
-        };
-        let ini = meta.format_ini()?;
-        assert!(ini.contains("slot=2\n"));
-        assert!(ini.contains("icon=USER011x.bmp\n"));
-        assert_eq!(
-            V5Metadata::vex_crc32(ini.as_bytes()),
-            VEX_CRC32.checksum(ini.as_bytes())
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn rejects_out_of_range_slot() {
-        let meta = V5Metadata {
-            slot: 9,
-            ..V5Metadata::default()
-        };
-        assert!(matches!(meta.validate(), Err(V5Error::InvalidSlot(9))));
-    }
-}

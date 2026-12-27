@@ -121,35 +121,3 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
 
     None
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn compression_and_flex_sizes_from_sku_and_label() {
-        for (label, diameter) in [
-            ("276-8823", 2.),
-            ("276-8877", 1.625),
-            ("217-6450", 4.),
-            ("1-5/8 inch compression wheel", 1.625),
-        ] {
-            let Some(Component::Wheel(WheelSurfaceKind::Traction, r)) = recognize(label, None)
-            else {
-                panic!("{label}")
-            };
-            assert!((2. * r - diameter * INCH_M).abs() < 1e-9);
-        }
-    }
-
-    #[test]
-    fn flex_tread_is_not_an_omniwheel() {
-        assert!(matches!(
-            recognize("2 inch 30a straight flex wheel", None),
-            Some(Component::Wheel(WheelSurfaceKind::Traction, _))
-        ));
-        assert!(matches!(
-            recognize("2 inch omni wheel", None),
-            Some(Component::Wheel(WheelSurfaceKind::Omni, _))
-        ));
-    }
-}

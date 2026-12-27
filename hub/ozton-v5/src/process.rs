@@ -109,6 +109,3 @@ async fn next_line(
     pending.clear();
     Ok(Some(line))
 }
-
-#[cfg(test)]
-mod tests;

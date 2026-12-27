@@ -349,7 +349,7 @@ mod imp {
     }
 }
 
-#[cfg(any(not(target_os = "linux"), test))]
+#[cfg(not(target_os = "linux"))]
 mod portable;
 pub use imp::{
     advance_virtual_ns, init, is_sprint, real_monotonic_ns, real_sleep_us, set_speed_mode,

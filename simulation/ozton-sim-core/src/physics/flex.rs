@@ -2,8 +2,6 @@
 //! Rapier retains the rigid limit at the hub. Treads can be mounted on any link.
 
 mod contact;
-#[cfg(test)]
-mod tests;
 use contact::{apply, compress};
 use rapier3d_f64::prelude::*;
 

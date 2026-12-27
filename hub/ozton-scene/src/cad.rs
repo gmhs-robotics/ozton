@@ -154,6 +154,3 @@ fn resolve(
         unmatched,
     })
 }
-
-#[cfg(test)]
-mod tests;

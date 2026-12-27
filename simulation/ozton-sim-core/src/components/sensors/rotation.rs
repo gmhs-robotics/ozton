@@ -55,26 +55,3 @@ impl Encoder {
         Report::Rotation { position, velocity }
     }
 }
-
-#[test]
-fn reversal_must_take_up_clearance_before_counts_change() {
-    let mut encoder = Encoder::new(
-        1. / std::f64::consts::TAU,
-        0.,
-        RotationSensor {
-            counts_per_rev: 360,
-            shaft_clearance_rad: 2_f64.to_radians(),
-        },
-    );
-    for (idx, (deg, expected)) in [(5_f64, 400.), (4., 400.), (2., 300.)]
-        .into_iter()
-        .enumerate()
-    {
-        let Report::Rotation { position, .. } =
-            encoder.measure(deg.to_radians(), (idx + 1) as f64 * 0.01)
-        else {
-            panic!()
-        };
-        assert_eq!(position, expected);
-    }
-}

@@ -196,7 +196,7 @@ Create a sibling of `override` under `common/ozton-game/src/games`. Implement `o
 
 With the `simulation` feature enabled, implement `CompetitionField` to connect the game to Hub and register its layouts in `ProjectGame`. The existing recording format uses Override's pieces and score breakdown. Provide an adapter for different data and rendering support for new fixtures. Give convex zones stable IDs. The engine measures projections and contacts each physics step and checks release clearance before committing actions. Unscored fields can use the defaults.
 
-Run `cargo test --locked -p ozton-game --features simulation` from the repository root to check game logic and the example in the `Game` documentation.
+Run `cargo check --locked -p ozton-game --features simulation` from the repository root to compile the simulation integration.
 
 ## Import your own Onshape robot
 

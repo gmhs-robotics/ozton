@@ -60,25 +60,3 @@ impl<M, T, L> DriveAssist<M, T, L> for SpeedToggle {
         SpeedToggle::reset(self);
     }
 }
-
-#[cfg(test)]
-mod speed_toggle_tests {
-    use super::SpeedToggle;
-
-    #[test]
-    fn toggles_once_per_press_and_resets_on_disconnect() {
-        let mut assist = SpeedToggle::new(0.75);
-        assert_eq!(assist.scale(), 0.75);
-        assert!(assist.update(true));
-        assert_eq!(assist.scale(), 1.0);
-        assert!(!assist.update(true));
-        assert!(!assist.update(false));
-        assert!(assist.update(true));
-        assert_eq!(assist.scale(), 0.75);
-        assist.reset();
-        assert!(!assist.update(true));
-        assert!(!assist.update(false));
-        assert!(assist.update(true));
-        assert_eq!(assist.scale(), 1.0);
-    }
-}

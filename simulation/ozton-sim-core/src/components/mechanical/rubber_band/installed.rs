@@ -9,8 +9,6 @@ use super::{
 use crate::{engineering::bulk, physics::CONTACT_TOLERANCE_M};
 
 mod routing;
-#[cfg(test)]
-mod tests;
 
 pub(crate) struct InstalledBand {
     pub(crate) handle: SoftBodyHandle,

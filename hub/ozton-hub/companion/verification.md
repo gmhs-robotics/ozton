@@ -1,5 +1,7 @@
 # Field sessions verification
 
+These historical results describe earlier builds. The automated suites and optical fixtures were retired in December 2026.
+
 ## NixOS and iPhone Simulator pairing
 
 At `7a09faab91af605cb8939992c965383b330dc3ae`, the release Hub and CLI built on NixOS with locked dependencies. A local listener using the production TLS and HTTP implementation presented the expected certificate fingerprint and returned HTTP 401 for a status request without a bearer token.
@@ -27,7 +29,6 @@ From the repository root:
 ```sh
 nix develop -c cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked
 nix develop -c cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
-nix develop -c cargo test --locked -p ozton-hub -p ozton-analysis -p ozton-robot -p ozton-v5
 nix develop -c cargo build --release --locked -p ozton-hub
 nix develop -c cargo clippy --locked -p ozton-hub --all-targets --no-deps
 ```
@@ -112,7 +113,7 @@ A fresh Sol reviewer independently checked all eight printed patterns against Ap
 
 ## Calibrated mixed optical fixture
 
-The [mixed optical fixture](fixtures/README.md) adds a 1280 × 720 JPEG and independently projected reference coordinates for two GPS strips and two complete `tag36h11` wall targets. The Hub regression reprojects the map geometry using the fixture's camera model, checks the landmark corners within 0.01 pixel, and samples cell centers from the decoded JPEG. Two more targets are partially outside the frame. The selected NixOS SDK suite passed 35 tests, including 22 Hub tests, at `fd205f03e2ea6659b1522109d658aa9f8f39ad7f`.
+The mixed optical fixture adds a 1280 × 720 JPEG and independently projected reference coordinates for two GPS strips and two complete `tag36h11` wall targets. The Hub regression reprojects the map geometry using the fixture's camera model, checks the landmark corners within 0.01 pixel, and samples cell centers from the decoded JPEG. Two more targets are partially outside the frame. The selected NixOS SDK suite passed 35 tests, including 22 Hub tests, at `fd205f03e2ea6659b1522109d658aa9f8f39ad7f`.
 
 The release Hub launched under Xvfb from a fresh profile and accepted the JPEG followed by its reference pose on loopback. Both requests returned 204. The camera tab entered **Following camera**, the same strips and tags lined up in the CAD view, and the inspector showed revision 2 and the reference position. This Hub run used the fixture's independently projected reference pose.
 

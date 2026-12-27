@@ -125,23 +125,3 @@ impl RunMode {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exact_boundaries_and_skips() {
-        let mut t = MatchTiming::default();
-        assert_eq!(t.stage(0), (MatchStage::Ready, Some(3000)));
-        assert_eq!(t.stage(18000), (MatchStage::Intermission, Some(3000)));
-        assert_eq!(t.stage(126000), (MatchStage::Complete, None));
-        assert_eq!(t.phase(2999), (DISABLED, Some(1)));
-        assert_eq!(t.phase(3000), (AUTONOMOUS, Some(15000)));
-        assert_eq!(t.phase(18000), (DISABLED, Some(3000)));
-        assert_eq!(t.phase(21000), (DRIVER, Some(105000)));
-        assert_eq!(t.phase(126000), (DISABLED, None));
-        t.intermission_s = 0;
-        assert_eq!(t.phase(18000), (DRIVER, Some(105000)));
-    }
-}

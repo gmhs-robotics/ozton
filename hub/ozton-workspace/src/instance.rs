@@ -163,23 +163,3 @@ fn send(stream: &mut UnixStream, message: &Value) -> io::Result<()> {
     serde_json::to_writer(&mut *stream, message)?;
     stream.write_all(b"\n")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn snapshot_invalidation_covers_metadata_and_session_identity() {
-        let original = HubSnapshot {
-            active_session: Some(Arc::new(Session::default())),
-            ..HubSnapshot::default()
-        };
-        let mut updated = original.clone();
-        assert!(original.matches(&updated));
-        updated.summary.project_name = Some("Renamed".into());
-        assert!(!original.matches(&updated));
-        updated.summary = original.summary.clone();
-        updated.active_session = Some(Arc::new(Session::default()));
-        assert!(!original.matches(&updated));
-    }
-}

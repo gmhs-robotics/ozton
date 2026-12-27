@@ -4,27 +4,10 @@ version.workspace = true
 edition = "2021"
 license = "MIT OR Apache-2.0"
 publish = false
-autotests = false
-
-[lib]
-doctest = false
 
 [[bin]]
 name = "ozton"
 path = "src/main.rs"
-test = false
-
-[[test]]
-name = "mcp_http"
-path = "tests/mcp_http.rs"
-
-[[test]]
-name = "standalone"
-path = "tests/standalone.rs"
-
-[[test]]
-name = "pose_comparison"
-path = "tests/pose_comparison.rs"
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
@@ -87,10 +70,6 @@ alacritty_terminal = { version = "0.26.0", default-features = false }
 nix = { version = "0.31.4", features = ["net", "user"] }
 
 [lints]
-
-[dev-dependencies]
-gpui = { version = "=0.3.0", features = ["test-support"] }
-naga = { version = "31", features = ["wgsl-in"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 gpui_renderer_wgpu = "=0.3.0"

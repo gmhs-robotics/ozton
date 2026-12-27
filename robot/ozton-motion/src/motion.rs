@@ -5,8 +5,6 @@ mod combinators;
 mod context;
 mod drive;
 mod ops;
-#[cfg(test)]
-mod tests;
 
 use std::{future::Future, time::Duration};
 

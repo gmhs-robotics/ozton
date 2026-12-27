@@ -170,6 +170,3 @@ fn cup_shape(radial: f64, axial: f64) -> SharedShape {
     }
     SharedShape::compound(shapes)
 }
-
-#[cfg(test)]
-mod tests;

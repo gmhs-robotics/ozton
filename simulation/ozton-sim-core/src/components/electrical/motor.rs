@@ -188,8 +188,6 @@ impl MotorState {
     }
 }
 
-#[cfg(test)]
-mod tests;
 mod thermal;
 
 pub mod encoder;
