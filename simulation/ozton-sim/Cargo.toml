@@ -12,6 +12,28 @@ publish = false
 name = "vex_sdk_mock"
 path = "src/lib.rs"
 
+[profile.dev.package."*"]
+opt-level = 3
+
+# Keep Ozton path dependencies outside this workspace at the dev optimization level.
+[profile.dev.package.ozton-game]
+opt-level = 0
+
+[profile.dev.package.ozton-log]
+opt-level = 0
+
+[profile.dev.package.ozton-math]
+opt-level = 0
+
+[profile.dev.package.ozton-physics]
+opt-level = 0
+
+[profile.dev.package.ozton-robot]
+opt-level = 0
+
+[profile.dev.package.ozton-sim-core]
+opt-level = 0
+
 [dependencies]
 cap-std = "4"
 cap-fs-ext = "4"
