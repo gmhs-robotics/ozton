@@ -1,4 +1,5 @@
 //! Distribution tasks run on the build host, including when cross-packaging macOS.
+mod bindings;
 mod sdk;
 mod student;
 
@@ -9,6 +10,11 @@ use clap::Parser;
 
 #[derive(Parser)]
 enum Task {
+    /// Generate Rust and Swift OZLOG bindings, or check for stale output.
+    Bindings {
+        #[arg(long)]
+        check: bool,
+    },
     /// Assemble a standalone SDK from tracked files or a filtered Nix source.
     StageSdk {
         destination: PathBuf,
@@ -21,6 +27,7 @@ enum Task {
 
 fn main() -> Result<()> {
     match Task::parse() {
+        Task::Bindings { check } => bindings::generate(check),
         Task::StageSdk {
             destination,
             filtered_source,

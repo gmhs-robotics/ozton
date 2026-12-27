@@ -86,7 +86,10 @@ pub fn stage(destination: &Path, filtered: Option<&Path>) -> Result<()> {
     for path in files {
         let source = root.join(&path);
         ensure!(
-            source.symlink_metadata()?.is_file(),
+            source
+                .symlink_metadata()
+                .with_context(|| format!("reading tracked SDK entry {path:?}"))?
+                .is_file(),
             "unexpected SDK entry {path:?}"
         );
         let target = destination.join(&path);
