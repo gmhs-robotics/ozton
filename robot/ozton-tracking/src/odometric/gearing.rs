@@ -31,26 +31,17 @@ impl From<(u16, u16)> for WheelGearing {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DriveConfigError {
+    #[error("wheel diameter must be finite and positive")]
     WheelDiameter,
+    #[error("supply a finite positive ratio for every motor in each group")]
     WheelGearing,
+    #[error("free wheel speed must be finite and positive")]
     FreeWheelSpeed,
+    #[error("track width must be finite and positive")]
     TrackWidth,
 }
-
-impl std::fmt::Display for DriveConfigError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::WheelDiameter => "wheel diameter must be finite and positive",
-            Self::WheelGearing => "supply a finite positive ratio for every motor in each group",
-            Self::FreeWheelSpeed => "free wheel speed must be finite and positive",
-            Self::TrackWidth => "track width must be finite and positive",
-        })
-    }
-}
-
-impl std::error::Error for DriveConfigError {}
 
 pub fn positive(value: f64, error: DriveConfigError) -> Result<(), DriveConfigError> {
     if value.is_finite() && value > 0.0 {

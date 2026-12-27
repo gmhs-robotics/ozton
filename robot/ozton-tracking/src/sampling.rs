@@ -42,26 +42,17 @@ impl WheelSource for () {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrackingError {
+    #[error("invalid tracking-wheel geometry")]
     WheelGeometry,
+    #[error("too many range sources (maximum {MAX_RANGES})")]
     RangeLayout,
+    #[error("IMU startup calibration failed")]
     ImuStartup,
 }
 
 pub type TrackingBuildError = TrackingError;
-
-impl std::fmt::Display for TrackingError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::WheelGeometry => f.write_str("invalid tracking-wheel geometry"),
-            Self::RangeLayout => write!(f, "too many range sources (maximum {MAX_RANGES})"),
-            Self::ImuStartup => f.write_str("IMU startup calibration failed"),
-        }
-    }
-}
-
-impl std::error::Error for TrackingError {}
 
 mod sources;
 mod tuples;

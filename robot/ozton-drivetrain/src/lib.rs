@@ -22,24 +22,15 @@ pub use model::{Differential, Mecanum, actuation::WheelSpeedError};
 pub use ozton_tracking::odometric::{DriveConfigError, SharedMotors, WheelGearing};
 
 /// Typed drivetrain actuation error.
-#[derive(Clone, Copy, Debug)]
+#[derive(thiserror::Error, Clone, Copy, Debug)]
 pub enum DriveError<E> {
+    #[error("invalid drivetrain command or geometry")]
     InvalidCommand,
+    #[error("unsupported drivetrain command")]
     Unsupported,
+    #[error("drivetrain device fault: {0}")]
     Device(E),
 }
-
-impl<E: core::fmt::Display> core::fmt::Display for DriveError<E> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::InvalidCommand => f.write_str("invalid drivetrain command or geometry"),
-            Self::Unsupported => f.write_str("unsupported drivetrain command"),
-            Self::Device(error) => write!(f, "drivetrain device fault: {error}"),
-        }
-    }
-}
-
-impl<E: core::fmt::Debug + core::fmt::Display> core::error::Error for DriveError<E> {}
 
 impl<E> From<ChassisFault<E>> for DriveError<E> {
     fn from(fault: ChassisFault<E>) -> Self {

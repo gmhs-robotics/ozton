@@ -109,13 +109,19 @@ impl Limits {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathError {
+    #[error("invalid path limits")]
     InvalidLimits,
+    #[error("invalid waypoint {0}")]
     InvalidPoint(usize),
+    #[error("too few waypoints")]
     TooFewPoints,
+    #[error("too many waypoints")]
     TooManyPoints,
+    #[error("blocked path segment {0}")]
     BlockedSegment(usize),
+    #[error("path generation cancelled")]
     Cancelled,
 }
 

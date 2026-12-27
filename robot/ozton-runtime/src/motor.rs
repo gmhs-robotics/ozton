@@ -10,9 +10,11 @@ use ozton_math::{
 
 use crate::device::{MotorOutput, ReadPosition, ReadVelocity, VoltageOutput};
 
-#[derive(Debug)]
+#[derive(thiserror::Error, Debug)]
 pub enum MotorError<E> {
+    #[error("motor fault: {0}")]
     Device(E),
+    #[error("invalid motor feedback")]
     InvalidFeedback,
 }
 

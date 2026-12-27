@@ -11,7 +11,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-pub use units::{Angle, Length};
+pub use units::{Angle, Length, UnitError};
 
 const DEFAULT_SCHEMA_VERSION: u32 = 1;
 const fn default_schema_version() -> u32 {

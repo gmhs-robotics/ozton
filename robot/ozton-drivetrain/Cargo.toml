@@ -13,6 +13,7 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+thiserror = { version = "2", default-features = false }
 glam = { workspace = true }
 vexide = { workspace = true, optional = true }
 ozton-math = { workspace = true }
