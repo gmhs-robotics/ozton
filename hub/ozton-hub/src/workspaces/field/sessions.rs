@@ -103,6 +103,7 @@ impl Hub {
                     .items_center()
                     .gap_1()
                     .pr_2()
+                    .when(width >= 640., |el| el.children(self.tab_prompts(p)))
                     .child(self.source_button("add", width >= 540., p, cx))
                     .child(popup_button(
                         GpuiButton::new("layout")

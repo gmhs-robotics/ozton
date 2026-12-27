@@ -1,5 +1,7 @@
 //! Commands and navigation shared by the expanded and compact workspaces.
-use gpui_component::{button::Button, tooltip::Tooltip};
+// GPUI Base uses this wrapper to reveal custom controls during focus traversal.
+use gpui_base::A11yDisabledExt as _;
+use gpui_component::{button::Button, scroll::ScrollableElement as _, tooltip::Tooltip};
 
 use super::{commands::Command, popup_menus::popup_button, *};
 use crate::{
@@ -188,6 +190,12 @@ impl Hub {
                     cx,
                     Command::QuickActions,
                 )
+                .when(available >= 1140. && !self.settings.open, |el| {
+                    el.children(
+                        self.navigation_prompts(p)
+                            .map(|g| g.glyph(crate::app::controller::PadButton::North)),
+                    )
+                })
                 .accessibility_label("Quick Actions")
                 .tooltip(shortcut_hint(
                     "Quick Actions",
@@ -243,12 +251,16 @@ impl Hub {
     }
     pub(crate) fn navigator(&self, p: Palette, cx: &Context<Self>) -> impl IntoElement {
         let mut body = div()
+            .overflow_y_scrollbar()
             .id("navigator-scroll")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
             .pt_1()
-            .child(caption("Workspace", p));
+            .child(
+                caption("Workspace", p)
+                    .justify_between()
+                    .children(self.tab_prompts(p)),
+            );
         for (page, glyph) in Page::ALL
             .into_iter()
             .zip(["robot", "field", "nodes", "usb", "chip"])
@@ -277,7 +289,8 @@ impl Hub {
                         hub.menu = None;
                         hub.focus.focus(w, cx);
                         hub.dispatch(Command::Navigate(page), w, cx);
-                    })),
+                    }))
+                    .a11y_disabled(false),
             );
         }
         body = body.child(div().h_px().my_3().bg(p.border)).child(
@@ -320,7 +333,8 @@ impl Hub {
                             let items = hub.tab_menu_items(id);
                             hub.open_context_menu(e.position, items, w, cx);
                         }),
-                    ),
+                    )
+                    .a11y_disabled(false),
             );
         }
 

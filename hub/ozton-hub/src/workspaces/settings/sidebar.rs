@@ -1,7 +1,9 @@
 //! Left navigation sidebar inside the Settings pop-out modal
 //! (ported from T3 Code's `SettingsSidebarNav.tsx`).
 use gpui::{prelude::*, *};
-use gpui_component::input::Input;
+// GPUI Base uses this wrapper to reveal custom controls during focus traversal.
+use gpui_base::A11yDisabledExt as _;
+use gpui_component::{input::Input, scroll::ScrollableElement as _};
 
 use super::{
     model::{search_settings, SettingsSection, NAV_GROUPS},
@@ -79,10 +81,10 @@ impl Hub {
         );
 
         let mut list = div()
+            .overflow_y_scrollbar()
             .id("settings-nav-scroll")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
             .px_2()
             .pb_3()
             .flex()
@@ -154,7 +156,8 @@ impl Hub {
                             .on_click(cx.listener(move |hub, _, w, cx| {
                                 hub.jump_to_setting(target_section, Some(target_id), w, cx);
                                 cx.notify();
-                            })),
+                            }))
+                            .a11y_disabled(false),
                     );
                 }
             }
@@ -185,6 +188,7 @@ impl Hub {
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.settings.section = SettingsSection::Diagnostics;
                             hub.settings.highlighted_id = Some("diagnostics-journal");
+                            hub.settings.editing_button = None;
                             hub.settings.capturing_shortcut = None;
                             hub.settings.shortcut_conflict = None;
                             cx.notify();
@@ -245,6 +249,7 @@ impl Hub {
                             .on_click(cx.listener(move |hub, _, _, cx| {
                                 hub.settings.section = section;
                                 hub.settings.highlighted_id = None;
+                                hub.settings.editing_button = None;
                                 hub.settings.capturing_shortcut = None;
                                 hub.settings.shortcut_conflict = None;
                                 hub.settings.runs_confirm_cleanup = false;
@@ -252,7 +257,8 @@ impl Hub {
                                     hub.model.refresh_runs();
                                 }
                                 cx.notify();
-                            })),
+                            }))
+                            .a11y_disabled(false),
                     );
                 }
             }

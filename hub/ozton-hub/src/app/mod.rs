@@ -1,6 +1,7 @@
 //! Core application state, persistence, project lifecycle, and background tasks.
 
 pub(crate) mod commands;
+pub(crate) mod controller;
 pub(crate) mod deploy;
 pub(crate) mod feedback;
 pub(crate) mod journal;

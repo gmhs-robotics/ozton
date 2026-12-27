@@ -5364,6 +5364,7 @@ dependencies = [
  "glam 0.29.3",
  "gltf",
  "gpui",
+ "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",

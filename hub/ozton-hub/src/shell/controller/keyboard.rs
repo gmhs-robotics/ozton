@@ -51,7 +51,8 @@ impl Keyboard {
                 .flex()
                 .justify_center()
                 .items_center()
-                .w(px(51.))
+                .flex_1()
+                .min_w_0()
                 .h(px(38.))
                 .rounded_md()
                 .bg(if selected { p.accent } else { p.raised })
@@ -62,9 +63,28 @@ impl Keyboard {
         div().flex().gap_1().children(keys)
     }
 
-    pub(super) fn render(&self, p: Palette) -> Div {
-        let hint = "D-pad  Move     A  Type     Y  Shift     L1  Delete     R1  Space     B  Done";
+    pub(super) fn render(&self, prompts: Prompts) -> Div {
+        use crate::app::controller::PadButton::*;
+        let p = prompts.p;
+        let hint = div()
+            .pt_2()
+            .flex()
+            .flex_wrap()
+            .gap_3()
+            .child(prompts.hint(prompts.dpad(), "Move"))
+            .children(
+                [
+                    (South, "Type"),
+                    (North, "Shift"),
+                    (LeftBumper, "Delete"),
+                    (RightBumper, "Space"),
+                    (East, "Done"),
+                ]
+                .map(|(button, label)| prompts.hint(prompts.glyph(button), label)),
+            );
         let board = div()
+            .w(px(590.))
+            .max_w_full()
             .flex()
             .flex_col()
             .p_3()
@@ -74,7 +94,7 @@ impl Keyboard {
             .border_1()
             .border_color(p.border)
             .children((0..ROWS.len()).map(|row| self.row(row, p)))
-            .child(div().pt_2().text_size(px(14.)).child(hint));
+            .child(hint);
         div()
             .absolute()
             .bottom_3()

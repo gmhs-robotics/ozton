@@ -1,6 +1,9 @@
 //! Staged firmware build list with profile filters, search, readable names, and quick actions.
 use gpui::{prelude::*, *};
-use gpui_component::input::{Input, InputState};
+use gpui_component::{
+    input::{Input, InputState},
+    scroll::ScrollableElement as _,
+};
 
 use super::{
     super::format::{artifact_title, format_bytes, format_relative_ms, short_rev},
@@ -417,9 +420,9 @@ impl Hub {
             })
             .child(
                 div()
+                    .overflow_y_scrollbar()
                     .id("builds-scroll")
                     .max_h(ui_px(380.))
-                    .overflow_y_scroll()
                     .child(list),
             )
     }

@@ -1,22 +1,45 @@
-use std::time::{Duration, Instant};
-
 use super::*;
 
 #[derive(Default)]
 pub(super) struct Pointer {
     position: Option<Point<Pixels>>,
     clicked: bool,
-    moved: Option<Instant>,
 }
 
 impl Pointer {
+    pub(super) fn active(&self) -> bool {
+        self.position.is_some()
+    }
+
+    pub(super) fn context_menu(&mut self, w: &Window, cx: &mut App) {
+        let position = self.position.unwrap_or_else(|| w.mouse_position());
+        self.position = Some(position);
+        w.defer(cx, move |w, cx| {
+            if w.is_window_active() {
+                w.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        position,
+                        button: MouseButton::Right,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        position,
+                        button: MouseButton::Right,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            }
+        });
+    }
+
     pub(super) fn visible(&self) -> Option<Point<Pixels>> {
-        self.position.filter(|_| {
-            self.clicked
-                || self
-                    .moved
-                    .is_some_and(|t| t.elapsed() < Duration::from_secs(3))
-        })
+        self.position
     }
 
     pub(super) fn cancel(&mut self, w: &Window, cx: &mut App) {
@@ -35,6 +58,9 @@ impl Pointer {
         w: &Window,
         cx: &mut App,
     ) {
+        if !self.clicked && self.position.is_some_and(|pos| pos != w.mouse_position()) {
+            self.position = None;
+        }
         let down = pressed & btn::A != 0;
         let up = self.clicked && input.buttons & btn::A == 0;
         let axis = |v: i8| {
@@ -46,8 +72,11 @@ impl Pointer {
         let step = dt.min(0.05) as f32 * f32::from(size.width);
         let dx = axis(input.left_x) * step;
         let dy = -axis(input.left_y) * step;
-        let scroll = axis(input.right_y) * step;
-        if dx == 0. && dy == 0. && scroll == 0. && !down && !up {
+        let scroll = point(
+            px(-axis(input.right_x) * step),
+            px(axis(input.right_y) * step),
+        );
+        if dx == 0. && dy == 0. && scroll == Point::default() && !down && !up {
             return;
         }
         let mut position = self
@@ -56,7 +85,6 @@ impl Pointer {
         position.x = (position.x + px(dx)).max(px(0.)).min(size.width - px(1.));
         position.y = (position.y + px(dy)).max(px(0.)).min(size.height - px(1.));
         self.position = Some(position);
-        self.moved = Some(Instant::now());
         let pressed_button = self.clicked.then_some(MouseButton::Left);
         w.defer(cx, move |w, cx| {
             if !w.is_window_active() {
@@ -81,11 +109,11 @@ impl Pointer {
                     cx,
                 );
             }
-            if scroll != 0. {
+            if scroll != Point::default() {
                 w.dispatch_event(
                     PlatformInput::Scroll(ScrollEvent {
                         position,
-                        delta: ScrollDelta::Pixels(point(px(0.), px(scroll))),
+                        delta: ScrollDelta::Pixels(scroll),
                         ..Default::default()
                     }),
                     cx,
