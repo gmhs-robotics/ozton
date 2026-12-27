@@ -9,7 +9,7 @@ use crate::{
         Hub,
     },
     theme::{mono_font, ui_px, Palette},
-    ui::{icons::icon, toggle_switch, Button, ButtonSize, SectionBlock},
+    ui::{icons::icon, toggle_switch, Button, SectionBlock},
 };
 
 impl Hub {
