@@ -27,6 +27,7 @@
             pkg-config
             ripgrep
             cargo-release
+            flatbuffers
             git
             env.rustToolchain
           ];
