@@ -6,10 +6,6 @@ mod transfer;
 
 use std::{
     path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
     time::{Duration, Instant},
 };
 
@@ -26,6 +22,7 @@ use vex_v5_serial::{
 };
 
 use crate::{
+    CancellationToken,
     connection::open_device,
     error::{V5Error, V5Result},
     metadata::{AfterUpload, UploadStrategy, V5Metadata, fixed_name},
@@ -96,7 +93,7 @@ pub async fn upload_program(
     preferred_port: Option<&str>,
     bin_path: &Path,
     opts: &UploadOptions,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<CancellationToken>,
     mut on_event: impl FnMut(UploadEvent) + Send,
 ) -> V5Result<UploadSummary> {
     opts.metadata.validate()?;
@@ -171,7 +168,7 @@ async fn upload_once(
     opts: &UploadOptions,
     force_cold: bool,
     started: Instant,
-    cancel: Option<&Arc<AtomicBool>>,
+    cancel: Option<&CancellationToken>,
     on_event: &mut impl FnMut(UploadEvent),
 ) -> V5Result<UploadSummary> {
     on_event(UploadEvent {
@@ -345,8 +342,8 @@ async fn upload_once(
     })
 }
 
-fn check_cancel(cancel: Option<&Arc<AtomicBool>>) -> V5Result<()> {
-    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+fn check_cancel(cancel: Option<&CancellationToken>) -> V5Result<()> {
+    if cancel.is_some_and(CancellationToken::is_cancelled) {
         Err(V5Error::Cancelled)
     } else {
         Ok(())

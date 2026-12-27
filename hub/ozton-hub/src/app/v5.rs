@@ -219,10 +219,7 @@ impl V5Monitor {
             }
 
             let fetch_details = details_due || changed;
-            let rt = match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
+            let rt = match ozton_analysis::io_runtime() {
                 Ok(rt) => rt,
                 Err(err) => {
                     let _ = tx.send(ProbeOutcome {

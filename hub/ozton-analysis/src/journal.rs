@@ -9,14 +9,7 @@ use std::{
 
 use serde::Serialize;
 
-pub fn settings_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|path| PathBuf::from(path).join(".config")))
-        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("ozton-hub")
-}
+pub use crate::paths::settings_dir;
 
 pub fn directory() -> PathBuf {
     std::env::var_os("OZTON_HUB_LOG_DIR")

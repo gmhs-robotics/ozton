@@ -28,7 +28,7 @@ pub fn upload_with_events(
     slot: u8,
     cold: bool,
     after: &str,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<CancellationToken>,
     on_event: impl FnMut(UploadEvent) + Send,
     log: impl FnMut(&str) + Send,
 ) -> Result<Artifact, String> {
@@ -43,7 +43,7 @@ pub fn upload_to_with_events(
     cold: bool,
     after: &str,
     port: Option<&str>,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<CancellationToken>,
     mut on_event: impl FnMut(UploadEvent) + Send,
     mut log: impl FnMut(&str) + Send,
 ) -> Result<Artifact, String> {
@@ -90,10 +90,7 @@ pub fn upload_to_with_events(
     };
 
     log(&format!("Uploading staged {} to slot {slot}", a.id));
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
+    let rt = crate::io_runtime()?;
     let summary = rt
         .block_on(ozton_v5::upload_program(
             port,
@@ -128,10 +125,7 @@ pub fn run_slot(slot: u8) -> Result<String, String> {
 }
 
 pub fn run_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
+    let rt = crate::io_runtime()?;
     rt.block_on(ozton_v5::run_slot_over_usb(port, slot))
         .map_err(|e| e.to_string())
 }
@@ -141,10 +135,7 @@ pub fn stop_slot(slot: u8) -> Result<String, String> {
 }
 
 pub fn stop_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
+    let rt = crate::io_runtime()?;
     rt.block_on(ozton_v5::stop_slot_over_usb(port, slot))
         .map_err(|e| e.to_string())
 }
@@ -155,10 +146,7 @@ pub fn erase_slot(slot: u8) -> Result<String, String> {
 
 pub fn erase_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
     let _guard = upload_lock()?;
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
+    let rt = crate::io_runtime()?;
     rt.block_on(ozton_v5::erase_slot_over_usb(port, slot))
         .map_err(|e| e.to_string())
 }

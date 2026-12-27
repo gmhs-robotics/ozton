@@ -1,7 +1,4 @@
-use std::{
-    sync::{Arc, atomic::AtomicBool},
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use vex_v5_serial::{
     Connection, ConnectionType,
@@ -24,7 +21,7 @@ use vex_v5_serial::{
 };
 
 use super::{UploadEvent, UploadStage, V5Error, V5Result, check_cancel, fixed_name};
-use crate::metadata::file_metadata;
+use crate::{CancellationToken, metadata::file_metadata};
 
 const MAX_WRITE_CHUNK: u16 = 4096;
 
@@ -60,7 +57,7 @@ pub(super) async fn upload_file_chunked(
     load_address: u32,
     linked_file: Option<&str>,
     after_upload: FileExitAction,
-    cancel: Option<&Arc<AtomicBool>>,
+    cancel: Option<&CancellationToken>,
     on_event: &mut impl FnMut(UploadEvent),
 ) -> V5Result<usize> {
     check_cancel(cancel)?;

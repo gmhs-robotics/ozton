@@ -1,21 +1,14 @@
-use std::{
-    path::{Path, PathBuf},
-    process::Stdio,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::path::{Path, PathBuf};
 
 use cargo_metadata::{Message, diagnostic::DiagnosticLevel};
 use object::{Object, ObjectSection, ObjectSegment};
 use sha2::{Digest, Sha256};
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::Command,
-};
+use tokio::process::Command;
 
-use crate::error::{V5Error, V5Result};
+use crate::{
+    CancellationToken,
+    error::{V5Error, V5Result},
+};
 
 /// Default embedded target triple used by VEX V5 binaries.
 pub const V5_TARGET_TRIPLE: &str = "thumbv7a-vex-v5";
@@ -64,14 +57,12 @@ pub enum BuildEvent {
 /// and converts the resulting ELF executable into a flat `.bin` image in pure Rust.
 pub async fn build_project(
     opts: &BuildOptions,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<CancellationToken>,
     mut on_event: impl FnMut(BuildEvent) + Send,
 ) -> V5Result<BuildOutput> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".to_owned().into());
     let mut cmd = Command::new(cargo);
     cmd.current_dir(&opts.project_dir)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .arg("build")
         .arg("--target")
         .arg(V5_TARGET_TRIPLE)
@@ -98,42 +89,18 @@ pub async fn build_project(
         ),
     });
 
-    let mut child = cmd.spawn()?;
-    let stdout = child.stdout.take().ok_or_else(|| V5Error::BuildFailed {
-        code: None,
-        diagnostics: "failed to capture cargo stdout".to_owned(),
-    })?;
-    let stderr = child.stderr.take();
-
-    let stderr_handle = tokio::spawn(async move {
-        let mut collected = String::new();
-        if let Some(err) = stderr {
-            let mut lines = BufReader::new(err).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if !collected.is_empty() {
-                    collected.push('\n');
-                }
-                collected.push_str(&line);
-            }
-        }
-        collected
-    });
-
-    let mut lines = BufReader::new(stdout).lines();
+    let mut stderr_text = String::new();
     let mut warnings = Vec::new();
     let mut errors = String::new();
     let mut artifact: Option<(String, PathBuf)> = None;
 
-    while let Some(line) = lines.next_line().await? {
-        if cancel
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::Relaxed))
-        {
-            let _ = child.kill().await;
-            return Err(V5Error::Cancelled);
+    let status = crate::process::run(cmd, cancel.as_ref(), |stderr, line| {
+        if stderr {
+            stderr_text.push_str(line);
+            stderr_text.push('\n');
+            return;
         }
-
-        match serde_json::from_str::<Message>(&line) {
+        match serde_json::from_str::<Message>(line) {
             Ok(Message::CompilerArtifact(built)) => {
                 let package_id = built.package_id.repr;
                 on_event(BuildEvent::CompilerArtifact {
@@ -156,10 +123,8 @@ pub async fn build_project(
             }
             _ => {}
         }
-    }
-
-    let status = child.wait().await?;
-    let stderr_text = stderr_handle.await.unwrap_or_default();
+    })
+    .await?;
     if !status.success() {
         let diagnostics = if errors.trim().is_empty() {
             stderr_text

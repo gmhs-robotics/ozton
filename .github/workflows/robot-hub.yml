@@ -91,6 +91,7 @@ jobs:
       - run: cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
         working-directory: robot
       - run: cargo check --workspace --all-targets --locked
+      - run: cargo test --locked -p ozton-v5 -p ozton-analysis
       - run: cargo test --locked -p ozton-hub --bin ozton-hub
       - run: cargo test --locked -p ozton-cli --all-targets
       - run: cargo test --locked -p ozton-cli --test standalone -- --ignored

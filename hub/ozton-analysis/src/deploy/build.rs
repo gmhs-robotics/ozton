@@ -4,7 +4,7 @@ use super::*;
 
 fn ensure_lockfile(
     root: &Path,
-    cancel: Option<&Arc<AtomicBool>>,
+    cancel: Option<&CancellationToken>,
     log: &mut impl FnMut(&str),
 ) -> Result<(), String> {
     if root.join("Cargo.lock").is_file() {
@@ -35,7 +35,7 @@ pub fn build(root: &Path, logging: bool, log: impl FnMut(&str)) -> Result<Artifa
 pub fn build_cancellable(
     root: &Path,
     logging: bool,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<CancellationToken>,
     mut log: impl FnMut(&str),
 ) -> Result<Artifact, String> {
     let root = root.canonicalize().map_err(|e| e.to_string())?;

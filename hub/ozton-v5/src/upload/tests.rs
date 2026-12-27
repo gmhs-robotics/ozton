@@ -26,6 +26,7 @@ fn build_patch_writes_offset_8_metadata_header() -> Result<(), V5Error> {
 
 #[test]
 fn cancel_flag_aborts_immediately() {
-    let flag = Arc::new(AtomicBool::new(true));
+    let flag = CancellationToken::new();
+    flag.cancel();
     assert!(matches!(check_cancel(Some(&flag)), Err(V5Error::Cancelled)));
 }
