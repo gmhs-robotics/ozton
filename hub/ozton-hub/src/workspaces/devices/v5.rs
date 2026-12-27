@@ -1,4 +1,4 @@
-//! V5 Brain hardware inspection, USB serial ports, and 8-slot program strip.
+//! V5 Brain hardware inspection and USB serial ports.
 use gpui::{prelude::*, *};
 use ozton_v5::{ControllerLink, DeviceKind};
 
@@ -33,7 +33,6 @@ impl Hub {
     pub(super) fn devices_v5_section(&self, p: Palette, cx: &Context<Self>) -> Div {
         let v5 = &self.model.v5;
         let snap = v5.snapshot.as_ref();
-        let target_slot = self.model.deployment.target_slot();
         let brain_via_ctrl = snap
             .is_some_and(|s| matches!(s.link, ControllerLink::Tethered | ControllerLink::Wireless));
         let brain_connected = v5.brain_device().is_some() || brain_via_ctrl;
@@ -118,10 +117,9 @@ impl Hub {
                                     p,
                                 )
                                 .child(icon("chip", p.accent))
-                                .child("Open Firmware")
-                                .on_click(cx.listener(|hub, _, _, cx| {
-                                    hub.model.page = Page::Deploy;
-                                    cx.notify();
+                                .child("Deploy firmware")
+                                .on_click(cx.listener(|hub, _, window, cx| {
+                                    hub.dispatch(Command::Navigate(Page::Deploy), window, cx);
                                 })),
                         ),
                 )
@@ -142,6 +140,9 @@ impl Hub {
         }
 
         if let Some(s) = snap {
+            if let Some(link) = super::brain_link_label(s.link) {
+                rows.push(detail_row("Connection", link.into(), p.text, p).into_any_element());
+            }
             let hw = s
                 .brain_name
                 .as_deref()
@@ -185,116 +186,7 @@ impl Hub {
             } else if let Some(sys) = &s.running_system_program {
                 rows.push(detail_row("Running", sys.clone(), p.green, p).into_any_element());
             }
-            if !s.smart_devices.is_empty() {
-                rows.push(
-                    detail_row(
-                        "Smart devices",
-                        format!("{} detected", s.smart_devices.len()),
-                        p.text,
-                        p,
-                    )
-                    .into_any_element(),
-                );
-            }
-
-            // 8-slot program strip
-            let mut strip = div().flex().flex_wrap().gap_1p5().w_full();
-            for slot in &s.slots {
-                let slot_num = slot.slot;
-                let is_target = slot_num == target_slot;
-                let is_running = s.running_slot == Some(slot_num);
-                let bg = if is_running {
-                    p.green
-                } else if slot.occupied {
-                    p.raised
-                } else {
-                    p.bg
-                };
-                let fg = if is_running {
-                    p.on_action
-                } else if slot.occupied {
-                    p.text
-                } else {
-                    p.dim
-                };
-                let subtitle = slot
-                    .name
-                    .as_deref()
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or("Empty")
-                    .to_owned();
-                let tip = format!("Slot {slot_num}: {subtitle} (click to select upload target)");
-                strip = strip.child(
-                    div()
-                        .id(("devices-slot", usize::from(slot_num)))
-                        .flex_1()
-                        .min_w(ui_px(84.))
-                        .px_2()
-                        .py_1p5()
-                        .rounded_md()
-                        .bg(bg)
-                        .border(px(if is_target { 2. } else { 1. }))
-                        .border_color(if is_target { p.accent } else { p.border })
-                        .flex()
-                        .flex_col()
-                        .gap_0p5()
-                        .cursor_pointer()
-                        .tooltip(move |w, cx| {
-                            gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .font_family(mono_font())
-                                .text_size(ui_px(11.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(fg)
-                                .child(format!("S{slot_num}"))
-                                .when(is_target, |el| el.child("TARGET")),
-                        )
-                        .child(
-                            div()
-                                .text_size(ui_px(11.))
-                                .text_color(if is_running { p.on_action } else { p.muted })
-                                .truncate()
-                                .child(subtitle),
-                        )
-                        .on_click(cx.listener(move |hub, _, window, cx| {
-                            hub.dispatch(Command::SetFirmwareSlot(slot_num), window, cx);
-                        })),
-                );
-            }
-            rows.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .px_4()
-                    .py_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(ui_px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child(format!("Program slots (target: Slot {target_slot})")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(ui_px(11.5))
-                                    .text_color(p.dim)
-                                    .child("Click a slot to set upload target"),
-                            ),
-                    )
-                    .child(strip)
-                    .into_any_element(),
-            );
+            rows.extend(super::hardware::brain_hardware_rows(s, p));
         } else if v5.devices.is_empty() {
             rows.push(
                 div()
@@ -302,7 +194,7 @@ impl Hub {
                     .py_3()
                     .text_size(ui_px(13.))
                     .text_color(p.muted)
-                    .child("Connect a VEX V5 Brain or V5 Controller over USB to inspect hardware status, slots, and serial ports.")
+                    .child("Connect a V5 Brain by USB, or connect a V5 Controller by USB and link it to the Brain.")
                     .into_any_element(),
             );
         }
@@ -371,7 +263,7 @@ impl Hub {
         }
 
         SectionBlock::new("V5 Brain", p)
-            .description("Connected Brain status, telemetry radio link, USB serial ports, and program slots.")
+            .description("Inspect the Brain, its connection, and attached hardware.")
             .rows(rows)
             .into_div()
     }

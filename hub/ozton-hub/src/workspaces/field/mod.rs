@@ -1,6 +1,7 @@
 //! Independent field sessions and the common view of their data.
 pub(crate) mod brain_overlay;
 mod camera;
+pub(super) mod companion_network;
 mod comparison;
 pub(crate) mod evidence;
 pub(crate) mod field_controls;

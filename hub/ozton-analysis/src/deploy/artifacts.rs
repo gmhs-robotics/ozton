@@ -7,6 +7,8 @@ pub struct Artifact {
     pub created_unix_ms: u64,
     pub firmware: Firmware,
     pub logging: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enabled_features: Vec<String>,
     pub sha256: String,
     pub bytes: u64,
     pub source_revision: Option<String>,

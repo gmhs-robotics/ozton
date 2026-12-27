@@ -20,7 +20,7 @@ use process::run;
 pub use process::{cargo_progress, query_cargo, run as run_streaming, CARGO_MISSING};
 mod build;
 mod toolchain;
-pub use build::{build, build_cancellable};
+pub use build::{build, build_cancellable, build_with_features};
 pub(crate) use toolchain::firmware_command;
 mod artifacts;
 pub use artifacts::{artifacts, clean_artifacts, delete_artifact, verify, Artifact};

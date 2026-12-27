@@ -40,12 +40,27 @@ pub fn build_cancellable(
     root: &Path,
     logging: bool,
     cancel: Option<CancellationToken>,
+    log: impl FnMut(&str),
+) -> Result<Artifact, crate::AnalysisError> {
+    build_with_features(root, logging, &[], cancel, log)
+}
+
+pub fn build_with_features(
+    root: &Path,
+    logging: bool,
+    features: &[String],
+    cancel: Option<CancellationToken>,
     mut log: impl FnMut(&str),
 ) -> Result<Artifact, crate::AnalysisError> {
     let root = root.canonicalize()?;
     let f = discover(&root)?;
     if logging && !f.logging_available {
         return Err("This Cargo package has no logging feature".into());
+    }
+    for feature in features {
+        if feature == "logging" || !f.features.contains(feature) {
+            return Err(format!("Invalid additional firmware feature: {feature}").into());
+        }
     }
     fs::create_dir_all(root.join(".ozton"))?;
     let ignore = root.join(".ozton/.gitignore");
@@ -99,6 +114,9 @@ pub fn build_cancellable(
     if logging {
         cmd.args(["--features", "logging"]);
     }
+    for feature in features {
+        cmd.args(["--features", feature]);
+    }
     let mut elf = None;
     let mut ambiguous = false;
     let ok = run(cmd, cancel.as_ref(), |err, line| {
@@ -116,7 +134,7 @@ pub fn build_cancellable(
                 if let Some(path) = built.executable.filter(|_| {
                     built.target.name == f.binary && built.target.kind.contains(&TargetKind::Bin)
                 }) {
-                    let path = path.into_std_path_buf();
+                    let path = (path.into_std_path_buf(), built.features);
                     if elf.as_ref().is_some_and(|old| old != &path) {
                         ambiguous = true;
                     }
@@ -139,7 +157,8 @@ pub fn build_cancellable(
     if ambiguous {
         return Err("Multiple executable paths returned; refusing ambiguous build".into());
     }
-    let elf = elf.ok_or("Cargo did not report the requested executable")?;
+    let (elf, enabled_features) = elf.ok_or("Cargo did not report the requested executable")?;
+    let logging = enabled_features.iter().any(|feature| feature == "logging");
     let bytes = ozton_v5::objcopy(&fs::read(elf)?)?;
     let sha256 = hash(&bytes);
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
@@ -156,6 +175,7 @@ pub fn build_cancellable(
         created_unix_ms: time,
         firmware: f,
         logging,
+        enabled_features,
         bytes: bytes.len() as u64,
         sha256,
         source_revision,

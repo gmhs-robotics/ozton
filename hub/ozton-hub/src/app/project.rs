@@ -147,15 +147,12 @@ impl App {
         let recordings = std::mem::take(&mut self.field.pending_recordings);
         self.reset_project_views();
         self.field.pending_recordings = recordings;
-        self.project = Some(project);
         self.sim_config = sim_config;
         self.preview_geometry = geometry;
         self.deployment.set_root(path.parent());
-        self.deployment.apply_defaults(
-            self.prefs.default_slot,
-            self.prefs.default_logging_build,
-            self.prefs.default_cold_upload,
-        );
+        self.deployment
+            .apply_project_settings(&project.firmware, &self.prefs);
+        self.project = Some(project);
         self.description
             .open(path.parent().unwrap_or(Path::new(".")));
         self.prefs.remember(&path);

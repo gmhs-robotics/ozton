@@ -59,13 +59,20 @@ impl Hub {
     ) -> impl IntoElement {
         popup_button(
             Button::new(id)
-                .child(icon("plus", p.muted))
+                .accessibility_label("Add source")
                 .tooltip("Add source")
-                .when(labeled, |button| {
-                    button.child("Source").child(icon("down", p.dim))
-                }),
+                .when_else(
+                    labeled,
+                    |button| button.label("Add source"),
+                    |button| button.child(icon("plus", p.muted)),
+                )
+                .child(icon("down", p.dim)),
             Anchor::TopRight,
-            Self::source_menu_items,
+            |hub| {
+                let mut items = hub.source_menu_items();
+                items.insert(1, MenuItem::Separator);
+                items
+            },
             p,
             cx,
         )

@@ -47,6 +47,49 @@ fn project_requires_its_own_cad() {
 }
 
 #[test]
+fn project_firmware_choices_survive_save_and_override_app_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"robot\"\n[features]\nlogging = []\ntelemetry = []\n",
+    )
+    .unwrap();
+    let mut app = App::default();
+    app.manifest = Some(root.join("ozton.json"));
+    let mut project = crate::project::Project::new("Robot".into());
+    project.firmware = crate::project::FirmwareSettings {
+        slot: Some(7),
+        logging: Some(false),
+        cold_upload: Some(true),
+        features: vec!["telemetry".into()],
+    };
+    app.project = Some(project);
+    app.dirty = true;
+    assert!(app.save_changes());
+
+    let restored = crate::project::load(root).unwrap();
+    assert_eq!(restored.firmware, app.project.unwrap().firmware);
+    let mut defaults = Preferences::default();
+    defaults.default_slot = Some(2);
+    defaults.default_logging_build = Some(true);
+    defaults.default_cold_upload = Some(false);
+    app.deployment.set_root(Some(root));
+    app.deployment
+        .apply_project_settings(&restored.firmware, &defaults);
+    assert_eq!(app.deployment.target_slot(), 7);
+    assert!(!app.deployment.logging);
+    assert!(app.deployment.cold);
+
+    let old_project = crate::project::Project::new("Older project".into());
+    app.deployment
+        .apply_project_settings(&old_project.firmware, &defaults);
+    assert_eq!(app.deployment.target_slot(), 2);
+    assert!(app.deployment.logging);
+    assert!(!app.deployment.cold);
+}
+
+#[test]
 fn project_with_a_cad_bundle_waits_for_the_robot_mesh() {
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");

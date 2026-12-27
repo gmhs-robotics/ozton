@@ -4,9 +4,9 @@ use super::primitives::{outline_btn, setting_row};
 use crate::{project::sdk, shell::Hub, theme::Palette};
 
 impl Hub {
-    pub(super) fn project_sdk(&self, p: Palette, cx: &Context<Self>) -> AnyElement {
+    pub(crate) fn project_sdk(&self, p: Palette, cx: &Context<Self>) -> AnyElement {
         let app = &self.model;
-        let info = self.settings.sdk.as_ref();
+        let info = app.deployment.sdk.as_ref();
         let updating = app.updating_sdk;
         let can_update = info.is_some_and(|package| package.can_update);
         let ready = !app.busy() && !app.field.tabs.iter().any(|tab| tab.source.streaming());
@@ -40,14 +40,7 @@ impl Hub {
         } else {
             div().into_any_element()
         };
-        setting_row(
-            "Project SDK",
-            description,
-            self.settings.highlighted_id == Some("project-sdk"),
-            control,
-            p,
-        )
-        .into_any_element()
+        setting_row("Project SDK", description, false, control, p).into_any_element()
     }
 
     fn update_sdk(&mut self, cx: &mut Context<Self>) {
@@ -72,7 +65,7 @@ impl Hub {
             let result = task.await;
             let _ = hub.update(cx, |hub, cx| {
                 hub.model.updating_sdk = false;
-                hub.settings.sdk = hub.model.root().and_then(sdk::package);
+                hub.model.deployment.sdk = hub.model.root().and_then(sdk::package);
                 match result {
                     Ok(()) => hub
                         .model
