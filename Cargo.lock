@@ -5755,10 +5755,13 @@ dependencies = [
 name = "ozton-workspace"
 version = "0.1.0"
 dependencies = [
+ "onshape-api",
  "ozton-analysis",
  "ozton-sim-core",
+ "ozton-sim-onshape",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

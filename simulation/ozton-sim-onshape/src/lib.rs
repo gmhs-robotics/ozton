@@ -1,13 +1,12 @@
-//! Onshape-URL-only Robot CAD importer for Ozton.
+//! Onshape CAD snapshot converter for Ozton.
 //!
-//! Fetches an Onshape assembly revision (definition, element metadata, mass properties, and GLB)
-//! and writes the canonical `cad/robot.ozcad/` bundle storing meshes, explicit Onshape mates &
+//! Converts an Onshape assembly revision and GLB into the canonical `cad/robot.ozcad/`
+//! bundle storing meshes, explicit Onshape mates and
 //! gear relations, Onshape origin vs. separate drivetrain origin, direct motor-to-revolute
 //! auto-detection, and preserved Hub manual overrides.
 
 pub mod assembly;
 mod bodies;
-pub mod client;
 mod connectors;
 mod derived;
 pub mod geometry;
@@ -23,7 +22,7 @@ pub use assembly::{
     MateFeatureData, MateRelationData, Occurrence, OnshapeAssembly, OnshapeMassProperties,
     RootAssembly, SubAssembly,
 };
-pub use client::{OnshapeClient, OnshapeConfig, OnshapeRef, sign_request};
+pub use connectors::band_connector_studios;
 pub use geometry::{Bounds, TriangleMesh, onshape_occurrence, resolve_node_occurrence};
 use ozton_sim_core::RobotCadBundle;
 pub use project_import::PreparedImport;
@@ -65,61 +64,4 @@ pub struct ImportReport {
 pub struct ImportResult {
     pub bundle: RobotCadBundle,
     pub report: ImportReport,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_onshape_document_urls_across_w_v_m() {
-        let w = OnshapeRef::parse_url(
-            "https://cad.onshape.com/documents/26fe68177a600b01c235a3c9/w/f653737bd8374b60075b91f8/e/d6ea4f60efd5a2aee846f824",
-        )
-        .unwrap();
-        assert_eq!(w.document_id, "26fe68177a600b01c235a3c9");
-        assert_eq!(w.wvm_type, "w");
-        assert_eq!(w.wvm_id, "f653737bd8374b60075b91f8");
-        assert_eq!(w.element_id, "d6ea4f60efd5a2aee846f824");
-
-        let v = OnshapeRef::parse_url(
-            "https://cad.onshape.com/documents/doc1/v/ver2/e/elem3?configuration=default",
-        )
-        .unwrap();
-        assert_eq!(v.wvm_type, "v");
-        assert_eq!(v.element_id, "elem3");
-
-        assert!(OnshapeRef::parse_url("/tmp/assembly.json").is_err());
-        assert!(OnshapeRef::parse_url("http://cad.onshape.com/documents/a/w/b/e/c").is_err());
-    }
-
-    #[test]
-    fn signs_onshape_hmac_sha256_headers_deterministically() {
-        let cfg = OnshapeConfig {
-            access_key: "test_access".into(),
-            secret_key: "test_secret".into(),
-            base_url: "https://cad.onshape.com".into(),
-            cache_dir: None,
-        };
-        let sig1 = sign_request(
-            &cfg,
-            "GET",
-            "nonce12345678901234567890",
-            "Wed, 14 Dec 2026 00:00:00 GMT",
-            "application/json",
-            "/api/v10/assemblies/d/abc/w/def/e/ghi",
-            "includeMateFeatures=true",
-        );
-        let sig2 = sign_request(
-            &cfg,
-            "GET",
-            "nonce12345678901234567890",
-            "Wed, 14 Dec 2026 00:00:00 GMT",
-            "application/json",
-            "/api/v10/assemblies/d/abc/w/def/e/ghi",
-            "includeMateFeatures=true",
-        );
-        assert_eq!(sig1, sig2);
-        assert!(sig1.starts_with("On test_access:HmacSHA256:"));
-    }
 }

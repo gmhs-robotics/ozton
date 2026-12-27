@@ -438,7 +438,7 @@ fn mirrored_world_anchor_axis(
 
 fn entity_world_anchor_axis(e: &MateEntity, p0: &Part, p1: &Part) -> (V, V) {
     if let Some(cs) = &e.mated_cs {
-        let local_ax = cs.axis();
+        let local_ax = crate::math::connector_axis(cs);
         if norm(local_ax) > 0.5 {
             return (point(p0.pose, cs.origin), unit(rot(p0.pose, local_ax)));
         }

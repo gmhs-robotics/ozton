@@ -1,12 +1,8 @@
 //! Rigid transforms in the row-major convention of Onshape occurrences.
-pub type V = [f64; 3];
-pub type Matrix = [f64; 16];
+pub use onshape_api::models::{ID, Matrix, V};
 pub const X: V = [1., 0., 0.];
 pub const Y: V = [0., 1., 0.];
 pub const Z: V = [0., 0., 1.];
-pub const ID: Matrix = [
-    1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
-];
 pub fn add(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] + b[i])
 }
@@ -95,4 +91,12 @@ pub fn quat(t: Matrix) -> [f64; 4] {
     q[k] = (t[4 * i + k] + t[4 * k + i]) / s;
     q[3] = (t[4 * k + j] - t[4 * j + k]) / s;
     q
+}
+
+pub(crate) fn connector_axis(connector: &crate::MateConnector) -> V {
+    if norm(connector.z_axis) > 1e-9 {
+        unit(connector.z_axis)
+    } else {
+        unit(cross(connector.x_axis, connector.y_axis))
+    }
 }

@@ -14,7 +14,7 @@ Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `com
 
 ## Onshape
 
-[onshape-api](../crates/onshape-api) is a standalone read-only HTTP client. It accepts Serde response types and has no dependencies on Ozton. Pin the workspace to the assembly microversion before reading related geometry. [ozton-sim-onshape](../simulation/ozton-sim-onshape) owns Ozton credential discovery, CAD interpretation, connector matching and robot bundle construction.
+[onshape-api](../crates/onshape-api/README.md) owns Onshape REST operations, authentication, and CAD response models. [The Hub and CLI import workflow](../hub/ozton-workspace/src/onshape.rs) loads credentials and pins the workspace to the assembly microversion before fetching geometry. [ozton-sim-onshape](../simulation/ozton-sim-onshape) interprets the fetched CAD, matches robot connectors, and builds the robot bundle.
 
 ## Hub and companion
 

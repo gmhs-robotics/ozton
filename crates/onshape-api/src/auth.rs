@@ -25,3 +25,38 @@ pub fn sign_request(
         STANDARD.encode(mac.finalize().into_bytes())
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{OnshapeConfig, sign_request};
+
+    #[test]
+    fn signs_onshape_hmac_sha256_headers_deterministically() {
+        let cfg = OnshapeConfig {
+            access_key: "test_access".into(),
+            secret_key: "test_secret".into(),
+            base_url: "https://cad.onshape.com".into(),
+            cache_dir: None,
+        };
+        let sig1 = sign_request(
+            &cfg,
+            "GET",
+            "nonce12345678901234567890",
+            "Wed, 14 Dec 2026 00:00:00 GMT",
+            "application/json",
+            "/api/v10/assemblies/d/abc/w/def/e/ghi",
+            "includeMateFeatures=true",
+        );
+        let sig2 = sign_request(
+            &cfg,
+            "GET",
+            "nonce12345678901234567890",
+            "Wed, 14 Dec 2026 00:00:00 GMT",
+            "application/json",
+            "/api/v10/assemblies/d/abc/w/def/e/ghi",
+            "includeMateFeatures=true",
+        );
+        assert_eq!(sig1, sig2);
+        assert!(sig1.starts_with("On test_access:HmacSHA256:"));
+    }
+}

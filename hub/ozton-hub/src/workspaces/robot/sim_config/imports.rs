@@ -2,7 +2,8 @@
 
 use std::{path::Path, sync::mpsc, thread};
 
-use ozton_sim_onshape::{ImportError, OnshapeRef, PreparedImport};
+use ozton_sim_onshape::{ImportError, PreparedImport};
+use ozton_workspace::onshape::{self, OnshapeRef};
 
 use super::SimConfigPanel;
 use crate::{
@@ -132,14 +133,14 @@ impl SimConfigPanel {
         match command {
             ImportCommand::Fetch => {
                 let project_root = root.to_path_buf();
-                match OnshapeRef::parse_url(&self.onshape_url).and_then(|reference| {
-                    Ok((reference, ozton_sim_onshape::client::load_config()?))
-                }) {
+                match OnshapeRef::parse_url(&self.onshape_url)
+                    .and_then(|reference| Ok((reference, onshape::load_config()?)))
+                {
                     Ok((reference, config)) => {
                         let status = "Fetching Onshape assembly…";
                         feedback.info(status.into());
                         self.start_import(status, move || {
-                            PreparedImport::from_onshape(&config, &reference, &project_root)
+                            onshape::prepare_import(&config, &reference, &project_root)
                         });
                     }
                     Err(error) => {
