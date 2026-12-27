@@ -116,27 +116,3 @@ fn place_label(
                     .all(|other| !label.expand(3.).intersects(*other))
         })
 }
-
-#[cfg(test)]
-mod tests {
-    use emath::{pos2, vec2, Rect};
-
-    use super::place_label;
-
-    #[test]
-    fn referee_labels_leave_live_controls_and_prior_findings_clear() {
-        let viewport = Rect::from_min_size(pos2(0., 0.), vec2(260., 144.));
-        let loader = Rect::from_min_size(pos2(68., 45.), vec2(128., 25.));
-        let place =
-            |occupied: &[Rect]| place_label(viewport, pos2(130., 80.), vec2(105., 23.), occupied);
-        assert!(place(&[]).unwrap().intersects(loader));
-        let first = place(&[loader]).unwrap();
-        let second = place(&[loader, first]).unwrap();
-        for label in [first, second] {
-            assert!(viewport.contains_rect(label));
-            assert!(!label.intersects(loader));
-        }
-        assert!(!first.intersects(second));
-        assert_eq!(place(&[viewport]), None);
-    }
-}

@@ -84,28 +84,3 @@ impl Terminal {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn filtering_and_copy_include_the_earliest_retained_match() {
-        let lines: Vec<_> = (0..1500)
-            .map(|i| format!("[build] ERROR case {i}"))
-            .collect();
-        let mut term = Terminal {
-            level: LogFilter::Errors,
-            filter: "CASE".into(),
-            ..Default::default()
-        };
-        let snap = term.filter_lines(2500, lines.clone());
-        assert_eq!(snap.errors, 1500);
-        assert_eq!(snap.text(), lines.join("\n"));
-        term.show_from = 2000;
-        assert!(!snap.matches_filter(&term));
-        let snap = term.filter_lines(2500, lines);
-        assert_eq!(snap.lines.len(), 500);
-        assert_eq!(snap.lines[0].0, 2000);
-    }
-}

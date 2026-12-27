@@ -151,35 +151,3 @@ impl Shell {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{encode, paste, Keystroke, TermMode};
-
-    #[test]
-    fn control_keys_and_application_cursor() {
-        for (key, expected) in [
-            ("ctrl-c", "\x03"),
-            ("ctrl-d", "\x04"),
-            ("up", "\x1b[A"),
-            ("ctrl-left", "\x1b[1;5D"),
-        ] {
-            assert_eq!(
-                encode(&Keystroke::parse(key).unwrap(), TermMode::empty()).as_deref(),
-                Some(expected)
-            );
-        }
-        assert_eq!(
-            encode(&Keystroke::parse("up").unwrap(), TermMode::APP_CURSOR).unwrap(),
-            "\x1bOA"
-        );
-    }
-
-    #[test]
-    fn paste_cannot_terminate_bracketing_early() {
-        assert_eq!(
-            paste("one\r\n\x1b[201~two", TermMode::BRACKETED_PASTE),
-            "\x1b[200~one\n[201~two\x1b[201~"
-        );
-    }
-}

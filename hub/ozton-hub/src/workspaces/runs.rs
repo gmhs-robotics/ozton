@@ -218,12 +218,9 @@ impl Hub {
                             true,
                             p,
                             cx,
-                            move |hub, _, _| {
-                                if crate::clipboard::set_text(&dir_copy) {
-                                    hub.model.succeed("Recordings folder path copied");
-                                } else {
-                                    hub.model.fail("Clipboard unavailable");
-                                }
+                            move |hub, _, cx| {
+                                crate::clipboard::set_text(cx, &dir_copy);
+                                hub.model.succeed("Recordings folder path copied");
                             },
                         ))
                         .child(toolbar_btn(
@@ -233,11 +230,11 @@ impl Hub {
                             true,
                             p,
                             cx,
-                            move |hub, _, _| {
+                            move |hub, _, cx| {
                                 if let Err(err) = std::fs::create_dir_all(&runs_dir) {
                                     hub.model.fail(err);
                                 } else {
-                                    crate::clipboard::open_folder(&runs_dir);
+                                    cx.open_with_system(&runs_dir);
                                 }
                             },
                         )),
@@ -751,33 +748,4 @@ fn ghost_btn(
             cx.stop_propagation();
             hub.dispatch(command.clone(), window, cx);
         }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[core::prelude::v1::test]
-    fn formats_recording_names_cleanly() {
-        let (title, badge) = recording_display_name(Path::new("/runs/3.log"), None);
-        assert_eq!(title, "SD Run #3");
-        assert_eq!(badge, "SD LOG");
-
-        let (title, badge) = recording_display_name(Path::new("/runs/match_q12_auton.log"), None);
-        assert_eq!(title, "Match Q12 Auton");
-        assert_eq!(badge, "LOG");
-
-        let (title, badge) = recording_display_name(Path::new("/runs/usb-1709208000000.log"), None);
-        assert!(title.starts_with("USB Capture, "));
-        assert_eq!(badge, "USB");
-        assert_eq!(
-            recording_display_name(Path::new("usb-1709208000000123456-123-4.log"), None),
-            (title, badge)
-        );
-
-        assert_eq!(
-            recording_display_name(Path::new("sim-1709208000000-442854-0.log"), None),
-            recording_display_name(Path::new("sim-1709208000000.log"), None)
-        );
-    }
 }

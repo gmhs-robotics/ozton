@@ -54,17 +54,3 @@ impl BuildProgress {
         )
     }
 }
-
-#[test]
-fn late_progress_cannot_reopen_a_finished_build() {
-    let mut build = BuildProgress::default();
-    build.observe("Cargo artifact: ozton");
-    assert_eq!(build.counts(), "1 artifact reported");
-    assert_eq!(build.fraction(), None);
-    build.observe("Building [=>] 1/2: ozton");
-    assert_eq!(build.fraction(), Some(0.5));
-    build.observe("Cargo build finished");
-    build.observe("Building [==] 2/2: ozton");
-    assert!(build.phase == Phase::Finished);
-    assert_eq!(build.fraction(), None);
-}

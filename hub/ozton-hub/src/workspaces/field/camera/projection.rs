@@ -1,18 +1,11 @@
 //! Off-axis perspective using the calibrated field pose and upright camera intrinsics.
 use std::sync::Arc;
 
-#[cfg(test)]
-use crate::companion::AlignedFrame;
 use crate::{
     companion::{Camera as Phone, Frame, Pose, Projection, Sample, STALE_AFTER},
     render3d::*,
     scene,
 };
-
-#[cfg(test)]
-mod fixture;
-#[cfg(test)]
-mod tests;
 
 pub(super) struct OpticalCamera {
     matrix: Mat4,
@@ -106,9 +99,4 @@ impl Camera for OpticalCamera {
     fn eye(&self) -> Vec3 {
         self.eye
     }
-}
-
-#[cfg(test)]
-fn view_projection(frame: &AlignedFrame) -> Mat4 {
-    OpticalCamera::new(&frame.pose, &frame.projection, 1.0).matrix()
 }

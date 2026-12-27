@@ -99,7 +99,7 @@ impl Hub {
                     "Cancel",
                     p,
                     cx,
-                    |hub| {
+                    |hub, _| {
                         hub.model.deployment.confirm_clean = false;
                     },
                 ))
@@ -110,7 +110,7 @@ impl Hub {
                 "Clean all",
                 p,
                 cx,
-                |hub| {
+                |hub, _| {
                     hub.model.deployment.confirm_clean = true;
                 },
             ))
@@ -277,10 +277,9 @@ impl Hub {
                                     p.muted,
                                     p,
                                     cx,
-                                    move |hub| {
-                                        if crate::clipboard::set_text(&id_copy) {
-                                            hub.model.succeed("Artifact ID copied");
-                                        }
+                                    move |hub, cx| {
+                                        crate::clipboard::set_text(cx, &id_copy);
+                                        hub.model.succeed("Artifact ID copied");
                                     },
                                 ))
                                 .child(row_icon_btn(
@@ -290,7 +289,7 @@ impl Hub {
                                     p.danger,
                                     p,
                                     cx,
-                                    move |hub| {
+                                    move |hub, _| {
                                         if !hub.model.deployment.busy() {
                                             hub.model.deployment.confirm_clean = false;
                                             if let Some(root) = hub.model.deployment.root.clone() {
@@ -376,7 +375,7 @@ impl Hub {
                                 "Refresh",
                                 p,
                                 cx,
-                                |hub| {
+                                |hub, _| {
                                     hub.model.deployment.confirm_clean = false;
                                     hub.model.deployment.refresh();
                                     hub.model.notify("Staged builds refreshed");
@@ -428,7 +427,7 @@ fn row_icon_btn(
     fg: Rgba,
     p: Palette,
     cx: &Context<Hub>,
-    on_click: impl Fn(&mut Hub) + 'static,
+    on_click: impl Fn(&mut Hub, &gpui::App) + 'static,
 ) -> gpui_component::button::Button {
     Button::Quiet
         .component(id, true, p)
@@ -439,7 +438,7 @@ fn row_icon_btn(
         .child(icon(glyph, fg))
         .on_click(cx.listener(move |hub, _, _, cx| {
             cx.stop_propagation();
-            on_click(hub);
+            on_click(hub, cx);
             cx.notify();
         }))
 }

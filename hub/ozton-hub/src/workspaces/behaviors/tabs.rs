@@ -148,25 +148,3 @@ impl Hub {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::delete_profile;
-    use crate::sim::behaviors;
-
-    #[test]
-    fn deleting_inactive_profile_keeps_active_profile_and_zoom() {
-        let mut e = behaviors::Editor::default();
-        e.new_tab(false);
-        let first = e.name.clone();
-        e.new_tab(false);
-        let second = e.name.clone();
-        e.view.zoom = 1.4;
-
-        delete_profile(&mut e, &first);
-
-        assert_eq!(e.name, second);
-        assert_eq!(e.view.zoom, 1.4);
-        assert_eq!(e.names().count(), 1);
-    }
-}

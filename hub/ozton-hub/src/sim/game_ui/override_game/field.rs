@@ -139,32 +139,3 @@ fn toggle(field: Field, id: ToggleId, state: Option<ToggleState>) -> impl IntoEl
         .aria_label(label.clone())
         .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
 }
-#[cfg(test)]
-mod tests {
-    use ozton_sim_core::games::ProjectGame;
-
-    use super::{camera, station, Camera, Field, LoaderId, OverrideField, GOAL_SIZE};
-
-    #[test]
-    fn loader_targets_fit_the_field_and_clear_all_goals() {
-        let game = ProjectGame::find("override").unwrap();
-        let field = Field(camera(game.half_extents_m()).matrix());
-        for id in LoaderId::ALL {
-            let [x, y] = field.project(id.center_m());
-            let r = station::TARGET / 2.;
-            assert!((r..=1. - r).contains(&x) && (r..=1. - r).contains(&y));
-            assert_eq!(
-                x < 0.5,
-                matches!(id, LoaderId::WestNorth | LoaderId::WestSouth)
-            );
-            assert_eq!(
-                y < 0.5,
-                matches!(id, LoaderId::WestNorth | LoaderId::EastNorth)
-            );
-            for goal in OverrideField::MATCH_PORTABLE.goals() {
-                let [gx, gy] = field.project(goal.center.to_array());
-                assert!((x - gx).abs().max((y - gy).abs()) > r + GOAL_SIZE / 2.);
-            }
-        }
-    }
-}

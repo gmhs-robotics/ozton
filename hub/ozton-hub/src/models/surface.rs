@@ -102,17 +102,3 @@ pub(super) fn prepare(
         })
         .collect())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn merges_opposite_coplanar_faces_preserving_a_square_edge() {
-        let positions = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO];
-        let mesh = prepare(&positions, &[0, 1, 2, 4, 2, 1, 0, 3, 1, 0, 4, 1]).unwrap();
-        assert_eq!(mesh.len(), 2);
-        assert_eq!(mesh[0].1, [Vec3::Z; 3]);
-        assert_eq!(mesh[1].1, [Vec3::Y; 3]);
-    }
-}

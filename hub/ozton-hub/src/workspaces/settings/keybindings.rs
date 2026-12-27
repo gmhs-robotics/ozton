@@ -66,9 +66,8 @@ impl Hub {
             .gap_7()
             .child(header_section);
 
-        for group in ShortcutGroup::ALL {
-            let mut rows: Vec<AnyElement> = ShortcutAction::ALL
-                .into_iter()
+        for group in ShortcutGroup::iter() {
+            let mut rows: Vec<AnyElement> = ShortcutAction::iter()
                 .filter(|action| action.group() == group)
                 .map(|action| {
                     let combo = kb.get(action);
@@ -270,3 +269,5 @@ impl Hub {
         container
     }
 }
+
+use strum::IntoEnumIterator;

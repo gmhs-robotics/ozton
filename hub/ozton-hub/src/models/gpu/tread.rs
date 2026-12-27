@@ -45,14 +45,3 @@ impl GpuMesh {
         }));
     }
 }
-
-#[test]
-fn tread_flattening_preserves_the_unloaded_side_and_shaft() {
-    for (y, expected) in [(-1., -1.), (0., 0.), (1., 0.8)] {
-        let mut p = Vec3::new(0.2, y, 0.1);
-        let mut n = Vec3::Z;
-        flatten(&mut p, &mut n, Vec3::Y, 0.8);
-        assert_eq!(p, Vec3::new(0.2, expected, 0.1));
-        assert_eq!(n, Vec3::Z);
-    }
-}

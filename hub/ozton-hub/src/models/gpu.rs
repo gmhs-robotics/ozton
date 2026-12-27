@@ -75,24 +75,6 @@ impl GpuMesh {
         self.data
     }
 
-    /// Stores triangle vertex slices (`len % 3 == 0`) for one-time GPU upload.
-    #[cfg(test)]
-    pub fn from_triangles(vertices: &[GpuVertex], cull_back: bool) -> Result<Self, String> {
-        let indices: Vec<u32> = (0..vertices.len() as u32).collect();
-        let has_transparency = vertices.iter().any(|v| v.color[3] < 0.99);
-        Ok(Self {
-            data: Arc::new(GpuMeshData {
-                detail: None,
-                id: NEXT_MESH_ID.fetch_add(1, Ordering::Relaxed),
-                cull_back,
-                bounds: vertex_bounds(vertices),
-                has_transparency,
-                vertices: vertices.to_vec(),
-                indices,
-            }),
-        })
-    }
-
     /// Stores indexed geometry once so repeated CAD parts share GPU buffers.
     pub fn from_indexed(vertices: Vec<GpuVertex>, indices: Vec<u32>) -> Self {
         let has_transparency = vertices.iter().any(|v| v.color[3] < 0.99);

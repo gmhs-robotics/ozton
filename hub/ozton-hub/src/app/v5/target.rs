@@ -46,36 +46,3 @@ fn resolve_port<'a>(
         _ => Err("Check the USB cable and refresh the Brain connection"),
     }
 }
-
-#[test]
-fn only_verified_unambiguous_v5_links_can_target_a_brain() {
-    use ControllerLink::*;
-    let brain = V5DeviceInfo {
-        kind: DeviceKind::Brain,
-        system_port: "COM2".into(),
-        user_port: Some("COM3".into()),
-    };
-    let controller = V5DeviceInfo {
-        kind: DeviceKind::Controller,
-        system_port: "COM4".into(),
-        user_port: None,
-    };
-    let direct = Some((&brain, DirectBrain, true));
-    let usb = std::slice::from_ref(&brain);
-    let serial = std::slice::from_ref(&controller);
-    assert_eq!(resolve_port(usb, direct), Ok("COM2"));
-    assert!(resolve_port(usb, None).is_err());
-    assert!(resolve_port(usb, Some((&brain, DirectBrain, false))).is_err());
-    assert!(resolve_port(&[], direct).is_err());
-    assert!(resolve_port(serial, direct).is_err());
-    assert!(resolve_port(&[brain.clone(), controller.clone()], direct).is_err());
-    for link in [ControllerOnly, DirectBrain] {
-        assert!(resolve_port(serial, Some((&controller, link, false))).is_err());
-    }
-    for link in [Wireless, Tethered] {
-        assert_eq!(
-            resolve_port(serial, Some((&controller, link, false))),
-            Ok("COM4")
-        );
-    }
-}

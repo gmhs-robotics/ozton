@@ -53,33 +53,3 @@ impl Source {
         }
     }
 }
-
-#[test]
-fn replay_reads_fused_poses_and_checks_the_field_map() {
-    use std::time::Duration;
-
-    use ozton_log::{self as wire, Value};
-
-    let mut recording = wire::FILE_HEADER.to_vec();
-    let mut frame = Vec::new();
-    let map = &crate::field_map::field_map().identity;
-    for (time_ms, revision) in [(1000, map.revision), (2000, map.revision + 1)] {
-        wire::RobotPose::new(wire::PoseMethod::Fused, [1.5, 2.5, 0.25])
-            .encode(
-                &mut frame,
-                Duration::from_millis(time_ms),
-                [
-                    ("field_map_id", Value::Text(&map.id)),
-                    ("field_map_revision", Value::Unsigned(u64::from(revision))),
-                ],
-            )
-            .unwrap();
-        recording.extend_from_slice(&frame);
-    }
-    let sessions = crate::log::parse(recording.as_slice()).unwrap();
-    let session = &sessions[0];
-    let pose = crate::scene::estimate_at(session, 0.0).expect("fused replay pose");
-    assert_eq!((pose.x, pose.y), (1.5, 2.5));
-    assert!(crate::scene::estimate_at(session, 0.75).is_none());
-    assert!(crate::scene::estimate_at(session, 1.0).is_none());
-}

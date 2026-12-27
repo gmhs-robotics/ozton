@@ -55,7 +55,7 @@ impl ThemeEditor {
         let Some(colors) = colors else {
             return;
         };
-        for (key, _) in ThemeColors::FIELDS {
+        for (key, _) in ThemeColors::fields() {
             let map_key = (self.edit_light, key);
             if let std::collections::hash_map::Entry::Vacant(e) = self.hex_inputs.entry(map_key) {
                 let initial = format_hex(colors.get(key));
@@ -84,7 +84,7 @@ impl ThemeEditor {
             self.dark = Some(preset);
             self.edit_light = false;
         }
-        for (key, _) in ThemeColors::FIELDS {
+        for (key, _) in ThemeColors::fields() {
             let hex = format_hex(preset.get(key));
             if let Some(input) = self.hex_inputs.get(&(is_light, key)) {
                 input.update(cx, |state, cx| state.set_value(hex, window, cx));
@@ -100,7 +100,7 @@ impl ThemeEditor {
             let Some(colors) = colors_opt else {
                 continue;
             };
-            for (key, label) in ThemeColors::FIELDS {
+            for (key, label) in ThemeColors::fields() {
                 if let Some(input) = self.hex_inputs.get(&(is_light, key)) {
                     let raw = input.read(cx).value().to_string();
                     match parse_hex(&raw) {
@@ -484,7 +484,7 @@ fn render_editor(
 
     let mut token_grid = div().flex().flex_wrap().gap_2();
     if let Some(colors) = active_colors {
-        for (key, label) in ThemeColors::FIELDS {
+        for (key, label) in ThemeColors::fields() {
             if let Some(input) = editor.hex_inputs.get(&(edit_light, key)) {
                 let swatch = rgb(colors.get(key));
                 let raw = input.read(cx).value().to_string();

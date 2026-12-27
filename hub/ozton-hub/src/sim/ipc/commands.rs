@@ -80,28 +80,3 @@ pub(super) fn flush_frame(writer: &mut impl Write, pending: &mut Vec<u8>) -> std
     }
     Ok(())
 }
-
-#[test]
-fn command_write_resumes_after_partial_frame_and_backpressure() {
-    struct Throttled(Vec<u8>);
-    impl Write for Throttled {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if !self.0.is_empty() {
-                return Err(ErrorKind::WouldBlock.into());
-            }
-            self.0.extend_from_slice(&bytes[..2]);
-            Ok(2)
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut pending = SimCommand::Quit.frame().unwrap();
-    let mut output = Throttled(Vec::new());
-    flush_frame(&mut output, &mut pending).unwrap();
-    assert_eq!(output.0.len(), 2);
-    flush_frame(&mut output.0, &mut pending).unwrap();
-    assert!(pending.is_empty());
-    assert_eq!(output.0, encode_frame(CMD_QUIT, &[]));
-}

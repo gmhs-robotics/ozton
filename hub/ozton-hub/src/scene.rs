@@ -143,10 +143,8 @@ pub(crate) use field_picking::FieldPickTarget;
 pub(crate) mod placement;
 pub(crate) use placement::{draw_start_placement, PlacementPart, PlacementState};
 mod field;
-pub(crate) use field::draw_judgments;
-#[cfg(test)]
-mod tests;
 pub use field::draw_field;
+pub(crate) use field::draw_judgments;
 use field::{draw_field_maybe_dynamic, draw_moving_fixtures};
 mod chassis;
 use chassis::{chassis, outline};

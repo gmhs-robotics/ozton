@@ -141,12 +141,9 @@ pub(super) fn path_row(
                 true,
                 p,
                 cx,
-                move |hub, _, _| {
-                    if crate::clipboard::set_text(&copy_text) {
-                        hub.model.succeed("Path copied");
-                    } else {
-                        hub.model.fail("Clipboard unavailable");
-                    }
+                move |hub, _, cx| {
+                    crate::clipboard::set_text(cx, &copy_text);
+                    hub.model.succeed("Path copied");
                 },
             ))
             .child(outline_btn(
@@ -156,11 +153,11 @@ pub(super) fn path_row(
                 true,
                 p,
                 cx,
-                move |hub, _, _| {
+                move |hub, _, cx| {
                     if let Err(err) = std::fs::create_dir_all(&open_dir) {
                         hub.model.fail(err);
                     } else {
-                        crate::clipboard::open_folder(&open_dir);
+                        cx.open_with_system(&open_dir);
                     }
                 },
             )),

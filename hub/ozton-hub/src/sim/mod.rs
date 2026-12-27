@@ -769,32 +769,3 @@ fn combine_controller(kb: ControllerInput, ui: ControllerInput) -> ControllerInp
         buttons: kb.buttons | ui.buttons,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn speed_conversion_and_controller_combine_work() {
-        assert_eq!(SimSpeed::Half.to_protocol(), ProtocolSpeed::Scaled(0.5));
-        assert_eq!(SimSpeed::Realtime.to_protocol(), ProtocolSpeed::Realtime);
-        assert_eq!(SimSpeed::Fast2x.to_protocol(), ProtocolSpeed::Scaled(2.0));
-        assert_eq!(SimSpeed::Fast4x.to_protocol(), ProtocolSpeed::Scaled(4.0));
-        assert_eq!(SimSpeed::Sprint.to_protocol(), ProtocolSpeed::Sprint);
-
-        let kb = ControllerInput {
-            left_y: 127,
-            buttons: btn::L1,
-            ..ControllerInput::default()
-        };
-        let ui = ControllerInput {
-            right_x: -90,
-            buttons: btn::A,
-            ..ControllerInput::default()
-        };
-        let combined = combine_controller(kb, ui);
-        assert_eq!(combined.left_y, 127);
-        assert_eq!(combined.right_x, -90);
-        assert_eq!(combined.buttons, btn::L1 | btn::A);
-    }
-}

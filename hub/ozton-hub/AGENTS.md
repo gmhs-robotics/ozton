@@ -4,6 +4,10 @@ Use agents for explanations, documentation lookups, simulation and telemetry ana
 
 This directory contains the host-only engineering environment. The desktop and headless tools are members of the host-only SDK Cargo workspace.
 
+## Desktop verification
+
+Run `cargo test --locked -p ozton-hub --lib` for the single headless Hub suite in `tests/hub.rs`. It uses GPUI's test application, temporary projects and loopback networking. Keep independent library and firmware checks in their owning crates. Native clipboard integration, window behavior, GPU presentation and V5 hardware still require platform checks.
+
 ## First actions
 
 From the Ozton root:

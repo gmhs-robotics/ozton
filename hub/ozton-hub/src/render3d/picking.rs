@@ -112,39 +112,3 @@ impl Ray {
         }
     }
 }
-
-#[test]
-fn picks_the_frontmost_surface_at_the_pointer() {
-    use super::{set_camera, take_scene_pass, Camera, Camera3D, Projection};
-    use crate::models::gpu::GpuMesh;
-
-    for projection in [Projection::Orthographics, Projection::Perspective] {
-        let camera = Camera3D {
-            position: Vec3::Z * 5.,
-            target: Vec3::ZERO,
-            projection,
-            fovy: if projection == Projection::Perspective {
-                0.8
-            } else {
-                4.
-            },
-            ..Default::default()
-        };
-        set_camera(&camera, Default::default());
-        let mesh = GpuMesh::from_triangles(
-            &[[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.]].map(|p| GpuVertex::unlit(p, [1.; 4])),
-            true,
-        )
-        .unwrap();
-        mesh.draw(Mat4::from_translation(Vec3::NEG_Z));
-        mesh.draw(Mat4::from_translation(Vec3::Z));
-        let expected = Vec3::new(0.2, -0.1, 1.);
-        let pointer = camera.matrix().project_point3(expected).truncate();
-        let picking = Picking::from_pass(take_scene_pass().unwrap());
-        assert!(picking
-            .surface_at(pointer)
-            .unwrap()
-            .abs_diff_eq(expected, 1e-5));
-        assert!(picking.surface_at(Vec2::splat(0.95)).is_none());
-    }
-}

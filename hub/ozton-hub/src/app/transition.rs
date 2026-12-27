@@ -183,38 +183,3 @@ impl App {
         self.draining || self.transition.is_some() || self.exit
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::project::Project;
-
-    #[test]
-    fn failed_save_preserves_the_draft_until_retry_and_reload_discards_only_on_success() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("ozton.json");
-        let mut app = App {
-            manifest: Some(path.clone()),
-            project: Some(Project::new("Test robot".into())),
-            dirty: true,
-            ..App::default()
-        };
-        app.request_close();
-        assert!(app.transition.is_some() && !app.exit);
-        app.transition = None;
-        std::fs::create_dir(&path).unwrap();
-        assert!(!app.save_changes());
-        app.reload_robot_changes();
-        assert!(app.has_changes() && !app.exit);
-        std::fs::remove_dir(&path).unwrap();
-        assert!(app.save_changes());
-        app.project.as_mut().unwrap().name = "Draft".into();
-        app.dirty = true;
-        app.request(Transition::ReloadRobot);
-        assert!(app.transition.is_some());
-        app.complete(Transition::ReloadRobot);
-        assert_eq!(app.project.as_ref().unwrap().name, "Test robot");
-        app.request_close();
-        assert!(app.exit);
-    }
-}

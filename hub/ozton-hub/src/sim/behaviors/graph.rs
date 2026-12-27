@@ -5,11 +5,7 @@ mod interaction;
 mod layout;
 mod quick;
 pub use quick::controls;
-#[cfg(test)]
-use quick::Adjustment;
 pub(crate) mod ports;
-#[cfg(test)]
-mod tests;
 use glam::Vec2;
 pub(crate) use ports::{Kind, Socket};
 pub const WIDTH: f32 = 184.;

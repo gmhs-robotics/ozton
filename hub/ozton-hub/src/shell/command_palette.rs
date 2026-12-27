@@ -281,28 +281,3 @@ fn match_rank(query: &str, title: &str, subtitle: Option<&str>, group: &str) -> 
         .all(|word| title.contains(word) || subtitle.contains(word) || group.contains(word))
         .then_some(2)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::match_rank;
-
-    #[test]
-    fn ranks_command_phrases_before_split_matches() {
-        assert_eq!(
-            match_rank("inspect robot", "Inspect Robot…", None, "Viewport"),
-            Some(0)
-        );
-        assert_eq!(
-            match_rank("inspect robot", "Open Robot Inspection", None, "Robot"),
-            Some(2)
-        );
-        assert_eq!(
-            match_rank("robot cad", "Reload CAD model", None, "Robot"),
-            Some(2)
-        );
-        assert_eq!(
-            match_rank("robot logging", "Reload CAD model", None, "Robot"),
-            None
-        );
-    }
-}

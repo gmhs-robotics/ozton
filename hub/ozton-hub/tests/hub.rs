@@ -1,0 +1,156 @@
+//! One headless suite for the desktop application. Run with cargo test -p ozton-hub --lib.
+use std::{
+    fs,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use strum::IntoEnumIterator;
+
+use crate::{
+    app::{
+        keybindings::{KeyCombo, ShortcutAction},
+        preferences::Preferences,
+    },
+    build_progress::{BuildProgress, Phase},
+    replay::{
+        capture::{Recording, View},
+        Replay,
+    },
+    theme::{self, ThemeColors, ThemeDef},
+    App,
+};
+
+#[test]
+fn project_history_and_shortcuts_survive_a_settings_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut prefs: Preferences =
+        serde_json::from_str(r#"{"light":true,"keybindings":{"open_settings":"Ctrl+;"}}"#).unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    for project in [&a, &b, &a] {
+        prefs.remember(project);
+    }
+    let keys = &mut prefs.keybindings;
+    assert_eq!(keys.display_for(ShortcutAction::OpenSettings), "Ctrl+;");
+    for action in ShortcutAction::iter() {
+        let combo = keys.get(action);
+        assert_eq!(combo.to_string().parse::<KeyCombo>().unwrap(), combo);
+        assert!(keys.conflicts_for(action, &combo).is_empty(), "{action:?}");
+    }
+    let other = keys.get(ShortcutAction::QuickActions);
+    assert_eq!(
+        keys.reassign(ShortcutAction::OpenSettings, other.clone()),
+        [ShortcutAction::QuickActions]
+    );
+    crate::write_json(&path, &prefs).unwrap();
+    let mut loaded: Preferences = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(loaded.keybindings.get(ShortcutAction::OpenSettings), other);
+    assert_eq!(
+        loaded.keybindings.display_for(ShortcutAction::QuickActions),
+        "Ctrl+;"
+    );
+    loaded.restore_device_defaults();
+    assert_eq!(loaded.recent, [a, b]);
+    assert!(!loaded.keybindings.has_custom_bindings());
+    assert!("Ctrl+Shift".parse::<KeyCombo>().is_err());
+}
+
+#[gpui::test]
+fn installed_themes_drive_native_controls_and_copy_actions(cx: &mut gpui::App) {
+    use gpui_component::Theme;
+    gpui_component::theme::init(cx);
+    let light = ThemeColors::fallback(true);
+    let dark = ThemeColors::fallback(false);
+    let load = |source: &str| ThemeDef::from_toml(source, None, light, dark).unwrap();
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("themes");
+    for file in fs::read_dir(directory).unwrap() {
+        let path = file.unwrap().path();
+        if !path.extension().is_some_and(|ext| ext == "toml") {
+            continue;
+        }
+        let def = load(&fs::read_to_string(&path).unwrap());
+        crate::clipboard::set_text(cx, &def.to_toml().unwrap());
+        let copied = cx.read_from_clipboard().unwrap().text().unwrap();
+        assert_eq!(def, load(&copied));
+        for is_light in [true, false] {
+            let (mode, colors) = def.resolve(is_light, Default::default(), &Default::default());
+            let palette = colors.to_palette(mode);
+            theme::sync_gpui_theme(palette, None, cx);
+            let native = Theme::global(cx);
+            assert_ne!(native.is_dark(), mode);
+            assert_eq!(native.colors.background, gpui::Hsla::from(palette.bg));
+            assert_eq!(
+                native.colors.button_primary,
+                gpui::Hsla::from(palette.accent)
+            );
+        }
+    }
+    let custom = load("id='custom'\nname='Custom'\n[dark]\naccent='#123'");
+    let mut expected = dark;
+    expected.set(theme::colors::ColorKey::Accent, 0x112233);
+    assert_eq!(custom.dark, Some(expected));
+    assert!(
+        ThemeDef::from_toml("name='Broken'\n[dark]\naccent='nope'", None, light, dark).is_err()
+    );
+}
+
+#[test]
+fn deployment_requires_a_verified_brain_even_when_the_build_is_staged() {
+    let mut app = App::default();
+    assert!(app.root().is_none());
+    assert!(!app.busy());
+    let mut progress = BuildProgress::default();
+    for line in [
+        "Cargo build finished",
+        "Staged binary SHA-256",
+        "Cargo artifact: late",
+    ] {
+        progress.observe(line);
+    }
+    assert!(progress.phase == Phase::Staged);
+    assert!(app.v5.deployment_port().is_err());
+    app.terminal.reveal_build();
+    assert!(app.terminal.open);
+    app.terminal.toggle();
+    assert!(!app.terminal.open);
+}
+
+#[test]
+fn companion_limits_listening_and_releases_its_socket() {
+    use crate::companion::Listener;
+    assert!(Listener::start_live("0.0.0.0:0".parse().unwrap()).is_err());
+    let listener = Listener::start_live("127.0.0.1:0".parse().unwrap()).unwrap();
+    let address = listener.address;
+    assert_ne!(address.port(), 0);
+    assert!(listener.cameras().is_empty());
+    assert!(listener.start_camera("missing").is_err());
+    drop(listener);
+    std::net::TcpListener::bind(address).unwrap();
+}
+
+#[test]
+fn viewport_shaders_validate_without_a_gpu() {
+    for shader in [
+        concat!(
+            include_str!("../src/render3d/surface.wgsl"),
+            include_str!("../src/render3d/lighting.wgsl")
+        ),
+        include_str!("../src/render3d/line.wgsl"),
+        include_str!("../src/render3d/grid.wgsl"),
+        include_str!("../src/render3d/shadow.wgsl"),
+        include_str!("../src/render3d/textured.wgsl"),
+    ] {
+        let module = naga::front::wgsl::parse_str(shader).unwrap();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap();
+    }
+}
+
+#[path = "workflows.rs"]
+mod workflows;

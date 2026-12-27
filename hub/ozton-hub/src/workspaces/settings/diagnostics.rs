@@ -136,12 +136,9 @@ impl Hub {
                             true,
                             p,
                             cx,
-                            move |hub, _, _| {
-                                if crate::clipboard::set_text(&err_copy) {
-                                    hub.model.succeed("Error copied");
-                                } else {
-                                    hub.model.fail("Clipboard unavailable");
-                                }
+                            move |hub, _, cx| {
+                                crate::clipboard::set_text(cx, &err_copy);
+                                hub.model.succeed("Error copied");
                             },
                         ))
                         .child(outline_btn(
@@ -223,12 +220,9 @@ impl Hub {
                         !filtered.is_empty(),
                         p,
                         cx,
-                        move |hub, _, _| {
-                            if crate::clipboard::set_text(&copy_dump) {
-                                hub.model.succeed("Diagnostic logs copied");
-                            } else {
-                                hub.model.fail("Clipboard unavailable");
-                            }
+                        move |hub, _, cx| {
+                            crate::clipboard::set_text(cx, &copy_dump);
+                            hub.model.succeed("Diagnostic logs copied");
                         },
                     ))
                     .child(outline_btn(

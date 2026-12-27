@@ -494,31 +494,3 @@ impl Form<'_, '_> {
         changed
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[core::prelude::v1::test]
-    fn parses_plain_and_unit_bearing_dimensions() {
-        assert_eq!(
-            parse_numeric_with_optional_unit::<LengthUnit>("12.5"),
-            Some((12.5, None))
-        );
-        assert_eq!(
-            parse_numeric_with_optional_unit::<LengthUnit>("12.5 in"),
-            Some((12.5, Some(LengthUnit::In)))
-        );
-        assert_eq!(
-            parse_numeric_with_optional_unit::<LengthUnit>("-250mm"),
-            Some((-250.0, Some(LengthUnit::Mm)))
-        );
-        assert_eq!(
-            parse_numeric_with_optional_unit::<AngleUnit>("90 deg"),
-            Some((90.0, Some(AngleUnit::Deg)))
-        );
-        assert_eq!(format_dim(0.0), "0");
-        assert_eq!(format_dim(-0.0), "0");
-        assert_eq!(format_dim(7.6400001), "7.64");
-    }
-}

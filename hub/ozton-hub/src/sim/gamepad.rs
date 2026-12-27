@@ -227,38 +227,3 @@ fn read(pad: Gamepad<'_>) -> ControllerInput {
         ..ControllerInput::default()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn automatic_binding_preserves_other_slot() {
-        use Binding::{Automatic, Gamepad, Unbound};
-        let pads = || [1, 2, 3].into_iter();
-        assert_eq!(
-            assign([Automatic, Automatic], [None; 2], pads()),
-            [Some(1), Some(2)]
-        );
-        assert_eq!(
-            assign([Automatic, Automatic], [None, Some(1)], pads()),
-            [Some(2), Some(1)]
-        );
-        assert_eq!(
-            assign([Automatic, Gamepad(1)], [Some(1), Some(2)], pads()),
-            [Some(2), Some(1)]
-        );
-        assert_eq!(
-            assign([Unbound, Automatic], [Some(1), Some(2)], [1].into_iter()),
-            [None, Some(2)]
-        );
-    }
-
-    #[test]
-    fn v5_axes_center_and_saturate() {
-        assert_eq!(
-            [-1.1, -1.0, -0.04, 0.0, 0.08, 1.0].map(axis),
-            [-127, -127, 0, 0, 0, 127]
-        );
-    }
-}

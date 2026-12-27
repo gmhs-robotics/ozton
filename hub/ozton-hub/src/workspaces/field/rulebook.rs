@@ -173,28 +173,3 @@ impl Form<'_, '_> {
         self.push(row);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use ozton_sim_core::field::judging::{Decision, Finding, Phase};
-
-    use super::finding_title;
-
-    #[test]
-    fn finding_titles_use_consistent_dot_separator() {
-        let make = |rule: &str, decision: Decision| Finding {
-            rule: rule.to_owned(),
-            decision,
-            message: String::new(),
-            time_s: 0.0,
-            phase: Phase::default(),
-            mark: None,
-        };
-        assert_eq!(finding_title(&make("R3", Decision::Pass)), "R3 · Pass");
-        assert_eq!(
-            finding_title(&make("R11", Decision::Review)),
-            "R11 · Review"
-        );
-        assert_eq!(finding_title(&make("R2", Decision::Fail)), "R2 · Fail");
-    }
-}

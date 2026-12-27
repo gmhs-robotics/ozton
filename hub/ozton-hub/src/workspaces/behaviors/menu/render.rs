@@ -256,31 +256,3 @@ fn clamp_menu_position(
     let max_y = (viewport.1 - clamped_h - margin).max(margin);
     (pos.0.clamp(margin, max_x), pos.1.clamp(margin, max_y))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::clamp_menu_position;
-
-    #[test]
-    fn clamps_menu_inside_viewport_edges() {
-        assert_eq!(
-            clamp_menu_position((100., 120.), (200., 150.), (1200., 800.), 8.),
-            (100., 120.)
-        );
-        // Past bottom-right edge snaps back cleanly with 8px margin.
-        assert_eq!(
-            clamp_menu_position((1150., 760.), (200., 150.), (1200., 800.), 8.),
-            (992., 642.)
-        );
-        // Negative / out-of-bounds top-left clamps to margin.
-        assert_eq!(
-            clamp_menu_position((-10., 2.), (200., 150.), (1200., 800.), 8.),
-            (8., 8.)
-        );
-        // Tiny viewport smaller than menu still pins to margin without panicking.
-        assert_eq!(
-            clamp_menu_position((50., 50.), (240., 400.), (180., 120.), 8.),
-            (8., 8.)
-        );
-    }
-}

@@ -157,6 +157,3 @@ fn paragraphs(text: &str) -> Vec<String> {
     }
     result
 }
-
-#[cfg(test)]
-mod tests;

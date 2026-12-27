@@ -123,19 +123,3 @@ pub(crate) fn initialize() {
         previous(info);
     }));
 }
-
-#[test]
-fn unread_errors_exclude_seen_and_evicted_lines() {
-    let mut console = Console::new();
-    console.push("[build] INFO error: invalid type".into());
-    console.push("[terminal] STDERR failed".into());
-    assert_eq!(console.errors_since(0), 2);
-    assert_eq!(console.errors_since(1), 1);
-    assert_eq!(console.errors_since(2), 0);
-    for _ in 0..CAPACITY - 1 {
-        console.push("[build] INFO Compiling".into());
-    }
-    assert_eq!(console.errors_since(0), 1);
-    console.push("[build] WARN warning: unused".into());
-    assert_eq!(console.errors_since(0), 0);
-}

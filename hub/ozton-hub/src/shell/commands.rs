@@ -245,7 +245,7 @@ impl Hub {
             Command::CancelBuild(tab) => self.model.cancel_active_build(tab),
             Command::OpenV5 => self.model.v5.popover_open = true,
             Command::Device(command) => {
-                if !self.dispatch_device(command) {
+                if !self.dispatch_device(command, cx) {
                     return false;
                 }
             }
@@ -261,11 +261,8 @@ impl Hub {
             }
             Command::CopyTerminal => {
                 let text = self.model.terminal.snapshot().text();
-                if crate::clipboard::set_text(&text) {
-                    self.model.succeed("Terminal output copied");
-                } else {
-                    self.model.fail("Clipboard unavailable");
-                }
+                crate::clipboard::set_text(cx, &text);
+                self.model.succeed("Terminal output copied");
             }
             Command::ClearTerminal => self.model.terminal.clear(),
             Command::RevealTerminal => self.model.terminal.reveal(),
@@ -379,13 +376,10 @@ impl Hub {
                 tab.data = tab.telemetry().map(Data::Telemetry);
             }
             Command::CopyRecordingPath(path) => {
-                if crate::clipboard::set_text(&path.display().to_string()) {
-                    self.model.succeed("Recording path copied");
-                } else {
-                    self.model.fail("Clipboard unavailable");
-                }
+                crate::clipboard::set_text(cx, &path.display().to_string());
+                self.model.succeed("Recording path copied");
             }
-            Command::RevealRecording(path) => crate::clipboard::open_folder(&path),
+            Command::RevealRecording(path) => cx.reveal_path(&path),
             Command::SaveRecordingCopy(path) => self.model.save_recording_copy(path),
             Command::LoadRecording(path) => self.model.load_run(path),
             Command::SetColorScheme(scheme) => {
@@ -490,7 +484,7 @@ impl Hub {
                     pose.y * 39.3701,
                     pose.h.to_degrees()
                 );
-                crate::clipboard::set_text(&text);
+                crate::clipboard::set_text(cx, &text);
                 self.model.feedback.success("Copied robot pose".into());
             }
             Command::ToggleBrainPopOut(id) => {

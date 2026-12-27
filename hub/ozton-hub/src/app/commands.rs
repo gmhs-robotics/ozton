@@ -90,15 +90,3 @@ impl App {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn open_recording_is_available_without_a_project() {
-        let app = App::default();
-        assert!(Action::OpenRecording.enabled(&app));
-        assert!(!Action::Import.enabled(&app));
-    }
-}

@@ -293,7 +293,10 @@ pub(super) fn render_console_tab(
                                                 cx.stop_propagation();
                                                 if let Some(row) = session_copy.rows.get(row_index)
                                                 {
-                                                    crate::clipboard::set_text(&row_to_json(row));
+                                                    crate::clipboard::set_text(
+                                                        cx,
+                                                        &row_to_json(row),
+                                                    );
                                                     this_copy
                                                         .update(cx, |win, cx| {
                                                             win.console_ui.copied =
@@ -389,7 +392,7 @@ pub(super) fn render_console_tab(
                                         .child(label)
                                         .on_click(move |_, _, cx| {
                                             if let Some(row) = session_copy.rows.get(row_index) {
-                                                crate::clipboard::set_text(&row_to_json(row));
+                                                crate::clipboard::set_text(cx, &row_to_json(row));
                                                 this_copy
                                                     .update(cx, |win, cx| {
                                                         win.console_ui.copied =

@@ -3,13 +3,11 @@
 use std::{collections::BTreeMap, fmt, str::FromStr};
 
 use gpui::Keystroke;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-#[cfg(test)]
-mod tests;
+use serde::{Deserialize, Serialize};
+use strum::IntoEnumIterator;
 
 /// Logical category used to group shortcuts in Settings → Keybindings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(strum::EnumIter, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ShortcutGroup {
     Workspace,
     Deploy,
@@ -19,14 +17,6 @@ pub(crate) enum ShortcutGroup {
 }
 
 impl ShortcutGroup {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Workspace,
-        Self::Deploy,
-        Self::ViewportReplay,
-        Self::FieldSimulation,
-        Self::Behaviors,
-    ];
-
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Workspace => "Workspace",
@@ -39,7 +29,19 @@ impl ShortcutGroup {
 }
 
 /// Every configurable keyboard shortcut action in Ozton Hub.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    strum::EnumIter,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ShortcutAction {
     // Workspace
@@ -88,52 +90,6 @@ pub(crate) enum ShortcutAction {
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 39] = [
-        // Workspace
-        Self::OpenSettings,
-        Self::QuickActions,
-        Self::CommandPalette,
-        Self::OpenRecording,
-        Self::SaveChanges,
-        Self::CloseTabOrProject,
-        Self::Quit,
-        Self::ToggleTerminal,
-        Self::ToggleInspector,
-        Self::InspectRobot,
-        Self::UiZoomIn,
-        Self::UiZoomOut,
-        Self::UiZoomReset,
-        // Deploy
-        Self::BuildFirmware,
-        Self::UploadFirmware,
-        Self::RunFirmware,
-        Self::RunRecording,
-        // Viewport & Replay
-        Self::PlayPause,
-        Self::SeekBack,
-        Self::SeekForward,
-        Self::StepPrev,
-        Self::StepNext,
-        Self::SpeedSlower,
-        Self::SpeedFaster,
-        Self::JumpStart,
-        Self::JumpEnd,
-        Self::FitView,
-        Self::ResetCamera,
-        Self::SelectNorthLoader,
-        Self::SelectSouthLoader,
-        Self::ToggleLoaderLift,
-        Self::AutoLoaderLift,
-        Self::DropLoaderPlan,
-        Self::CancelLoaderDrop,
-        // Behaviors
-        Self::Undo,
-        Self::Redo,
-        Self::AddNode,
-        Self::DuplicateNode,
-        Self::DeleteNode,
-    ];
-
     pub(crate) const fn group(self) -> ShortcutGroup {
         match self {
             Self::OpenSettings
@@ -313,12 +269,34 @@ impl ShortcutAction {
 }
 
 /// Normalized key chord (`Ctrl`/`Cmd`, `Shift`, `Alt` + key).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde_with::SerializeDisplay,
+    serde_with::DeserializeFromStr,
+)]
 pub(crate) struct KeyCombo {
     pub(crate) primary: bool,
     pub(crate) shift: bool,
     pub(crate) alt: bool,
     pub(crate) key: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ShortcutError {
+    #[error("Shortcut cannot be empty")]
+    Empty,
+    #[error("Invalid key in shortcut: {0}")]
+    Invalid(String),
+    #[error("Missing key in shortcut: {0}")]
+    Missing(String),
+    #[error("Unknown shortcut modifier '{0}'")]
+    UnknownModifier(String),
 }
 
 impl KeyCombo {
@@ -345,10 +323,10 @@ impl KeyCombo {
     }
 
     /// Parses a human-readable chord like `"Ctrl+Shift+B"`, `"Ctrl+="`, `"Ctrl++"`, or `"Space"`.
-    pub(crate) fn parse(input: &str) -> Result<Self, String> {
+    pub(crate) fn parse(input: &str) -> Result<Self, ShortcutError> {
         let tokens = crate::ui::parse_shortcut(input);
         if tokens.is_empty() {
-            return Err("Shortcut cannot be empty".to_owned());
+            return Err(ShortcutError::Empty);
         }
 
         let mut primary = false;
@@ -374,18 +352,18 @@ impl KeyCombo {
                 _ if is_last => {
                     let normalized = normalize_key(token);
                     if normalized.is_empty() || is_modifier_key(&normalized) {
-                        return Err(format!("Invalid key in shortcut: {input}"));
+                        return Err(ShortcutError::Invalid(input.into()));
                     }
                     key = Some(normalized);
                 }
                 _ => {
-                    return Err(format!("Unknown modifier '{token}' in shortcut: {input}"));
+                    return Err(ShortcutError::UnknownModifier(token.to_string()));
                 }
             }
         }
 
         let Some(key) = key else {
-            return Err(format!("Missing key in shortcut: {input}"));
+            return Err(ShortcutError::Missing(input.into()));
         };
 
         Ok(Self {
@@ -489,36 +467,24 @@ impl fmt::Display for KeyCombo {
 }
 
 impl FromStr for KeyCombo {
-    type Err = String;
+    type Err = ShortcutError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::parse(s)
     }
 }
 
-impl Serialize for KeyCombo {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.display_string())
-    }
-}
-
-impl<'de> Deserialize<'de> for KeyCombo {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        Self::parse(&raw).map_err(serde::de::Error::custom)
-    }
-}
-
 /// Complete map of [`ShortcutAction`] to [`KeyCombo`], persisted in `settings.json`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "BTreeMap<ShortcutAction, KeyCombo>")]
 pub(crate) struct Keybindings {
+    #[serde(flatten)]
     bindings: BTreeMap<ShortcutAction, KeyCombo>,
 }
 
 impl Default for Keybindings {
     fn default() -> Self {
-        let bindings = ShortcutAction::ALL
-            .into_iter()
+        let bindings = ShortcutAction::iter()
             .map(|action| (action, action.default_combo()))
             .collect();
         Self { bindings }
@@ -526,9 +492,8 @@ impl Default for Keybindings {
 }
 
 impl Keybindings {
-    #[allow(dead_code)]
-    pub(crate) fn bindings(&self) -> &BTreeMap<ShortcutAction, KeyCombo> {
-        &self.bindings
+    pub(crate) fn display_for(&self, action: ShortcutAction) -> String {
+        self.get(action).display_string()
     }
 
     pub(crate) fn get(&self, action: ShortcutAction) -> KeyCombo {
@@ -536,11 +501,6 @@ impl Keybindings {
             .get(&action)
             .cloned()
             .unwrap_or_else(|| action.default_combo())
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn display_for(&self, action: ShortcutAction) -> String {
-        self.get(action).display_string()
     }
 
     pub(crate) fn matches(&self, action: ShortcutAction, stroke: &Keystroke) -> bool {
@@ -590,8 +550,7 @@ impl Keybindings {
     }
 
     pub(crate) fn customized_count(&self) -> usize {
-        ShortcutAction::ALL
-            .into_iter()
+        ShortcutAction::iter()
             .filter(|&action| !self.is_default(action))
             .count()
     }
@@ -606,27 +565,17 @@ impl Keybindings {
         action: ShortcutAction,
         combo: &KeyCombo,
     ) -> Vec<ShortcutAction> {
-        ShortcutAction::ALL
-            .into_iter()
+        ShortcutAction::iter()
             .filter(|&other| other != action && self.get(other).conflicts_with(combo))
             .collect()
     }
 }
 
-impl Serialize for Keybindings {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.bindings.serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Keybindings {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let persisted = BTreeMap::<ShortcutAction, KeyCombo>::deserialize(deserializer)?;
+impl From<BTreeMap<ShortcutAction, KeyCombo>> for Keybindings {
+    fn from(persisted: BTreeMap<ShortcutAction, KeyCombo>) -> Self {
         let mut keybindings = Self::default();
-        for (action, combo) in persisted {
-            keybindings.bindings.insert(action, combo);
-        }
-        Ok(keybindings)
+        keybindings.bindings.extend(persisted);
+        keybindings
     }
 }
 

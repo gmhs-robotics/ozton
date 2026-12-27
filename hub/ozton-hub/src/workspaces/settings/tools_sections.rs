@@ -252,8 +252,8 @@ impl Hub {
                             true,
                             p,
                             cx,
-                            |hub, _, _| {
-                                crate::clipboard::set_text("ozton-cli mcp");
+                            |hub, _, cx| {
+                                crate::clipboard::set_text(cx, "ozton-cli mcp");
                                 hub.model.succeed("MCP command copied");
                             },
                         )),
@@ -271,8 +271,8 @@ impl Hub {
                         true,
                         p,
                         cx,
-                        |hub, _, _| {
-                            crate::clipboard::set_text("ozton-cli capabilities");
+                        |hub, _, cx| {
+                            crate::clipboard::set_text(cx, "ozton-cli capabilities");
                             hub.model.succeed("Capabilities command copied");
                         },
                     ),

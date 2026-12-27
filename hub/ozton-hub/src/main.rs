@@ -1,32 +1,3 @@
-//! Native Ozton engineering workspace.
-#![recursion_limit = "256"]
-pub use ozton_analysis::log;
-
-pub(crate) mod app;
-mod brain_screen;
-mod build_progress;
-mod clipboard;
-mod companion;
-pub(crate) mod geometry;
-mod models;
-mod render3d;
-pub(crate) mod replay;
-mod scene;
-pub(crate) mod shell;
-pub(crate) mod sim;
-mod sim_events;
-pub(crate) mod terminal;
-pub(crate) mod theme;
-pub(crate) mod ui;
-pub(crate) mod workspaces;
-
-pub(crate) use app::{open_dialog, preferences::prefs_path, storage::write_json, value_ui, App};
-use ozton_analysis::project;
-use ozton_scene::field_map;
-pub(crate) use ui::Form;
-
 fn main() {
-    app::journal::initialize();
-    shell::run();
-    app::journal::event("INFO", "hub", "closed normally");
+    ozton_hub::run();
 }
