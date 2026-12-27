@@ -16,62 +16,50 @@ impl Profile {
                 return Err(format!("Missing or duplicate ID: {}", n.id));
             }
         }
-        let mut indices = BTreeMap::new();
+        let steps = self.schedule();
+        if steps.len() != self.nodes.len()
+            || self
+                .nodes
+                .iter()
+                .any(|node| node.inputs.iter().any(String::is_empty))
+        {
+            return Err("Remove cycles or missing connections".into());
+        }
         let mut item_nodes = BTreeSet::new();
-        let mut program: Vec<Instruction> = Vec::new();
-        while program.len() < self.nodes.len() {
-            let before = program.len();
-            for n in &self.nodes {
-                if indices.contains_key(&n.id) {
-                    continue;
-                }
-                let Some(args) = n
-                    .inputs
-                    .iter()
-                    .map(|id| indices.get(id).copied())
-                    .collect::<Option<Vec<usize>>>()
-                else {
-                    continue;
+        let mut program: Vec<Instruction> = Vec::with_capacity(steps.len());
+        for step in steps {
+            let n = &self.nodes[step.node];
+            let mut args = step.args;
+            // Lower linked items once. The normal release path owns retries, timing and inventory.
+            let mut compiled = n.clone();
+            if let Op::GameItem { item } = &n.op {
+                let mut items = match args.as_slice() {
+                    [] => vec![],
+                    [prev] if item_nodes.contains(prev) => {
+                        let Op::Sequence { items, .. } = &program[*prev].node.op else {
+                            unreachable!()
+                        };
+                        items.clone()
+                    }
+                    _ => return Err(format!("{}: connect a game item to Previous", n.id)),
                 };
-                // Lower linked items once. The normal release path owns retries, timing and inventory.
-                let mut compiled = n.clone();
-                if let Op::GameItem { item } = &n.op {
-                    let mut items = match args.as_slice() {
-                        [] => vec![],
-                        [prev] if item_nodes.contains(prev) => {
-                            let Op::Sequence { items, .. } = &program[*prev].node.op else {
-                                unreachable!()
-                            };
-                            items.clone()
-                        }
-                        _ => return Err(format!("{}: connect a game item to Previous", n.id)),
-                    };
-                    item_nodes.insert(program.len());
-                    items.push(item.clone());
-                    compiled.op = Op::Sequence {
-                        items,
-                        order: Order::Ordered,
-                        weights: vec![],
-                    };
-                    compiled.inputs.clear();
-                }
-                let args = if matches!(n.op, Op::GameItem { .. }) {
-                    vec![]
-                } else {
-                    args
+                item_nodes.insert(program.len());
+                items.push(item.clone());
+                compiled.op = Op::Sequence {
+                    items,
+                    order: Order::Ordered,
+                    weights: vec![],
                 };
-                if !valid(&compiled, &program, &args) {
-                    return Err(format!("{}: invalid parameters or input types", n.id));
-                }
-                indices.insert(&n.id, program.len());
-                program.push(Instruction {
-                    node: compiled,
-                    args,
-                });
+                compiled.inputs.clear();
+                args.clear();
             }
-            if before == program.len() {
-                return Err("Remove cycles or missing connections".into());
+            if !valid(&compiled, &program, &args) {
+                return Err(format!("{}: invalid parameters or input types", n.id));
             }
+            program.push(Instruction {
+                node: compiled,
+                args,
+            });
         }
         Ok(program)
     }

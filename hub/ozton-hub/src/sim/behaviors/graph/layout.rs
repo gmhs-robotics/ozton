@@ -42,47 +42,12 @@ impl Editor {
         let Some(p) = self.draft.profiles.get_mut(&self.name) else {
             return;
         };
-        let mut depths = std::collections::HashMap::new();
-        let mut order = Vec::new();
-        for _ in 0..p.nodes.len() {
-            let before = depths.len();
-            for n in &p.nodes {
-                if depths.contains_key(&n.id) {
-                    continue;
-                }
-                let mut depth = 0usize;
-                if n.inputs.iter().filter(|id| !id.is_empty()).all(|id| {
-                    depths.get(id).is_some_and(|d: &usize| {
-                        depth = depth.max(d + 1);
-                        true
-                    })
-                }) {
-                    order.push(n);
-                    depths.insert(n.id.clone(), depth);
-                }
-            }
-            if before == depths.len() {
-                break;
-            }
-        }
-        // Keep short branches beside their first consumer so a wire does not
-        // disappear behind a longer branch (e.g. Phase beside the last item).
-        let mut next = std::collections::HashMap::new();
-        for n in order.into_iter().rev() {
-            let depth = next.get(&n.id).copied().unwrap_or(depths[&n.id]);
-            depths.insert(n.id.clone(), depth);
-            for input in n.inputs.iter().filter(|id| !id.is_empty()) {
-                next.entry(input)
-                    .and_modify(|d: &mut usize| *d = (*d).min(depth - 1))
-                    .or_insert(depth - 1);
-            }
-        }
+        let columns = p.layout_columns();
         let mut y = vec![0.; p.nodes.len() + 1];
-        for n in &p.nodes {
-            y[*depths.get(&n.id).unwrap_or(&0)] -= (height(n) + 32.) * 0.5
+        for (n, &column) in p.nodes.iter().zip(&columns) {
+            y[column] -= (height(n) + 32.) * 0.5;
         }
-        for n in &mut p.nodes {
-            let depth = *depths.get(&n.id).unwrap_or(&0);
+        for (n, depth) in p.nodes.iter_mut().zip(columns) {
             n.xy = [depth as f32 * (WIDTH + 96.) / 1000., y[depth] / 1000.];
             y[depth] += height(n) + 32.;
         }
