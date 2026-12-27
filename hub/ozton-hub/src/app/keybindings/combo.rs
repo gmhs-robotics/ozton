@@ -236,11 +236,10 @@ fn is_modifier_key(key: &str) -> bool {
 }
 
 fn normalize_key(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed == " " {
+    if raw == " " {
         return "space".to_owned();
     }
-    match trimmed.to_ascii_lowercase().as_str() {
+    match raw.trim().to_ascii_lowercase().as_str() {
         "spacebar" => "space".to_owned(),
         "esc" => "escape".to_owned(),
         "del" => "delete".to_owned(),
