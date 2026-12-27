@@ -25,7 +25,7 @@ impl Assembly {
     pub fn load_with_materials(
         path: &Path,
         component_materials: &BTreeMap<Vec<String>, String>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         let gltf = gltf::Gltf::open(path).map_err(|error| {
             let message = error.to_string();
             if message.contains("bufferView: Missing data") {
@@ -89,7 +89,11 @@ pub(super) struct PrimitiveData {
 }
 
 impl Mesh {
-    fn load(mesh: gltf::Mesh<'_>, binary: &[u8], slots: &[String]) -> Result<Option<Self>, String> {
+    fn load(
+        mesh: gltf::Mesh<'_>,
+        binary: &[u8],
+        slots: &[String],
+    ) -> Result<Option<Self>, crate::HubError> {
         let mut prims: Vec<PrimitiveData> = Vec::new();
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = Vec3::splat(f32::NEG_INFINITY);

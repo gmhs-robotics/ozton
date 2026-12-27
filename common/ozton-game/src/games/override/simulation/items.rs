@@ -28,11 +28,11 @@ pub(super) static NODE: ItemNode = ItemNode {
     describe: stack_label,
     edit: sequence_item,
     validate: |item| {
-        let plan: DropPlan = serde_json::from_value(item.clone()).map_err(|e| e.to_string())?;
+        let plan: DropPlan = serde_json::from_value(item.clone())?;
         if !plan.cup && plan.pin.is_none() {
             return Err("Choose a pin or a cup.".into());
         }
-        plan.validate_pose().map_err(|e| e.to_string())
+        plan.validate_pose()
     },
     preview: |item, west, height| {
         let plan: DropPlan = serde_json::from_value(item.clone()).ok()?;
@@ -97,7 +97,7 @@ pub(super) fn sequence_item(ui: &mut dyn GameUi, value: &mut serde_json::Value) 
         }
     }
     if let Err(error) = plan.validate_pose() {
-        ui.error(&error);
+        ui.error(&error.to_string());
     }
     if original != plan {
         *value = serde_json::json!(plan);

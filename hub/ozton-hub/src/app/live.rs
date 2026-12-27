@@ -26,7 +26,7 @@ pub(crate) enum UsbCaptureCommand {
 pub struct Live {
     ports: Vec<ozton_v5::V5DeviceInfo>,
     selected: Option<String>,
-    scan: Option<mpsc::Receiver<Result<Vec<ozton_v5::V5DeviceInfo>, String>>>,
+    scan: Option<mpsc::Receiver<Result<Vec<ozton_v5::V5DeviceInfo>, crate::HubError>>>,
     stream: Option<usb::Stream>,
     connected: bool,
     retrying: bool,
@@ -107,7 +107,7 @@ impl Live {
         &mut self,
         root: Option<&Path>,
         occupied: &[String],
-    ) -> Option<Result<&'static str, String>> {
+    ) -> Option<Result<&'static str, crate::HubError>> {
         if let Some(scan) = &self.scan {
             match scan.try_recv() {
                 Ok(result) => {
@@ -158,7 +158,7 @@ impl Live {
                 let path = if let Some(root) = root {
                     let runs = root.join("runs");
                     if let Err(error) = std::fs::create_dir_all(&runs) {
-                        return Some(Err(format!("Could not create runs folder: {error}")));
+                        return Some(Err(format!("Could not create runs folder: {error}").into()));
                     }
                     runs.join(name)
                 } else {
@@ -182,9 +182,11 @@ impl Live {
                 self.retrying = false;
                 return None;
             }
-            Ok(usb::Event::Closed(result)) => result
-                .map(|()| "Controller disconnected")
-                .map_err(|error| format!("Controller connection ended. {error}")),
+            Ok(usb::Event::Closed(result)) => {
+                result.map(|()| "Controller disconnected").map_err(|error| {
+                    crate::HubError::from(format!("Controller connection ended. {error}"))
+                })
+            }
             Err(mpsc::TryRecvError::Disconnected) => {
                 Err("Controller reader stopped unexpectedly".into())
             }
@@ -289,7 +291,7 @@ impl Live {
         root: Option<&Path>,
         blocked: bool,
         occupied: &[String],
-    ) -> Result<bool, String> {
+    ) -> Result<bool, crate::HubError> {
         match command {
             UsbCaptureCommand::Stop if self.active() && !self.stopping() => self.stop(),
             UsbCaptureCommand::Refresh if !self.active() && self.scan.is_none() => {
@@ -306,7 +308,7 @@ impl Live {
                 let name = crate::workspaces::field::capture_name("usb");
                 let capture = if let Some(root) = root {
                     let runs = root.join("runs");
-                    std::fs::create_dir_all(&runs).map_err(|error| error.to_string())?;
+                    std::fs::create_dir_all(&runs)?;
                     Some(runs.join(&name))
                 } else {
                     rfd::FileDialog::new()

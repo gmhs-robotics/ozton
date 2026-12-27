@@ -49,8 +49,7 @@ impl RobotCadBundle {
                 spec.components.flex_wheels.insert(id, profile);
             }
         }
-        crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)
-            .map_err(SpecError::Validation)?;
+        crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)?;
         spec.validate()?;
         Ok(spec)
     }

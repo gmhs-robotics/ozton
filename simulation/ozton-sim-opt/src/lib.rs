@@ -17,6 +17,12 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum OptError {
+    #[error(transparent)]
+    Simulation(#[from] ozton_sim_core::SimulationError),
+    #[error(transparent)]
+    Game(#[from] ozton_sim_core::GameError),
+    #[error(transparent)]
+    Analysis(#[from] ozton_analysis::AnalysisError),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("Physics parameter serialization error: {0}")]

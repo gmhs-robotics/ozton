@@ -17,7 +17,7 @@ use crate::{
 pub(crate) struct Reader {
     selected: Option<(u64, String, Finding)>,
     loading: bool,
-    book: Option<Result<manual::Book, String>>,
+    book: Option<Result<manual::Book, crate::HubError>>,
 }
 
 impl Reader {

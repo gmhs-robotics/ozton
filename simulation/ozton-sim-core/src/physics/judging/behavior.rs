@@ -9,7 +9,7 @@ impl PhysicsWorld {
         item: &serde_json::Value,
         velocity: Option<[f64; 3]>,
         stress: bool,
-    ) -> Result<std::ops::Range<usize>, String> {
+    ) -> Result<std::ops::Range<usize>, crate::SimulationError> {
         let mut judge = self
             .judging
             .referee
@@ -18,6 +18,7 @@ impl PhysicsWorld {
         let start = self.pieces.len();
         let result = judge
             .behavior(item, velocity, stress, &self.frame())
+            .map_err(crate::SimulationError::from)
             .and_then(|release| self.release(judge.as_mut(), release));
         self.judging.referee = Some(judge);
         result.map(|()| start..self.pieces.len())
@@ -30,7 +31,7 @@ impl PhysicsWorld {
         link: &str,
         center: [f64; 3],
         half: [f64; 3],
-    ) -> Result<bool, String> {
+    ) -> Result<bool, crate::SimulationError> {
         let handle = if link.is_empty() {
             self.robot_physics.chassis
         } else {
@@ -46,7 +47,7 @@ impl PhysicsWorld {
             (0..3).all(|axis| (pos[axis] - center[axis]).abs() <= half[axis])
         }))
     }
-    pub(crate) fn check_region(&self, op: &Op) -> Result<bool, String> {
+    pub(crate) fn check_region(&self, op: &Op) -> Result<bool, crate::SimulationError> {
         let corners;
         let prism;
         let (polygon, shape, origin, link, inside) = match op {
@@ -135,7 +136,7 @@ impl PhysicsWorld {
             }
         }
         if !found {
-            return Err(format!("No physical colliders for robot link '{link}'"));
+            return Err(format!("No physical colliders for robot link '{link}'").into());
         }
         Ok(inside)
     }

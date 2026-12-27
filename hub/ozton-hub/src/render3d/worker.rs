@@ -13,7 +13,7 @@ use super::{
     ACTIVE_PASS,
 };
 
-type Output = Result<(Image, (usize, usize), Picking), String>;
+type Output = Result<(Image, (usize, usize), Picking), crate::HubError>;
 enum Job {
     Draw(Box<Frame>, Sender<Output>),
     Release(u64),
@@ -41,7 +41,7 @@ impl Scenes {
         }
     }
 
-    fn start(&mut self) -> Result<&Sender<Job>, String> {
+    fn start(&mut self) -> Result<&Sender<Job>, crate::HubError> {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let shared = {
             let handles = gpui_renderer_wgpu::shared_texture::shared_device()
@@ -58,7 +58,8 @@ impl Scenes {
                 .name("ozton-scenes".into())
                 .spawn(move || {
                     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-                    let mut renderer: Result<Gpu, String> = Ok(Gpu::new(shared.0, shared.1));
+                    let mut renderer: Result<Gpu, crate::HubError> =
+                        Ok(Gpu::new(shared.0, shared.1));
                     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
                     let mut renderer = pollster::block_on(Gpu::open());
                     for job in rx {
@@ -66,7 +67,7 @@ impl Scenes {
                             Job::Draw(frame, reply) => {
                                 let result = match &mut renderer {
                                     Ok(gpu) => gpu.render(*frame),
-                                    Err(message) => Err(message.clone()),
+                                    Err(message) => Err(message.to_string().into()),
                                 };
                                 let _ = reply.send(result);
                             }
@@ -77,8 +78,7 @@ impl Scenes {
                             }
                         }
                     }
-                })
-                .map_err(|e| e.to_string())?;
+                })?;
             self.sender = Some(tx);
         }
         self.sender.as_ref().ok_or("GPU unavailable".into())
@@ -96,7 +96,7 @@ impl Viewport {
         let result = match rx.try_recv() {
             Ok(r) => r,
             Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err("Scene worker stopped".to_string()),
+            Err(TryRecvError::Disconnected) => Err("Scene worker stopped".into()),
         };
         self.pending = None;
         match result {
@@ -109,7 +109,7 @@ impl Viewport {
                 }
                 self.stats = stats;
             }
-            Err(e) => self.error = Some(e),
+            Err(e) => self.error = Some(e.to_string()),
         }
         true
     }
@@ -142,10 +142,10 @@ impl Viewport {
         let (tx, rx) = mpsc::channel();
         match scenes.start().and_then(|s| {
             s.send(Job::Draw(Box::new(frame), tx))
-                .map_err(|e| e.to_string())
+                .map_err(|e| crate::HubError::from(e.to_string()))
         }) {
             Ok(()) => self.pending = Some(rx),
-            Err(e) => self.error = Some(e),
+            Err(e) => self.error = Some(e.to_string()),
         }
     }
 }
@@ -157,18 +157,16 @@ struct Gpu {
 }
 impl Gpu {
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-    async fn open() -> Result<Self, String> {
+    async fn open() -> Result<Self, crate::HubError> {
         let adapter = wgpu::Instance::default()
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 ..Default::default()
             })
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor::default())
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         Ok(Self::new(device, queue))
     }
     fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {

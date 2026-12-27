@@ -158,8 +158,7 @@ pub fn optimize_auton(cfg: &AutonOptConfig) -> Result<AutonOptReport, OptError> 
         .collect();
     let total_evaluations = tasks.len();
     let pool = build_rayon_pool(cfg.workers, total_evaluations)?;
-    let profiles =
-        ozton_sim_core::behavior::Library::load(&cfg.project_root).map_err(OptError::Sim)?;
+    let profiles = ozton_sim_core::behavior::Library::load(&cfg.project_root)?;
 
     let results: Vec<(usize, RolloutOutcome)> = pool.install(|| {
         tasks

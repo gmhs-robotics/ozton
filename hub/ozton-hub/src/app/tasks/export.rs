@@ -80,7 +80,12 @@ impl Dialog {
         });
 
         let range = settings.range();
-        if let Some(error) = range.as_ref().err().or(self.error.as_ref()) {
+        if let Some(error) = range
+            .as_ref()
+            .err()
+            .map(ToString::to_string)
+            .or_else(|| self.error.clone())
+        {
             ui.label(error);
         }
         ui.dialog_actions(|ui| {
@@ -166,14 +171,14 @@ impl App {
                         }
                     }
                     Ok(None) => {}
-                    Err(error) => dialog.error = Some(error),
+                    Err(error) => dialog.error = Some(error.to_string()),
                 }
             }
         }
     }
 }
 
-fn destination() -> Result<Option<PathBuf>, String> {
+fn destination() -> Result<Option<PathBuf>, crate::HubError> {
     let Some(mut path) = rfd::FileDialog::new()
         .set_title("Save Blender Scene")
         .set_file_name("recording.blend")

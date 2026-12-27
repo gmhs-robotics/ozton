@@ -22,12 +22,12 @@ pub(crate) fn help() -> Value {
     })
 }
 
-pub(crate) fn dispatch(args: &[String], fuse: bool) -> Result<Value, String> {
+pub(crate) fn dispatch(args: &[String], fuse: bool) -> Result<Value, crate::CommandError> {
     let usage = if fuse { FUSION_USAGE } else { USAGE };
     let [left_path, left_index, left_source, right_path, right_index, right_source, gap, remaining @ ..] =
         args
     else {
-        return Err(format!("Usage: {usage}"));
+        return Err(format!("Usage: {usage}").into());
     };
     let (options, origins, out) = if fuse {
         let (json, origins) = remaining
@@ -62,7 +62,7 @@ pub(crate) fn dispatch(args: &[String], fuse: bool) -> Result<Value, String> {
         _ => {
             return Err(format!(
                 "Provide both elapsed origins or omit both. Second event times must also be paired. Usage: {usage}"
-            ));
+            ).into());
         }
     };
     let gap = parse(gap, "max_gap_s")?;
@@ -83,31 +83,41 @@ pub(crate) fn dispatch(args: &[String], fuse: bool) -> Result<Value, String> {
         source: right_source,
     };
     match (options, out) {
-        (Some(options), Some(out)) => pose_comparison::fuse_to_recording(
+        (Some(options), Some(out)) => Ok(pose_comparison::fuse_to_recording(
             left_recording,
             right_recording,
             alignment,
             gap,
             options,
             out,
-        ),
-        (Some(options), None) => {
-            pose_comparison::fuse(left_recording, right_recording, alignment, gap, options)
-        }
-        (None, _) => pose_comparison::compare(left_recording, right_recording, alignment, gap),
+        )?),
+        (Some(options), None) => Ok(pose_comparison::fuse(
+            left_recording,
+            right_recording,
+            alignment,
+            gap,
+            options,
+        )?),
+        (None, _) => Ok(pose_comparison::compare(
+            left_recording,
+            right_recording,
+            alignment,
+            gap,
+        )?),
     }
 }
 
-fn parse<T: std::str::FromStr>(value: &str, name: &str) -> Result<T, String> {
+fn parse<T: std::str::FromStr>(value: &str, name: &str) -> Result<T, crate::CommandError> {
     value
         .parse()
         .map_err(|_| format!("Invalid {name}: {value}"))
+        .map_err(Into::into)
 }
 
-fn read(path: &str, index: usize) -> Result<Session, String> {
-    log::read(Path::new(path))
+fn read(path: &str, index: usize) -> Result<Session, crate::CommandError> {
+    Ok(log::read(Path::new(path))
         .map_err(|error| format!("{path}: {error}"))?
         .into_iter()
         .nth(index)
-        .ok_or_else(|| format!("{path}: session {index} does not exist"))
+        .ok_or_else(|| format!("{path}: session {index} does not exist"))?)
 }

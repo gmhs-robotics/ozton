@@ -216,22 +216,24 @@ impl Polycarbonate {
     pub(crate) fn validate_all(
         items: &BTreeMap<String, Self>,
         robot: &SimRobotSpec,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::SimulationError> {
         let mut seen = BTreeSet::new();
         for (id, poly) in items {
             if id.trim().is_empty() || !poly.valid() {
-                return Err(format!("invalid polycarbonate component '{id}'"));
+                return Err(format!("invalid polycarbonate component '{id}'").into());
             }
             if !seen.insert(&poly.occurrence) {
                 return Err(format!(
                     "polycarbonate component '{id}' duplicates an assigned CAD occurrence"
-                ));
+                )
+                .into());
             }
             if !robot.bodies.iter().any(|body| body.id == poly.body_id) {
                 return Err(format!(
                     "polycarbonate component '{id}' references missing rigid body '{}'",
                     poly.body_id
-                ));
+                )
+                .into());
             }
         }
         Ok(())

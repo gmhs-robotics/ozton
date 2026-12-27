@@ -180,7 +180,7 @@ fn handle_request(request: &Value, shared: &Arc<RwLock<HubSnapshot>>) -> Value {
             drop(guard);
             match crate::session::dispatch_on_session(&args, &session, &path, session_index) {
                 Ok(value) => json!({"ok": true, "result": value}),
-                Err(error) => json!({"ok": false, "error": error}),
+                Err(error) => json!({"ok": false, "error": error.to_string()}),
             }
         }
         _ => json!({"ok": false, "error": "Unknown IPC operation"}),
@@ -208,7 +208,7 @@ pub fn query_state() -> Option<Value> {
 
 /// Execute a session-scoped analysis command directly against the running Hub's in-memory session.
 /// Returns `None` if no Hub instance is running.
-pub fn query_session_command(args: &[String]) -> Option<Result<Value, String>> {
+pub fn query_session_command(args: &[String]) -> Option<Result<Value, crate::WorkspaceError>> {
     let response = send_ipc(&json!({"op": "session_command", "args": args}))?;
     if response["ok"].as_bool() == Some(true) {
         Some(Ok(response["result"].clone()))
@@ -216,7 +216,8 @@ pub fn query_session_command(args: &[String]) -> Option<Result<Value, String>> {
         Some(Err(response["error"]
             .as_str()
             .unwrap_or("Hub IPC error")
-            .to_owned()))
+            .to_owned()
+            .into()))
     }
 }
 

@@ -61,12 +61,12 @@ impl Report {
         }
         self.events.push(e)
     }
-    pub fn read(path: &Path) -> Result<Self, String> {
+    pub fn read(path: &Path) -> Result<Self, crate::SimulationError> {
         let mut report = Self::default();
-        let reader = BufReader::new(File::open(path).map_err(|e| e.to_string())?);
+        let reader = BufReader::new(File::open(path)?);
         for line in reader.lines() {
-            let line = line.map_err(|e| e.to_string())?;
-            report.push(serde_json::from_str(&line).map_err(|e| e.to_string())?);
+            let line = line?;
+            report.push(serde_json::from_str(&line)?);
         }
         Ok(report)
     }

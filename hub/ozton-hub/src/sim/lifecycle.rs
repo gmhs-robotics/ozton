@@ -83,7 +83,7 @@ impl Sim {
         }
     }
 
-    pub fn take_finished_capture(&mut self) -> Option<Result<PathBuf, String>> {
+    pub fn take_finished_capture(&mut self) -> Option<Result<PathBuf, crate::HubError>> {
         if self.child.is_some() || !self.bridge.as_ref()?.worker.is_finished() {
             return None;
         }
@@ -96,7 +96,8 @@ impl Sim {
             .unwrap_or_else(|_| Err("Simulator recording worker stopped unexpectedly".into()));
         let exit_error = self.exit_error.take();
         Some(match (result, exit_error) {
-            (Err(error), _) | (Ok(()), Some(error)) => Err(error),
+            (Err(error), _) => Err(error),
+            (Ok(()), Some(error)) => Err(error.into()),
             (Ok(()), None) => Ok(bridge.capture_path),
         })
     }

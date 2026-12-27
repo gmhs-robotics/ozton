@@ -23,14 +23,14 @@ struct Part {
     axis: usize,
 }
 impl Model {
-    pub fn load(path: &Path) -> Result<Self, String> {
+    pub fn load(path: &Path) -> Result<Self, crate::HubError> {
         let gltf = gltf::Gltf::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Self::parse(gltf)
     }
-    fn bundled(bytes: &[u8]) -> Result<Self, String> {
-        Self::parse(gltf::Gltf::from_slice(bytes).map_err(|e| e.to_string())?)
+    fn bundled(bytes: &[u8]) -> Result<Self, crate::HubError> {
+        Self::parse(gltf::Gltf::from_slice(bytes)?)
     }
-    fn parse(gltf: gltf::Gltf) -> Result<Self, String> {
+    fn parse(gltf: gltf::Gltf) -> Result<Self, crate::HubError> {
         let bytes = gltf.blob.as_deref().ok_or("Expected embedded GLB buffer")?;
         let scene = gltf
             .default_scene()
@@ -49,7 +49,7 @@ impl Model {
         layout: &Layout,
         root: &str,
         tint: Option<&str>,
-    ) -> Result<Vec<Mesh>, String> {
+    ) -> Result<Vec<Mesh>, crate::HubError> {
         let mut meshes = Vec::new();
         let parts = self
             .parts
@@ -84,7 +84,7 @@ fn walk(
     parent: Mat4,
     bytes: &[u8],
     output: &mut Vec<Part>,
-) -> Result<(), String> {
+) -> Result<(), crate::HubError> {
     let local = Mat4::from_cols_array_2d(&node.transform().matrix());
     let transform = parent * local;
     if let Some(mesh) = node.mesh() {

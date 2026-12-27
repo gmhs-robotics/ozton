@@ -16,7 +16,7 @@ pub struct RobotTag {
 }
 
 impl RobotTag {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), crate::AnalysisError> {
         if !(200..=255).contains(&self.id) {
             return Err("Robot tag36h11 ID must be between 200 and 255".into());
         }

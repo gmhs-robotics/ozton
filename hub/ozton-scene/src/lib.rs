@@ -1,4 +1,7 @@
 //! Shared visual assets and recorded scene data in metres, X right, Y forward, Z up.
+mod error;
+pub use error::SceneError;
+
 pub mod cad;
 pub mod materials;
 pub mod texture;

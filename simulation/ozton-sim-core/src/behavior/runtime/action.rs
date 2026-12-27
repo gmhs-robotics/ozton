@@ -6,7 +6,7 @@ impl Tick<'_> {
         s: &mut State,
         program: &[Instruction],
         high: bool,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, crate::SimulationError> {
         let Op::Action {
             count,
             interval_s,
@@ -87,12 +87,13 @@ impl Tick<'_> {
                 Ok(true)
             }
             Err(reason) => {
+                let reason = reason.to_string();
                 if s.blocked.as_ref() != Some(&reason) {
                     self.emit(id, "blocked", &reason);
                     s.blocked = Some(reason.clone());
                 }
                 if now - s.start.unwrap() + 1e-9 >= timeout_s {
-                    return Err(format!("Release #{}: {reason}", s.count + 1));
+                    return Err(format!("Release #{}: {reason}", s.count + 1).into());
                 }
                 s.next = now + 0.05;
                 Ok(false)

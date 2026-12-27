@@ -8,7 +8,7 @@ pub(super) struct StoredProfile {
 }
 
 impl TryFrom<StoredProfile> for Profile {
-    type Error = String;
+    type Error = crate::SimulationError;
     fn try_from(stored: StoredProfile) -> Result<Self, Self::Error> {
         let mut profile = Profile {
             nodes: stored.nodes,
@@ -45,7 +45,7 @@ impl TryFrom<StoredProfile> for Profile {
                 Op::Assert { .. } | Op::Fail { .. } | Op::Partner { .. } | Op::Action { .. }
             ) {
                 let Some(trigger) = node.inputs.first_mut() else {
-                    return Err(format!("{} needs a trigger", node.id));
+                    return Err(format!("{} needs a trigger", node.id).into());
                 };
                 let id = fresh("And");
                 extra.push(Node {

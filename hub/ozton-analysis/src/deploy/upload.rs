@@ -6,7 +6,7 @@ pub fn upload(
     slot: u8,
     cold: bool,
     log: impl FnMut(&str) + Send,
-) -> Result<Artifact, String> {
+) -> Result<Artifact, crate::AnalysisError> {
     upload_with_after(root, id, slot, cold, "none", log)
 }
 
@@ -17,7 +17,7 @@ pub fn upload_with_after(
     cold: bool,
     after: &str,
     log: impl FnMut(&str) + Send,
-) -> Result<Artifact, String> {
+) -> Result<Artifact, crate::AnalysisError> {
     upload_with_events(root, id, slot, cold, after, None, |_| {}, log)
 }
 
@@ -31,7 +31,7 @@ pub fn upload_with_events(
     cancel: Option<CancellationToken>,
     on_event: impl FnMut(UploadEvent) + Send,
     log: impl FnMut(&str) + Send,
-) -> Result<Artifact, String> {
+) -> Result<Artifact, crate::AnalysisError> {
     upload_to_with_events(root, id, slot, cold, after, None, cancel, on_event, log)
 }
 
@@ -46,7 +46,7 @@ pub fn upload_to_with_events(
     cancel: Option<CancellationToken>,
     mut on_event: impl FnMut(UploadEvent) + Send,
     mut log: impl FnMut(&str) + Send,
-) -> Result<Artifact, String> {
+) -> Result<Artifact, crate::AnalysisError> {
     if !(1..=8).contains(&slot) {
         return Err("Slot must be 1–8".into());
     }
@@ -56,18 +56,18 @@ pub fn upload_to_with_events(
         "screen" => AfterUpload::ShowScreen,
         _ => return Err("Invalid after-upload action".into()),
     };
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let root = root.canonicalize()?;
     let _guard = upload_lock()?;
     let a = verify(&root, id)?;
     let artifact_dir = directory(&root, id)?;
     let transfer_dir = root.join(".ozton/transfer");
-    fs::create_dir_all(&transfer_dir).map_err(|e| e.to_string())?;
-    let bytes = fs::read(artifact_dir.join("firmware.bin")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&transfer_dir)?;
+    let bytes = fs::read(artifact_dir.join("firmware.bin"))?;
     if hash(&bytes) != a.sha256 {
         return Err("Firmware changed after verification".into());
     }
     let transfer_bin = transfer_dir.join("firmware.bin");
-    fs::write(&transfer_bin, &bytes).map_err(|e| e.to_string())?;
+    fs::write(&transfer_bin, &bytes)?;
 
     let meta = V5Metadata {
         slot,
@@ -91,20 +91,18 @@ pub fn upload_to_with_events(
 
     log(&format!("Uploading staged {} to slot {slot}", a.id));
     let rt = crate::io_runtime()?;
-    let summary = rt
-        .block_on(ozton_v5::upload_program(
-            port,
-            &transfer_bin,
-            &opts,
-            cancel,
-            |ev| {
-                if let Some(note) = &ev.note {
-                    log(note);
-                }
-                on_event(ev);
-            },
-        ))
-        .map_err(|e| e.to_string())?;
+    let summary = rt.block_on(ozton_v5::upload_program(
+        port,
+        &transfer_bin,
+        &opts,
+        cancel,
+        |ev| {
+            if let Some(note) = &ev.note {
+                log(note);
+            }
+            on_event(ev);
+        },
+    ))?;
 
     log(&format!(
         "Upload complete ({} bytes in {:.1}s on {}{})",
@@ -120,33 +118,30 @@ pub fn upload_to_with_events(
     Ok(a)
 }
 
-pub fn run_slot(slot: u8) -> Result<String, String> {
+pub fn run_slot(slot: u8) -> Result<String, crate::AnalysisError> {
     run_slot_on(None, slot)
 }
 
-pub fn run_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
+pub fn run_slot_on(port: Option<&str>, slot: u8) -> Result<String, crate::AnalysisError> {
     let rt = crate::io_runtime()?;
-    rt.block_on(ozton_v5::run_slot_over_usb(port, slot))
-        .map_err(|e| e.to_string())
+    Ok(rt.block_on(ozton_v5::run_slot_over_usb(port, slot))?)
 }
 
-pub fn stop_slot(slot: u8) -> Result<String, String> {
+pub fn stop_slot(slot: u8) -> Result<String, crate::AnalysisError> {
     stop_slot_on(None, slot)
 }
 
-pub fn stop_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
+pub fn stop_slot_on(port: Option<&str>, slot: u8) -> Result<String, crate::AnalysisError> {
     let rt = crate::io_runtime()?;
-    rt.block_on(ozton_v5::stop_slot_over_usb(port, slot))
-        .map_err(|e| e.to_string())
+    Ok(rt.block_on(ozton_v5::stop_slot_over_usb(port, slot))?)
 }
 
-pub fn erase_slot(slot: u8) -> Result<String, String> {
+pub fn erase_slot(slot: u8) -> Result<String, crate::AnalysisError> {
     erase_slot_on(None, slot)
 }
 
-pub fn erase_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
+pub fn erase_slot_on(port: Option<&str>, slot: u8) -> Result<String, crate::AnalysisError> {
     let _guard = upload_lock()?;
     let rt = crate::io_runtime()?;
-    rt.block_on(ozton_v5::erase_slot_over_usb(port, slot))
-        .map_err(|e| e.to_string())
+    Ok(rt.block_on(ozton_v5::erase_slot_over_usb(port, slot))?)
 }

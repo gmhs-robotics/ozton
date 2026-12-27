@@ -14,7 +14,7 @@ pub(super) fn checkout() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-pub(super) fn firmware() -> Result<(String, Option<PathBuf>), String> {
+pub(super) fn firmware() -> Result<(String, Option<PathBuf>), crate::AnalysisError> {
     let override_path = std::env::var_os("OZTON_FIRMWARE_PATH");
     let bundle = override_path.is_none().then(installed_sdk).flatten();
     let path = if let Some(sdk) = &bundle {
@@ -27,7 +27,7 @@ pub(super) fn firmware() -> Result<(String, Option<PathBuf>), String> {
         if !path.join("Cargo.toml").is_file() {
             return Err("Cannot find the robot SDK. Reinstall Hub or set OZTON_FIRMWARE_PATH to robot/ozton.".into());
         }
-        std::path::absolute(path).map_err(|e| e.to_string())?
+        std::path::absolute(path)?
     };
     let path = path
         .to_str()
@@ -108,9 +108,9 @@ pub fn package(root: &Path) -> Option<Package> {
 
 /// Upgrade only a Hub-managed path dependency. Preserve the previous package
 /// and all user-declared features, comments and other dependencies.
-pub fn update(root: &Path) -> Result<(), String> {
+pub fn update(root: &Path) -> Result<(), crate::AnalysisError> {
     let sdk = installed_sdk().ok_or("Install a packaged Hub release to update the project SDK")?;
-    upgrade::install(root, &sdk).map_err(|e| format!("Could not update the robot SDK: {e}"))
+    Ok(upgrade::install(root, &sdk).map_err(|e| format!("Could not update the robot SDK: {e}"))?)
 }
 
 mod upgrade;

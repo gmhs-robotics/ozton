@@ -4,18 +4,21 @@ use ozton_log::{self as wire, Packet};
 
 use super::reader::{read, scan};
 
-pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), String> {
+pub fn export(
+    path: &Path,
+    format: &str,
+    mut out: impl io::Write,
+) -> Result<(), crate::AnalysisError> {
     match format {
         "jsonl" => {
-            let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+            let file = std::fs::File::open(path)?;
             scan(io::BufReader::new(file), |packet| {
                 serde_json::to_writer(&mut out, &json_record(&packet))?;
                 writeln!(out)
-            })
-            .map_err(|error| error.to_string())?;
+            })?;
         }
         "text" => {
-            let sessions = read(path).map_err(|error| error.to_string())?;
+            let sessions = read(path)?;
             for (index, session) in sessions.iter().enumerate() {
                 let mut rows: Vec<_> = session.rows.iter().collect();
                 rows.sort_by_key(|row| row.line);
@@ -38,8 +41,7 @@ pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), 
                         "session {}  {time:>9}  {:<20}  {fields}",
                         index + 1,
                         row.kind
-                    )
-                    .map_err(|error| error.to_string())?;
+                    )?;
                 }
             }
         }

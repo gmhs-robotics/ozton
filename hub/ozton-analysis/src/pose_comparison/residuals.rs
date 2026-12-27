@@ -50,7 +50,7 @@ impl Errors {
         time: f64,
         samples: [Sample; 2],
         right_interpolated: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::AnalysisError> {
         let [left, right] = samples.map(|sample| sample.pose);
         let x = left.x - right.x;
         let y = left.y - right.y;

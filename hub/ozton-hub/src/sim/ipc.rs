@@ -59,7 +59,7 @@ pub struct IpcBridge {
     pub view: Arc<Mutex<Arc<SimView>>>,
     pub viewport: Arc<LiveViewport>,
     cmd_tx: mpsc::Sender<SimCommand>,
-    pub worker: thread::JoinHandle<Result<(), String>>,
+    pub worker: thread::JoinHandle<Result<(), crate::HubError>>,
 }
 
 impl IpcBridge {
@@ -70,7 +70,7 @@ impl IpcBridge {
         game: ozton_sim_core::games::ProjectGame,
         field: &'static str,
         output: ozton_sim_core::launch::Output,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         let _ = std::fs::remove_file(&socket_path);
         let listener = UnixListener::bind(&socket_path)
             .map_err(|e| format!("Could not bind sim IPC socket: {e}"))?;
@@ -130,7 +130,7 @@ fn run_bridge(
     cmd_rx: mpsc::Receiver<SimCommand>,
     clock: std::io::Result<SimulationClock>,
     mut output: ozton_sim_core::launch::Output,
-) -> Result<(), String> {
+) -> Result<(), crate::HubError> {
     let mut connection = connection::Connection::accept(listener, cmd_rx)?;
     let mut capture = clock.and_then(|clock| Capture::open(&capture_path, view, &clock));
     if let Err(error) = &capture {
@@ -197,5 +197,5 @@ fn run_bridge(
     capture
         .and_then(|mut capture| capture.file.finish())
         .map_err(|error| format!("Could not save simulator recording: {error}"))?;
-    transfer.map_err(|error| format!("Recording is incomplete: {error}"))
+    Ok(transfer.map_err(|error| format!("Recording is incomplete: {error}"))?)
 }

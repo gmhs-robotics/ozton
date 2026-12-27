@@ -3,7 +3,7 @@ use crate::catalog::stack;
 
 impl DropPlan {
     /// Check authored placement. The physics world checks actual collider clearance.
-    pub fn validate_pose(&self) -> Result<(), String> {
+    pub fn validate_pose(&self) -> Result<(), crate::simulation::GameError> {
         let depth = X - FRONT;
         let mut radius = if self.cup { stack::CUP_RADIUS_M } else { 0. };
         if self.pin.is_some() {
@@ -128,7 +128,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tilted_stack_seats_the_pin_along_either_end_of_the_cup() -> Result<(), &'static str> {
+    fn tilted_stack_seats_the_pin_along_either_end_of_the_cup()
+    -> Result<(), crate::simulation::GameError> {
         for below in [false, true] {
             let plan = DropPlan {
                 pin: Some(Pin::Blue),
@@ -141,7 +142,7 @@ mod tests {
             };
             let pieces = plan.raised_preview(false, 0.16).pieces;
             let [cup, pin] = &pieces[..] else {
-                return Err("expected one stack");
+                return Err("expected one stack".into());
             };
             let axis = Rotation::from_array(cup.quat_xyzw) * Vector::Z;
             let delta = Vector::from(pin.pos_m) - Vector::from(cup.pos_m);

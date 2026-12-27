@@ -162,7 +162,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
         #[allow(dead_code, clippy::approx_constant)]
         fn __ozton_build_hardware(
             __p: ::ozton::vexide::prelude::Peripherals,
-        ) -> Result<#hw_ident, &'static str> {
+        ) -> Result<#hw_ident, ::ozton::runtime::StartupError> {
             let tracking_origin = ::ozton::math::units::Vec3::new(
                 ::ozton::math::qty!((#ox) m),
                 ::ozton::math::qty!((#oy) m),
@@ -177,7 +177,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
             .and_then(|f| {
                 f.with_reference_offset(::ozton::math::geometry::DVec2::new(#ox, #oy))
             })
-            .ok_or("invalid chassis footprint or tracking_origin in robot model")?;
+            .ok_or_else(|| ::ozton::runtime::StartupError::record("invalid chassis footprint or tracking_origin in robot model"))?;
 
             Ok(#hw_ident {
                 display: __p.display,

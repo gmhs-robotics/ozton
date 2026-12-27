@@ -83,14 +83,14 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             group: Group::Firmware,
             glyph: "play",
             title: format!("Run Brain Slot {slot}"),
-            subtitle: slot_blocked.map(str::to_owned),
+            subtitle: slot_blocked.map(|err| err.to_string()),
             command: Command::RunBrainSlot,
         },
         PaletteItem {
             group: Group::Firmware,
             glyph: "stop",
             title: format!("Stop Brain Slot {slot}"),
-            subtitle: slot_blocked.map(str::to_owned),
+            subtitle: slot_blocked.map(|err| err.to_string()),
             command: Command::StopBrainSlot,
         },
         PaletteItem {

@@ -44,7 +44,11 @@ impl FlexWheel {
             .join("/")
     }
 
-    pub(crate) fn validate(self, id: &str, robot: &SimRobotSpec) -> Result<(), String> {
+    pub(crate) fn validate(
+        self,
+        id: &str,
+        robot: &SimRobotSpec,
+    ) -> Result<(), crate::SimulationError> {
         let mut matches = robot
             .bodies
             .iter()
@@ -66,9 +70,10 @@ impl FlexWheel {
         {
             return Ok(());
         }
-        Err(format!(
-            "invalid flex wheel {id}, expected one tread cylinder and 20–80 Shore A"
-        ))
+        Err(
+            format!("invalid flex wheel {id}, expected one tread cylinder and 20–80 Shore A")
+                .into(),
+        )
     }
 
     pub(crate) fn tread(self, radius: f64, width: f64) -> Tread {

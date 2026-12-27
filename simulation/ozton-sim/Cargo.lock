@@ -684,6 +684,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "thiserror",
  "toml",
 ]
 
@@ -713,6 +714,7 @@ dependencies = [
  "libm",
  "rapier3d-f64",
  "serde",
+ "thiserror",
  "toml",
 ]
 

@@ -38,7 +38,7 @@ impl ComponentProfiles {
         self == &Self::default()
     }
 
-    pub(crate) fn validate(&self, robot: &SimRobotSpec) -> Result<(), String> {
+    pub(crate) fn validate(&self, robot: &SimRobotSpec) -> Result<(), crate::SimulationError> {
         for (id, cable) in &self.cables {
             cable
                 .validate(robot)
@@ -74,7 +74,7 @@ impl ComponentProfiles {
         super::polycarbonate::Polycarbonate::validate_all(&self.polycarbonates, robot)?;
         for (id, spring) in &self.springs {
             if !spring.valid() || !robot.joints.iter().any(|j| j.id == *id) {
-                return Err(format!("invalid spring or unknown hinge {id}"));
+                return Err(format!("invalid spring or unknown hinge {id}").into());
             }
         }
         for (id, chain) in &self.chains {
@@ -82,13 +82,13 @@ impl ComponentProfiles {
                 c.id == *id && matches!(c.kind, crate::ConnectionKind::Chain { slack_rad, .. } if slack_rad == chain.slack_rad)
             });
             if !bound {
-                return Err(format!("unbound chain {id}"));
+                return Err(format!("unbound chain {id}").into());
             }
         }
         Gear::validate_all(&self.gears, robot)?;
         for (id, profile) in &self.motors {
             if !robot.motors.iter().any(|m| m.id == *id) || !profile.valid() {
-                return Err(format!("invalid motor profile {id}"));
+                return Err(format!("invalid motor profile {id}").into());
             }
         }
         for (id, flex) in &self.flex_wheels {
@@ -110,7 +110,7 @@ impl ComponentProfiles {
             if surfaces.peek().is_none()
                 || !surfaces.all(|(kind, radius)| wheel.valid(kind, radius))
             {
-                return Err(format!("invalid wheel profile {id}"));
+                return Err(format!("invalid wheel profile {id}").into());
             }
         }
         super::contact::validate(&self.self_contacts, robot)?;
@@ -127,7 +127,7 @@ impl ComponentProfiles {
                 || i.calibration_ms == Some(0)
                 || !i.noise_dps.is_none_or(valid_noise)
             {
-                return Err(format!("invalid IMU profile {id}"));
+                return Err(format!("invalid IMU profile {id}").into());
             }
         }
         for (id, r) in &self.rotations {
@@ -135,7 +135,7 @@ impl ComponentProfiles {
                 || r.counts_per_rev == 0
                 || !valid_noise(r.shaft_clearance_rad)
             {
-                return Err(format!("invalid rotation sensor profile {id}"));
+                return Err(format!("invalid rotation sensor profile {id}").into());
             }
         }
         for (id, d) in &self.distances {
@@ -146,7 +146,7 @@ impl ComponentProfiles {
                 || !(0.0..=1.).contains(&d.min_incidence_cos)
                 || !valid_noise(d.min_return)
             {
-                return Err(format!("invalid distance profile {id}"));
+                return Err(format!("invalid distance profile {id}").into());
             }
         }
         for (id, p) in &self.smart_ports {
@@ -154,7 +154,7 @@ impl ComponentProfiles {
                 && matches!(sensor(id), None | Some(SensorKind::Radio)))
                 || !(0.0..=1.).contains(&p.loss_probability)
             {
-                return Err(format!("invalid Smart Port profile {id}"));
+                return Err(format!("invalid Smart Port profile {id}").into());
             }
         }
         Ok(())

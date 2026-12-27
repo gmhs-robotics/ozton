@@ -167,7 +167,7 @@ impl SimConfigPanel {
         self.status_msg = Some((true, status.into()));
         self.last_report = None;
         thread::spawn(move || {
-            let _ = tx.send(prepare().map_err(|error| error.to_string()));
+            let _ = tx.send(prepare().map_err(Into::into));
         });
     }
 }

@@ -28,7 +28,7 @@ pub trait Scene: Sync + Send {
     fn finish_id<'a>(&self, original: &'a str, tint: Option<&'a str>) -> &'a str;
     fn perimeter_transform(&self, width: f32, length: f32) -> Mat4;
     fn base(&self, width: f32, length: f32) -> Vec<Placement>;
-    fn fixtures(&self) -> Result<(Vec<Placement>, Vec<Moving>), String>;
+    fn fixtures(&self) -> Result<(Vec<Placement>, Vec<Moving>), crate::simulation::GameError>;
     fn transforms(&self, parts: &[Moving], score: Option<&ScoreRecord>) -> Vec<Mat4>;
     fn sectors(&self, _root: &str) -> Option<Sectors> {
         None

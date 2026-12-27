@@ -62,7 +62,7 @@ impl RobotModel {
         spec: &SimRobotSpec,
         path: &Path,
         replay_joints: Option<&BTreeMap<String, CadJoint>>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         let started = Instant::now();
         let cad = spec
             .cad

@@ -76,23 +76,21 @@ fn invoke(request: CallToolRequestParams) -> CallToolResult {
         call::call(name, tool, &input)
     }) {
         Ok(result) => CallToolResult::success(vec![ContentBlock::text(result.to_string())]),
-        Err(error) => CallToolResult::error(vec![ContentBlock::text(error)]),
+        Err(error) => CallToolResult::error(vec![ContentBlock::text(error.to_string())]),
     }
 }
 
-pub fn serve() -> Result<(), String> {
+pub fn serve() -> Result<(), crate::CommandError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
-        .build()
-        .map_err(|error| error.to_string())?;
+        .build()?;
     runtime.block_on(async {
         Server::default()
             .serve(rmcp::transport::stdio())
             .await
-            .map_err(|error| error.to_string())?
+            .map_err(Box::new)?
             .waiting()
-            .await
-            .map_err(|error| error.to_string())?;
+            .await?;
         Ok(())
     })
 }

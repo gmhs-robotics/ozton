@@ -47,10 +47,12 @@ impl RubberBand {
         self.spec = Some(spec);
         self.tension_curve = spec.tension_curve();
     }
-    pub fn validate_curve(&self) -> Result<(), &'static str> {
+    pub fn validate_curve(&self) -> Result<(), crate::SimulationError> {
         let curve = &self.tension_curve;
         if curve.len() < 2 || curve[0].tension_n != 0.0 {
-            return Err("Enter a zero-force slack spacing and at least one stretched measurement.");
+            return Err(
+                "Enter a zero-force slack spacing and at least one stretched measurement.".into(),
+            );
         }
         if curve.iter().any(|sample| {
             !sample.spacing_m.is_finite()
@@ -60,10 +62,12 @@ impl RubberBand {
         }) || curve.windows(2).any(|pair| {
             pair[0].spacing_m >= pair[1].spacing_m || pair[0].tension_n > pair[1].tension_n
         }) {
-            return Err("Spacing must increase and pulling force must stay level or increase.");
+            return Err(
+                "Spacing must increase and pulling force must stay level or increase.".into(),
+            );
         }
         if curve.last().is_some_and(|sample| sample.tension_n == 0.0) {
-            return Err("Enter at least one positive pulling force.");
+            return Err("Enter at least one positive pulling force.".into());
         }
         Ok(())
     }
@@ -86,7 +90,7 @@ impl RubberBand {
     pub fn attachment_points<'a>(
         &self,
         robot: &'a SimRobotSpec,
-    ) -> Result<[&'a CadConnector; 2], String> {
+    ) -> Result<[&'a CadConnector; 2], crate::SimulationError> {
         let find = |id: &str| {
             robot
                 .cad

@@ -94,7 +94,7 @@ impl ThemeEditor {
     }
 
     /// Reads all active hex input fields back into `light`/`dark`, returning any parse errors.
-    pub(super) fn sync_from_inputs(&mut self, cx: &App) -> Result<(), String> {
+    pub(super) fn sync_from_inputs(&mut self, cx: &App) -> Result<(), crate::HubError> {
         let mut parse_err = None;
         for (is_light, colors_opt) in [(true, &mut self.light), (false, &mut self.dark)] {
             let Some(colors) = colors_opt else {
@@ -117,7 +117,7 @@ impl ThemeEditor {
             }
         }
         if let Some(err) = parse_err {
-            Err(err)
+            Err(err.into())
         } else {
             Ok(())
         }
@@ -588,7 +588,7 @@ fn render_editor(
                                     source_path: None,
                                 };
                                 hub.model.themes.save_user_theme(def.clone())?;
-                                Ok::<ThemeDef, String>(def)
+                                Ok::<ThemeDef, crate::HubError>(def)
                             })();
                             match result {
                                 Ok(saved) => {
@@ -603,7 +603,7 @@ fn render_editor(
                                     if let Some(AppearanceDialog::Editor(ed)) =
                                         hub.appearance.dialog.as_mut()
                                     {
-                                        ed.error = Some(err);
+                                        ed.error = Some(err.to_string());
                                     }
                                 }
                             }
@@ -777,7 +777,7 @@ fn render_import(
                                     if let Some(AppearanceDialog::Import { error, .. }) =
                                         hub.appearance.dialog.as_mut()
                                     {
-                                        *error = Some(err);
+                                        *error = Some(err.to_string());
                                     }
                                 }
                             }

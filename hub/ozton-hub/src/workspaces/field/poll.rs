@@ -14,7 +14,11 @@ impl Workspace {
             .collect()
     }
 
-    pub fn poll(&mut self, root: Option<&Path>, dt: f64) -> Vec<Result<&'static str, String>> {
+    pub fn poll(
+        &mut self,
+        root: Option<&Path>,
+        dt: f64,
+    ) -> Vec<Result<&'static str, crate::HubError>> {
         let mut notices = Vec::new();
         if self.companion_project.as_deref() != root {
             self.stop_listener();
@@ -170,7 +174,7 @@ impl Workspace {
         }
         for (id, error) in failed_replays {
             self.remove_tab(id);
-            notices.push(Err(error));
+            notices.push(Err(error.into()));
         }
         for (id, result) in completed {
             self.remove_tab(id);

@@ -64,7 +64,7 @@ impl RoutedLoop {
         &self,
         robot: &'a SimRobotSpec,
         model: RubberBandModel,
-    ) -> Result<NetGeometry<'a>, String> {
+    ) -> Result<NetGeometry<'a>, crate::SimulationError> {
         self.pattern(model)
             .geometry_for_robot(robot, Some(self.groove_index))
     }
@@ -73,7 +73,7 @@ impl RoutedLoop {
         &self,
         connectors: &[CadConnector],
         model: RubberBandModel,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::SimulationError> {
         self.pattern(model)
             .geometry_at(connectors, Some(self.groove_index))?
             .validate_stretch(model)
@@ -88,7 +88,10 @@ pub struct NetGeometry<'a> {
 }
 
 impl RubberBandNet {
-    pub fn geometry<'a>(&self, robot: &'a SimRobotSpec) -> Result<NetGeometry<'a>, String> {
+    pub fn geometry<'a>(
+        &self,
+        robot: &'a SimRobotSpec,
+    ) -> Result<NetGeometry<'a>, crate::SimulationError> {
         self.geometry_for_robot(robot, None)
     }
 
@@ -96,11 +99,11 @@ impl RubberBandNet {
         &self,
         robot: &'a SimRobotSpec,
         groove: Option<u16>,
-    ) -> Result<NetGeometry<'a>, String> {
+    ) -> Result<NetGeometry<'a>, crate::SimulationError> {
         let connectors = robot.cad.as_ref().map_or(&[][..], |cad| &cad.connectors);
         let geometry = self.geometry_at(connectors, groove)?;
         if !robot.bodies.iter().any(|body| body.id == geometry.body_id) {
-            return Err(format!("Missing sprocket rotor {}.", geometry.body_id));
+            return Err(format!("Missing sprocket rotor {}.", geometry.body_id).into());
         }
         Ok(geometry)
     }
@@ -108,11 +111,14 @@ impl RubberBandNet {
     pub fn geometry_from_connectors<'a>(
         &self,
         connectors: &'a [CadConnector],
-    ) -> Result<NetGeometry<'a>, String> {
+    ) -> Result<NetGeometry<'a>, crate::SimulationError> {
         self.geometry_at(connectors, None)
     }
 
-    pub fn generate_bands(&self, connectors: &[CadConnector]) -> Result<Vec<RubberBand>, String> {
+    pub fn generate_bands(
+        &self,
+        connectors: &[CadConnector],
+    ) -> Result<Vec<RubberBand>, crate::SimulationError> {
         let geometry = self.geometry_from_connectors(connectors)?;
         self.validate_installation(&geometry)?;
         Ok(self
@@ -144,14 +150,14 @@ impl RubberBandNet {
         &self,
         connectors: &'a [CadConnector],
         groove: Option<u16>,
-    ) -> Result<NetGeometry<'a>, String> {
+    ) -> Result<NetGeometry<'a>, crate::SimulationError> {
         let [a, b] = &self.sprockets;
         let pairs = a.teeth / 2;
         if a.teeth < 4 || !a.teeth.is_multiple_of(2) || a.teeth != b.teeth {
             return Err("Choose sprockets with the same even tooth count (at least four).".into());
         }
         if !(1..=pairs).contains(&self.count) {
-            return Err(format!("Choose between 1 and {pairs} loops."));
+            return Err(format!("Choose between 1 and {pairs} loops.").into());
         }
         if groove.is_some_and(|index| index >= pairs) {
             return Err("The band groove is outside the guide range.".into());
@@ -279,13 +285,19 @@ impl RubberBandNet {
         Ok(geometry)
     }
 
-    pub fn validate_installation(&self, geometry: &NetGeometry<'_>) -> Result<(), String> {
+    pub fn validate_installation(
+        &self,
+        geometry: &NetGeometry<'_>,
+    ) -> Result<(), crate::SimulationError> {
         geometry.validate_stretch(self.model)
     }
 }
 
 impl NetGeometry<'_> {
-    pub(crate) fn validate_stretch(&self, model: RubberBandModel) -> Result<(), String> {
+    pub(crate) fn validate_stretch(
+        &self,
+        model: RubberBandModel,
+    ) -> Result<(), crate::SimulationError> {
         if self.min_stretch <= 1.0 {
             return Err("This band is slack around the sprockets. Choose a shorter band.".into());
         }

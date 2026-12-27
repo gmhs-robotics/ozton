@@ -123,7 +123,7 @@ impl Project {
         }
     }
 
-    pub fn validate(&self) -> Result<Vec<String>, String> {
+    pub fn validate(&self) -> Result<Vec<String>, crate::AnalysisError> {
         if self.schema_version != 1 || self.name.trim().is_empty() {
             return Err("Expected project schema_version=1 and nonempty name".into());
         }
@@ -132,7 +132,7 @@ impl Project {
         for tag in self.all_robot_tags() {
             tag.validate()?;
             if !seen_tags.insert(tag.id) {
-                return Err(format!("Duplicate robot AprilTag ID {}", tag.id));
+                return Err(format!("Duplicate robot AprilTag ID {}", tag.id).into());
             }
         }
         let mut warnings = Vec::new();
@@ -150,12 +150,12 @@ impl Project {
             .chain(&self.drive.right_motor_ports)
         {
             if !(1..=21).contains(&port) || !seen.insert(port) {
-                return Err(format!("Invalid or duplicate drive motor port {port}"));
+                return Err(format!("Invalid or duplicate drive motor port {port}").into());
             }
         }
         for &port in self.ports.keys() {
             if !(1..=21).contains(&port) {
-                return Err(format!("Invalid smart port {port}"));
+                return Err(format!("Invalid smart port {port}").into());
             }
         }
         for (name, value) in [
@@ -165,13 +165,13 @@ impl Project {
         ] {
             if let Some(v) = value {
                 if !v.is_finite() || v <= 0.0 {
-                    return Err(format!("Invalid {name}"));
+                    return Err(format!("Invalid {name}").into());
                 }
             }
         }
         for (&port, &ratio) in &self.drive.wheel_per_motor_rev_by_port {
             if !seen.contains(&port) || !ratio.is_finite() || ratio <= 0.0 {
-                return Err(format!("Invalid per-motor gear ratio at port {port}"));
+                return Err(format!("Invalid per-motor gear ratio at port {port}").into());
             }
         }
         if let Some(cad) = &self.cad {

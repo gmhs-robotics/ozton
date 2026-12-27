@@ -60,7 +60,7 @@ impl StreamingRun {
                             });
                         }
                         Err(error) => {
-                            let _ = sender.send(StreamUpdate::Failed(error));
+                            let _ = sender.send(StreamUpdate::Failed(error.to_string()));
                         }
                     }
                 } else if sessions.iter().any(|session| !session.rows.is_empty()) {

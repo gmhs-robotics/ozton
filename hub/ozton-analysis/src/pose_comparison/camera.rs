@@ -13,7 +13,7 @@ impl CameraTrack {
         camera: Recording<'_>,
         alignment: Alignment,
         max_gap_s: f64,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::AnalysisError> {
         let robot = Stream::read(robot)?;
         let camera = Stream::read(camera)?;
         if robot.recording.source != "robot"

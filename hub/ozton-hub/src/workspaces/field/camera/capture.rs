@@ -5,7 +5,7 @@ pub(in crate::workspaces::field) enum Capture {
     #[default]
     Setup,
     Recording,
-    Saving(mpsc::Receiver<Result<Option<PathBuf>, String>>),
+    Saving(mpsc::Receiver<Result<Option<PathBuf>, crate::HubError>>),
 }
 
 impl Capture {
@@ -13,7 +13,7 @@ impl Capture {
         !matches!(self, Self::Setup)
     }
 
-    pub fn poll(&self) -> Option<Result<Option<PathBuf>, String>> {
+    pub fn poll(&self) -> Option<Result<Option<PathBuf>, crate::HubError>> {
         let Self::Saving(receive) = self else {
             return None;
         };

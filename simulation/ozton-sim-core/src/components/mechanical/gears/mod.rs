@@ -71,7 +71,7 @@ impl Gear {
     pub(crate) fn validate_all(
         gears: &BTreeMap<String, Self>,
         robot: &SimRobotSpec,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::SimulationError> {
         let mut used = std::collections::BTreeSet::new();
         let mut parts = std::collections::BTreeSet::new();
         for (name, g) in gears {
@@ -83,7 +83,7 @@ impl Gear {
                     .angular_clearance()
                     .is_some_and(|v| v.is_finite() && v >= 0.)
             {
-                return Err(format!("invalid gear {name}"));
+                return Err(format!("invalid gear {name}").into());
             }
             for id in &g.meshes {
                 if !used.insert((id, &g.joint_id))
@@ -95,7 +95,8 @@ impl Gear {
                 {
                     return Err(format!(
                         "gear {name} has an unknown or duplicate shaft on mesh {id}"
-                    ));
+                    )
+                    .into());
                 }
             }
         }

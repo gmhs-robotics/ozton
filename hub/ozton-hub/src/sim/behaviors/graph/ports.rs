@@ -77,7 +77,12 @@ pub fn disconnect(n: &mut Node, i: usize) {
         n.inputs.pop();
     }
 }
-pub fn connect(nodes: &mut [Node], source: &str, dest: &str, i: usize) -> Result<(), &'static str> {
+pub fn connect(
+    nodes: &mut [Node],
+    source: &str,
+    dest: &str,
+    i: usize,
+) -> Result<(), crate::HubError> {
     let find = |id: &str| nodes.iter().find(|n| n.id == id);
     let (kind, _) = find(source).and_then(output).ok_or("Choose an output")?;
     let node = find(dest).ok_or("Choose an input")?;
@@ -85,16 +90,18 @@ pub fn connect(nodes: &mut [Node], source: &str, dest: &str, i: usize) -> Result
     if matches!(node.op, GameItem { .. })
         && !matches!(find(source).map(|n| &n.op), Some(GameItem { .. }))
     {
-        return Err("Connect a game item to Previous. A Sequence connects directly to Release.");
+        return Err(
+            "Connect a game item to Previous. A Sequence connects directly to Release.".into(),
+        );
     }
     if target != kind && !(target == Kind::Signal && kind == Kind::Release) {
-        return Err("These sockets use different types");
+        return Err("These sockets use different types".into());
     }
     let mut pending = vec![source];
     let mut seen = std::collections::HashSet::new();
     while let Some(id) = pending.pop() {
         if id == dest {
-            return Err("This connection would create a cycle");
+            return Err("This connection would create a cycle".into());
         }
         if seen.insert(id) {
             if let Some(n) = find(id) {

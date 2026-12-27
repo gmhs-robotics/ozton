@@ -33,8 +33,11 @@ impl Selector {
     }
 }
 
-pub(super) fn load(path: &Path, occurrences: bool) -> Result<Vec<(Selector, String)>, String> {
-    let model = gltf::Gltf::open(path).map_err(|error| error.to_string())?;
+pub(super) fn load(
+    path: &Path,
+    occurrences: bool,
+) -> Result<Vec<(Selector, String)>, crate::HubError> {
+    let model = gltf::Gltf::open(path)?;
     let scene = model
         .default_scene()
         .or_else(|| model.scenes().next())

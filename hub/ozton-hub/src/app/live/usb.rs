@@ -58,7 +58,7 @@ pub(super) struct Sample {
     pub received: Instant,
 }
 
-pub(super) fn scan() -> mpsc::Receiver<Result<Vec<ozton_v5::V5DeviceInfo>, String>> {
+pub(super) fn scan() -> mpsc::Receiver<Result<Vec<ozton_v5::V5DeviceInfo>, crate::HubError>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let result = ozton_v5::connection::list_devices()
@@ -76,7 +76,7 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<ozton_v5::V5DeviceInfo>, Strin
                 known.dedup_by(|a, b| a.system_port == b.system_port);
                 known
             })
-            .map_err(|e| format!("Controller discovery failed. {e}"));
+            .map_err(|e| crate::HubError::from(format!("Controller discovery failed. {e}")));
         match &result {
             Ok(devices) => {
                 let labels: Vec<String> =
@@ -87,7 +87,7 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<ozton_v5::V5DeviceInfo>, Strin
                     format!("discovered devices: {labels:?}"),
                 );
             }
-            Err(error) => crate::app::journal::event("ERROR", "usb", error),
+            Err(error) => crate::app::journal::event("ERROR", "usb", error.to_string()),
         }
         let _ = tx.send(result);
     });
@@ -98,7 +98,7 @@ pub(super) enum Event {
     Opened,
     Retrying,
     Recovered,
-    Closed(Result<(), String>),
+    Closed(Result<(), crate::HubError>),
 }
 
 pub(super) struct Stream {
@@ -126,10 +126,10 @@ impl Stream {
                 "usb",
                 format!("opening port={system_port} capture={}", capture.display()),
             );
-            let run = || -> Result<(), String> {
+            let run = || -> Result<(), crate::HubError> {
                 let rt = ozton_analysis::io_runtime()?;
                 rt.block_on(async {
-                    let device = find_devices().map_err(|e| e.to_string())?.into_iter().find(|d| match d {
+                    let device = find_devices()?.into_iter().find(|d| match d {
                         SerialDevice::Controller { system_port: p } | SerialDevice::Brain { system_port: p, .. } => p == &system_port,
                         _ => false,
                     }).ok_or("Selected V5 device disappeared")?;
@@ -140,7 +140,7 @@ impl Stream {
                             .connect(reply_timeout)
                             .map_err(|e| format!("opening USB device: {e}"))?,
                     );
-                    let mut recording = Capture::open(&capture, published).map_err(|e| e.to_string())?;
+                    let mut recording = Capture::open(&capture, published)?;
                     crate::app::journal::event("INFO", "usb", format!("opened direct_brain={direct}"));
                     if send.send(Event::Opened).is_err() {
                         return Ok(());
@@ -163,7 +163,7 @@ impl Stream {
                     loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                             drop(serial);
-                            return recording.file.finish().map_err(|e| e.to_string());
+                            return recording.file.finish().map_err(crate::HubError::from);
                         }
                         let mut backoff = POLL_INTERVAL;
                         let data = if direct {
@@ -264,7 +264,7 @@ impl Stream {
                                     }
                                     Vec::new()
                                 }
-                                Err(error) => return Err(format!("controller USER_READ failed: {error}")),
+                                Err(error) => return Err(format!("controller USER_READ failed: {error}").into()),
                             }
                         };
                         raw_bytes += data.len() as u64;
@@ -273,7 +273,7 @@ impl Stream {
                         if !data.is_empty() { nonempty += 1; }
                         padding += data.iter().filter(|&&byte| byte == 0).count() as u64;
                         peak_chunk = peak_chunk.max(data.len());
-                        if let Some(pose) = recording.push(&data).map_err(|e| e.to_string())? {
+                        if let Some(pose) = recording.push(&data)? {
                             poses += 1;
                             last_pose_time = Some(Instant::now());
                             if let Ok(mut latest) = sample.lock() { *latest = Some(pose); }
@@ -286,11 +286,11 @@ impl Stream {
                             interval_bytes = 0;
                         }
                         if last_view.elapsed() >= VIEW_INTERVAL {
-                            recording.file.publish().map_err(|e| e.to_string())?;
+                            recording.file.publish()?;
                             last_view = Instant::now();
                         }
                         if last_sync.elapsed() >= Duration::from_secs(1) {
-                            recording.file.sync().map_err(|e| e.to_string())?;
+                            recording.file.sync()?;
                             last_sync = Instant::now();
                         }
                         if !direct || data.is_empty() {
@@ -298,7 +298,7 @@ impl Stream {
                             while Instant::now() < until {
                                 if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                                     drop(serial);
-                                    return recording.file.finish().map_err(|e| e.to_string());
+                                    return recording.file.finish().map_err(crate::HubError::from);
                                 }
                                 tokio::time::sleep(until.saturating_duration_since(Instant::now()).min(Duration::from_millis(50))).await;
                             }

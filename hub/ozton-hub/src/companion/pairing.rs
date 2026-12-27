@@ -16,7 +16,7 @@ struct PairingPayload<'a> {
 }
 
 impl PairingCode {
-    pub(crate) fn for_listener(listener: &Listener) -> Result<Self, &'static str> {
+    pub(crate) fn for_listener(listener: &Listener) -> Result<Self, crate::HubError> {
         let url = listener.url();
         let payload = PairingPayload {
             kind: "ozton-hub-pairing",
@@ -27,9 +27,9 @@ impl PairingCode {
         };
         let bytes =
             serde_json::to_vec(&payload).map_err(|_| "Could not prepare pairing details.")?;
-        QrCode::new(bytes)
+        Ok(QrCode::new(bytes)
             .map(Self)
-            .map_err(|_| "Could not draw the pairing QR code.")
+            .map_err(|_| "Could not draw the pairing QR code.")?)
     }
 
     pub(crate) fn code(&self) -> &QrCode {

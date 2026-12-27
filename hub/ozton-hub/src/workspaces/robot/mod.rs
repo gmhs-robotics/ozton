@@ -244,7 +244,7 @@ impl App {
         }
         if let Some(project) = &mut self.project {
             match ozton_sim_core::load_project_description(root)
-                .map_err(|error| error.to_string())
+                .map_err(ozton_analysis::AnalysisError::from)
                 .and_then(|robot| project::apply_description(project, &robot))
             {
                 Ok(()) => self.preview_geometry = Default::default(),

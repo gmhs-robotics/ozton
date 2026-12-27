@@ -3,8 +3,8 @@ use super::*;
 
 const TOOLCHAIN_FILE: &str = include_str!("../../../../rust-toolchain.toml");
 
-fn channel(source: &str) -> Result<String, String> {
-    let t: toml::Value = toml::from_str(source).map_err(|e| e.to_string())?;
+fn channel(source: &str) -> Result<String, crate::AnalysisError> {
+    let t: toml::Value = toml::from_str(source)?;
     t.get("toolchain")
         .and_then(|v| v.get("channel"))
         .and_then(|v| v.as_str())
@@ -12,7 +12,7 @@ fn channel(source: &str) -> Result<String, String> {
         .ok_or("Missing toolchain.channel".into())
 }
 
-pub(crate) fn firmware_command(root: &Path) -> Result<(Command, String), String> {
+pub(crate) fn firmware_command(root: &Path) -> Result<(Command, String), crate::AnalysisError> {
     let managed = crate::project::sdk::package(root);
     // A project SDK keeps its own compiler pin across Hub upgrades. A sibling
     // checkout only belongs to the legacy development layout.
@@ -28,12 +28,12 @@ pub(crate) fn firmware_command(root: &Path) -> Result<(Command, String), String>
         .then(|| root.join("../ozton/rust-toolchain.toml"));
     for path in std::iter::once(root.join("rust-toolchain.toml")).chain(checkout) {
         if path.is_file() {
-            let actual = channel(&fs::read_to_string(&path).map_err(|e| e.to_string())?)?;
+            let actual = channel(&fs::read_to_string(&path)?)?;
             if actual != pin {
                 return Err(format!(
                     "{} pins {actual}; the robot SDK uses {pin}. Match the project toolchain to the SDK.",
                     path.display()
-                ));
+                ).into());
             }
         }
     }
@@ -58,7 +58,7 @@ pub(crate) fn firmware_command(root: &Path) -> Result<(Command, String), String>
     } else {
         return Err(format!(
             "No Rust toolchain found; firmware requires {pin}. Install rustup and the pinned Rust toolchain."
-        ));
+        ).into());
     };
     for key in [
         "RUSTUP_TOOLCHAIN",

@@ -14,9 +14,7 @@ impl SimRobotSpec {
                 self.schema_version
             )));
         }
-        self.components
-            .validate(self)
-            .map_err(SpecError::Validation)?;
+        self.components.validate(self)?;
         if self.name.trim().is_empty() {
             return Err(SpecError::Validation("robot name must not be empty".into()));
         }
@@ -38,7 +36,7 @@ impl SimRobotSpec {
                     .into(),
             )
         })?;
-        battery.model().validate().map_err(SpecError::Validation)?;
+        battery.model().validate()?;
 
         if let Some(screen) = brain.screen() {
             let dot =

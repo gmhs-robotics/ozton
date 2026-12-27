@@ -41,7 +41,7 @@ pub struct SimConfigPanel {
     compile_error: Option<String>,
     saved_bundle: Option<RobotCadBundle>,
     onshape_url: String,
-    import_rx: Option<mpsc::Receiver<Result<PreparedImport, String>>>,
+    import_rx: Option<mpsc::Receiver<Result<PreparedImport, crate::HubError>>>,
     last_report: Option<ImportReport>,
     status_msg: Option<(bool, String)>,
     dirty: bool,
@@ -163,9 +163,9 @@ impl SimConfigPanel {
         &mut self,
         anchor_a: &str,
         anchor_b: &str,
-    ) -> Result<String, &'static str> {
+    ) -> Result<String, crate::HubError> {
         let Some(bundle) = &mut self.bundle else {
-            return Err("No CAD bundle loaded.");
+            return Err("No CAD bundle loaded.".into());
         };
         let Some(a) = bundle
             .constraints
@@ -174,7 +174,7 @@ impl SimConfigPanel {
             .find(|c| c.id == anchor_a)
             .cloned()
         else {
-            return Err("First mate connector not found.");
+            return Err("First mate connector not found.".into());
         };
         let Some(b) = bundle
             .constraints
@@ -183,10 +183,10 @@ impl SimConfigPanel {
             .find(|c| c.id == anchor_b)
             .cloned()
         else {
-            return Err("Second mate connector not found.");
+            return Err("Second mate connector not found.".into());
         };
         if a.body_id == b.body_id {
-            return Err("Pick a connector on a different rigid body.");
+            return Err("Pick a connector on a different rigid body.".into());
         }
         let pos_a = connector_drivetrain_pos(bundle, &a);
         let pos_b = connector_drivetrain_pos(bundle, &b);
@@ -231,7 +231,7 @@ impl SimConfigPanel {
             Ok(prepared) => prepared,
         };
         self.import_rx = None;
-        match prepared.and_then(|import| import.save().map_err(|error| error.to_string())) {
+        match prepared.and_then(|import| import.save().map_err(Into::into)) {
             Ok(result) => {
                 self.revision += 1;
                 self.dirty = false;
@@ -410,7 +410,7 @@ impl SimConfigPanel {
         root: &Path,
         description_override: Option<&Robot>,
         sim_running: bool,
-    ) -> Result<Option<(Option<SimRobotSpec>, bool)>, String> {
+    ) -> Result<Option<(Option<SimRobotSpec>, bool)>, crate::HubError> {
         let Some(mut bundle) = self.bundle.clone() else {
             return Ok(None);
         };
@@ -449,15 +449,14 @@ impl SimConfigPanel {
                 part.attachment == ozton_robot::ozcad::Attachment::Cad
                     || desc.devices.contains_key(id)
             });
-            bundle.validate_hardware().map_err(|e| e.to_string())?;
+            bundle.validate_hardware()?;
         }
 
-        let disk = RobotCadBundle::load_from_dir(&bundle.bundle_dir, Some(root))
-            .map_err(|e| e.to_string())?;
+        let disk = RobotCadBundle::load_from_dir(&bundle.bundle_dir, Some(root))?;
         if Some(&disk) != self.saved_bundle.as_ref() {
             return Err("Robot model changed elsewhere; reload before saving".into());
         }
-        bundle.save().map_err(|e| e.to_string())?;
+        bundle.save()?;
         self.saved_bundle = Some(bundle.clone());
         self.bundle = Some(bundle.clone());
         self.revision += 1;

@@ -38,7 +38,7 @@ pub(super) fn next_unique_tag() -> u64 {
 
 /// Run a single headless simulation rollout against a pre-built robot binary.
 pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, OptError> {
-    let profiles = Library::load(req.project_root).map_err(OptError::Sim)?;
+    let profiles = Library::load(req.project_root)?;
     run_single_rollout_with_profiles(req, &profiles)
 }
 
@@ -48,8 +48,8 @@ pub(super) fn run_single_rollout_with_profiles(
 ) -> Result<RolloutOutcome, OptError> {
     use ozton_sim_core::local_socket::{UnixListener, UnixStream, temp_root};
 
-    let game = ozton_sim_core::games::ProjectGame::read(req.project_root).map_err(OptError::Sim)?;
-    game.layout(req.field_id).map_err(OptError::Sim)?;
+    let game = ozton_sim_core::games::ProjectGame::read(req.project_root)?;
+    game.layout(req.field_id)?;
     let duration = rollout_duration(req.duration_s)?;
     let duration_s = duration.as_secs_f64();
     let mode = RunMode::resolve(game, |key| {

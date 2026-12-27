@@ -51,7 +51,7 @@ pub struct TimedRow<'a> {
 impl SynchronizedSession {
     /// Open a snapshot, including the committed prefix of any live recording.
     /// Reopen the same manifest to refresh those inputs.
-    pub fn open(path: &Path) -> Result<Self, String> {
+    pub fn open(path: &Path) -> Result<Self, crate::AnalysisError> {
         let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let manifest: Manifest = serde_json::from_reader(io::BufReader::new(file))
             .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -92,7 +92,7 @@ impl SynchronizedSession {
         index: usize,
         clock: ClockMap,
         session: Session,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::AnalysisError> {
         if id.trim().is_empty() {
             return Err("A synchronized input needs a nonempty ID".into());
         }
@@ -119,7 +119,7 @@ impl SynchronizedSession {
         &'a self,
         id: &str,
         selector: &'a str,
-    ) -> Result<(Recording<'a>, ClockMap), String> {
+    ) -> Result<(Recording<'a>, ClockMap), crate::AnalysisError> {
         let input = self
             .inputs
             .get(id)

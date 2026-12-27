@@ -116,7 +116,7 @@ impl Draft {
         ui: &mut Form,
         bundle: &RobotCadBundle,
         spec: Option<&SimRobotSpec>,
-    ) -> Result<(), String> {
+    ) -> Result<(), crate::HubError> {
         let spec = spec.ok_or("Resolve the other robot model errors before editing routes.")?;
         let cad = &bundle.constraints;
         match self {
@@ -141,7 +141,7 @@ impl Draft {
                 pick(ui, &cad.connectors, "Lower stop", &mut slide.lower);
                 pick(ui, &cad.connectors, "Upper stop", &mut slide.upper);
                 pick(ui, &cad.connectors, "Carriage", &mut slide.carriage);
-                slide.validate(spec)
+                Ok(slide.validate(spec)?)
             }
         }
     }

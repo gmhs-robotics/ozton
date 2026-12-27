@@ -49,9 +49,9 @@ impl Loaded {
     pub(crate) fn from_complete(
         path: PathBuf,
         sessions: Vec<log::Session>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         if sessions.iter().all(|session| session.rows.is_empty()) {
-            return Err(format!("{}: No complete records found", path.display()));
+            return Err(format!("{}: No complete records found", path.display()).into());
         }
         let reports = sessions
             .iter()
@@ -76,7 +76,7 @@ impl Loaded {
         })
     }
 
-    fn read(path: PathBuf) -> Result<Self, String> {
+    fn read(path: PathBuf) -> Result<Self, crate::HubError> {
         let sessions = log::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         Self::from_complete(path, sessions)
     }
@@ -96,7 +96,7 @@ enum Completed {
 
 enum Message {
     Progress(usize),
-    Done(Result<Completed, String>),
+    Done(Result<Completed, crate::HubError>),
 }
 
 struct Active {
@@ -151,7 +151,7 @@ impl Runs {
         });
     }
 
-    fn poll(&mut self) -> Option<Result<Completed, String>> {
+    fn poll(&mut self) -> Option<Result<Completed, crate::HubError>> {
         let active = self.active.as_mut()?;
         let outcome = loop {
             match active.receiver.try_recv() {
@@ -169,7 +169,7 @@ impl Runs {
 }
 
 impl Job {
-    fn run(self, progress: impl Fn(usize)) -> Result<Completed, String> {
+    fn run(self, progress: impl Fn(usize)) -> Result<Completed, crate::HubError> {
         match self {
             Self::Blender(export, path) => export.save(&path).map(Completed::Exported),
             Self::Compare(paths) => {
@@ -366,7 +366,7 @@ impl App {
                         self.transition = None;
                         self.draining = false;
                     }
-                    self.task_error("field", error);
+                    self.task_error("field", error.to_string());
                 }
             }
         }

@@ -22,14 +22,14 @@ pub fn command_name(args: &[String]) -> &str {
 }
 pub use ozton_workspace::session::dispatch_on_session;
 use ozton_workspace::session::{arg, num};
-fn sessions(path: &str) -> Result<Vec<log::Session>, String> {
-    let s = log::read(Path::new(path)).map_err(|e| e.to_string())?;
+fn sessions(path: &str) -> Result<Vec<log::Session>, crate::CommandError> {
+    let s = log::read(Path::new(path))?;
     if s.is_empty() {
         return Err("No decoded sessions".into());
     }
     Ok(s)
 }
-pub(crate) fn inspect(path: &str) -> Result<Value, String> {
+pub(crate) fn inspect(path: &str) -> Result<Value, crate::CommandError> {
     let summaries = sessions(path)?
         .iter()
         .map(analysis::summary)
@@ -37,18 +37,15 @@ pub(crate) fn inspect(path: &str) -> Result<Value, String> {
     Ok(json!({"schema_version":1,"command":"inspect","result":{"path":path,"sessions":summaries}}))
 }
 
-fn session(a: &[String]) -> Result<log::Session, String> {
+fn session(a: &[String]) -> Result<log::Session, crate::CommandError> {
     let mut s = sessions(arg(a, 1)?)?;
     let index: usize = num(a, 2)?;
     if index >= s.len() {
-        return Err(format!(
-            "Session {index} does not exist; {} available",
-            s.len()
-        ));
+        return Err(format!("Session {index} does not exist; {} available", s.len()).into());
     }
     Ok(s.swap_remove(index))
 }
-pub fn dispatch(a: &[String]) -> Result<Value, String> {
+pub fn dispatch(a: &[String]) -> Result<Value, crate::CommandError> {
     let cmd = a.first().map(String::as_str).unwrap_or("capabilities");
     let result = match cmd {
         "capabilities" | "--help" | "-h" => return Ok(capabilities()),
@@ -61,10 +58,9 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
         }),
         "compact" | "unpack" => {
             if a.len() != 3 {
-                return Err(format!("Usage: ozton-cli {cmd} INPUT OUTPUT"));
+                return Err(format!("Usage: ozton-cli {cmd} INPUT OUTPUT").into());
             }
-            let bytes = log::convert(Path::new(&a[1]), Path::new(&a[2]), cmd == "compact")
-                .map_err(|e| e.to_string())?;
+            let bytes = log::convert(Path::new(&a[1]), Path::new(&a[2]), cmd == "compact")?;
             json!({"path":a[2], "bytes":bytes})
         }
         "inspect" => return inspect(arg(a, 1)?),
@@ -84,11 +80,16 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
         }
         "fuse-poses" => crate::pose_comparison::dispatch(&a[1..], true)?,
         "channels" | "events" | "decode" | "query" | "series" | "tracking-error" | "step" => {
-            return dispatch_on_session(a, &session(a)?, arg(a, 1)?, num(a, 2)?);
+            return Ok(dispatch_on_session(
+                a,
+                &session(a)?,
+                arg(a, 1)?,
+                num(a, 2)?,
+            )?);
         }
         "description-read" => {
             let root = Path::new(arg(a, 1)?);
-            json!(ozton_sim_core::load_project_description(root).map_err(|e| e.to_string())?)
+            json!(ozton_sim_core::load_project_description(root)?)
         }
         "project-info" => {
             let root = Path::new(arg(a, 1)?);
@@ -111,11 +112,9 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             let before = Library::load(root)?;
             let mut doc = before.clone();
             match cmd {
-                "behaviors-save" => {
-                    doc = serde_json::from_str(arg(a, 2)?).map_err(|e| e.to_string())?
-                }
+                "behaviors-save" => doc = serde_json::from_str(arg(a, 2)?)?,
                 "behaviors-assign" => {
-                    let names = serde_json::from_str(arg(a, 3)?).map_err(|e| e.to_string())?;
+                    let names = serde_json::from_str(arg(a, 3)?)?;
                     doc.routes.insert(arg(a, 2)?.to_owned(), names);
                 }
                 _ => {}
@@ -192,7 +191,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
         }
         "import" => project::import(Path::new(arg(a, 1)?), Path::new(arg(a, 2)?))?,
         "runs" => project::runs(Path::new(arg(a, 1)?))?,
-        _ => return Err(format!("Unknown command {cmd}; run capabilities")),
+        _ => return Err(format!("Unknown command {cmd}; run capabilities").into()),
     };
     Ok(json!({"schema_version":1,"command":cmd,"result":result}))
 }
@@ -215,7 +214,7 @@ pub fn request(line: &str) -> Value {
         };
     match crate::diagnostics::operation(command_name(&args), || dispatch(&args)) {
         Ok(v) => json!({"schema_version":1,"id":id,"result":v}),
-        Err(e) => json!({"schema_version":1,"id":id,"error":e}),
+        Err(e) => json!({"schema_version":1,"id":id,"error":e.to_string()}),
     }
 }
 

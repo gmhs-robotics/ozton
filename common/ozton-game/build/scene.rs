@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fs, path::Path};
-pub fn compile(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let read = |path: &str| -> Result<toml::Table, Box<dyn std::error::Error>> {
+pub fn compile(out: &Path) -> Result<(), crate::parameters::Error> {
+    let read = |path: &str| -> Result<toml::Table, crate::parameters::Error> {
         println!("cargo:rerun-if-changed={path}");
         Ok(fs::read_to_string(path)?.parse()?)
     };

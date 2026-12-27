@@ -89,12 +89,8 @@ impl Workspace {
         &self.listener_error
     }
 
-    pub(crate) fn start_companion_listener(&mut self) -> Result<&'static str, String> {
-        let address = self
-            .listen_address
-            .trim()
-            .parse::<std::net::SocketAddr>()
-            .map_err(|error| error.to_string())?;
+    pub(crate) fn start_companion_listener(&mut self) -> Result<&'static str, crate::HubError> {
+        let address = self.listen_address.trim().parse::<std::net::SocketAddr>()?;
         let listener = match &self.companion_project {
             Some(project) => companion::Listener::start_recording(address, project),
             None => companion::Listener::start_live(address),
@@ -110,7 +106,7 @@ impl Workspace {
                 })
             }
             Err(error) => {
-                self.listener_error = error.clone();
+                self.listener_error = error.to_string();
                 Err(error)
             }
         }
@@ -128,7 +124,7 @@ impl Workspace {
         self.devices.show_qr = false;
     }
 
-    pub(crate) fn ensure_pairing_code(&mut self) -> Result<(), String> {
+    pub(crate) fn ensure_pairing_code(&mut self) -> Result<(), crate::HubError> {
         if self.pairing_code.is_some() {
             return Ok(());
         }
@@ -142,8 +138,8 @@ impl Workspace {
                 Ok(())
             }
             Err(error) => {
-                self.listener_error = error.into();
-                Err(error.into())
+                self.listener_error = error.to_string();
+                Err(error)
             }
         }
     }
@@ -163,7 +159,7 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn start_phone_recording(&mut self, id: u64) -> Result<(), String> {
+    pub(crate) fn start_phone_recording(&mut self, id: u64) -> Result<(), crate::HubError> {
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
             return Err("Camera session is no longer open".into());
         };
@@ -212,7 +208,7 @@ impl Workspace {
         self.add(Source::Camera(camera::CameraView::combined(normalized)))
     }
 
-    pub(crate) fn start_combined_recording(&mut self) -> Result<usize, String> {
+    pub(crate) fn start_combined_recording(&mut self) -> Result<usize, crate::HubError> {
         if self.companion_project.is_none() {
             return Err("Open a robot project before recording and fusing iPhone sessions".into());
         }
@@ -228,7 +224,7 @@ impl Workspace {
         Ok(started)
     }
 
-    pub(crate) fn stop_and_fuse_combined_recording(&mut self) -> Result<(), String> {
+    pub(crate) fn stop_and_fuse_combined_recording(&mut self) -> Result<(), crate::HubError> {
         let Some(listener) = &self.listener else {
             self.devices.reset_capture();
             return Err("Companion listener is not running".into());
@@ -252,7 +248,7 @@ impl Workspace {
                         match res {
                             Ok(Some(path)) => paths.push(path),
                             Ok(None) => {}
-                            Err(err) => errors.push(err),
+                            Err(err) => errors.push(err.to_string()),
                         }
                     }
                     if paths.len() >= 2 {
@@ -263,7 +259,7 @@ impl Workspace {
                                 .into(),
                         )
                     } else if !errors.is_empty() {
-                        Err(errors.join(" · "))
+                        Err(errors.join(" · ").into())
                     } else {
                         Err("No poses were captured by the selected iPhones".into())
                     }

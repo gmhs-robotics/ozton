@@ -103,7 +103,7 @@ impl GpuMesh {
     }
 
     /// Converts CPU meshes into persistent GPU-backed indexed mesh buffers.
-    pub fn from_meshes(meshes: &[Mesh]) -> Result<Self, String> {
+    pub fn from_meshes(meshes: &[Mesh]) -> Result<Self, crate::HubError> {
         let total_verts: usize = meshes.iter().map(|m| m.vertices.len()).sum();
         let total_indices: usize = meshes.iter().map(|m| m.indices.len()).sum();
         let mut verts = Vec::with_capacity(total_verts);

@@ -36,7 +36,7 @@ impl Timing {
         left: &Stream<'_>,
         right: &Stream<'_>,
         alignment: Alignment,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::AnalysisError> {
         let mut left_rate = 1.0;
         let (events, scale, report) = match alignment {
             Alignment::Synchronized { left, right } => {
@@ -123,7 +123,7 @@ impl Timing {
     }
 }
 
-fn elapsed_us(seconds: f64) -> Result<i128, String> {
+fn elapsed_us(seconds: f64) -> Result<i128, crate::AnalysisError> {
     let micros = (seconds * 1e6).round();
     if !micros.is_finite() || micros.abs() > u64::MAX as f64 {
         return Err(

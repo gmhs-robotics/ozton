@@ -113,9 +113,11 @@ pub(super) struct Setup {
 }
 
 impl Setup {
-    pub fn resolve(self) -> Result<(Box<dyn CompetitionField>, FieldSpec), String> {
+    pub fn resolve(
+        self,
+    ) -> Result<(Box<dyn CompetitionField>, FieldSpec), crate::simulation::GameError> {
         if !FieldRegistry::list_ids().contains(&self.layout.as_str()) {
-            return Err(format!("expected a built-in layout, got {}", self.layout));
+            return Err(format!("expected a built-in layout, got {}", self.layout).into());
         }
         let c = self.components;
         if !c.placement_jitter_m.is_finite()

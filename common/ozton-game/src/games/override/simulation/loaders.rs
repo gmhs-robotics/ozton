@@ -108,9 +108,9 @@ impl Status {
 }
 
 impl DropPlan {
-    fn parse(id: &str) -> Result<Self, String> {
+    fn parse(id: &str) -> Result<Self, crate::simulation::GameError> {
         if id.starts_with('{') {
-            return serde_json::from_str(id).map_err(|e| e.to_string());
+            return serde_json::from_str(id).map_err(Into::into);
         }
         let (end, piece) = id.split_once('_').ok_or("Unknown loader action")?;
         let loader = match end {

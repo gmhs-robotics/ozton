@@ -2,7 +2,8 @@ use super::{BTreeSet, Scene, resolve_pair};
 
 pub(super) type JointParts = (String, usize, usize, usize);
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, thiserror::Error)]
+#[error("multiple joints match the requested assignment")]
 pub(super) struct AmbiguousJoint;
 
 fn unique_joint<'a>(

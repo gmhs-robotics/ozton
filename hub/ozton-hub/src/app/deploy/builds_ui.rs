@@ -85,7 +85,7 @@ impl Hub {
                                         hub.model.succeed(msg);
                                     }
                                     Err(e) => {
-                                        hub.model.deployment.status = e.clone();
+                                        hub.model.deployment.status = e.to_string();
                                         hub.model.fail(e);
                                     }
                                 }
@@ -304,7 +304,7 @@ impl Hub {
                                                         hub.model.succeed(msg);
                                                     }
                                                     Err(e) => {
-                                                        hub.model.deployment.status = e.clone();
+                                                        hub.model.deployment.status = e.to_string();
                                                         hub.model.fail(e);
                                                     }
                                                 }

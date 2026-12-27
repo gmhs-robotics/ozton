@@ -20,7 +20,7 @@ pub struct Assets {
 struct Group {
     meshes: Vec<(GpuMesh, Vec<Mat4>)>,
 }
-fn split_opacity(meshes: Vec<Mesh>) -> Result<Vec<GpuMesh>, String> {
+fn split_opacity(meshes: Vec<Mesh>) -> Result<Vec<GpuMesh>, crate::HubError> {
     let (translucent, opaque): (Vec<_>, Vec<_>) = meshes
         .into_iter()
         .partition(|m| m.vertices.iter().any(|v| v.color[3] < 252));
@@ -39,7 +39,7 @@ impl Group {
         layout: &Layout,
         placements: Vec<Placement>,
         mut ink: Vec<Mesh>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         let mut groups = BTreeMap::<_, Vec<Mat4>>::new();
         for part in placements {
             if let Some(tag) = part.tag {
@@ -82,7 +82,7 @@ impl Assets {
         width: f32,
         length: f32,
         fixtures: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         let layout = Layout(game);
         let base = Model::load(&dir.join(layout.base_model().0))?;
         let model = fixtures
@@ -95,7 +95,7 @@ impl Assets {
         width: f32,
         length: f32,
         fixtures: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         let layout = Layout(game);
         let base = Model::bundled(layout.base_model().1)?;
         let model = fixtures
@@ -109,7 +109,7 @@ impl Assets {
         game: Option<Model>,
         width: f32,
         length: f32,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::HubError> {
         let strips = field_strips(&layout, width, length);
         let base = Group::prepare(
             &model,
@@ -204,7 +204,7 @@ fn sector_meshes(
     layout: &Layout,
     root: &str,
     spec: Sectors,
-) -> Result<Vec<Mesh>, String> {
+) -> Result<Vec<Mesh>, crate::HubError> {
     let parts = model
         .parts
         .get(root)

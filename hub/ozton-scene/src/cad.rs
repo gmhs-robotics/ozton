@@ -32,7 +32,7 @@ struct Override {
 }
 /// Optional, project-owned materials.json sits next to the GLB. Paths are arrays
 /// because Onshape IDs can contain slashes. Never edit the signed CAD bundle.
-pub fn load(doc: &gltf::Gltf, path: &Path) -> Result<Assembly, String> {
+pub fn load(doc: &gltf::Gltf, path: &Path) -> Result<Assembly, crate::SceneError> {
     load_with_materials(doc, path, &BTreeMap::new())
 }
 
@@ -43,11 +43,11 @@ pub fn load_with_materials(
     doc: &gltf::Gltf,
     path: &Path,
     component_materials: &BTreeMap<Vec<String>, String>,
-) -> Result<Assembly, String> {
+) -> Result<Assembly, crate::SceneError> {
     let overrides: Vec<Override> = match std::fs::read(path.with_file_name("materials.json")) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("materials.json: {e}"))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(e.into()),
     };
     resolve(doc, &overrides, component_materials)
 }
@@ -55,7 +55,7 @@ fn resolve(
     doc: &gltf::Gltf,
     overrides: &[Override],
     component_materials: &BTreeMap<Vec<String>, String>,
-) -> Result<Assembly, String> {
+) -> Result<Assembly, crate::SceneError> {
     let lib = crate::materials::library()?;
     let scene = doc
         .default_scene()
@@ -100,7 +100,7 @@ fn resolve(
                 .find(|r| !path.is_empty() && r.occurrence == path)
             {
                 if rule.slots.len() != count {
-                    return Err(format!("Wrong slot count for {label}"));
+                    return Err(format!("Wrong slot count for {label}").into());
                 }
                 for id in &rule.slots {
                     lib.get(id)?;

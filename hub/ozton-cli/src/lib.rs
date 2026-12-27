@@ -1,4 +1,7 @@
 //! Headless CLI, JSON-line agent server, live IPC, and stdio MCP adapter.
+mod error;
+pub use error::CommandError;
+
 pub mod agent;
 pub mod cli;
 pub mod diagnostics;

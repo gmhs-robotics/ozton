@@ -3,8 +3,11 @@ use ozton_robot::DeviceKind;
 use super::{Mount, Project};
 
 /// Converts the robot physical description into viewer geometry and mounts.
-pub fn apply_description(p: &mut Project, r: &ozton_robot::Robot) -> Result<(), String> {
-    r.validate_model().map_err(|e| e.to_string())?;
+pub fn apply_description(
+    p: &mut Project,
+    r: &ozton_robot::Robot,
+) -> Result<(), crate::AnalysisError> {
+    r.validate_model()?;
     let [w, l] = r.geometry.size();
     let [x, y] = r.geometry.center();
     p.name.clone_from(&r.name);

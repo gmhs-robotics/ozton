@@ -29,7 +29,7 @@ pub fn compare(
     right: Recording<'_>,
     alignment: Alignment,
     max_gap_s: f64,
-) -> Result<Value, String> {
+) -> Result<Value, crate::AnalysisError> {
     analyze(left, right, alignment, max_gap_s, None, None)
 }
 
@@ -41,7 +41,7 @@ pub fn fuse(
     alignment: Alignment,
     max_gap_s: f64,
     options: FusionOptions,
-) -> Result<Value, String> {
+) -> Result<Value, crate::AnalysisError> {
     analyze(
         left,
         right,
@@ -60,7 +60,7 @@ pub fn fuse_to_recording(
     max_gap_s: f64,
     options: FusionOptions,
     out: &Path,
-) -> Result<Value, String> {
+) -> Result<Value, crate::AnalysisError> {
     analyze(
         left,
         right,
@@ -78,7 +78,7 @@ fn analyze(
     max_gap_s: f64,
     mut fusion: Option<Fusion>,
     out: Option<&Path>,
-) -> Result<Value, String> {
+) -> Result<Value, crate::AnalysisError> {
     let max_gap_us = Duration::try_from_secs_f64(max_gap_s)
         .ok()
         .map(|gap| gap.as_micros() as i128)

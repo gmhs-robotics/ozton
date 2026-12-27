@@ -34,7 +34,7 @@ pub struct CadJoint {
     pub position_at_rest: f32,
 }
 
-pub(super) fn validate(joints: &BTreeMap<String, CadJoint>) -> Result<(), String> {
+pub(super) fn validate(joints: &BTreeMap<String, CadJoint>) -> Result<(), crate::AnalysisError> {
     let mut selectors = std::collections::BTreeSet::new();
     let mut uses_nodes = None;
     for (name, joint) in joints {
@@ -60,7 +60,7 @@ pub(super) fn validate(joints: &BTreeMap<String, CadJoint>) -> Result<(), String
         {
             return Err(format!(
                 "Invalid CAD joint {name}. Specify one selector and a finite axis and rest position."
-            ));
+            ).into());
         }
         if uses_nodes
             .replace(uses_node)
@@ -69,13 +69,15 @@ pub(super) fn validate(joints: &BTreeMap<String, CadJoint>) -> Result<(), String
             return Err("Use the same CAD joint selector type throughout this model".into());
         }
         if !selectors.insert((joint.gltf_node, &joint.onshape_occurrence)) {
-            return Err(format!("CAD joint {name} repeats a geometry selector"));
+            return Err(format!("CAD joint {name} repeats a geometry selector").into());
         }
     }
     Ok(())
 }
 
-pub(super) fn validate_simulation(joints: &BTreeMap<String, CadJoint>) -> Result<(), String> {
+pub(super) fn validate_simulation(
+    joints: &BTreeMap<String, CadJoint>,
+) -> Result<(), crate::AnalysisError> {
     validate(joints)?;
     if joints.values().any(|joint| joint.gltf_node.is_some()) {
         return Err("Simulation replay joints require Onshape occurrence IDs".into());
