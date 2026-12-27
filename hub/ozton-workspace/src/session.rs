@@ -38,7 +38,7 @@ fn window(a: &[String], start: usize) -> Result<(f64, f64), crate::WorkspaceErro
     Ok((lo, hi))
 }
 /// Execute a session-scoped analysis command directly on an already-decoded session.
-/// Used by both the standalone CLI/MCP and the running Hub's local IPC server.
+/// Used by both the standalone MCP and the running Hub's local IPC server.
 pub fn dispatch_on_session(
     a: &[String],
     s: &log::Session,

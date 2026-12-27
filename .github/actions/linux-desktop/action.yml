@@ -1,5 +1,5 @@
 name: Install Linux desktop dependencies
-description: Install native dependencies used by the Hub and CLI on Ubuntu.
+description: Install native dependencies used by the Hub on Ubuntu.
 runs:
   using: composite
   steps:

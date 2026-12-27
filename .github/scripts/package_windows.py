@@ -76,5 +76,5 @@ def installer(package, version, output, resources, test_install, smoke):
                 raise SystemExit("Missing Start menu icon")
         finally:
             subprocess.run([destination / "unins000.exe", *quiet], check=True)
-        if (destination / "bin/ozton-hub.exe").exists():
+        if (destination / "bin/ozton.exe").exists():
             raise SystemExit("Uninstall left the Hub executable behind")

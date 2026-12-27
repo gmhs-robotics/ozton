@@ -73,6 +73,7 @@ pub(crate) struct App {
 
     pub(crate) diagnostic_filter: String,
     pub(crate) diagnostic_tab: usize,
+    pub(crate) mcp_host: Option<Result<ozton_mcp::mcp::Host, String>>,
     pub(crate) ipc: Option<ozton_workspace::instance::HubServer>,
 }
 

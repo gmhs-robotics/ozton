@@ -2,7 +2,7 @@
 #![recursion_limit = "256"]
 mod error;
 pub(crate) use error::HubError;
-pub use ozton_analysis::log;
+pub use ozton_workspace::log;
 
 pub(crate) mod app;
 mod brain_screen;
@@ -23,13 +23,24 @@ pub(crate) mod ui;
 pub(crate) mod workspaces;
 
 pub(crate) use app::{open_dialog, preferences::prefs_path, storage::write_json, value_ui, App};
-use ozton_analysis::project;
 use ozton_scene::field_map;
+use ozton_workspace::project;
 pub(crate) use ui::Form;
 
-pub fn run() {
+pub fn mcp_settings() -> std::io::Result<ozton_mcp::mcp::Settings> {
+    match std::fs::File::open(prefs_path()) {
+        Ok(file) => Ok(serde_json::from_reader::<_, app::preferences::Preferences>(file)?.mcp),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<std::path::PathBuf>) {
     app::journal::initialize();
-    shell::run();
+    ozton_mcp::diagnostics::attach(app::journal::path(), |level, message| {
+        app::journal::event(level, "mcp", message);
+    });
+    shell::run(ipc, paths);
     app::journal::event("INFO", "hub", "closed normally");
 }
 

@@ -26,7 +26,7 @@ pub(crate) enum RunSort {
     Largest,
 }
 
-// Both writers append a PID and sequence. Hub uses nanoseconds, the CLI milliseconds.
+// Older captures used millisecond stamps. Current writers use nanoseconds.
 fn capture_timestamp_ms(rest: &str) -> Option<u64> {
     let (stamp, suffix) = rest.split_once('-')?;
     let (pid, sequence) = suffix.split_once('-')?;

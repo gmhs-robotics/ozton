@@ -33,16 +33,16 @@ class ReleaseTests(unittest.TestCase):
 
     def test_locked_versions(self):
         (self.root / "Cargo.toml").write_text('[workspace.package]\nversion = "1.0.1"')
-        for cli in ("1.0.0", "1.0.1"):
+        for mcp in ("1.0.0", "1.0.1"):
             (self.root / "Cargo.lock").write_text(
                 '[[package]]\nname = "ozton-hub"\nversion = "1.0.1"\n'
-                f'[[package]]\nname = "ozton-cli"\nversion = "{cli}"\n'
+                f'[[package]]\nname = "ozton-mcp"\nversion = "{mcp}"\n'
             )
-            if cli == "1.0.0":
+            if mcp == "1.0.0":
                 with self.assertRaises(ValueError):
                     release_version(self.root)
             else:
-                self.assertEqual(release_version(self.root), cli)
+                self.assertEqual(release_version(self.root), mcp)
 
     def test_mac_downloads_include_the_same_sdk_as_linux(self):
         def archive(target, sdk):

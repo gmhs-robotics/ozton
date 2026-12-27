@@ -301,12 +301,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         id: "agent-mcp",
         section: SettingsSection::Agent,
         title: "Local MCP server",
-        keywords: "ozton-cli mcp json-rpc stdio ai agent claude codex",
+        keywords: "ozton mcp http port loopback server URL ai agent claude codex standalone read-only permissions",
     },
     SearchItem {
         id: "agent-ipc",
         section: SettingsSection::Agent,
-        title: "Workspace IPC bridge",
+        title: "Workspace connections",
         keywords: "ipc workspace_state hub server socket",
     },
     // Recordings

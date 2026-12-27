@@ -27,23 +27,11 @@ Every Hub build saves to `.ozton/builds/<id>/` inside your robot folder:
 
 Because building and uploading are separate steps, Hub always verifies the checksum of the exact artifact you selected before flashing.
 
-## Upload from the CLI
-
-```sh
-ozton-cli project-info /path/to/my-robot
-ozton-cli build /path/to/my-robot competition nix
-ozton-cli builds /path/to/my-robot
-ozton-cli verify-build /path/to/my-robot <artifact-id>
-
-# Upload requires explicit confirmation + slot number
-ozton-cli upload /path/to/my-robot <artifact-id> 1 --confirm
-```
-
 ## Differential uploads
 
 With `upload-strategy = "differential"`, only the changed bytes relative to the cached base image for that slot are sent—making wireless updates much faster.
 
-Check **Refresh differential base** in Hub (or append `--cold` in the CLI) whenever you want to replace the full base image from scratch.
+Check **Refresh differential base** in Hub whenever you want to replace the full base image from scratch.
 
 > [!NOTE]
 > Use **Run slot** and **Stop slot** inside **Firmware** to launch or stop a program over USB when live telemetry capture is disconnected.

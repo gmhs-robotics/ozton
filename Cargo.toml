@@ -18,7 +18,7 @@ members = [
     "simulation/ozton-sim-onshape",
     "simulation/ozton-sim-opt",
     "hub/ozton-workspace",
-    "hub/ozton-cli",
+    "hub/ozton-mcp",
     "hub/ozton-scene",
     "hub/ozton-hub",
     "tools/xtask",

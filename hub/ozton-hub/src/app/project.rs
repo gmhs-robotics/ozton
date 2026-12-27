@@ -20,7 +20,6 @@ impl App {
     pub(crate) fn new() -> Self {
         let mut app = Self {
             prefs: Preferences::load(),
-            ipc: ozton_workspace::instance::HubServer::start(),
             ..Self::default()
         };
         app.apply_viewport_prefs();

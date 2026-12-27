@@ -19,13 +19,7 @@ In Hub, choose **New project**, enter a robot name, leave **Include the 28002A d
 
 To start with your own hardware, clear the drivetrain option. Both templates include `src/main.rs`, the V5 Cargo configuration, the pinned toolchain, and project metadata. The examples below show how to wire up your own drivetrain.
 
-```sh
-# Create a project and run the sample route without a Brain.
-ozton-cli init ./my-robot "My robot" drivetrain
-ozton-cli sim-run ./my-robot "Drivetrain Test" empty 6.2 42
-```
-
-Omit `drivetrain` to create a blank project. Keep the entire folder together when sharing it, including `vendor/` and `Cargo.lock`.
+Keep the entire folder together when sharing it, including `vendor/` and `Cargo.lock`.
 
 For an existing Rust V5 project, add the single `ozton` dependency. Use the tag for the release you installed:
 
@@ -134,12 +128,6 @@ Install and launch [Ozton Hub](/docs/hub/#install-ozton-hub).
 Open your robot folder in Hub, then go to **Firmware** and choose **Build** to stage the binary. Hub creates `Cargo.lock` if needed and uses it for subsequent builds. Commit the lockfile with your robot code. When you are ready for a bench test, select slot `1`–`8` and upload the staged build. Enable logging when you want USB diagnostics or SD card recordings.
 
 ### Option B: Command line
-
-Stage your project's firmware with the same pipeline Hub uses:
-
-```sh
-ozton-cli build ./my-robot competition
-```
 
 Build the included example directly from the Ozton checkout:
 

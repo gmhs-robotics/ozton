@@ -1,7 +1,7 @@
 //! Floating toast notifications and shared determinate/indeterminate progress bars.
 use super::{commands::Command, *};
 use crate::{
-    app::feedback::{NoticeKind, indeterminate_offset},
+    app::feedback::{indeterminate_offset, NoticeKind},
     theme::ui_px,
     ui::{Button, ButtonSize},
 };

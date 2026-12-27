@@ -152,7 +152,7 @@ async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
         <ul class="check-list">
           <li>Real Onshape mates, gear ratios, and omniwheel friction</li>
           <li>Same binary <code>.log</code> format as physical V5 runs</li>
-          <li>Headless CLI runs for repeatable batch testing</li>
+          <li>Headless MCP simulations for repeatable batch testing</li>
         </ul>
         <a class="btn btn-outline" href="/docs/simulator/">Explore the Simulator →</a>
       </div>
@@ -163,7 +163,7 @@ async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
           alt="Real wheel speed and battery voltage telemetry plotted from the 28002A drivetrain simulation run"
         />
         <figcaption>
-          Real output plotted from examples/drivetrain-28002a/runs/ via ozton-cli.
+          Real output plotted from examples/drivetrain-28002a/runs/.
         </figcaption>
       </figure>
     </div>
@@ -238,7 +238,7 @@ async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
         <div class="onboard-step">
           <div class="step-num">STEP 01</div>
           <h3>Clone the monorepo</h3>
-          <p>Everything—framework, Hub, simulator, CLI, and iOS app—lives in one repository.</p>
+          <p>Everything—framework, Hub, simulator, MCP, and iOS app—lives in one repository.</p>
           <pre><code>git clone https://github.com/gmhs-robotics/ozton.git
 cd ozton</code></pre>
         </div>

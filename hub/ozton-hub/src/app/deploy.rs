@@ -3,8 +3,8 @@ use std::{
     sync::mpsc,
 };
 
-use ozton_analysis::deploy::{self, Artifact, Firmware};
 use ozton_v5::{UploadEvent, UploadStage};
+use ozton_workspace::deploy::{self, Artifact, Firmware};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::{

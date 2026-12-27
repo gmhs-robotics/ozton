@@ -1,27 +1,30 @@
-//! Shared inventory for CLI help, diagnostics and MCP discovery.
+//! Shared inventory for MCP discovery and execution.
 pub(crate) struct Command {
     pub name: &'static str,
-    pub tool: Option<Tool>,
+    pub tool: Tool,
 }
-pub(crate) struct Tool {
+pub struct Tool {
     pub description: &'static str,
     pub keys: &'static [&'static str],
     pub schema: fn() -> serde_json::Map<String, serde_json::Value>,
     pub decode: fn(
         serde_json::Map<String, serde_json::Value>,
-    ) -> Result<serde_json::Value, crate::CommandError>,
+    ) -> Result<serde_json::Value, crate::WorkspaceError>,
     pub session: bool,
     pub read_only: bool,
 }
 pub(crate) fn commands() -> impl Iterator<Item = &'static Command> {
-    recordings::COMMANDS.iter().chain(project::COMMANDS)
+    recordings::COMMANDS
+        .iter()
+        .chain(project::COMMANDS)
+        .chain(DESKTOP)
 }
 
-pub(crate) fn tools() -> impl Iterator<Item = (String, &'static Tool)> {
-    commands().filter_map(|command| Some((command.name.replace('-', "_"), command.tool.as_ref()?)))
+pub fn tools() -> impl Iterator<Item = (String, &'static Tool)> {
+    commands().map(|command| (command.name.replace('-', "_"), &command.tool))
 }
 // Derive validation and discovery from the same parameter types. Keys retain
-// positional order for the JSONL and running-Hub command adapters.
+// positional order for the file and running-Hub command adapters.
 macro_rules! tool {
     ($description:expr, $session:expr, $read_only:expr; $($key:ident: $ty:ty),* $(,)?) => {{
         #[derive(serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
@@ -52,6 +55,21 @@ macro_rules! tool {
     }};
 }
 
+const DESKTOP: &[Command] = &[
+    Command {
+        name: "hub-open-project",
+        tool: tool!("Ask the running Hub to open a project directory using its normal save and transition prompts. Check workspace_state after loading.",false,false;directory:String,),
+    },
+    Command {
+        name: "hub-open-recording",
+        tool: tool!("Open a saved recording in the running Hub. Check workspace_state after loading.",false,false;log:String,),
+    },
+    Command {
+        name: "hub-seek-replay",
+        tool: tool!("Pause the active Field replay at a session-relative time in seconds.",false,false;time_s:f64,),
+    },
+];
+
 mod project;
 mod recordings;
 
@@ -68,7 +86,7 @@ mod tests {
         let exposed: HashSet<_> = tools().map(|(name, _)| name).collect();
         assert_eq!(exposed.len(), tools().count());
         for command in ["build", "upload", "serve", "mcp", "export"] {
-            assert!(names.contains(command));
+            assert!(!names.contains(command));
             assert!(!exposed.contains(command));
         }
         assert!(exposed.contains("workspace_state"));

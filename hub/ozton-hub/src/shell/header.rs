@@ -1,7 +1,7 @@
 use super::{commands::Command, navigator::button, *};
 use crate::{
     theme::ui_px,
-    ui::{Button, rail},
+    ui::{rail, Button},
     workspaces::robot::RobotSection,
 };
 
@@ -37,7 +37,12 @@ impl Hub {
         let sidebar = self.panels.inspector_visible;
         let page = m.page;
         let rule_open = self.rules.visible(m);
-        let mut root = div().size_full().relative().flex().flex_col();
+        let mut root = div()
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .children(self.agent_status(p, cx));
         if launch {
             root = root
                 .children(self.task_progress(p, cx))

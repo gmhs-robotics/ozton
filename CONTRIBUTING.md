@@ -17,7 +17,7 @@ the Xcode command-line tools. See the Windows setup below for MSVC.
 
 ```sh
 cargo run -p ozton-hub
-cargo run --locked -p ozton-cli -- capabilities
+cargo test --locked -p ozton-hub --test mcp_http
 ```
 
 The root Cargo workspace covers desktop, shared libraries, and simulation.
@@ -66,16 +66,16 @@ Push-Location robot
 cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 Pop-Location
 cargo run --locked -p ozton-hub
-cargo run --locked -p ozton-cli -- capabilities
+cargo test --locked -p ozton-hub --test mcp_http
 ```
 
-For firmware builds from Hub or CLI, select the direct Cargo build option.
+For firmware builds from Hub, select the direct Cargo build option.
 For host simulation, keep the Ozton source checkout available and set
 `OZTON_SIM_SDK_PATH` to its `simulation/ozton-sim` folder if discovery fails.
 
 Windows local sockets have a 107-byte UTF-8 path limit. If your Windows profile
 path exceeds it, set `OZTON_RUNTIME_DIR` to the same short, private directory for
-Hub and CLI/MCP. For simulation, set `TMP` to a short, private directory.
+Hub and MCP. For simulation, set `TMP` to a short, private directory.
 For companion pairing, enter the Windows host's private IPv4 address manually
 and allow inbound access to the selected port on the private network.
 

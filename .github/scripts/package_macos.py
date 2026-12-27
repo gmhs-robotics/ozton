@@ -42,7 +42,7 @@ def disk_image(package, version, output, icon, smoke):
     info = {
         "CFBundleIdentifier": "org.gmhsrobotics.OztonHub",
         "CFBundleName": "Ozton Hub",
-        "CFBundleExecutable": "ozton-hub",
+        "CFBundleExecutable": "ozton",
         "CFBundlePackageType": "APPL",
         "CFBundleIconFile": "Ozton.icns",
         "CFBundleShortVersionString": core,
@@ -60,9 +60,7 @@ def disk_image(package, version, output, icon, smoke):
     sign = ["codesign", "--force", "--sign", identity]
     if identity != "-":
         sign.extend(["--options", "runtime", "--timestamp"])
-    for executable in ("ozton-cli", "ozton-hub"):
-        run("lipo", binaries / executable, "-verify_arch", arch)
-    run(*sign, binaries / "ozton-cli")
+    run("lipo", binaries / "ozton", "-verify_arch", arch)
     run(*sign, app)
     run("codesign", "--verify", "--deep", "--strict", app)
     run(

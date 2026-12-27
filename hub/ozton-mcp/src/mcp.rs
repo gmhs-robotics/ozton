@@ -1,0 +1,166 @@
+//! Streamable HTTP sessions share the Ozton workspace backend.
+use std::sync::Arc;
+
+use ozton_workspace::{commands::tools, Request};
+mod http;
+pub use http::{serve, Host};
+mod backend;
+use backend::Backend;
+use rmcp::{
+    model::{
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+        ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+        ToolAnnotations,
+    },
+    service::RequestContext,
+    ErrorData, RoleServer, ServerHandler,
+};
+use serde_json::json;
+
+use crate::diagnostics;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct Settings {
+    pub standalone: bool,
+    pub host: std::net::IpAddr,
+    pub port: u16,
+    pub read_only: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            standalone: false,
+            read_only: false,
+            host: std::net::Ipv4Addr::LOCALHOST.into(),
+            port: 8721,
+        }
+    }
+}
+
+struct Server {
+    settings: Settings,
+    calls: Arc<tokio::sync::Mutex<Backend>>,
+}
+
+impl ServerHandler for Server {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("ozton", env!("CARGO_PKG_VERSION")))
+            .with_instructions("Call workspace_state to discover the approved Hub context. Omit directory or log to use the current project or recording. Without Hub, pass an explicit directory or log. Saved log analysis needs no project. Session indices start at zero.")
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult::with_all_items(definitions(self.settings)))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        // A project mutation must finish even if the client cancels its request.
+        let settings = self.settings;
+        let client = context
+            .peer
+            .peer_info()
+            .map(|info| format!("{} {}", info.client_info.name, info.client_info.version))
+            .unwrap_or_else(|| "Unknown client".into());
+        let mut guard = Arc::clone(&self.calls).lock_owned().await;
+        let result =
+            tokio::task::spawn_blocking(move || invoke(request, settings, &client, &mut guard))
+                .await
+                .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+        Ok(result.into())
+    }
+}
+
+fn definitions(settings: Settings) -> Vec<Tool> {
+    let diagnostics = Tool::new(
+        "diagnostics_path",
+        "Locate the diagnostics directory and this MCP process's journal.",
+        serde_json::Map::from_iter([
+            ("type".into(), json!("object")),
+            ("properties".into(), json!({})),
+            ("additionalProperties".into(), json!(false)),
+        ]),
+    )
+    .with_annotations(ToolAnnotations::new().read_only(true).destructive(false));
+    tools()
+        .filter(|(name, tool)| {
+            (!settings.read_only || tool.read_only)
+                && (!settings.standalone || !name.starts_with("hub_"))
+        })
+        .map(|(name, tool)| {
+            Tool::new(name, tool.description, (tool.schema)()).with_annotations(
+                ToolAnnotations::new()
+                    .read_only(tool.read_only)
+                    .destructive(false),
+            )
+        })
+        .chain([diagnostics])
+        .collect()
+}
+
+fn invoke(
+    request: CallToolRequestParams,
+    settings: Settings,
+    client: &str,
+    backend: &mut Backend,
+) -> CallToolResult {
+    let name = request.name.as_ref();
+    let tool = tools().find_map(|(candidate, tool)| (candidate == name).then_some(tool));
+    let label = if tool.is_some() || name == "diagnostics_path" {
+        name
+    } else {
+        "unknown-tool"
+    };
+    match diagnostics::operation(label, || {
+        if name == "diagnostics_path" {
+            backend.authorize(settings, client)?;
+            if request.arguments.as_ref().is_some_and(|a| !a.is_empty()) {
+                return Err("diagnostics_path takes no arguments".into());
+            }
+            return Ok(
+                json!({"schema_version":1,"command":"diagnostics-path","result":{
+                    "directory":ozton_workspace::journal::directory(),"journal": diagnostics::path()
+                }}),
+            );
+        }
+        let tool = tool.ok_or("Unknown tool")?;
+        if settings.read_only && !tool.read_only {
+            return Err("This MCP session is read-only".into());
+        }
+        let mut arguments = request.arguments.unwrap_or_default();
+        for key in [
+            "log",
+            "directory",
+            "robot_json",
+            "manifest",
+            "left_log",
+            "right_log",
+            "out_log",
+            "output_log",
+        ] {
+            if let Some(serde_json::Value::String(path)) = arguments.get_mut(key) {
+                *path = std::path::absolute(&*path)?.to_string_lossy().into_owned();
+            }
+        }
+        let request = Request {
+            name: name.to_owned(),
+            arguments,
+        };
+        backend.execute(request, settings, client)
+    }) {
+        Ok(result) => CallToolResult::success(vec![ContentBlock::text(result.to_string())]),
+        Err(error) => CallToolResult::error(vec![ContentBlock::text(error.to_string())]),
+    }
+}

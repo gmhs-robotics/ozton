@@ -9,7 +9,8 @@ use std::{
     sync::{mpsc, Arc},
 };
 
-use ozton_analysis::{analysis, log, pose_comparison, project, recording_timing};
+use ozton_analysis::{pose_comparison, recording_timing};
+use ozton_workspace::{analysis, log, project};
 use serde_json::{json, Value};
 pub(crate) use stream::{StreamPoll, StreamingRun};
 

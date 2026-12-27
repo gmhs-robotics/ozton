@@ -70,8 +70,8 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | [`robot/`](robot/) | VEX V5 workspace with the public `ozton` firmware package |
 | [`common/`](common/) | Shared math, game definitions, robot model, and telemetry format |
 | [`hub/ozton-hub/`](hub/ozton-hub/) | Native 3D desktop workspace (`GPUI` + `wgpu`) |
-| [`hub/ozton-workspace/`](hub/ozton-workspace/) | Shared session queries and local IPC |
-| [`hub/ozton-cli/`](hub/ozton-cli/) | Headless CLI, JSON-line server, and local stdio MCP server |
+| [`hub/ozton-workspace/`](hub/ozton-workspace/) | Project, simulation and recording backend with local IPC |
+| [`hub/ozton-mcp/`](hub/ozton-mcp/) | Streamable HTTP MCP server |
 | [`simulation/`](simulation/) | Rapier 3D simulator, contact physics, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
 | [`hub/ozton-analysis/`](hub/ozton-analysis/), [`common/ozton-robot/`](common/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
 | [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
@@ -81,10 +81,10 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 ## Getting Started
 
 1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [Your first robot](docs/src/content/docs/getting-started.mdx).
-2. **Try the desktop Hub & simulator:** Download Hub and CLI from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On NixOS, use the [Ozton flake module](docs/src/content/docs/hub.mdx#linux-with-nix-flakes) to install Hub with V5 and iPhone USB support. To install the default flake package in a Linux user profile:
+2. **Try the desktop Hub & simulator:** Download Ozton Hub from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On NixOS, use the [Ozton flake module](docs/src/content/docs/hub.mdx#linux-with-nix-flakes) to install Hub with V5 and iPhone USB support. To install the default flake package in a Linux user profile:
    ```sh
    nix profile add github:gmhs-robotics/ozton
-   ozton-hub
+   ozton
    ```
    To develop from a checkout, run `cargo run -p ozton-hub` from the repository root. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with **W/S** and **←/→**.
 3. **Create a robot:** In Hub, choose **New**, enter a name, and select an empty folder. Hub writes a Cargo project with the pinned toolchain and `ozton` as its single dependency. Edit `src/main.rs` and use **Firmware → Build** to stage it. For an existing firmware project, add the Ozton dependency using a released tag:
@@ -104,7 +104,7 @@ New to Rust on VEX? Start with the first few chapters of [The Rust Book](https:/
 
 See the [maintainer map](docs/architecture.md) for code ownership, dependencies, and local checks.
 
-CI verifies the Rust framework, Hub, CLI, simulators, iOS simulator build, and documentation site. Physical V5 accuracy, live iPhone camera calibration, and USB deployment require validation on real hardware.
+CI verifies the Rust framework, Hub, MCP, simulators, iOS simulator build, and documentation site. Physical V5 accuracy, live iPhone camera calibration, and USB deployment require validation on real hardware.
 
 ## Contributing
 

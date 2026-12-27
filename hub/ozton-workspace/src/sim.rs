@@ -1,13 +1,10 @@
 //! General-purpose headless 3D physics simulator runner, batch sweep,
 //! Onshape CAD robot spec import, and competition field registry helpers.
 
-use std::{
-    collections::BTreeMap,
-    path::Path,
-    sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
-};
+mod catalog;
+use std::{collections::BTreeMap, path::Path};
 
+pub use catalog::{fields, import_onshape};
 use ozton_sim_core::{FieldRegistry, SimRng, SimRobotSpec};
 use ozton_sim_opt::{
     build_host_sim_binary, run_parallel_batch, run_single_rollout, BatchRolloutConfig,
@@ -20,7 +17,7 @@ fn resolve_field_id(
     spec: &SimRobotSpec,
     route: &str,
     field: Option<&str>,
-) -> Result<String, crate::CommandError> {
+) -> Result<String, crate::WorkspaceError> {
     let game = ozton_sim_core::games::ProjectGame::read(root)?;
     let start = spec
         .start_poses
@@ -47,7 +44,7 @@ pub struct Options {
     stress: bool,
 }
 impl Options {
-    pub fn parse(args: &[String], offset: usize) -> Result<Self, crate::CommandError> {
+    pub fn parse(args: &[String], offset: usize) -> Result<Self, crate::WorkspaceError> {
         let mode = match args.get(offset).map(String::as_str) {
             None | Some("auto") => None,
             Some(
@@ -77,7 +74,7 @@ pub fn run_with_options(
     duration_s: f64,
     seed: u64,
     options: Options,
-) -> Result<Value, crate::CommandError> {
+) -> Result<Value, crate::WorkspaceError> {
     ozton_sim_opt::batch::rollout_duration(duration_s)?;
     let seed = if seed == 0 {
         SimRng::DEFAULT_SEED
@@ -90,17 +87,10 @@ pub fn run_with_options(
 
     let binary = build_host_sim_binary(project_root)?;
 
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
     let runs_dir = project_root.join("runs");
     std::fs::create_dir_all(&runs_dir)
         .map_err(|e| format!("Could not create runs directory: {e}"))?;
-    static RECORDING_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let sequence = RECORDING_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let capture_path = runs_dir.join(format!("sim-{stamp}-{pid}-{sequence}.log"));
+    let capture_path = runs_dir.join(crate::capture_name("sim"));
 
     let mut env_overrides = BTreeMap::new();
     if let Some(mode) = options.mode {
@@ -186,7 +176,7 @@ pub fn batch(
     [jitter_mm, heading_deg]: [f64; 2],
     workers: usize,
     options: Options,
-) -> Result<Value, crate::CommandError> {
+) -> Result<Value, crate::WorkspaceError> {
     let spec = SimRobotSpec::discover(project_root)?;
     let field_id = resolve_field_id(project_root, &spec, route, field_opt)?;
     FieldRegistry::resolve(&field_id)?;
@@ -223,48 +213,4 @@ pub fn batch(
         "heading_jitter_deg": heading_deg,
         "report": report,
     }))
-}
-
-/// Import an Onshape assembly exclusively from an Onshape URL (credentials loaded from
-/// `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY` or `~/.config/ozton/onshape.json`) into the
-/// project's canonical `cad/robot.ozcad/` bundle (`sim-import-onshape`).
-pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, crate::CommandError> {
-    use ozton_workspace::onshape::{self, OnshapeRef};
-
-    let reference = OnshapeRef::parse_url(url).map_err(ozton_sim_onshape::ImportError::from)?;
-    let config = onshape::load_config().map_err(ozton_sim_onshape::ImportError::from)?;
-    let prepared = onshape::prepare_import(&config, &reference, project_root)?;
-    let res = prepared.save()?;
-    Ok(json!({
-        "url": url,
-        "bundle_dir": res.bundle.bundle_dir,
-        "manifest": res.bundle.manifest,
-        "report": res.report,
-    }))
-}
-
-/// List competition layouts for Hub projects.
-pub fn fields() -> Value {
-    let entries: Vec<Value> = ozton_sim_core::games::ids()
-        .iter()
-        .map(|&id| match FieldRegistry::resolve(id) {
-            Ok((_, spec)) => json!({
-                "id": id,
-                "spec_id": spec.id,
-                "name": spec.name,
-                "mode": spec.mode,
-                "half_extents_m": spec.half_extents_m,
-                "goals": spec.goals.len(),
-                "toggles": spec.toggles.len(),
-                "pieces": spec.pieces.len(),
-            }),
-            Err(err) => json!({
-                "id": id,
-                "error": err.to_string(),
-            }),
-        })
-        .collect();
-    json!({
-        "fields": entries,
-    })
 }

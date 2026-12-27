@@ -1,4 +1,4 @@
-//! Shared binary IPC protocol between `ozton-sim` and `ozton-hub` / `ozton-cli` / `ozton-sim-opt`.
+//! Shared binary IPC protocol between `ozton-sim` and `ozton-hub` / `ozton-mcp` / `ozton-sim-opt`.
 
 mod frame;
 mod live_scene;

@@ -58,7 +58,7 @@ impl CadConstraints {
 }
 
 impl RobotCadBundle {
-    /// Hardware projection shared by Hub, CLI, and analysis.
+    /// Hardware projection shared by Hub, MCP, and analysis.
     pub fn description(&self) -> Robot {
         let mut robot = Robot::draft(self.manifest.name.clone());
         robot.geometry = self.hardware.geometry.unwrap_or_else(|| {

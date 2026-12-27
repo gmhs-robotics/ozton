@@ -20,7 +20,7 @@ def release_version(root, tag=None):
     validate_version(version, tag)
     with (root / "Cargo.lock").open("rb") as file:
         packages = tomllib.load(file)["package"]
-    for name in ("ozton-hub", "ozton-cli"):
+    for name in ("ozton-hub", "ozton-mcp"):
         locked = [
             p["version"] for p in packages if p["name"] == name and "source" not in p
         ]

@@ -14,11 +14,11 @@ Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `com
 
 ## Onshape
 
-[onshape-api](../crates/onshape-api/README.md) owns Onshape REST operations, authentication, and CAD response models. [The Hub and CLI import workflow](../hub/ozton-workspace/src/onshape.rs) loads credentials and pins the workspace to the assembly microversion before fetching geometry. [ozton-sim-onshape](../simulation/ozton-sim-onshape) interprets the fetched CAD, matches robot connectors, and builds the robot bundle.
+[onshape-api](../crates/onshape-api/README.md) owns Onshape REST operations, authentication, and CAD response models. [The Hub and MCP import workflow](../hub/ozton-workspace/src/onshape.rs) loads credentials and pins the workspace to the assembly microversion before fetching geometry. [ozton-sim-onshape](../simulation/ozton-sim-onshape) interprets the fetched CAD, matches robot connectors, and builds the robot bundle.
 
 ## Hub and companion
 
-- **Add a recording query.** Implement the calculation in `ozton-analysis` and wire it into [session dispatch](../hub/ozton-workspace/src/session.rs). Both the Hub’s live snapshot and CLI file input use that function. Add the CLI arguments to [the Clap parser](../hub/ozton-cli/src/cli.rs) and declare the MCP argument types, session scope, and read-only status in the [command inventory](../hub/ozton-cli/src/commands.rs). Exercise CLI, `serve`, and MCP discovery. Keep UI state in `ozton-hub` and local IPC in `ozton-workspace::instance`.
+- **Add a recording query.** Implement the calculation in `ozton-analysis` and wire it into [session dispatch](../hub/ozton-workspace/src/session.rs). Use the same operation for saved files and approved live snapshots. Declare the argument schema, session scope and read-only status in the [operation inventory](../hub/ozton-workspace/src/commands.rs). Exercise MCP discovery and execution. Keep UI state in `ozton-hub` and local IPC in `ozton-workspace::instance`.
 - **Change project loading.** `ozton-robot` owns `robot.yaml`. `ozton-sim-core/src/spec/bundle/` owns the CAD bundle format and migration. `ozton-analysis/src/project/` loads the project and recordings. `ozton-hub/src/desktop_project.rs` coordinates the switch between projects.
 - **Change simulation.** Import CAD in `ozton-sim-onshape`, implement dynamics and sensors in `ozton-sim-core`, and run batches in `ozton-sim-opt`. `ozton-sim` maps firmware SDK calls onto that world. The desktop owns process control and display.
 - **Change hardware or contact measurements.** Start with the [catalog guide](../simulation/ozton-sim-core/catalog/README.md). The simulator and Onshape importer use the same compiled hardware records. Product measurements live in per-part TOML files. Rust owns device behavior and connection physics.
@@ -28,7 +28,7 @@ Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `com
 - **Change contact physics.** [ozton-physics](../simulation/ozton-physics) compiles the shared material and contact catalogs and provides collider helpers. [Field surface assignments](../common/ozton-game/catalog/surfaces) belong to `ozton-game`. The robot solver and [hardware catalog](../simulation/ozton-sim-core/catalog) live in `ozton-sim-core`.
 - **Change field rendering.** `ozton-scene` uses the shared geometry and [versioned vision map](../common/ozton-game/catalog/vision.md). Regenerate the typed Swift constants with the command in the map README. Desktop scene construction lives in `ozton-hub/src/scene/` and GPU work in `render3d/`. Check both consumers after any format change.
 - **Change companion observations.** Start with `companion/v1/` and `ios/OztonHub/App/`. `RobotReferenceGate` decides which observations to accept. `RobotTagMountStorage` persists mounts. Use the Xcode simulator for tests and a phone for camera validation.
-- **Change deployment.** `ozton-analysis/src/project/starter.rs` scaffolds the robot application. `ozton-analysis/src/deploy/` stages and verifies firmware for both Hub and CLI. `ozton-v5` owns binary conversion and device transport. A build or test must never initiate an upload.
+- **Change deployment.** `ozton-analysis/src/project/starter.rs` scaffolds the robot application. `ozton-analysis/src/deploy/` stages firmware in Hub and verifies artifacts for Hub and MCP. `ozton-v5` owns binary conversion and device transport. A build or test must never initiate an upload.
 
 ## Distribution checks
 
@@ -49,7 +49,7 @@ cargo test --locked -p xtask --test boundaries
 cargo check --workspace --all-targets --locked
 cargo test --workspace --locked
 cargo test --manifest-path simulation/ozton-sim/Cargo.toml --locked --lib
-cargo test --locked -p ozton-cli --test standalone -- --ignored
+cargo test --locked -p ozton-hub --test standalone -- --ignored
 bun run --cwd docs build
 ```
 

@@ -1,5 +1,6 @@
 //! T3 Code-style pop-out Settings modal (ported from `AppRouteModal.tsx` and `_chat.settings.tsx`).
 mod about;
+mod agents;
 pub(crate) mod appearance;
 mod commands;
 pub(crate) use commands::PreferenceCommand;
@@ -32,6 +33,7 @@ pub(crate) struct SettingsUi {
     pub(crate) highlighted_id: Option<&'static str>,
     pub(crate) capturing_shortcut: Option<ShortcutAction>,
     pub(crate) shortcut_conflict: Option<keybindings::KeybindingConflict>,
+    mcp_port: Option<Entity<InputState>>,
     pub(crate) diag_search: Option<Entity<InputState>>,
     pub(crate) diag_level: diagnostics::DiagLevel,
     pub(crate) runs_confirm_cleanup: bool,
@@ -306,7 +308,7 @@ impl Hub {
             SettingsSection::Keybindings => self.render_keybindings_settings(p, cx),
             SettingsSection::Firmware => self.render_firmware_settings(p, cx),
             SettingsSection::Companion => self.render_companion_settings(p, cx),
-            SettingsSection::Agent => self.render_agent_settings(p, cx),
+            SettingsSection::Agent => self.render_agent_settings(p, w, cx),
             SettingsSection::Recordings => self.runs_view(p, w, cx),
             SettingsSection::About => self.render_about_settings(p, cx),
             SettingsSection::Diagnostics => self.render_diagnostics_settings(p, w, cx),

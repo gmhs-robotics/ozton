@@ -67,16 +67,8 @@ jobs:
       - run: cargo check --workspace --all-targets --locked
       - run: cargo test --workspace --locked
       - run: cargo test --manifest-path simulation/ozton-sim/Cargo.toml --locked
-      - run: cargo run --locked --quiet -p ozton-cli -- capabilities
-      - run: |
-          printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --locked --quiet -p ozton-cli -- serve
       - name: Build a new robot with the shared Hub firmware pipeline
-        shell: bash
-        run: |
-          project=$(mktemp -d)/robot
-          OZTON_FIRMWARE_PATH="$PWD/robot/ozton" cargo run --locked -p ozton-cli -- init "$project" "CI Robot"
-          cargo run --locked -p ozton-cli -- build "$project" competition
-          cargo run --locked -p ozton-cli -- build "$project" logging
+        run: cargo test --locked -p ozton-hub --test mcp_http -- --ignored
 
   windows:
     runs-on: windows-2025
@@ -100,5 +92,6 @@ jobs:
       - run: cargo check --workspace --all-targets --locked
       - run: cargo test --locked -p ozton-v5 -p ozton-analysis -p xtask
       - run: cargo test --locked -p ozton-hub --lib
-      - run: cargo test --locked -p ozton-cli --all-targets
-      - run: cargo test --locked -p ozton-cli --test standalone -- --ignored
+      - run: cargo test --locked -p ozton-mcp -p ozton-workspace --lib
+      - run: cargo test --locked -p ozton-hub --test mcp_http --test pose_comparison
+      - run: cargo test --locked -p ozton-hub --test standalone -- --ignored

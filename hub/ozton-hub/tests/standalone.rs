@@ -1,28 +1,28 @@
 //! Verify the real host build and SDK bridge with no Ozton dependency in the robot.
 use std::{fs, path::Path, process::Command};
 
-use serde_json::Value;
+use serde_json::{json, Value};
+mod support;
 
 fn run(root: &Path, card: &Path, mode: &str, duration: &str) -> Value {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ozton-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ozton"));
     command
-        .arg("sim-run")
-        .arg(root)
-        .args(["default", "override_match", duration, "42"])
+        .args([
+            "--mcp",
+            "--mcp-standalone",
+            "true",
+            "--mcp-read-only",
+            "false",
+        ])
         .env("OZTON_SIM_MODE", mode)
         .env("OZTON_SIM_SD_DIRECTORY", card)
         .env_remove("OZTON_SIM_CONTROLLER_SCRIPT");
     if mode == "driver" {
         command.env("OZTON_SIM_CONTROLLER_SCRIPT", root.join("sticks.json"));
     }
-    let out = command.output().unwrap();
-    assert!(
-        out.status.success(),
-        "{} {}",
-        String::from_utf8_lossy(&out.stderr),
-        String::from_utf8_lossy(&out.stdout)
-    );
-    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut client = support::Mcp::launch(&mut command);
+    let json = client.call("sim_run",json!({"directory":root,"route":"default","field":"override_match","duration_s":duration.parse::<f64>().unwrap(),"seed":42}));
+    client.close();
     assert_eq!(json["result"]["completed"], true, "{json}");
     json["result"].clone()
 }
@@ -87,19 +87,13 @@ vex-sdk = "0.29.0"
     assert_eq!(short["duration_s"], 0.125);
     assert!(!root.join("Cargo.lock").exists());
 
-    let ozton = std::process::Command::new(env!("CARGO_BIN_EXE_ozton-cli"))
-        .arg("sim-run")
-        .arg(&fixture)
-        .args(["default", "override_match", "15", "42"])
-        .env("OZTON_SIM_MODE", "autonomous")
-        .output()
-        .unwrap();
-    assert!(
-        ozton.status.success(),
-        "{}",
-        String::from_utf8_lossy(&ozton.stderr)
-    );
-    let result: Value = serde_json::from_slice(&ozton.stdout).unwrap();
+    let mut client = support::Mcp::connect();
+    let list = client.request("tools/list", json!({}));
+    let tools = list["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "sim_run"));
+    assert!(tools.iter().all(|tool| tool["name"] != "hub_open_project"));
+    let result = client.call("sim_run",json!({"directory":fixture,"route":"default","field":"override_match","duration_s":15,"seed":42,"mode":"auton"}));
+    client.close();
     assert_eq!(
         result["result"]["route_completion_observed"], true,
         "{result}"

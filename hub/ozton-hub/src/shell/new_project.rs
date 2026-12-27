@@ -2,7 +2,7 @@
 use commands::Command;
 
 use super::*;
-use crate::{project, ui::Button};
+use crate::ui::Button;
 
 enum Creation {
     Ready,
@@ -71,14 +71,10 @@ impl NewProject {
     fn create(&mut self, root: PathBuf, cx: &mut Context<Hub>) {
         self.state = Creation::Writing;
         let name = self.name.trim().to_owned();
-        let init = if self.drivetrain {
-            project::init_drivetrain
-        } else {
-            project::init
-        };
-        let task = cx
-            .background_executor()
-            .spawn(async move { init(&root, name).map(|_| root) });
+        let drivetrain = self.drivetrain;
+        let task = cx.background_executor().spawn(async move {
+            ozton_workspace::create_project(&root, name, drivetrain).map(|_| root)
+        });
         cx.spawn(async move |hub, cx| {
             let result = task.await;
             let _ = hub.update(cx, |hub, cx| {

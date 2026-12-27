@@ -8,6 +8,7 @@ use crate::{app::keybindings::Keybindings, theme, write_json, App};
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
+    pub(crate) mcp: ozton_mcp::mcp::Settings,
     pub(crate) recent: Vec<PathBuf>,
     pub(crate) light: bool,
     pub(crate) color_scheme: Option<theme::ColorScheme>,

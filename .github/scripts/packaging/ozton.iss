@@ -22,9 +22,13 @@ SignTool=ozton
 SignedUninstaller=yes
 #endif
 
+[InstallDelete]
+Type: files; Name: "{app}\bin\ozton-cli.exe"
+Type: files; Name: "{app}\bin\ozton-hub.exe"
+
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "ozton.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Ozton Hub"; Filename: "{app}\bin\ozton-hub.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ozton.ico"
+Name: "{userprograms}\Ozton Hub"; Filename: "{app}\bin\ozton.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ozton.ico"

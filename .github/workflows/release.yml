@@ -80,7 +80,7 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           persist-credentials: false
-      - name: Build and package Hub and CLI
+      - name: Build and package Hub
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -125,9 +125,9 @@ jobs:
             choco install innosetup --yes --no-progress --version=6.7.1
           }
       - uses: ./.github/actions/setup-rust
-      - name: Build Hub and CLI
+      - name: Build Hub
         shell: bash
-        run: cargo build --release --locked --target "$TARGET" -p ozton-hub -p ozton-cli
+        run: cargo build --release --locked --target "$TARGET" -p ozton-hub
       - name: Build and smoke-test portable and native packages
         shell: bash
         run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist --test-install --test-project

@@ -4,7 +4,16 @@ use super::*;
 
 fn result(params: Value) -> Value {
     let request = serde_json::from_value(params).expect("valid tools/call request");
-    serde_json::to_value(invoke(request)).expect("serializable result")
+    serde_json::to_value(invoke(
+        request,
+        Settings {
+            standalone: true,
+            ..Settings::default()
+        },
+        "test",
+        &mut Backend::new(false),
+    ))
+    .expect("serializable result")
 }
 
 #[test]
@@ -14,7 +23,8 @@ fn workspace_state_accepts_omitted_arguments() {
 
 #[test]
 fn tools_list_exposes_workspace_state_and_optional_log() {
-    let definitions = serde_json::to_value(definitions()).expect("serializable definitions");
+    let definitions =
+        serde_json::to_value(definitions(Settings::default())).expect("serializable definitions");
     let tools = definitions.as_array().expect("tools array");
     assert!(tools.iter().any(|t| t["name"] == "workspace_state"));
     assert!(tools.iter().any(|t| t["name"] == "sim_run"));

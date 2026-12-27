@@ -21,7 +21,7 @@ pub(crate) mod viewport;
 
 use std::sync::Arc;
 
-pub(crate) use poll::capture_name;
+pub(crate) use ozton_workspace::capture_name;
 pub(crate) use tab::{Data, Source, Tab, Telemetry};
 
 use crate::{

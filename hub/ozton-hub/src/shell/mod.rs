@@ -1,5 +1,6 @@
 //! Native GPUI application lifecycle, main window shell, and global chrome.
 
+mod agents;
 pub(crate) mod command_palette;
 pub(crate) mod commands;
 pub(crate) mod context_menus;
@@ -96,9 +97,9 @@ pub(crate) fn is_system_light(window: &Window) -> bool {
     )
 }
 
-pub(crate) fn run() {
+pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>) {
     let app = gpui_platform::application().with_assets(gpui_kit_assets::Assets);
-    app.run(|cx| {
+    app.run(move |cx| {
         gpui_component::init(cx);
         crate::theme::init_fonts(cx);
         icons::init_fonts(cx);
@@ -110,14 +111,18 @@ pub(crate) fn run() {
                 window_min_size: Some(size(px(640.), px(420.))),
                 ..titlebar::main_window_options()
             },
-            |window, cx| {
+            move |window, cx| {
                 window.set_window_title("Ozton Hub");
                 let hub = cx.new(|cx| {
                     let mut model = Model::new();
-                    model
-                        .field
-                        .pending_recordings
-                        .extend(std::env::args_os().skip(1).map(PathBuf::from));
+                    model.ipc = Some(ipc);
+                    model.mcp_host = Some(ozton_mcp::mcp::Host::start(model.prefs.mcp).map_err(
+                        |error| {
+                            crate::app::journal::event("ERROR", "mcp", error.to_string());
+                            error.to_string()
+                        },
+                    ));
+                    model.field.pending_recordings.extend(paths);
                     let focus = cx.focus_handle();
                     focus.focus(window, cx);
                     cx.spawn(async move |hub, cx| {
@@ -225,6 +230,7 @@ impl Render for Hub {
         if let Some(section) = self.model.open_settings_requested.take() {
             self.open_settings(section, window, cx);
         }
+        self.poll_agents(window, cx);
         let m = &mut self.model;
         m.poll(dt);
         m.sync_ipc();

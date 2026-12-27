@@ -7,7 +7,7 @@ use ozton_analysis::{
 };
 use serde_json::{json, Value};
 
-pub(crate) fn dispatch(command: &str, args: &[String]) -> Result<Value, crate::CommandError> {
+pub(crate) fn dispatch(command: &str, args: &[String]) -> Result<Value, crate::WorkspaceError> {
     match (command, args) {
         ("session", [manifest, start, end]) => {
             let combined = SynchronizedSession::open(Path::new(manifest))?;
