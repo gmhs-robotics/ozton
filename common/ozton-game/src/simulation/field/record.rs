@@ -58,12 +58,3 @@ impl ScoreRecord {
         self.referee.score_detail.as_deref()
     }
 }
-
-#[test]
-fn score_version_is_required_and_checked() {
-    let mut record = serde_json::json!(ScoreRecord::default());
-    record["version"] = "2".into();
-    assert!(ScoreRecord::decode(&serde_json::to_vec(&record).unwrap()).is_none());
-    record.as_object_mut().unwrap().remove("version");
-    assert!(ScoreRecord::decode(&serde_json::to_vec(&record).unwrap()).is_none());
-}

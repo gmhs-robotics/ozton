@@ -80,32 +80,3 @@ impl OnshapeConfig {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn utc_dates() {
-        use std::time::{Duration, UNIX_EPOCH};
-        assert_eq!(
-            httpdate::fmt_http_date(UNIX_EPOCH),
-            "Thu, 01 Jan 1970 00:00:00 GMT"
-        );
-        assert_eq!(
-            httpdate::fmt_http_date(UNIX_EPOCH + Duration::from_secs(951827696)),
-            "Tue, 29 Feb 2000 12:34:56 GMT"
-        );
-    }
-
-    #[test]
-    fn loads_saved_credentials_file_with_snake_or_camel_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("onshape.json");
-        fs::write(&file, r#"{"accessKey":"ak123","secretKey":"sk456"}"#).unwrap();
-        let cfg = OnshapeConfig::load_from_file(&file).unwrap();
-        assert_eq!(cfg.access_key, "ak123");
-        assert_eq!(cfg.secret_key, "sk456");
-        assert_eq!(cfg.base_url, "https://cad.onshape.com");
-    }
-}

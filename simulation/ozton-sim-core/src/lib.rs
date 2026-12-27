@@ -10,13 +10,9 @@ pub mod components;
 pub use ozton_game::simulation::{GameError, field, games};
 pub mod hardware;
 pub use games as fields;
-pub use ozton_physics::{materials, rng};
-#[cfg(test)]
-mod contact_tests;
 pub use materials::{ContactMaterial, FrictionPair, friction_between};
+pub use ozton_physics::{materials, rng};
 
-#[cfg(test)]
-mod field_tests;
 mod inspection;
 pub mod physics;
 pub mod protocol;

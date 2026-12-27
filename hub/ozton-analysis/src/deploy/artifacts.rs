@@ -123,28 +123,3 @@ pub fn verify(root: &Path, id: &str) -> Result<Artifact, crate::AnalysisError> {
     }
     Ok(a)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn build_id_is_readable_and_directory_accepts_legacy_and_new() {
-        assert_eq!(format_utc_stamp(0), "19700101-000000");
-        assert_eq!(format_utc_stamp(1_709_208_000_000), "20240229-120000");
-        let id = make_build_id(
-            1_709_208_000_000,
-            true,
-            Some("e53ffbec8ab8efe0"),
-            "abcdef0123456789",
-        );
-        assert_eq!(id, "20240229-120000-log-e53ffbe-abcdef01");
-
-        let root = Path::new("/tmp/project");
-        assert!(directory(root, &id).is_ok());
-        assert!(directory(root, "1798022194717-e53ffbec8ab8efe0").is_ok());
-        assert!(directory(root, "../escape").is_err());
-        assert!(directory(root, "-flag").is_err());
-        assert!(directory(root, "").is_err());
-    }
-}

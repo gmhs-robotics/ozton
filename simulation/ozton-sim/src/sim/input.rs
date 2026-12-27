@@ -135,12 +135,12 @@ impl SimWorld {
                     self.physics.set_physics_params(*params);
                 }
                 HubCommand::LoadBehaviors(doc) => {
-                    if let Some(session) = &mut self.behavior {
-                        if let Err(error) = session.replace(&doc, self.physics.sim_time_s) {
-                            self.ipc.push_serial_slice(
-                                format!("Behavior update rejected: {error}\n").as_bytes(),
-                            );
-                        }
+                    if let Some(session) = &mut self.behavior
+                        && let Err(error) = session.replace(&doc, self.physics.sim_time_s)
+                    {
+                        self.ipc.push_serial_slice(
+                            format!("Behavior update rejected: {error}\n").as_bytes(),
+                        );
                     }
                 }
                 HubCommand::SetFidelity(fidelity) => {

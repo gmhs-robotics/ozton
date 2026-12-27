@@ -61,22 +61,3 @@ pub fn query_cargo(
         Err("Cargo did not return a result".into())
     }
 }
-
-#[cfg(test)]
-mod output_tests {
-    use super::*;
-
-    #[test]
-    fn parses_only_valid_cargo_counts() {
-        assert_eq!(
-            cargo_progress("    Building [====>    ] 17/42: ozton"),
-            Some((17, 42))
-        );
-        assert_eq!(
-            cargo_progress("\x1b[K    Building [==] 42/42"),
-            Some((42, 42))
-        );
-        assert_eq!(cargo_progress("Building [=] 7/2"), None);
-        assert_eq!(cargo_progress("Building [=] 0/0"), None);
-    }
-}

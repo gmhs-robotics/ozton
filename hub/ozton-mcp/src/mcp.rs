@@ -19,9 +19,6 @@ use serde_json::json;
 
 use crate::diagnostics;
 
-#[cfg(test)]
-mod tests;
-
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct Settings {

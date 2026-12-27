@@ -139,31 +139,6 @@ version = "1.10"
 version = "0.8.2"
 features = ["html_reports"]
 
-[dev-dependencies.image]
-version = "0.25.1"
-features = [
-    "bmp",
-    "dds",
-    "exr",
-    "ff",
-    "gif",
-    "hdr",
-    "ico",
-    "jpeg",
-    "png",
-    "pnm",
-    "qoi",
-    "rayon",
-    "tga",
-    "tiff",
-    "webp",
-]
-default-features = false
-
-[dev-dependencies.naga]
-version = "31.0.1"
-features = ["wgsl-in"]
-
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wgpu]
 version = "31.0.1"
 features = [

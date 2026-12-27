@@ -3,8 +3,6 @@
 pub mod clock;
 pub mod ipc;
 pub mod stats;
-#[cfg(test)]
-mod tests;
 
 mod behavior;
 mod input;

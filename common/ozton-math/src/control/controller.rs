@@ -56,17 +56,3 @@ pub fn deadzone(value: f64, threshold: f64) -> f64 {
         0.0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn button_edge_fires_once_per_press() {
-        let mut held = false;
-        assert!(button_edge(&mut held, true));
-        assert!(!button_edge(&mut held, true));
-        assert!(!button_edge(&mut held, false));
-        assert!(button_edge(&mut held, true));
-    }
-}

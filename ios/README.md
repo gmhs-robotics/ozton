@@ -33,13 +33,13 @@ The phone composes robot position, heading, and reprojection RMS from a valid GP
 
 ## Open in Xcode
 
-From a checkout of `main` (which includes this Xcode project, the shared protocol fixtures under `hub/ozton-hub/companion/v1`, and the calibrated optical fixture under `hub/ozton-hub/companion/fixtures`):
+Open the project from the repository root.
 
 ```sh
 open "ios/Ozton Hub.xcodeproj"
 ```
 
-In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the **Tools** tab (`Field scan` on-device and `Live sessions` when connected to a Hub). The simulator can exercise the UI and protocol tests. Live camera capture and intrinsics require a physical iPhone.
+In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the **Tools** tab (`Field scan` on-device and `Live sessions` when connected to a Hub). Use the simulator to inspect the interface. Live camera capture and intrinsics require a physical iPhone.
 
 ## Simulator checks
 
@@ -57,21 +57,7 @@ xcodebuild -project "ios/Ozton Hub.xcodeproj" \
   -destination 'generic/platform=iOS Simulator' build
 ```
 
-List installed destinations, then substitute an available iPhone simulator ID in the test command. Tests read the integrated checkout’s fixtures. For an independently staged calibrated JPEG and JSON pair, set `TEST_RUNNER_OZTON_COMPANION_OPTICAL_FIXTURES_DIR`. The Metal tests report the device and command duration when a Metal device is available.
-
-```bash
-xcodebuild -project "ios/Ozton Hub.xcodeproj" \
-  -scheme "Ozton Hub" -showdestinations
-
-xcodebuild -project "ios/Ozton Hub.xcodeproj" \
-  -scheme "Ozton Hub" -configuration Debug \
-  -destination 'platform=iOS Simulator,id=SIMULATOR_ID' test
-```
-
-Set `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` to the directory containing the optional photo fixtures if you have them. The checked-in synthetic fixture runs without these photos.
-
 ## Notes & Limitations
 
 - `Info.plist` sets `NSAllowsArbitraryLoads = true` because ATS has no CIDR exception for Tailscale `100.64.0.0/10` plaintext HTTP links; `CompanionProtocol.normalizeBaseURL` enforces the exact loopback/numeric-Tailscale plaintext restriction before any request is issued.
-- Sample field photos are kept outside Git and skipped when `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` is unset. They carry no calibrated intrinsics or surveyed pose. They verify strip recognition and the **No fix** state.
-- Simulator fixtures verify synthetic calibration and projection. Verify actual 4K120 delivery, lighting and thermal behavior, and pose accuracy on a physical iPhone with a surveyed field and tag mount. USB tethering and Wi-Fi each require a route to the paired Hub listener.
+- Verify actual 4K120 delivery, lighting and thermal behavior, and pose accuracy on a physical iPhone with a surveyed field and tag mount. USB tethering and Wi-Fi each require a route to the paired Hub listener.

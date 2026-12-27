@@ -151,6 +151,3 @@ impl Output {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;

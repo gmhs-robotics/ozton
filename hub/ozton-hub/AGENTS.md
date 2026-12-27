@@ -6,7 +6,7 @@ This directory contains the host-only engineering environment. The desktop and h
 
 ## Desktop verification
 
-Run `cargo test --locked -p ozton-hub --lib` for the single headless Hub suite in `tests/hub.rs`. It uses GPUI's test application, temporary projects and loopback networking. Keep independent library and firmware checks in their owning crates. Native clipboard integration, window behavior, GPU presentation and V5 hardware still require platform checks.
+Run `cargo check --locked -p ozton-hub --all-targets` from the repository root. Native clipboard integration, window behavior, GPU presentation and V5 hardware still require platform checks.
 
 ## First actions
 

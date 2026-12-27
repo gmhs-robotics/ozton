@@ -36,7 +36,7 @@ from this crate's directory:
 ```sh
 curl --fail --show-error --location https://cad.onshape.com/api/openapi -o /tmp/onshape-openapi.json
 node tools/generate-operations.mjs /tmp/onshape-openapi.json > src/operations.rs
-cargo test --locked -p onshape-api
+cargo check --locked -p onshape-api
 ```
 
 [Onshape Glassworks API Explorer](https://cad.onshape.com/glassworks/explorer/) ·

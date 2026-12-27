@@ -30,8 +30,6 @@ mod target;
 pub use target::DifferentialTarget;
 mod arrival;
 mod output;
-#[cfg(test)]
-mod tests;
 /// The differential controller and initial measurements for a single target.
 #[derive(Default)]
 pub struct DifferentialFeedback {
@@ -99,20 +97,6 @@ impl DifferentialFeedback {
                 .map(|start| (meters.value - (feedback.forward_travel.value - start)).abs()),
             _ => None,
         }
-    }
-
-    /// Returns wheel speeds in metres per second and whether the latest sample
-    /// meets all arrival tolerances. The caller applies the required settle time.
-    #[cfg(test)]
-    pub fn step(
-        &mut self,
-        target: DifferentialTarget,
-        feedback: Feedback,
-        dt: Duration,
-        options: DriveOptions,
-    ) -> ([f64; 2], bool) {
-        let (_, wheels, ready) = self.step_with_desired(target, feedback, dt, options);
-        (wheels, ready)
     }
 
     /// Returns `(desired_wheels, applied_wheels, ready)` so callers can log

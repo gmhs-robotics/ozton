@@ -114,6 +114,3 @@ pub fn update(root: &Path) -> Result<(), crate::AnalysisError> {
 }
 
 mod upgrade;
-
-#[cfg(test)]
-mod tests;

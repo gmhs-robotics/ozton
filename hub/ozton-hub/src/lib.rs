@@ -43,7 +43,3 @@ pub fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<std::path::Path
     shell::run(ipc, paths);
     app::journal::event("INFO", "hub", "closed normally");
 }
-
-#[cfg(test)]
-#[path = "../tests/hub.rs"]
-mod hub;

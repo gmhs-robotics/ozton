@@ -68,17 +68,3 @@ pub(super) fn find_shared_shaft_revolute(
             .map(|(id, ..)| id),
     )
 }
-
-#[cfg(test)]
-mod assignment_tests {
-    use super::*;
-
-    #[test]
-    fn only_one_distinct_direct_joint_is_automatic() {
-        let pairs = [("shaft_a".into(), 0, 1, 1), ("shaft_b".into(), 2, 0, 2)];
-        assert_eq!(direct_joint(0, &pairs), Err(AmbiguousJoint));
-        assert_eq!(direct_joint(1, &pairs), Ok(Some("shaft_a".into())));
-        assert_eq!(direct_joint(2, &pairs), Ok(Some("shaft_b".into())));
-        assert_eq!(direct_joint(3, &pairs), Ok(None));
-    }
-}

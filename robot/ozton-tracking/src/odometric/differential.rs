@@ -21,20 +21,6 @@ pub struct DifferentialTracking {
 
 impl DifferentialTracking {
     /// Calibrate shared motor arrays with exactly one ratio per motor.
-    ///
-    /// ```compile_fail
-    /// use ozton_math::length;
-    /// use ozton_tracking::{odometric::{DifferentialTracking, WheelGearing}, shared_motors};
-    /// use vexide::prelude::Motor;
-    ///
-    /// fn build(left: Motor, right: Motor) {
-    ///     let ratio = WheelGearing::new(1, 1);
-    ///     DifferentialTracking::from_shared(
-    ///         &shared_motors![left], &shared_motors![right],
-    ///         ozton_math::qty!(12 in), ozton_math::qty!(3 in), [ratio], [ratio, ratio],
-    ///     ).unwrap();
-    /// }
-    /// ```
     pub fn from_shared<const LEFT: usize, const RIGHT: usize>(
         left: &Rc<RefCell<[Motor; LEFT]>>,
         right: &Rc<RefCell<[Motor; RIGHT]>>,

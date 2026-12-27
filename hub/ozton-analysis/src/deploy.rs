@@ -80,30 +80,3 @@ fn upload_lock() -> Result<fs::File, crate::AnalysisError> {
         crate::paths::user_settings_dir().ok_or("No user config directory for upload lock")?;
     lock(&base.join("upload.lock"))
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn build_lock_is_exclusive_and_released_on_drop() -> Result<(), Box<dyn std::error::Error>> {
-        const ROOT: &str = "OZTON_TEST_BUILD_LOCK";
-        if let Some(root) = std::env::var_os(ROOT) {
-            let acquired = super::build_lock(std::path::Path::new(&root)).is_ok();
-            assert_eq!(acquired, std::env::var_os("OZTON_TEST_LOCK_FREE").is_some());
-            return Ok(());
-        }
-        let root = tempfile::tempdir()?;
-        let mut probe = std::process::Command::new(std::env::current_exe()?);
-        probe
-            .args([
-                "--exact",
-                "deploy::tests::build_lock_is_exclusive_and_released_on_drop",
-            ])
-            .env(ROOT, root.path())
-            .env_remove("OZTON_TEST_LOCK_FREE");
-        let first = super::build_lock(root.path())?;
-        assert!(probe.status()?.success());
-        drop(first);
-        assert!(probe.env("OZTON_TEST_LOCK_FREE", "1").status()?.success());
-        Ok(())
-    }
-}

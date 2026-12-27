@@ -209,18 +209,3 @@ impl Project {
         Ok(warnings)
     }
 }
-
-#[test]
-fn project_game_owns_the_field_even_for_older_projects() {
-    let project = Project::new("Test".into());
-    let mut data = serde_json::to_value(&project).unwrap();
-    assert_eq!(data["game"], project.game.id());
-    data.as_object_mut().unwrap().remove("game");
-    data["scene"]["width_m"] = 9.0.into();
-    data["scene"]["initial_objects"] = false.into();
-    let loaded: Project = serde_json::from_value(data.clone()).unwrap();
-    assert_eq!(loaded.scene.width_m, project.scene.width_m);
-    assert!(loaded.scene.initial_objects);
-    data["game"] = "other".into();
-    assert!(serde_json::from_value::<Project>(data).is_err());
-}

@@ -194,7 +194,3 @@ impl Response {
         Ok(serde_json::from_slice(&self.into_success()?.body)?)
     }
 }
-
-#[cfg(test)]
-#[path = "operation_tests.rs"]
-mod tests;

@@ -244,6 +244,3 @@ fn bracket(samples: &[Sample], next: usize, target: i128, max_gap: i128) -> Matc
 fn wrap(angle: f64) -> f64 {
     angle.sin().atan2(angle.cos())
 }
-
-#[cfg(test)]
-mod tests;

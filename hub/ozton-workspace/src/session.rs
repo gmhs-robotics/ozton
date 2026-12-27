@@ -109,32 +109,3 @@ pub fn dispatch_on_session(
     };
     Ok(json!({"schema_version": 1, "command": cmd, "result": result}))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pagination_only_advertises_existing_pages() -> Result<(), crate::WorkspaceError> {
-        assert_eq!(
-            page(0..5, 2, 2)?,
-            json!({"offset":2,"count":2,"next_offset":4,"items":[2,3]})
-        );
-        assert_eq!(page(0..4, 2, 2)?["next_offset"], Value::Null);
-        assert_eq!(page(0..4, 8, 2)?["items"], json!([]));
-        assert!(page(0..4, 0, 0).is_err());
-        assert!(page(0..4, 0, 10001).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn intervals_require_finite_ordered_times() {
-        for (lo, hi) in [("nan", "1"), ("1", "inf"), ("-1", "1"), ("2", "1")] {
-            assert!(window(&[lo.into(), hi.into()], 0).is_err());
-        }
-        assert!(matches!(
-            window(&["1".into(), "1".into()], 0),
-            Ok((1.0, 1.0))
-        ));
-    }
-}

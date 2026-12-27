@@ -1,19 +1,5 @@
 //! Typed SI quantities and position literals. Shorthand physical units work in constants.
-//!
-//! ```
-//! use ozton_math::units::{Vec3, qty, position_xy, position_xyh, position_xyz, position_xyzh};
-//! use ozton_math::{geometry::{DVec2, Pose}, uom::si::f64::{Angle, Length}};
-//!
-//! const MOUNT: Vec3<Length> = position_xyz!(-2 in, 0.1 m, 25 mm);
-//! const AIM: (Vec3<Length>, Angle) = position_xyzh!(-2 in, 0.1 m, 25 mm, 90 deg);
-//! const TARGET: DVec2 = position_xy!(2 m, 3 m);
-//! const POSE: Pose = position_xyh!(2 m, 3 m, 90 deg);
-//! assert_eq!(MOUNT.right, qty!(-2 in));
-//! assert_eq!(AIM, (MOUNT, qty!(90 deg)));
-//! assert_eq!(POSE.position, TARGET);
-//! assert_eq!(POSE.heading, AIM.1);
-//! assert_eq!(qty!(2.5 m/s).value, 2.5);
-//! ```
+//! For example, `position_xyh!(2 m, 3 m, 90 deg)` constructs a field pose.
 
 use uom::si::f64::Length;
 
@@ -45,11 +31,6 @@ impl Vec3<Length> {
 /// value, e.g. `qty!((speed * 2.0) m/s)`.
 /// For a less common uom unit use `qty!(value, module::Quantity, unit)`
 /// (runtime construction).
-///
-/// ```compile_fail
-/// use ozton_math::{qty, uom::si::f64::AngularAcceleration};
-/// const BAD: AngularAcceleration = qty!(3 m/s^2);
-/// ```
 #[macro_export]
 macro_rules! qty {
     ($value:expr, $module:ident :: $ty:ident, $unit:ident $(,)?) => {

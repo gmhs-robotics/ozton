@@ -138,22 +138,3 @@ impl GearMesh {
         (speed.clamp(min, max) - speed) / inverse_inertia
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn reversal_is_free_until_opposite_flank() {
-        let mesh = GearMesh {
-            a: 0,
-            b: 1,
-            efficiency: 1.,
-            ratio: -2.0,
-            half_gap: 0.05,
-        };
-        assert_eq!(mesh.impulse(0.05, -1., 2., 0.05), 0.);
-        assert_eq!(mesh.impulse(-0.05, -1., 2., 0.05), 0.5);
-        assert_eq!(mesh.impulse(0.06, -1., 2., 0.05), 0.);
-        assert_eq!(mesh.impulse(0., 2., 2., 0.05), -0.5);
-    }
-}

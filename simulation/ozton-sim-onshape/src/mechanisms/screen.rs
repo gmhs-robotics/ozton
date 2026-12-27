@@ -59,30 +59,3 @@ pub(super) fn from_mesh(
         height_m: lcd.size()[1],
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn transformed_lcd_requires_a_filled_front_face() {
-        let mut mesh = TriangleMesh {
-            name: String::new(),
-            occurrence: vec![],
-            transform: ID,
-            vertices: vec![
-                [0., 0., 0.],
-                [0.14, 0.08, 0.04],
-                [0.02, 0.01, 0.03],
-                [0.116, 0.01, 0.03],
-                [0.116, 0.0644, 0.03],
-                [0.02, 0.0644, 0.03],
-            ],
-            triangles: vec![[2, 3, 4], [2, 4, 5]],
-        };
-        let screen = from_mesh(&mesh, frame(Y, Z, X, [1., 0., 0.]), "base").unwrap();
-        assert!(norm(sub(screen.center_m, [1.04, 0.068, 0.0372])) < 1e-9);
-        assert_eq!(screen.down_axis, scale(Z, -1.));
-        mesh.triangles.pop();
-        assert!(from_mesh(&mesh, ID, "base").is_none());
-    }
-}

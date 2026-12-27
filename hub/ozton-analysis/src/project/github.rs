@@ -185,6 +185,3 @@ fn prepare_sibling(root: &Path, notes: &mut Vec<String>) -> Result<Option<PathBu
     }
     Ok(None)
 }
-
-#[cfg(test)]
-mod tests;

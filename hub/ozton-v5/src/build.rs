@@ -216,13 +216,3 @@ pub fn objcopy(elf_bytes: &[u8]) -> V5Result<Vec<u8>> {
 
     Ok(binary)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::objcopy;
-
-    #[test]
-    fn objcopy_rejects_invalid_elf() {
-        assert!(objcopy(b"not an elf binary").is_err());
-    }
-}

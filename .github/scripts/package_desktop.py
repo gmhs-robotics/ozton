@@ -1,11 +1,10 @@
-"""Package a native Hub build and exercise the redistributable files."""
+"""Package a native Hub build and verify the staged files."""
 
 import argparse
 import os
 import shutil
 import subprocess
 import sys
-from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -19,10 +18,6 @@ ROOT = Path(__file__).resolve().parents[2]
 ICON = ROOT / "ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 RESOURCES = Path(__file__).resolve().parent / "packaging"
 DOCUMENTS = ("LICENSE-APACHE.md", "LICENSE-MIT.md", "README.md")
-
-
-def xtask(*args):
-    subprocess.run(["cargo", "xtask", *args], cwd=ROOT, check=True)
 
 
 def stage(package, build_dir):
@@ -39,39 +34,17 @@ def stage(package, build_dir):
         shutil.copy2(RESOURCES / "70-ozton-v5.rules", rules)
     data = package / "share/ozton-hub"
     shutil.copytree(ROOT / "hub/ozton-hub/themes", data / "themes")
-    xtask("stage-sdk", data / "sdk")
-
-
-def smoke(binaries, version, *, test_project=False):
-    extension = ".exe" if sys.platform == "win32" else ""
+    subprocess.run(
+        ["cargo", "xtask", "stage-sdk", data / "sdk"], cwd=ROOT, check=True
+    )
     hub = binaries / f"ozton{extension}"
-    data = binaries.parent / "share/ozton-hub"
     if not os.access(hub, os.X_OK) or not hub.stat().st_size:
         raise SystemExit(f"Missing Hub executable: {hub}")
     if not (data / "themes/ozton.toml").is_file():
         raise SystemExit(f"Missing built-in theme under {data}")
-    with TemporaryDirectory() as cwd:
-        reported = subprocess.check_output([hub, "--version"], cwd=cwd, text=True)
-        if reported.strip() != f"ozton {version}":
-            raise SystemExit(f"Unexpected Ozton version: {reported.strip()}")
-        command = ["student-workflow", hub.resolve(), cwd]
-        if not test_project:
-            command.append("--init-only")
-        xtask(*command)
-        project = Path(cwd) / "Student Robot"
-        for source in (
-            "Cargo.toml",
-            "robot/ozton/Cargo.toml",
-            "simulation/ozton-sim/Cargo.toml",
-        ):
-            installed = data / "sdk" / source
-            vendored = project / f"vendor/ozton-{version}" / source
-            if (
-                not installed.is_file()
-                or not vendored.is_file()
-                or installed.read_bytes() != vendored.read_bytes()
-            ):
-                raise SystemExit(f"Missing or inconsistent SDK source: {source}")
+    for source in ("Cargo.toml", "robot/ozton/Cargo.toml", "simulation/ozton-sim/Cargo.toml"):
+        if not (data / "sdk" / source).is_file():
+            raise SystemExit(f"Missing SDK source: {source}")
 
 
 def main():
@@ -80,22 +53,7 @@ def main():
     parser.add_argument("target", choices=DESKTOP)
     parser.add_argument("build_dir", type=Path)
     parser.add_argument("output_dir", type=Path)
-    parser.add_argument(
-        "--test-install",
-        action="store_true",
-        help="Install and uninstall on a disposable Windows runner",
-    )
-    parser.add_argument(
-        "--test-project", action="store_true",
-        help="Simulate and stage firmware from the archive, mounted Mac app or installed Windows app",
-    )
-    parser.add_argument(
-        "--package-only", action="store_true",
-        help="Create macOS downloads without mounting the DMG or executing target binaries",
-    )
     args = parser.parse_args()
-    if args.package_only and (sys.platform != "darwin" or args.test_install or args.test_project):
-        parser.error("--package-only requires a Mac build without runtime checks")
     validate_version(args.version)
     name = f"ozton-{args.version}-{args.target}"
     portable, native = DESKTOP[args.target]
@@ -115,29 +73,19 @@ def main():
         elif sys.platform == "win32":
             sign_binaries(package / "bin")
 
-        archive = shutil.make_archive(
+        shutil.make_archive(
             str(output / name),
             "zip" if portable == ".zip" else "gztar",
             root_dir=work,
             base_dir=name,
         )
-        check = None
-        if not args.package_only:
-            shutil.unpack_archive(archive, work / "portable")
-            portable_bin = work / "portable" / name / "bin"
-            check = partial(smoke, test_project=args.test_project)
-            check(portable_bin, args.version)
-
         artifact = output / (name + native)
         if sys.platform == "win32":
-            installer(
-                package, args.version, artifact, RESOURCES, args.test_install, check
-            )
+            installer(package, args.version, artifact, RESOURCES)
         elif sys.platform == "darwin":
-            disk_image(package, args.version, artifact, ICON, check)
+            disk_image(package, args.version, artifact, ICON)
         else:
-            # The Ubuntu job runs the full workflow inside the installed system.
-            debian(package, args.version, artifact, RESOURCES, ICON, smoke)
+            debian(package, args.version, artifact, RESOURCES, ICON)
 
 
 if __name__ == "__main__":

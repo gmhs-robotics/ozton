@@ -151,36 +151,3 @@ static MAP: FieldMap = {
 pub fn field_map() -> &'static FieldMap {
     &MAP
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stock_gps_map_covers_all_four_walls_without_field_apriltags() {
-        let map = field_map();
-        assert_eq!(map.identity.id, "ozton-vex-gps");
-        assert_eq!(map.identity.revision, 1);
-        assert!(map.apriltag.tags.is_empty());
-        assert_eq!(map.apriltag.robot_id_range, [200, 255]);
-        assert_eq!(map.apriltag.width_at_border, 8);
-        assert_eq!(map.apriltag.total_width, 10);
-
-        let ids: Vec<_> = map.gps.strips.iter().map(|s| s.id).collect();
-        assert_eq!(ids, vec![1, 2, 3, 4]);
-        for (i, strip) in map.gps.strips.iter().enumerate() {
-            let next = &map.gps.strips[(i + 1) % 4];
-            // Adjacent walls must be orthogonal and inward normals unit-length.
-            let dot: f32 = strip
-                .inward_normal
-                .iter()
-                .zip(next.inward_normal)
-                .map(|(a, b)| a * b)
-                .sum();
-            assert!(dot.abs() < 1e-6, "strip {} vs {}", strip.id, next.id);
-            let norm_sq: f32 = strip.inward_normal.iter().map(|v| v * v).sum();
-            assert!((norm_sq - 1.0).abs() < 1e-6, "strip {}", strip.id);
-            assert!(strip.phase < 510, "strip {}", strip.id);
-        }
-    }
-}

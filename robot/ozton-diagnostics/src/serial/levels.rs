@@ -42,7 +42,7 @@ pub fn enabled(_level: Level) -> bool {
 
 /// Logging is independent of the SD card; USB remains available without it.
 pub fn recording_enabled() -> bool {
-    cfg!(target_os = "vexos") || !cfg!(test)
+    true
 }
 
 // Hardware runtimes can register their existing monotonic clock. Host users

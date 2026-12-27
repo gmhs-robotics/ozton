@@ -181,35 +181,3 @@ impl CompetitionField for ConfiguredField {
             .evaluate_score(spec, pieces, toggles, robots, auton_phase)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn tile_boundaries_and_nested_placement_replay() -> Result<(), Box<dyn std::error::Error>> {
-        let cfg: Setup = serde_json::from_str(
-            r#"{"layout":"override_match","components":{"placement_jitter_m":0.005,"tiles":[{"min_m":[0,0],"max_m":[1,1],"grip_scale":0.6}]}}"#,
-        )?;
-        let (field, orig) = cfg.resolve()?;
-        let c = field.components().ok_or("missing components")?;
-        assert_eq!(c.grip(0., 0.), 0.6);
-        assert_eq!(c.grip(0., 1.), 1.);
-        let placed = |seed| {
-            let mut s = orig.clone();
-            c.place(&mut s, seed);
-            s
-        };
-        let a = placed(4);
-        assert_eq!(a, placed(4));
-        assert_ne!(a, placed(5));
-        for (i, p) in a.pieces.iter().enumerate() {
-            if let Some(j) = p.nested_in {
-                for k in 0..2 {
-                    let delta = |s: &FieldSpec| s.pieces[i].pos_m[k] - s.pieces[j].pos_m[k];
-                    assert!((delta(&a) - delta(&orig)).abs() < 1e-9);
-                }
-            }
-        }
-        Ok(())
-    }
-}

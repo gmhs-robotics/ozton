@@ -48,7 +48,7 @@ def verify_macos_payloads(directory, version):
             mac = shared_files(directory / f"ozton-{version}-{target}.tar.gz")
             if mac != linux:
                 changed = sorted(k for k in mac.keys() | linux.keys() if mac.get(k) != linux.get(k))
-                raise SystemExit(f"{target} differs from the tested Linux package: {changed}")
+                raise SystemExit(f"{target} differs from the Linux package: {changed}")
 
 
 def checksums(directory, version):

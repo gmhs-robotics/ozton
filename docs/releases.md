@@ -31,7 +31,7 @@ Each release also includes a static documentation archive and a V5 example ELF b
 
 1. In a release PR, set `[workspace.package].version` in the root `Cargo.toml`. Update the root lockfile with `cargo update --workspace` and review the diff. Hub, MCP and the Nix package share this version. Firmware and protocol versions have independent compatibility requirements.
 2. Use `X.Y.Z` for stable releases or `X.Y.Z-rc.N` with a positive candidate number. Increment the patch for compatible fixes, the minor for compatible features, and the major for breaking changes. For example, a fix after `1.0.0` can go through `1.0.1-rc.1` to `1.0.1`. Debian packages use `1.0.1~rc.1` so the final release sorts higher.
-3. Run **Actions → Release → Run workflow** on the release branch. Choose `all` for the full rehearsal. It checks both locked versions, installs and removes the Windows package on a disposable runner, and opens an installed project in a clean Ubuntu desktop session. Linux compares the SDK and theme files in both Mac archives with the tested Linux archive. The default `macos` option builds just the Mac downloads. Neither manual option publishes a release.
+3. Run **Actions → Release → Run workflow** on the release branch. Choose `all` for the full rehearsal. It checks the locked versions, builds the packages and compares the SDK and theme files in both Mac archives with the Linux archive. The default `macos` option builds just the Mac downloads. Neither manual option publishes a release.
 4. Download the artifacts. On each supported platform, check first launch, project creation, opening an existing project, and upgrading from the previous release. Verify icons, shortcuts, and removal. Separately exercise any affected hardware paths.
 5. Merge the PR. Tag the exact commit on `main` and push the matching annotated tag. For example, for the first patch run
 
@@ -60,7 +60,7 @@ Build the Linux release on Ubuntu 24.04. The packaging script checks the executa
 
 The hosted workflow runs without signing credentials. macOS apps receive an ad hoc signature for local integrity. For a separately provisioned build host, run the same `.github/scripts/package_desktop.py VERSION TARGET BUILD_DIR OUTPUT_DIR` command with Python 3.11+ on the target OS. Signing errors fail the build.
 
-- On Windows, install Inno Setup 6.3+ and put Windows SDK `signtool.exe` on PATH. Set `OZTON_WINDOWS_SIGN_SHA1` to the thumbprint of a code signing certificate in the current user's certificate store. The tool signs both binaries, setup and the uninstaller with SHA-256. Use `--test-install` only on a disposable Windows account because the test writes to Start and the uninstall registry.
+- On Windows, install Inno Setup 6.3+ and put Windows SDK `signtool.exe` on PATH. Set `OZTON_WINDOWS_SIGN_SHA1` to the thumbprint of a code signing certificate in the current user's certificate store. The tool signs both binaries, setup and the uninstaller with SHA-256.
 - On macOS, set `OZTON_MAC_SIGN_IDENTITY` to an available Developer ID Application identity to sign the app and the DMG. Setting `OZTON_MAC_NOTARY_PROFILE` as well submits the disk image to Apple using that existing notarytool keychain profile and staples the ticket. These options apply to the native image. The portable macOS archive contains the original Cargo binaries.
 
 The macOS and Linux packages use the [canonical app icon](../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png). To refresh the Windows icon from the repository root, run

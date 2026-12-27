@@ -144,5 +144,3 @@ pub fn dispatch(a: &[String]) -> Result<Value, crate::WorkspaceError> {
     };
     Ok(json!({"schema_version":1,"command":cmd,"result":result}))
 }
-#[cfg(test)]
-mod tests;

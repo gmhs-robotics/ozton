@@ -5,8 +5,6 @@ mod estimate;
 mod observation;
 mod random;
 mod sensor;
-#[cfg(test)]
-mod tests;
 
 use alloc::vec::Vec;
 

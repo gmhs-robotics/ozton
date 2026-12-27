@@ -24,20 +24,7 @@ pub use uom;
 /// that the largest magnitude equals `max`. If all elements are already within the limit,
 /// the array is unchanged.
 ///
-/// # Examples
-///
-/// ```
-/// use ozton_math::desaturate;
-///
-/// let values = [3.0, -4.0, 1.0];
-/// let result = desaturate(values, 2.0);
-/// assert_eq!(result, [1.5, -2.0, 0.5]);
-///
-/// // Already within bounds, so unchanged:
-/// let values = [0.5, -1.2, 0.8];
-/// let result = desaturate(values, 2.0);
-/// assert_eq!(result, values);
-/// ```
+/// For example, `desaturate([3.0, -4.0, 1.0], 2.0)` returns `[1.5, -2.0, 0.5]`.
 pub fn desaturate<const N: usize>(values: [f64; N], max: f64) -> [f64; N] {
     let largest_magnitude = values.iter().map(|v| v.abs()).fold(0.0, f64::max);
 

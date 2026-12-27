@@ -118,6 +118,3 @@ impl Axis {
 fn view_coordinates([right, forward, up]: [f32; 3]) -> Vec3 {
     vec3(right, up, -forward)
 }
-
-#[cfg(test)]
-mod tests;

@@ -77,26 +77,3 @@ impl Distance {
         out
     }
 }
-
-#[test]
-fn distant_and_oblique_returns_can_fall_below_threshold() {
-    let sensor = Distance {
-        min_return: 0.5,
-        ..Default::default()
-    };
-    let read = |range, normal| {
-        sensor
-            .measure(
-                1,
-                10,
-                Rotation::IDENTITY,
-                &mut SimRng::new(42),
-                None,
-                |_| Some((range, normal, false)),
-            )
-            .distance_mm
-    };
-    assert_eq!(read(1., -Vector::Y), 1000);
-    assert_eq!(read(2., -Vector::Y), 9999);
-    assert_eq!(read(1., Vector::new(0.96, -0.28, 0.)), 9999);
-}

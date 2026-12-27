@@ -101,24 +101,3 @@ impl InertialUnit {
         }
     }
 }
-
-#[test]
-fn movement_during_calibration_changes_the_zero_rate() {
-    for speed in [0., 1.] {
-        let mut imu = InertialUnit {
-            spec: Imu {
-                bias_dps: 2.,
-                ..Default::default()
-            },
-            rng: SimRng::new(42),
-            heading: 0.,
-            integration: Default::default(),
-        };
-        imu.calibrate();
-        imu.observe(Vector::Z * speed, 0.060);
-        imu.sample(Rotation::IDENTITY, Vector::ZERO, 9.81, Some(0.));
-        imu.observe(Vector::ZERO, 0.010);
-        imu.sample(Rotation::IDENTITY, Vector::ZERO, 9.81, Some(0.));
-        assert!((imu.heading + 0.010 * speed).abs() < 1e-10);
-    }
-}

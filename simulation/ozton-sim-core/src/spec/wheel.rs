@@ -1,7 +1,7 @@
 use super::*;
 use crate::engineering::cad;
 
-/// Helper to construct a wheel rigid body + explicit revolute joint for physics tests.
+/// Construct a wheel rigid body and its revolute joint.
 #[allow(clippy::too_many_arguments)]
 pub fn add_wheel_assembly(
     bodies: &mut Vec<BodySpec>,

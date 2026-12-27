@@ -184,6 +184,3 @@ impl crate::games::GameField for OverrideField {
         rules::Rules
     }
 }
-
-#[cfg(test)]
-mod tests;

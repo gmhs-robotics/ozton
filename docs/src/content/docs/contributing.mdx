@@ -24,7 +24,7 @@ On NixOS, run `nix develop` from the repository root or load the same environmen
 
 ```sh
 cargo check --workspace --all-targets --locked
-cargo test -p ozton-analysis --lib --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo fmt -- --check
 cargo run -p ozton-hub --locked
 ```

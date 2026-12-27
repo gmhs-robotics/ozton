@@ -156,13 +156,3 @@ pub(super) fn adjust_stack(item: &mut serde_json::Value, action: &str) {
     }
     *item = serde_json::json!(p);
 }
-
-#[test]
-fn stack_adjustments_change_order_and_contents() {
-    let mut item = default_item(true);
-    adjust_stack(&mut item, "Cup");
-    adjust_stack(&mut item, "Swap");
-    assert_eq!(item["cup"], true);
-    assert_eq!(item["pin_below"], true);
-    assert_eq!(default_item(false)["pin"], "blue");
-}

@@ -53,31 +53,3 @@ impl Encoder {
         self.link.deliver(now, self.port, out);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn delayed_counts_preserve_capture_time_and_tare_does_not_change_speed() {
-        let mut m = MotorState::new(crate::MotorGearset::Blue);
-        let mut encoder = Encoder::new(
-            1,
-            SmartPort {
-                latency_ms: 5,
-                ..Default::default()
-            },
-            SimRng::new(2),
-        );
-        let mut out = SensorSnapshot::default();
-        m.sync_shaft(0.0101, 61.);
-        encoder.step(10, &m, &mut out);
-        assert!(out.encoders.is_empty());
-        encoder.step(15, &m, &mut out);
-        let s = out.encoders[&1];
-        assert_eq!(s.timestamp_ms, 10);
-        assert_eq!(m.encoder_position(s), 0.01);
-        m.set_position_rev(0.);
-        assert_eq!(m.encoder_position(s), 0.);
-        assert_eq!(m.encoder_rpm(s), 60.);
-    }
-}

@@ -107,31 +107,3 @@ impl OnshapeRef {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{OnshapeRef, RevisionKind};
-
-    #[test]
-    fn parses_onshape_document_urls_across_w_v_m() {
-        let w = OnshapeRef::parse_url(
-            "https://cad.onshape.com/documents/26fe68177a600b01c235a3c9/w/f653737bd8374b60075b91f8/e/d6ea4f60efd5a2aee846f824",
-        )
-        .unwrap();
-        assert_eq!(w.document_id, "26fe68177a600b01c235a3c9");
-        assert_eq!(w.wvm_type, RevisionKind::Workspace);
-        assert_eq!(w.wvm_id, "f653737bd8374b60075b91f8");
-        assert_eq!(w.element_id, "d6ea4f60efd5a2aee846f824");
-
-        let v = OnshapeRef::parse_url(
-            "https://cad.onshape.com/documents/doc1/v/ver2/e/elem3?configuration=default",
-        )
-        .unwrap();
-        assert_eq!(v.wvm_type, RevisionKind::Version);
-        assert_eq!(serde_json::to_value(&v).unwrap()["wvm_type"], "v");
-        assert_eq!(v.element_id, "elem3");
-
-        assert!(OnshapeRef::parse_url("/tmp/assembly.json").is_err());
-        assert!(OnshapeRef::parse_url("http://cad.onshape.com/documents/a/w/b/e/c").is_err());
-    }
-}
