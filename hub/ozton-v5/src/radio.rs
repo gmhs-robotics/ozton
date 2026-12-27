@@ -1,10 +1,4 @@
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use tokio::time::sleep;
 use vex_v5_serial::{
@@ -23,6 +17,7 @@ use vex_v5_serial::{
 };
 
 use crate::{
+    CancellationToken,
     connection::open_device,
     error::{V5Error, V5Result},
 };
@@ -56,7 +51,7 @@ pub async fn is_connection_wireless(connection: &mut SerialConnection) -> V5Resu
 /// Switches a wireless controller connection from Pit to Download channel before uploads.
 pub async fn switch_to_download_channel(
     connection: &mut SerialConnection,
-    cancel: Option<&Arc<AtomicBool>>,
+    cancel: Option<&CancellationToken>,
 ) -> V5Result<()> {
     switch_to_download_channel_on(connection, None, cancel).await
 }
@@ -65,7 +60,7 @@ pub async fn switch_to_download_channel(
 pub(crate) async fn switch_to_download_channel_on(
     connection: &mut SerialConnection,
     preferred_port: Option<&str>,
-    cancel: Option<&Arc<AtomicBool>>,
+    cancel: Option<&CancellationToken>,
 ) -> V5Result<()> {
     let status = match connection
         .handshake::<RadioStatusReplyPacket>(Duration::from_secs(2), 3, RadioStatusPacket::new(()))
@@ -110,7 +105,7 @@ pub(crate) async fn switch_to_download_channel_on(
     // Wait for controller to drop off pit channel so we know the switch has begun.
     let disconnect_deadline = Instant::now() + Duration::from_secs(8);
     loop {
-        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        if cancel.is_some_and(CancellationToken::is_cancelled) {
             return Err(V5Error::Cancelled);
         }
         let ok = connection
@@ -133,7 +128,7 @@ pub(crate) async fn switch_to_download_channel_on(
     // Wait for the controller to come back on download channel (channel == 5).
     let reconnect_deadline = Instant::now() + Duration::from_secs(8);
     loop {
-        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        if cancel.is_some_and(CancellationToken::is_cancelled) {
             return Err(V5Error::Cancelled);
         }
         match connection

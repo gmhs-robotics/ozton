@@ -1,12 +1,9 @@
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
-    },
+    sync::mpsc,
 };
 
-use ozton_analysis::deploy::{self, Artifact, Firmware};
+use ozton_analysis::deploy::{self, Artifact, CancellationToken, Firmware};
 use ozton_v5::{UploadEvent, UploadStage};
 
 use crate::App;
@@ -81,7 +78,7 @@ pub struct Deployment {
     pub(crate) logging: bool,
     pub(crate) slot: u8,
     pub(crate) cold: bool,
-    active: Option<(Operation, Arc<AtomicBool>, mpsc::Receiver<Message>)>,
+    active: Option<(Operation, CancellationToken, mpsc::Receiver<Message>)>,
     stage: u8,
     compiled: usize,
     cargo_units: Option<(u32, u32)>,
@@ -125,7 +122,7 @@ impl Deployment {
 
     pub fn cancel(&self) {
         if let Some((_, flag, _)) = &self.active {
-            flag.store(true, Ordering::Relaxed);
+            flag.cancel();
         }
     }
 
@@ -285,8 +282,8 @@ impl Deployment {
         let id = self.selected.clone();
         let (logging, slot, cold) = (self.logging, self.slot, self.cold);
         let (tx, rx) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let cancel_worker = Arc::clone(&cancel);
+        let cancel = CancellationToken::new();
+        let cancel_worker = cancel.clone();
         self.stage = 0;
         self.compiled = 0;
         self.cargo_units = None;

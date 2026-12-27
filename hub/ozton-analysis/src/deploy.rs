@@ -1,17 +1,12 @@
 //! Host deployment using native `ozton-v5`. Upload always consumes a staged BIN, never invokes a build.
 use std::{
     fs,
-    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
-    },
+    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use fs2::FileExt;
+pub use ozton_v5::CancellationToken;
 use ozton_v5::{AfterUpload, ProgramIcon, UploadEvent, UploadOptions, UploadStrategy, V5Metadata};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -76,16 +71,40 @@ fn lock(path: &Path) -> Result<fs::File, String> {
         .truncate(false)
         .open(path)
         .map_err(|e| e.to_string())?;
-    FileExt::try_lock_exclusive(&f)
+    f.try_lock()
         .map_err(|e| format!("Another operation may be running: {e}"))?;
     Ok(f)
 }
 
 fn upload_lock() -> Result<fs::File, String> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
-        .ok_or("No user config directory for upload lock")?;
-    lock(&base.join("ozton-hub/upload.lock"))
+    let base =
+        crate::paths::user_settings_dir().ok_or("No user config directory for upload lock")?;
+    lock(&base.join("upload.lock"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn build_lock_is_exclusive_and_released_on_drop() -> Result<(), Box<dyn std::error::Error>> {
+        const ROOT: &str = "OZTON_TEST_BUILD_LOCK";
+        if let Some(root) = std::env::var_os(ROOT) {
+            let acquired = super::build_lock(std::path::Path::new(&root)).is_ok();
+            assert_eq!(acquired, std::env::var_os("OZTON_TEST_LOCK_FREE").is_some());
+            return Ok(());
+        }
+        let root = tempfile::tempdir()?;
+        let mut probe = std::process::Command::new(std::env::current_exe()?);
+        probe
+            .args([
+                "--exact",
+                "deploy::tests::build_lock_is_exclusive_and_released_on_drop",
+            ])
+            .env(ROOT, root.path())
+            .env_remove("OZTON_TEST_LOCK_FREE");
+        let first = super::build_lock(root.path())?;
+        assert!(probe.status()?.success());
+        drop(first);
+        assert!(probe.env("OZTON_TEST_LOCK_FREE", "1").status()?.success());
+        Ok(())
+    }
 }

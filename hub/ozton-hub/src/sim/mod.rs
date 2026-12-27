@@ -16,16 +16,14 @@ mod timing;
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
-    },
+    sync::{mpsc, Arc},
     thread,
     time::{Duration, Instant},
 };
 
 pub(crate) use ipc::LiveViewport;
 pub use ipc::{SimStatus, SimView};
+use ozton_analysis::deploy::CancellationToken;
 use ozton_sim_core::{
     protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
     FieldRegistry, PhysicsParams, SimRobotSpec,
@@ -112,7 +110,7 @@ enum SimBuildMessage {
 }
 
 struct SimBuild {
-    cancel: Arc<AtomicBool>,
+    cancel: CancellationToken,
     rx: mpsc::Receiver<SimBuildMessage>,
     stage: u8,
     compiled: usize,
@@ -194,7 +192,7 @@ impl Sim {
 
     pub fn cancel_build(&self) {
         if let Some(build) = &self.build {
-            build.cancel.store(true, Ordering::Relaxed);
+            build.cancel.cancel();
         }
     }
 
@@ -305,7 +303,7 @@ impl Sim {
             self.return_to_setup = false;
             // Discard the build result when switching to another project.
             if let Some(build) = self.build.take() {
-                build.cancel.store(true, Ordering::Relaxed);
+                build.cancel.cancel();
             }
         }
         if self.locked() {
@@ -411,8 +409,8 @@ impl Sim {
         self.pending_error = None;
         let project_root = root.to_path_buf();
         let (tx, rx) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let cancel_worker = Arc::clone(&cancel);
+        let cancel = CancellationToken::new();
+        let cancel_worker = cancel.clone();
         self.build = Some(SimBuild {
             cancel,
             rx,

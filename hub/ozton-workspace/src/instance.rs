@@ -9,7 +9,6 @@ use std::{
     time::Duration,
 };
 
-use fs2::FileExt;
 use ozton_analysis::log::Session;
 use ozton_sim_core::local_socket::{UnixListener, UnixStream};
 use serde::{Deserialize, Serialize};
@@ -52,19 +51,7 @@ impl HubSnapshot {
     }
 }
 
-pub fn runtime_dir() -> PathBuf {
-    if let Some(path) = std::env::var_os("OZTON_RUNTIME_DIR").filter(|path| !path.is_empty()) {
-        return path.into();
-    }
-    #[cfg(windows)]
-    let runtime = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    #[cfg(unix)]
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")));
-    runtime.unwrap_or_else(std::env::temp_dir).join("ozton-hub")
-}
+pub use ozton_analysis::paths::runtime_dir;
 
 pub fn socket_path() -> PathBuf {
     runtime_dir().join("hub.sock")
@@ -93,7 +80,7 @@ impl HubServer {
             .write(true)
             .open(lock_path())
             .ok()?;
-        if lock.try_lock_exclusive().is_err() {
+        if lock.try_lock().is_err() {
             return None;
         }
         let socket = socket_path();

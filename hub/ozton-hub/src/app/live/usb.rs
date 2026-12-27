@@ -127,10 +127,7 @@ impl Stream {
                 format!("opening port={system_port} capture={}", capture.display()),
             );
             let run = || -> Result<(), String> {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|e| e.to_string())?;
+                let rt = ozton_analysis::io_runtime()?;
                 rt.block_on(async {
                     let device = find_devices().map_err(|e| e.to_string())?.into_iter().find(|d| match d {
                         SerialDevice::Controller { system_port: p } | SerialDevice::Brain { system_port: p, .. } => p == &system_port,

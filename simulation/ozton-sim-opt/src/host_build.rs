@@ -5,10 +5,10 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     process::Command,
-    sync::{Arc, atomic::AtomicBool},
 };
 
 use cargo_metadata::{Message, TargetKind};
+use ozton_analysis::deploy::CancellationToken;
 
 use crate::OptError;
 
@@ -20,7 +20,7 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
 /// Stream Cargo diagnostics and progress while building the host simulation binary.
 pub fn build_host_sim_binary_streaming(
     project_root: &Path,
-    cancel: Option<Arc<AtomicBool>>,
+    cancel: Option<CancellationToken>,
     mut on_line: impl FnMut(&str),
 ) -> Result<PathBuf, OptError> {
     let root = project_root.canonicalize()?;
@@ -171,7 +171,7 @@ pub fn build_host_sim_binary_streaming(
 
 fn cargo_command(
     root: &Path,
-    cancel: Option<&Arc<AtomicBool>>,
+    cancel: Option<&CancellationToken>,
     log: &mut impl FnMut(&str),
 ) -> Result<Command, OptError> {
     let mut version = |mut command: Command| {

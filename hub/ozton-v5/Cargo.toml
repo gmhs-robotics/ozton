@@ -14,7 +14,9 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "process", "sync", "time", "rt"] }
+tokio = { version = "1", features = ["fs", "io-util", "process", "macros", "sync", "time", "rt"] }
+process-wrap = { version = "11.1", features = ["tokio1"] }
+tokio-util = "0.7"
 toml = "0.8"
 vex-v5-serial = { version = "0.5.2", default-features = false, features = ["serial"] }
 
