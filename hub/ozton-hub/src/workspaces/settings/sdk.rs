@@ -95,7 +95,7 @@ impl Hub {
             description,
             false,
             outline_btn(
-                "check-simulation-tools",
+                "check-project-cargo",
                 None,
                 "Check Cargo",
                 root.is_some() && !self.settings.checking_tools,
