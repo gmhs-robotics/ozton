@@ -134,7 +134,8 @@ jobs:
       - name: Simulate, build and open the installed starter on a clean Ubuntu desktop
         if: runner.os == 'Linux'
         run: |
-          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/.github/scripts:/checks:ro" ubuntu:24.04 bash -euc '
+          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/.github/scripts:/checks:ro" \
+            -v "$PWD/target/debug/xtask:/xtask:ro" ubuntu:24.04 bash -euc '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
             apt-get install -y --no-install-recommends /dist/*.deb

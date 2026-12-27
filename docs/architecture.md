@@ -1,6 +1,6 @@
 # Ozton maintainer map
 
-Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `common/`, and the host libraries in `simulation/`. The `robot/` workspace owns V5 firmware and pulls in shared crates by path. The standalone simulator SDK is the Cargo patch used to run robot binaries on the host.
+Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `common/`, `tools/xtask/`, and the host libraries in `simulation/`. The `robot/` workspace owns V5 firmware and pulls in shared crates by path. The standalone simulator SDK is the Cargo patch used to run robot binaries on the host.
 
 ## Robot
 
@@ -26,6 +26,14 @@ Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `com
 - **Change companion observations.** Start with `companion/v1/` and `ios/OztonHub/App/`. `RobotReferenceGate` decides which observations to accept. `RobotTagMountStorage` persists mounts. Use the Xcode simulator for tests and a phone for camera validation.
 - **Change deployment.** `ozton-analysis/src/project/starter.rs` scaffolds the robot application. `ozton-analysis/src/deploy/` stages and verifies firmware for both Hub and CLI. `ozton-v5` owns binary conversion and device transport. A build or test must never initiate an upload.
 
+## Distribution checks
+
+The [SDK plan](../tools/xtask/sdk.toml) lists the shared crates, standalone workspaces and extra files shipped with each desktop package. Run `cargo xtask stage-sdk <destination>` from the checkout with a new destination directory. Packaging reads tracked files from Git. Nix passes an already filtered source tree to the same command.
+
+Run `cargo xtask student-workflow <installed-cli> <empty-directory>` to check a relocated starter against its installed SDK. This compiles the host simulator and both firmware variants, checks recording integrity and verifies the staged binaries without contacting a robot. Use the native host tool when packaging another Mac architecture.
+
+The [dependency tests](../tools/xtask/tests/boundaries.rs) follow normal Cargo dependency edges for the host platform. They report the path to any forbidden dependency.
+
 ## Local checks
 
 Run from the repository root in the project development shell. Narrow the loop with `-p PACKAGE` while editing.
@@ -33,7 +41,7 @@ Run from the repository root in the project development shell. Narrow the loop w
 ```sh
 (cd robot && cargo check --workspace --all-targets --locked --features ozton/logging)
 (cd robot && cargo check --locked -p ozton --examples --target thumbv7a-vex-v5)
-bash hub/check-boundaries.sh
+cargo test --locked -p xtask --test boundaries
 cargo check --workspace --all-targets --locked
 cargo test --workspace --locked
 cargo test --manifest-path simulation/ozton-sim/Cargo.toml --locked --lib

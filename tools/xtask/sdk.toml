@@ -1,0 +1,19 @@
+# Standalone workspaces in exclude ship alongside the shared workspace.
+members = [
+    "common/ozton-game",
+    "common/ozton-log",
+    "common/ozton-math",
+    "simulation/ozton-physics",
+    "common/ozton-robot",
+    "simulation/ozton-sim-core",
+]
+exclude = ["robot", "simulation/ozton-sim"]
+include = [
+    "common/parameters.rs",
+    "examples/first_robot.rs",
+    "examples/drivetrain-28002a",
+    "rust-toolchain.toml",
+    "LICENSE-APACHE.md",
+    "LICENSE-MIT.md",
+    "README.md",
+]

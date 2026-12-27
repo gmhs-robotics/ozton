@@ -15,7 +15,7 @@ export HOME XDG_RUNTIME_DIR XDG_CONFIG_HOME="$HOME/.config"
 cd "$HOME"
 ozton-cli --version
 python3 -B "$checks/check_v5_usb.py"
-python3 -B "$checks/student_workflow.py" /usr/bin/ozton-cli
+/xtask student-workflow /usr/bin/ozton-cli "$HOME"
 test -s "Student Robot/cad/robot.ozcad/meshes.glb"
 mkdir -p .config/ozton-hub
 printf '{"last_project":"%s/Student Robot/ozton.json"}\n' "$HOME" >.config/ozton-hub/settings.json
