@@ -431,62 +431,46 @@ pub fn draw_live_robot(
     chassis(Pose { x, y, h }, cfg, robot_model);
 }
 
-pub fn draw_setup(
+pub(crate) fn draw_setup(
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
-    highlight_occurrence: Option<&[String]>,
+    appearance: &crate::workspaces::robot::object::SetupAppearance<'_>,
 ) {
     let p = Pose {
         x: 0.0,
         y: 0.0,
         h: 0.0,
     };
-    if let (Some(model), Some(occ)) = (robot_model, highlight_occurrence) {
-        model.draw_highlighted(p.world_transform(cfg), Some(occ));
-        outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
-        chassis::center_markers(p, cfg);
+    if let Some(model) = robot_model {
+        model.draw_setup(p.world_transform(cfg), appearance);
     } else {
-        chassis(p, cfg, robot_model);
+        outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), false);
     }
-    if robot_model.is_none() {
-        outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
+    if !appearance.show_origins {
+        return;
     }
-    // Crisp 3D RGB Tracking Origin triad (Right = Red, Forward = Green, Up = Blue)
+    // Tracking origin (Right = Red, Forward = Green, Up = Blue)
     let origin = ground(0.0, 0.0, 0.004);
-    let axis_len = 0.14_f32;
+    let axis_len = 0.075_f32;
     overlays::arrow(
         origin,
         ground(axis_len, 0.0, 0.004),
         2.0,
-        0.028,
+        0.012,
         Color::new(0.88, 0.25, 0.29, 0.92),
     );
     overlays::arrow(
         origin,
         ground(0.0, axis_len, 0.004),
         2.0,
-        0.028,
+        0.012,
         Color::new(0.31, 0.75, 0.38, 0.92),
     );
     overlays::arrow(
         origin,
         ground(0.0, 0.0, 0.004 + axis_len),
         2.0,
-        0.028,
+        0.012,
         Color::new(0.30, 0.48, 0.94, 0.92),
     );
-    for (index, m) in &cfg.sensors {
-        let a = m.bearing_deg.to_radians();
-        let start = p.at(m.right_m, m.forward_m, m.height_m, cfg);
-        let end = p.at(
-            m.right_m - a.sin() * 0.18,
-            m.forward_m + a.cos() * 0.18,
-            m.height_m,
-            cfg,
-        );
-        let c = range_color(index);
-        overlays::arrow(start, end, 2.0, 0.044, c);
-        overlays::dot(start, 7.0, c, true);
-        overlays::dot(start, 2.8, Color::new(0.08, 0.09, 0.12, 0.92), false);
-    }
 }

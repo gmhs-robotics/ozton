@@ -9,6 +9,8 @@ pub(crate) enum RobotSection {
     AprilTags,
     Model,
     Inspection,
+    Object,
+    Part,
 }
 
 impl RobotSection {
@@ -21,7 +23,11 @@ impl RobotSection {
     ];
 
     pub(crate) fn from_index(idx: usize) -> Self {
-        Self::ALL.get(idx).copied().unwrap_or(Self::Chassis)
+        match idx {
+            5 => Self::Object,
+            6 => Self::Part,
+            _ => Self::ALL.get(idx).copied().unwrap_or_default(),
+        }
     }
 
     pub(crate) fn index(self) -> usize {
@@ -31,22 +37,26 @@ impl RobotSection {
             Self::AprilTags => 2,
             Self::Model => 3,
             Self::Inspection => 4,
+            Self::Object => 5,
+            Self::Part => 6,
         }
     }
 
     pub(crate) fn title(self) -> &'static str {
         match self {
-            Self::Chassis => "Chassis & Origins",
+            Self::Chassis => "Robot Properties",
             Self::Modifications => "Modifications",
             Self::AprilTags => "AprilTags",
             Self::Model => "CAD & Physics",
             Self::Inspection => "Inspection",
+            Self::Object => "Object Properties",
+            Self::Part => "Part Properties",
         }
     }
 
     pub(crate) fn rail_items(has_unwired: bool, has_tags: bool, p: Palette) -> [RailItem; 5] {
         [
-            RailItem::new("ruler", "Chassis & Origins"),
+            RailItem::new("ruler", "Robot Properties"),
             RailItem::new("link", "Modifications").with_dot(has_unwired.then_some(p.yellow)),
             RailItem::new("tag", "AprilTags (iPhone Tracking)")
                 .with_dot(has_tags.then_some(p.accent)),
@@ -75,6 +85,7 @@ pub(crate) enum RobotSelection {
     CadPart(PickedCadPart),
     /// Selected rubber band ID.
     RubberBand(String),
+    RubberBandNet(String),
     /// Selected polycarbonate component ID.
     Polycarbonate(String),
     ContactMaterial(Vec<String>),
@@ -99,6 +110,7 @@ pub(crate) struct RobotInteraction {
     /// Last pointer position in robot viewport local coordinates (for rubber-band preview line).
     pub pointer_in_viewport: Option<emath::Pos2>,
     pub show_band_connectors: bool,
+    pub show_origin_guides: bool,
     /// Transient inline notice shown in the viewport/sidebar (e.g. "Choose a connector on another body").
     pub notice: Option<(bool, String)>,
 }
@@ -110,6 +122,13 @@ impl RobotInteraction {
         self.placing_tag = false;
         self.show_band_connectors = false;
         self.notice = None;
+    }
+
+    pub(crate) fn clear_selection(&mut self) {
+        self.selection = None;
+        if matches!(self.section, RobotSection::Object | RobotSection::Part) {
+            self.set_section(RobotSection::Chassis);
+        }
     }
 
     pub(crate) fn set_section(&mut self, section: RobotSection) {

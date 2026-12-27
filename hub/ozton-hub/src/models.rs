@@ -7,7 +7,7 @@ mod field;
 pub(crate) mod gpu;
 mod markers;
 pub use field::Assets;
-mod robot;
+pub(crate) mod robot;
 mod surface;
 
 use ozton_scene::field::Layout;

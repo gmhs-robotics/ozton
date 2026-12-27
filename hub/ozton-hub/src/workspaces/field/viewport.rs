@@ -11,6 +11,7 @@ use crate::{
     shell::{commands::Command, navigator, resize, Hub, Page},
     theme::Palette,
     ui::icons::{self, icon},
+    workspaces::robot::{object::SetupAppearance, RobotSection, RobotSelection},
     App as Model,
 };
 
@@ -41,6 +42,8 @@ pub(crate) struct Pane {
     pending_score: Option<ozton_sim_core::ScoreRecord>,
     last_size: [u32; 2],
     last_scene: Option<FieldSceneState>,
+    last_robot_selection: Option<RobotSelection>,
+    last_robot_origins: bool,
     revision: (String, bool),
     time: f64,
     video: Option<Arc<RenderImage>>,
@@ -395,13 +398,18 @@ impl Hub {
             hover: pane.placement_hover,
             active: pane.placement_drag.map(|d| d.part()),
         };
+        let show_origins =
+            id == 0 && m.robot_ui.section == RobotSection::Chassis && m.robot_ui.show_origin_guides;
         pane.dirty |= pixels != pane.last_size
             || pane.time != time
             || pane.last_scene != scene_key
             || pane.revision.0 != revision
             || pane.revision.1 != loaded
             || continuous
-            || (id == 0 && pane.findings != inspection_findings)
+            || (id == 0
+                && (pane.findings != inspection_findings
+                    || pane.last_robot_selection != m.robot_ui.selection
+                    || pane.last_robot_origins != show_origins))
             || pane.gpu.image.as_ref().is_none_or(|image| !image.current());
         if pane.gpu.error.is_some() {
             pane.dirty = false;
@@ -410,6 +418,10 @@ impl Hub {
             pane.last_size = pixels;
             pane.time = time;
             pane.last_scene = scene_key;
+            if id == 0 {
+                pane.last_robot_selection.clone_from(&m.robot_ui.selection);
+                pane.last_robot_origins = show_origins;
+            }
             pane.revision = (revision.to_owned(), loaded);
             pane.dirty = false;
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
@@ -426,20 +438,25 @@ impl Hub {
                     pane.pending_matrix = None;
                     if id == 0 {
                         let g = &m.preview_geometry;
-                        let mut cfg = g.cfg.clone();
-                        if m.description.draft().is_some() {
-                            cfg.sensors.clear();
-                        }
-                        let highlight_occ = m.selected_cad_occurrence();
+                        let appearance = SetupAppearance {
+                            bundle: m.sim_config.bundle(),
+                            occurrence: m.selected_cad_occurrence(),
+                            band: match m.robot_ui.selection.as_ref() {
+                                Some(RobotSelection::RubberBand(id)) => Some((id.as_str(), false)),
+                                Some(RobotSelection::RubberBandNet(id)) => Some((id.as_str(), true)),
+                                _ => None,
+                            },
+                            show_origins,
+                        };
                         pane.pending_matrix = m
                             .preview
                             .render_setup(
                                 rect,
-                                &cfg,
+                                &g.cfg,
                                 g.assets.as_deref(),
                                 g.robot(),
                                 m.preview_field,
-                                highlight_occ.as_deref(),
+                                &appearance,
                             )
                             .map(|cam| crate::render3d::Camera::matrix(&cam));
                         if pane.pending_matrix.is_some() {

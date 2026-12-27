@@ -93,6 +93,7 @@ pub(crate) struct Scene<'a> {
     pub suppressed_paths: HashSet<Vec<String>>,
     pub patterns: HashMap<Vec<String>, Vec<usize>>,
     pub wheel_assemblies: Vec<(
+        Vec<String>,
         std::ops::Range<usize>,
         Matrix,
         ozton_sim_core::components::wheel::WheelSize,
@@ -239,9 +240,12 @@ impl<'a> Walker<'a> {
                     &i.name,
                     i.part_number.as_deref().unwrap_or_default(),
                 ) {
-                    self.scene
-                        .wheel_assemblies
-                        .push((first..self.scene.parts.len(), pose, size));
+                    self.scene.wheel_assemblies.push((
+                        path.clone(),
+                        first..self.scene.parts.len(),
+                        pose,
+                        size,
+                    ));
                 }
             } else {
                 self.leaf(i, path.clone(), &next_labels, pose, grounded);

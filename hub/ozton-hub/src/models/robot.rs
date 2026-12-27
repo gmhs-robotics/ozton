@@ -20,6 +20,11 @@ use self::glb::Assembly;
 use super::gpu::GpuMesh;
 use crate::render3d::*;
 
+pub(crate) enum RobotGeometryHit {
+    Cad(PickedPart),
+    RubberBand { id: String, legacy: bool },
+}
+
 pub struct PickedPart {
     pub occurrence: Vec<String>,
     pub label: String,
@@ -36,6 +41,7 @@ pub struct RobotModel {
     rebase: Mat4,
     bounds: (Vec3, Vec3),
     bindings: Vec<Option<Binding>>,
+    label_kinds: Vec<&'static str>,
     articulation: Articulation,
     band_nets: Vec<band_nets::Net>,
     rubber_bands: Vec<rubber_bands::Band>,
@@ -168,6 +174,11 @@ impl RobotModel {
             .map(|instance| assembly.meshes[instance.mesh].as_ref().unwrap().triangles)
             .sum();
         let model = Self {
+            label_kinds: assembly
+                .instances
+                .iter()
+                .map(|instance| crate::workspaces::robot::object::label_kind(&instance.label))
+                .collect(),
             bounds: assembly.bounds(root),
             assembly,
             root,
@@ -211,23 +222,55 @@ impl RobotModel {
         self.draw_sim(world, None);
     }
 
-    pub fn draw_highlighted(&self, world: Mat4, highlight_occurrence: Option<&[String]>) {
+    pub(crate) fn draw_setup(
+        &self,
+        world: Mat4,
+        appearance: &crate::workspaces::robot::object::SetupAppearance<'_>,
+    ) {
         let rest_to_view = world * self.root;
         let highlight = Color::new(0.26, 0.78, 1.0, 0.72);
-        for instance in &self.assembly.instances {
+        for (instance, label_kind) in self.assembly.instances.iter().zip(&self.label_kinds) {
             let mesh = &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu;
-            let tint = highlight_occurrence
-                .is_some_and(|occ| !occ.is_empty() && instance.path.as_slice() == occ)
-                .then_some(highlight);
+            let unknown = crate::workspaces::robot::object::kind_with_fallback(
+                appearance.bundle,
+                &instance.path,
+                label_kind,
+            ) == "Unidentified";
+            let tint = if appearance
+                .occurrence
+                .as_ref()
+                .is_some_and(|occ| !occ.is_empty() && instance.path.starts_with(occ))
+            {
+                Some(if unknown {
+                    Color::new(1.0, 0.02, 0.05, 0.95)
+                } else {
+                    highlight
+                })
+            } else if unknown {
+                Some(Color::new(1.0, 0.08, 0.12, 0.78))
+            } else {
+                None
+            };
             mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
         }
+        for net in &self.band_nets {
+            let tint =
+                (appearance.band == Some((net.id.as_str(), net.legacy))).then_some(highlight);
+            net.draw(world, Mat4::IDENTITY, None, tint);
+        }
         for band in &self.rubber_bands {
-            band.draw(world, Mat4::IDENTITY, None, None, None);
+            let tint = (appearance.band == Some((band.id.as_str(), false))).then_some(highlight);
+            band.draw(world, Mat4::IDENTITY, None, None, tint);
         }
     }
 
     /// Pick the frontmost CAD part intersected by `ray(t) = ray_origin + ray_step * t` (`0 <= t < 1`).
-    pub fn pick_part(&self, world: Mat4, ray_origin: Vec3, ray_step: Vec3) -> Option<PickedPart> {
+    pub(crate) fn pick_geometry(
+        &self,
+        world: Mat4,
+        ray_origin: Vec3,
+        ray_step: Vec3,
+    ) -> Option<RobotGeometryHit> {
         let rest_to_view = world * self.root;
         let mut best: Option<(f32, usize)> = None;
         for (i, instance) in self.assembly.instances.iter().enumerate() {
@@ -248,6 +291,28 @@ impl RobotModel {
             if let Some(t) = mesh.gpu.ray_hit(local_origin, local_step, limit) {
                 best = Some((t, i));
             }
+        }
+        let limit = best.map_or(1.0, |(t, _)| t);
+        let bands = self
+            .rubber_bands
+            .iter()
+            .filter_map(|band| Some((band.ray_hit(world, ray_origin, ray_step)?, &band.id, false)));
+        let nets = self.band_nets.iter().filter_map(|net| {
+            Some((
+                net.ray_hit(world, ray_origin, ray_step)?,
+                &net.id,
+                net.legacy,
+            ))
+        });
+        if let Some((_, id, legacy)) = bands
+            .chain(nets)
+            .filter(|(t, _, _)| *t < limit)
+            .min_by(|left, right| left.0.total_cmp(&right.0))
+        {
+            return Some(RobotGeometryHit::RubberBand {
+                id: id.clone(),
+                legacy,
+            });
         }
         let (_, idx) = best?;
         let instance = &self.assembly.instances[idx];
@@ -288,7 +353,7 @@ impl RobotModel {
         } else {
             (sorted[1] * sorted[2]).max(1e-6)
         };
-        Some(PickedPart {
+        Some(RobotGeometryHit::Cad(PickedPart {
             occurrence: instance.path.clone(),
             label: instance.label.clone(),
             body_id,
@@ -300,7 +365,7 @@ impl RobotModel {
             volume_m3,
             min_thickness_m,
             planar_area_m2,
-        })
+        }))
     }
 
     pub fn draw_recorded<'a>(

@@ -7,7 +7,8 @@ pub(super) fn identify(
     meshes: &[TriangleMesh],
     groups: &[Vec<usize>],
     up: Matrix,
-) -> Vec<bool> {
+) -> (Vec<bool>, std::collections::HashMap<usize, Vec<String>>) {
+    let mut assemblies = std::collections::HashMap::new();
     let mut skip = vec![false; scene.parts.len()];
     let mut body = vec![0; scene.parts.len()];
     for (id, group) in groups.iter().enumerate() {
@@ -15,7 +16,7 @@ pub(super) fn identify(
             body[i] = id;
         }
     }
-    for (range, pose, size) in &scene.wheel_assemblies {
+    for (path, range, pose, size) in &scene.wheel_assemblies {
         let first = range.start;
         if range.is_empty()
             || range.clone().any(|i| {
@@ -66,7 +67,8 @@ pub(super) fn identify(
             .rsplit_once(" / ")
             .map(|(parent, _)| parent.to_string())
             .unwrap_or_else(|| representative.path_label.clone());
+        assemblies.insert(first, path.clone());
         skip[first + 1..range.end].fill(true);
     }
-    skip
+    (skip, assemblies)
 }

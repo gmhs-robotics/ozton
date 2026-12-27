@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ozton_robot::{self as d, Length, Robot};
+use ozton_robot::{Length, Robot};
 
 use crate::Form;
 
@@ -101,24 +101,6 @@ impl DescriptionEditor {
 
     pub fn editing_device(&self) -> bool {
         self.wizard.is_some()
-    }
-
-    pub fn select_device(&mut self, key: &str) {
-        if let Some(device) = self.draft.as_ref().and_then(|robot| robot.devices.get(key)) {
-            self.wizard = Some(devices::Wizard::edit(key, device));
-        }
-    }
-
-    pub fn device_draft(&self) -> Option<(&str, &d::Device, u8)> {
-        match &self.wizard {
-            Some(devices::Wizard::Configure {
-                editing_key,
-                device,
-                port,
-                ..
-            }) => Some((editing_key.as_deref().unwrap_or(""), device, *port)),
-            _ => None,
-        }
     }
 
     pub fn has_changes(&self) -> bool {

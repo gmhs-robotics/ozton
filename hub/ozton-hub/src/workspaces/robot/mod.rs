@@ -9,6 +9,7 @@ pub(crate) mod description;
 pub(crate) mod editor;
 mod inspection;
 pub(crate) mod markers;
+pub(crate) mod object;
 mod preview;
 pub(crate) use preview::project_point;
 pub(crate) mod sim_config;
@@ -19,9 +20,53 @@ mod tag;
 pub(crate) use state::{PickedCadPart, RobotInteraction, RobotSection, RobotSelection};
 
 impl App {
+    pub(crate) fn robot_property_tab(&self) -> Option<(&'static str, &'static str)> {
+        match self.robot_ui.selection.as_ref()? {
+            RobotSelection::CadPart(part) => Some(
+                match object::kind(self.sim_config.bundle(), &part.occurrence, &part.label) {
+                    "Wheel" => ("circle", "Wheel Properties"),
+                    "Motor" => ("tune", "Motor Properties"),
+                    "Sensor" => ("tune", "Sensor Properties"),
+                    "Sprocket" => ("tune", "Sprocket Properties"),
+                    "Polycarbonate" => ("layers", "Polycarbonate Properties"),
+                    _ => ("tune", "Part Properties"),
+                },
+            ),
+            RobotSelection::RubberBand(_) | RobotSelection::RubberBandNet(_) => {
+                Some(("link", "Rubber Band Properties"))
+            }
+            RobotSelection::CadComponent(_) => Some(("tune", "Device Properties")),
+            RobotSelection::Polycarbonate(_) => Some(("layers", "Polycarbonate Properties")),
+            RobotSelection::ContactMaterial(_) => Some(("layers", "Contact Properties")),
+            RobotSelection::AprilTag(_) => None,
+        }
+    }
+
     pub(crate) fn selected_cad_occurrence(&self) -> Option<Vec<String>> {
         match &self.robot_ui.selection {
-            Some(RobotSelection::CadPart(part)) => Some(part.occurrence.clone()),
+            Some(RobotSelection::CadPart(part)) => Some(
+                self.sim_config
+                    .bundle()
+                    .and_then(|bundle| object::wheel_at(bundle, &part.occurrence))
+                    .and_then(object::wheel_scope)
+                    .unwrap_or(&part.occurrence)
+                    .to_vec(),
+            ),
+            Some(RobotSelection::CadComponent(id)) => {
+                let constraints = &self.sim_config.bundle()?.constraints;
+                constraints
+                    .motors
+                    .iter()
+                    .find(|m| m.id == *id)
+                    .map(|m| m.occurrence.clone())
+                    .or_else(|| {
+                        constraints
+                            .sensors
+                            .iter()
+                            .find(|s| s.id == *id)
+                            .map(|s| s.occurrence.clone())
+                    })
+            }
             Some(RobotSelection::ContactMaterial(occurrence)) => Some(occurrence.clone()),
             Some(RobotSelection::Polycarbonate(id)) => self
                 .sim_config
@@ -137,6 +182,7 @@ impl App {
         self.description.reload();
         self.sim_config.reload(&root);
         self.robot_ui.clear_modes();
+        self.robot_ui.clear_selection();
         self.preview_geometry = Default::default();
         self.succeed("Reloaded robot configuration");
     }
@@ -159,6 +205,7 @@ impl App {
                 } else {
                     self.no_description_banner(ui, &root);
                 }
+                ui.toggle(&mut self.robot_ui.show_origin_guides, "Show origin guides");
                 self.sim_config.origins_ui(ui, &root);
             }
             RobotSection::Modifications => {
@@ -177,6 +224,9 @@ impl App {
                 } else {
                     self.no_description_banner(ui, &root);
                 }
+            }
+            RobotSection::Object | RobotSection::Part => {
+                self.sim_config.object_ui(ui, &mut self.robot_ui)
             }
             RobotSection::AprilTags => {
                 let companion_status = self.field.companion_sync_status();

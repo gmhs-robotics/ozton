@@ -664,57 +664,44 @@ impl Hub {
             return;
         }
 
-        let picked = self
-            .views
-            .get(&0)
-            .and_then(|pane| pane.pick_ray(position))
-            .and_then(|(origin, step)| {
-                self.model
-                    .preview_geometry
-                    .robot()?
-                    .pick_part(glam::Mat4::IDENTITY, origin, step)
-            });
-
-        let Some(picked) = picked else {
-            if self.model.robot_ui.section == crate::workspaces::robot::RobotSection::Modifications
-                && self.model.robot_ui.selection.take().is_some()
-            {
+        use crate::{
+            shell::context_menus::hit_test::RobotHitTarget, workspaces::robot::RobotSelection,
+        };
+        let selection = match self.hit_test_robot_viewport(Some(position)) {
+            RobotHitTarget::CadPart { part, .. } => RobotSelection::CadPart(part),
+            RobotHitTarget::RubberBand { id, legacy: false } => RobotSelection::RubberBand(id),
+            RobotHitTarget::RubberBand { id, legacy: true } => RobotSelection::RubberBandNet(id),
+            RobotHitTarget::EmptySpace => {
+                self.model.robot_ui.clear_selection();
                 if let Some(view) = self.views.get_mut(&0) {
                     view.dirty = true;
                 }
+                return;
             }
-            return;
         };
-
-        let body_id = picked.body_id.unwrap_or_else(|| {
-            self.model
-                .sim_config
-                .bundle()
-                .and_then(|b| b.constraints.chassis_id().map(str::to_owned))
-                .unwrap_or_else(|| "chassis".into())
-        });
-        let cad_part = crate::workspaces::robot::PickedCadPart {
-            occurrence: picked.occurrence.clone(),
-            label: picked.label,
-            body_id,
-            center_drivetrain_m: picked.center_drivetrain_m,
-            volume_m3: picked.volume_m3,
-            min_thickness_m: picked.min_thickness_m,
-            planar_area_m2: picked.planar_area_m2,
-        };
-        self.inspect_robot_modification(crate::workspaces::robot::RobotSelection::CadPart(
-            cad_part,
-        ));
+        self.inspect_robot_modification(selection);
     }
 
     pub(crate) fn inspect_robot_modification(
         &mut self,
         selection: crate::workspaces::robot::RobotSelection,
     ) {
-        self.model
-            .robot_ui
-            .set_section(crate::workspaces::robot::RobotSection::Modifications);
-        self.model.robot_ui.selection = Some(selection);
+        use crate::workspaces::robot::{object, RobotSection, RobotSelection};
+        let unknown = matches!(&selection, RobotSelection::CadPart(part)
+            if object::kind(self.model.sim_config.bundle(), &part.occurrence, &part.label) == "Unidentified");
+        let interaction = &mut self.model.robot_ui;
+        let section = if unknown || interaction.section == RobotSection::Object {
+            RobotSection::Object
+        } else {
+            RobotSection::Part
+        };
+        interaction.set_section(section);
+        if let RobotSelection::RubberBand(id) = &selection {
+            if interaction.selection.as_ref() != Some(&selection) {
+                self.model.sim_config.select_rubber_band(id);
+            }
+        }
+        interaction.selection = Some(selection);
         self.model.field.inspector_open = Some(true);
         if let Some(view) = self.views.get_mut(&0) {
             view.dirty = true;

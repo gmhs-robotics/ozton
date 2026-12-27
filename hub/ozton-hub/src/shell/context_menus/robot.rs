@@ -66,6 +66,15 @@ pub(super) fn build_robot_viewport_menu(
                 ),
             ]
         }
+        RobotHitTarget::RubberBand { id, legacy } => vec![
+            header(id.clone()),
+            command(
+                "Edit Rubber Band",
+                Some("edit"),
+                None,
+                Command::SelectRubberBand(id, legacy),
+            ),
+        ],
         RobotHitTarget::EmptySpace => vec![
             header("ROBOT VIEWPORT"),
             toggle_command(
@@ -111,7 +120,7 @@ impl Hub {
         )
     }
 
-    fn hit_test_robot_viewport(&self, pos: Option<Point<Pixels>>) -> RobotHitTarget {
+    pub(crate) fn hit_test_robot_viewport(&self, pos: Option<Point<Pixels>>) -> RobotHitTarget {
         let Some(pos) = pos else {
             return RobotHitTarget::EmptySpace;
         };
@@ -122,11 +131,19 @@ impl Hub {
             self.model
                 .preview_geometry
                 .robot()?
-                .pick_part(glam::Mat4::IDENTITY, origin, step)
+                .pick_geometry(glam::Mat4::IDENTITY, origin, step)
         });
-        let Some(picked) = picked else {
-            return RobotHitTarget::EmptySpace;
+        use crate::models::robot::RobotGeometryHit;
+        let picked = match picked {
+            Some(RobotGeometryHit::Cad(picked)) => picked,
+            Some(RobotGeometryHit::RubberBand { id, legacy }) => {
+                return RobotHitTarget::RubberBand { id, legacy };
+            }
+            None => return RobotHitTarget::EmptySpace,
         };
+        let wheel = self.model.sim_config.bundle().and_then(|bundle| {
+            crate::workspaces::robot::object::wheel_at(bundle, &picked.occurrence)
+        });
         let body_id = picked.body_id.unwrap_or_else(|| {
             self.model
                 .sim_config
@@ -135,8 +152,8 @@ impl Hub {
                 .unwrap_or_else(|| "chassis".into())
         });
         let part = PickedCadPart {
-            occurrence: picked.occurrence,
-            label: picked.label,
+            occurrence: wheel.map_or(picked.occurrence, |wheel| wheel.occurrence.clone()),
+            label: wheel.map_or(picked.label, |wheel| wheel.name.clone()),
             body_id,
             center_drivetrain_m: picked.center_drivetrain_m,
             volume_m3: picked.volume_m3,

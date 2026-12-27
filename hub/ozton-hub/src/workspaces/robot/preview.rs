@@ -2,37 +2,8 @@
 use std::path::Path;
 
 use glam::{Mat4, Vec3};
-use ozton_robot::Device;
-use ozton_sim_core::CadSensorKind;
 
-use super::state::RobotSelection;
-use crate::{
-    project, scene,
-    workspaces::robot::sim_config::{compact_cad_label, connector_drivetrain_pos},
-    App,
-};
-
-pub(crate) struct Marker {
-    pub(crate) key: String,
-    pub(crate) label: String,
-    pub(crate) port: u8,
-    pub(crate) position: emath::Pos2,
-    pub(crate) direction: Option<emath::Vec2>,
-    pub(crate) depth: f32,
-    pub(crate) editing: bool,
-}
-
-pub(crate) struct CadPin {
-    pub(crate) id: String,
-    pub(crate) label: String,
-    pub(crate) kind_tag: &'static str,
-    pub(crate) is_motor: bool,
-    pub(crate) port: Option<u8>,
-    pub(crate) position: emath::Pos2,
-    pub(crate) direction: Option<emath::Vec2>,
-    pub(crate) depth: f32,
-    pub(crate) selected: bool,
-}
+use crate::{project, scene, workspaces::robot::sim_config::connector_drivetrain_pos, App};
 
 pub(crate) struct ConnectorPin {
     pub(crate) id: String,
@@ -40,19 +11,8 @@ pub(crate) struct ConnectorPin {
     pub(crate) ozton_type: Option<String>,
     pub(crate) owner: String,
     pub(crate) body_id: String,
-    pub(crate) pos_3d: [f64; 3],
     pub(crate) position: emath::Pos2,
     pub(crate) depth: f32,
-}
-
-pub(crate) struct BandSegment {
-    pub(crate) id: String,
-    pub(crate) summary: String,
-    pub(crate) a: emath::Pos2,
-    pub(crate) b: emath::Pos2,
-    pub(crate) distance_m: f64,
-    pub(crate) rest_tension_n: f64,
-    pub(crate) selected: bool,
 }
 
 pub(crate) struct ProjectedTag {
@@ -111,152 +71,9 @@ impl App {
         );
     }
 
-    /// Surveyed / `robot.yaml` device pins.
-    pub(crate) fn markers(&self, matrix: Mat4, rect: emath::Rect) -> Vec<Marker> {
-        let Some(robot) = self.description.draft() else {
-            return vec![];
-        };
-        let origin = robot.geometry.tracking_origin;
-        let edit = self.description.device_draft();
-        let mut markers = Vec::new();
-        let mut add = |key: &str, device: &Device, port, editing| {
-            let Some(mount) = device.mount else { return };
-            let [right, forward, up] = mount.rebased_xyz(origin).map(|value| value as f32);
-            let start = scene::ground(right, forward, up);
-            let Some((position, depth)) = project_point(matrix, rect, start) else {
-                return;
-            };
-            if !rect.contains(position) {
-                return;
-            }
-            let yaw = mount.yaw.degrees().to_radians() as f32;
-            let direction = scene::ground(-yaw.sin(), yaw.cos(), 0.0);
-            let direction = project_point(matrix, rect, start + direction * 0.10)
-                .map(|(tip, _)| (tip - position).normalized());
-            markers.push(Marker {
-                key: key.to_owned(),
-                label: device.display_label(key),
-                port,
-                position,
-                direction,
-                depth,
-                editing,
-            });
-        };
-        for (key, device) in &robot.devices {
-            if !edit.is_some_and(|(editing_key, _, _)| editing_key == key) {
-                add(key, device, device.port, false);
-            }
-        }
-        if let Some((key, device, port)) = edit {
-            add(key, device, port, true);
-        }
-        markers.sort_by(|a, b| b.depth.total_cmp(&a.depth));
-        markers
-    }
-
-    /// Recognized Onshape CAD motors & sensors projected into the 3D robot viewport.
-    pub(crate) fn cad_component_pins(&self, matrix: Mat4, rect: emath::Rect) -> Vec<CadPin> {
+    pub(crate) fn connector_overlays(&self, matrix: Mat4, rect: emath::Rect) -> Vec<ConnectorPin> {
         let Some(bundle) = self.sim_config.bundle() else {
             return vec![];
-        };
-        let origin = bundle.effective_drivetrain_origin();
-        let selected_id = match &self.robot_ui.selection {
-            Some(RobotSelection::CadComponent(id)) => Some(id.as_str()),
-            Some(RobotSelection::CadPart(part)) => bundle
-                .constraints
-                .motors
-                .iter()
-                .find(|m| m.occurrence == part.occurrence)
-                .map(|m| m.id.as_str())
-                .or_else(|| {
-                    bundle
-                        .constraints
-                        .sensors
-                        .iter()
-                        .find(|sensor| sensor.occurrence == part.occurrence)
-                        .map(|sensor| sensor.id.as_str())
-                }),
-            _ => None,
-        };
-        let mut pins = Vec::new();
-
-        for motor in &bundle.constraints.motors {
-            let p_drive = origin.point_to_drivetrain(motor.position_onshape_m);
-            let start = scene::ground(p_drive[0] as f32, p_drive[1] as f32, p_drive[2] as f32);
-            let Some((position, depth)) = project_point(matrix, rect, start) else {
-                continue;
-            };
-            if !rect.contains(position) {
-                continue;
-            }
-            let axis = origin.vector_to_drivetrain(motor.axis_onshape);
-            let dir_3d = scene::ground(axis[0] as f32, axis[1] as f32, axis[2] as f32);
-            let direction = project_point(matrix, rect, start + dir_3d.normalize_or_zero() * 0.08)
-                .map(|(tip, _)| (tip - position).normalized());
-            let port = bundle
-                .hardware
-                .components
-                .get(&motor.id)
-                .and_then(|c| c.smart_port);
-            pins.push(CadPin {
-                id: motor.id.clone(),
-                label: compact_cad_label(&motor.name),
-                kind_tag: if motor.is_5_5w { "5.5W" } else { "M" },
-                is_motor: true,
-                port,
-                position,
-                direction,
-                depth,
-                selected: selected_id == Some(motor.id.as_str()),
-            });
-        }
-
-        for sensor in &bundle.constraints.sensors {
-            let p_drive = origin.point_to_drivetrain(sensor.position_onshape_m);
-            let start = scene::ground(p_drive[0] as f32, p_drive[1] as f32, p_drive[2] as f32);
-            let Some((position, depth)) = project_point(matrix, rect, start) else {
-                continue;
-            };
-            if !rect.contains(position) {
-                continue;
-            }
-            let kind_tag = match sensor.kind {
-                CadSensorKind::Imu => "IMU",
-                CadSensorKind::Distance => "DST",
-                CadSensorKind::Rotation => "ROT",
-                CadSensorKind::Radio => "RAD",
-            };
-            let port = bundle
-                .hardware
-                .components
-                .get(&sensor.id)
-                .and_then(|c| c.smart_port);
-            pins.push(CadPin {
-                id: sensor.id.clone(),
-                label: compact_cad_label(&sensor.name),
-                kind_tag,
-                is_motor: false,
-                port,
-                position,
-                direction: None,
-                depth,
-                selected: selected_id == Some(sensor.id.as_str()),
-            });
-        }
-
-        pins.sort_by(|a, b| b.depth.total_cmp(&a.depth));
-        pins
-    }
-
-    /// Named Onshape mate connectors and existing rubber bands projected into the 3D viewport.
-    pub(crate) fn connector_overlays(
-        &self,
-        matrix: Mat4,
-        rect: emath::Rect,
-    ) -> (Vec<ConnectorPin>, Vec<BandSegment>) {
-        let Some(bundle) = self.sim_config.bundle() else {
-            return (vec![], vec![]);
         };
         let has_ozton = bundle.has_ozton_connectors();
         let show_all = self.robot_ui.show_all_cad_connectors;
@@ -268,12 +85,10 @@ impl App {
             .flat_map(|b| b.anchors.iter().map(String::as_str))
             .collect();
         let mut pins = Vec::new();
-        let mut by_id = std::collections::HashMap::new();
         for conn in &bundle.constraints.connectors {
             let pos_3d = connector_drivetrain_pos(bundle, conn);
             let pt = scene::ground(pos_3d[0] as f32, pos_3d[1] as f32, pos_3d[2] as f32);
             if let Some((position, depth)) = project_point(matrix, rect, pt) {
-                by_id.insert(conn.id.as_str(), (position, pos_3d));
                 let tag = conn.ozton_tag();
                 let visible = !has_ozton
                     || show_all
@@ -286,7 +101,6 @@ impl App {
                         ozton_type: tag.map(|t| t.kind.short_label().to_owned()),
                         owner: conn.owner.clone(),
                         body_id: conn.body_id.clone(),
-                        pos_3d,
                         position,
                         depth,
                     });
@@ -295,39 +109,7 @@ impl App {
         }
         pins.sort_by(|a, b| b.depth.total_cmp(&a.depth));
 
-        let selected_band = match &self.robot_ui.selection {
-            Some(RobotSelection::RubberBand(id)) => Some(id.as_str()),
-            _ => None,
-        };
-        let mut bands = Vec::new();
-        for (id, band) in &bundle.overrides.components.rubber_bands {
-            if band.route.is_some() {
-                continue;
-            }
-            if let (Some(&(a, pa)), Some(&(b, pb))) = (
-                by_id.get(band.anchors[0].as_str()),
-                by_id.get(band.anchors[1].as_str()),
-            ) {
-                let distance_m =
-                    ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2))
-                        .sqrt();
-                let rest_tension_n = band.tension_at(distance_m);
-                let summary = match band.spec {
-                    Some(spec) => spec.summary(),
-                    None => "Custom".to_owned(),
-                };
-                bands.push(BandSegment {
-                    id: id.clone(),
-                    summary,
-                    a,
-                    b,
-                    distance_m,
-                    rest_tension_n,
-                    selected: selected_band == Some(id.as_str()),
-                });
-            }
-        }
-        (pins, bands)
+        pins
     }
 
     /// Projected robot-mounted AprilTag fiducial tiles with TOP orientation arrows.

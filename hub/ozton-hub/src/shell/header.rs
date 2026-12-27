@@ -132,7 +132,11 @@ impl Hub {
                             .project
                             .as_ref()
                             .is_some_and(|proj| !proj.all_robot_tags().is_empty());
-                        let items = RobotSection::rail_items(has_unwired, has_tags, p);
+                        let mut items = RobotSection::rail_items(has_unwired, has_tags, p).to_vec();
+                        if let Some((glyph, title)) = self.model.robot_property_tab() {
+                            items.push(rail::RailItem::new("layers", "Object Properties"));
+                            items.push(rail::RailItem::new(glyph, title));
+                        }
                         rail::vertical_rail(
                             "robot-rail",
                             &items,
@@ -167,7 +171,13 @@ impl Hub {
                     let section_title = if rule_open {
                         "Game manual"
                     } else if robot {
-                        self.model.robot_ui.section.title()
+                        match self.model.robot_ui.section {
+                            RobotSection::Part => self
+                                .model
+                                .robot_property_tab()
+                                .map_or("Part Properties", |(_, title)| title),
+                            section => section.title(),
+                        }
                     } else if self.model.field.comparing_poses() {
                         "Compare poses"
                     } else if self.model.field.inspector_tab == 0

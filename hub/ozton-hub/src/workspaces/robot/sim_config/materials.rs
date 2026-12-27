@@ -71,7 +71,7 @@ pub(super) fn show_saved(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) -
     } else {
         &sheet.label
     });
-    ui.card_section("Material", true, |ui| {
+    ui.card_section("Polycarbonate sheet", true, |ui| {
         edit_sheet(ui, bundle, id, &occurrence)
     })
     .unwrap_or(false)
@@ -106,7 +106,9 @@ pub(super) fn show_contact(
             ),
             |ui| {
                 ui.choice(&mut material, None, "From CAD");
-                for option in ContactMaterial::catalog() {
+                for option in
+                    ContactMaterial::catalog().filter(|option| option.id() != "polycarbonate")
+                {
                     ui.choice(&mut material, Some(option), label(option));
                 }
             },
@@ -126,34 +128,6 @@ pub(super) fn show_contact(
     .unwrap_or(false)
 }
 
-pub(super) fn show_part(ui: &mut Form, bundle: &mut RobotCadBundle, part: &PickedCadPart) -> bool {
-    let existing = bundle
-        .overrides
-        .components
-        .polycarbonates
-        .iter()
-        .find(|(_, sheet)| sheet.occurrence == part.occurrence)
-        .map(|(id, _)| id.clone());
-    if let Some(id) = existing {
-        return ui
-            .card_section("Material", true, |ui| {
-                edit_sheet(ui, bundle, &id, &part.occurrence)
-            })
-            .unwrap_or(false);
-    }
-    let mut edited = show_contact(ui, bundle, &part.occurrence);
-    edited |= ui
-        .card_section("Sheet properties", false, |ui| {
-            if !ui.button("Use polycarbonate sheet properties") {
-                return false;
-            }
-            create_sheet(bundle, part);
-            true
-        })
-        .unwrap_or(false);
-    edited
-}
-
 fn edit_sheet(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str, occurrence: &[String]) -> bool {
     let sheets = &mut bundle.overrides.components.polycarbonates;
     let sheet = sheets.get_mut(id).expect("selected sheet");
@@ -165,7 +139,7 @@ fn edit_sheet(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str, occurrence: 
         }
     });
     edited |= super::polycarbonate::edit(ui, sheet, ui.p);
-    if ui.destructive("Remove sheet properties") {
+    if ui.destructive("Clear object type") {
         sheets.remove(id);
         bundle
             .overrides
@@ -176,7 +150,7 @@ fn edit_sheet(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str, occurrence: 
     edited
 }
 
-fn create_sheet(bundle: &mut RobotCadBundle, part: &PickedCadPart) {
+pub(super) fn create_sheet(bundle: &mut RobotCadBundle, part: &PickedCadPart) {
     let hint = bundle
         .effective_drivetrain_origin()
         .point_to_onshape(part.center_drivetrain_m);

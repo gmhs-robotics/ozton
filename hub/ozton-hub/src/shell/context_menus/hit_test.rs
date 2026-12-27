@@ -26,6 +26,10 @@ pub(crate) enum RobotHitTarget {
         part: PickedCadPart,
         surface_hit: Option<Vec3>,
     },
+    RubberBand {
+        id: String,
+        legacy: bool,
+    },
     EmptySpace,
 }
 

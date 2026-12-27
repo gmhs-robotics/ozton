@@ -4,10 +4,17 @@ use ozton_sim_core::{
 
 use super::{compact_cad_label, Form};
 
-pub(super) fn wheel_friction_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
+pub(in crate::workspaces::robot::sim_config) fn wheel_friction_ui(
+    ui: &mut Form,
+    bundle: &mut RobotCadBundle,
+    occurrence: Option<&[String]>,
+) -> bool {
     let mut edited = false;
-    let header = format!("Wheel Treads ({})", bundle.constraints.wheels.len());
-    ui.section(header, false, |ui| {
+    let header = occurrence.map_or_else(
+        || format!("Wheel Treads ({})", bundle.constraints.wheels.len()),
+        |_| "Wheel tread".into(),
+    );
+    ui.section(header, occurrence.is_some(), |ui| {
         ui.label("Wheel grip comes from the tread material and the surface it contacts.");
         if bundle.constraints.wheels.iter().any(|wheel| wheel.is_flex_wheel()) {
             ui.label("Flex and compression wheels accept 20–80 Shore A. Reset restores the CAD value. Wheels without a hardness stay rigid.");
@@ -19,6 +26,9 @@ pub(super) fn wheel_friction_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> b
             ui.end_row();
 
             for (index, wheel) in bundle.constraints.wheels.iter().enumerate() {
+                if occurrence.is_some_and(|path| path != wheel.occurrence) {
+                    continue;
+                }
                 if wheel.is_flex_wheel() {
                     ui.label(format!("{} · {}", index+1, wheel.name));
                     let key = FlexWheel::key(&wheel.occurrence);

@@ -1,6 +1,6 @@
 //! Authored physics and mechanical configuration in the robot model.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +89,10 @@ pub struct CadOverrides {
     pub components: crate::components::ComponentProfiles,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contact_materials: Vec<CadContactOverride>,
+    /// CAD occurrences explicitly identified as custom parts in the Robot inspector.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub custom_parts: BTreeSet<Vec<String>>,
+
     /// Separate drivetrain origin override relative to Onshape origin `(0, 0, 0)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drivetrain_origin: Option<DrivetrainOrigin>,
@@ -135,6 +139,7 @@ impl Default for CadOverrides {
         Self {
             components: Default::default(),
             contact_materials: Vec::new(),
+            custom_parts: BTreeSet::new(),
             drivetrain_origin: None,
             motor_assignments: BTreeMap::new(),
             gear_relations: BTreeMap::new(),

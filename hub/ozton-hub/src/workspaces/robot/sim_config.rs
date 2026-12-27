@@ -14,10 +14,7 @@ use ozton_sim_core::{
 };
 use ozton_sim_onshape::{ImportReport, PreparedImport};
 
-use crate::{
-    workspaces::robot::{RobotInteraction, RobotSelection},
-    Form,
-};
+use crate::{workspaces::robot::RobotInteraction, Form};
 
 mod assignments;
 mod band_pattern;
@@ -26,6 +23,7 @@ mod device_bindings;
 mod imports;
 pub(crate) use imports::ImportCommand;
 mod materials;
+mod object_ui;
 mod origins;
 mod physics_ui;
 mod polycarbonate;
@@ -331,59 +329,13 @@ impl SimConfigPanel {
             return;
         };
 
-        let mut edited = false;
-        let selection = interaction.selection.clone();
-        match selection {
-            Some(RobotSelection::CadPart(part)) => {
-                ui.heading(if part.label.trim().is_empty() {
-                    "CAD part"
-                } else {
-                    &part.label
-                });
-                if let Some(id) = cad_device_for_occurrence(bundle, &part.occurrence) {
-                    edited |= device_bindings::show_port(ui, bundle, &id);
-                }
-                edited |= materials::show_part(ui, bundle, &part);
-            }
-            Some(RobotSelection::CadComponent(id)) => {
-                let name = bundle
-                    .constraints
-                    .motors
-                    .iter()
-                    .find(|motor| motor.id == id)
-                    .map(|motor| motor.name.as_str())
-                    .or_else(|| {
-                        bundle
-                            .constraints
-                            .sensors
-                            .iter()
-                            .find(|sensor| sensor.id == id)
-                            .map(|sensor| sensor.name.as_str())
-                    });
-                if let Some(name) = name {
-                    ui.heading(compact_cad_label(name));
-                    edited |= device_bindings::show_port(ui, bundle, &id);
-                }
-            }
-            Some(RobotSelection::ContactMaterial(occurrence)) => {
-                edited |= materials::show_contact(ui, bundle, &occurrence);
-            }
-            Some(RobotSelection::Polycarbonate(id)) => {
-                edited |= materials::show_saved(ui, bundle, &id);
-            }
-            _ => {}
-        }
-        if matches!(interaction.selection, Some(RobotSelection::Polycarbonate(ref id))
-            if !bundle.overrides.components.polycarbonates.contains_key(id))
-        {
-            interaction.selection = None;
-        }
-
+        let previous = interaction.selection.clone();
         ui.row(|ui| {
             device_bindings::select_device(ui, bundle, interaction);
             materials::select_saved(ui, bundle, interaction);
         });
-        edited |= self.band_editor.show(ui, bundle, p, interaction);
+        let mut edited = false;
+        edited |= self.band_editor.show(ui, bundle, p, interaction, false);
         edited |= ui
             .card_section("Generate rubber-band loops", false, |ui| {
                 self.band_pattern_editor.show(ui, bundle)
@@ -393,6 +345,12 @@ impl SimConfigPanel {
         edited |= assignments::show(ui, bundle, p);
         edited |= device_bindings::brain_and_battery_ui(ui, bundle, p);
         edited |= device_bindings::sensor_overrides_ui(ui, bundle);
+        if previous != interaction.selection
+            && interaction.selection.is_some()
+            && interaction.connecting_from.is_none()
+        {
+            interaction.set_section(super::RobotSection::Part);
+        }
         if edited {
             self.dirty = true;
             self.revision += 1;
