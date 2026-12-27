@@ -9,8 +9,13 @@ use crate::{
 };
 
 impl Hub {
+    pub(crate) fn show_inputs(&mut self) {
+        self.model.field.devices.category = DeviceCategory::Inputs;
+        self.model.page = crate::shell::Page::Devices;
+    }
+
     pub(crate) fn show_brain_devices(&mut self) {
-        self.model.field.devices.category = DeviceCategory::Brain;
+        self.model.field.devices.category = DeviceCategory::Connections;
         self.model.page = crate::shell::Page::Devices;
     }
 
@@ -20,7 +25,6 @@ impl Hub {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        self.model.gamepads.poll();
         let selected = self.model.field.devices.category;
         let client_width = f32::from(window.viewport_size().width) / self.model.prefs.ui_scale();
         let navigator_width = if crate::theme::responsive_layout(client_width).workspace_tabs {

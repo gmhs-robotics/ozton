@@ -181,6 +181,11 @@ pub(crate) enum ShortcutAction {
     )]
     FitView,
     #[strum(
+        message = "Fullscreen simulation",
+        detailed_message = "Toggle the active simulation and driver controls in fullscreen."
+    )]
+    FullscreenSimulation,
+    #[strum(
         message = "Reset camera",
         detailed_message = "Restore default orthographic azimuth and pitch."
     )]
@@ -271,6 +276,7 @@ impl ShortcutAction {
             | Self::SpeedFaster
             | Self::JumpStart
             | Self::JumpEnd
+            | Self::FullscreenSimulation
             | Self::FitView
             | Self::ResetCamera => ShortcutGroup::ViewportReplay,
             Self::SelectNorthLoader
@@ -324,6 +330,7 @@ impl ShortcutAction {
             Self::SpeedFaster => KeyCombo::new(false, false, false, "]"),
             Self::JumpStart => KeyCombo::new(false, false, false, "0"),
             Self::JumpEnd => KeyCombo::new(false, false, false, "end"),
+            Self::FullscreenSimulation => KeyCombo::new(false, false, false, "f11"),
             Self::FitView => KeyCombo::new(false, false, false, "f"),
             Self::ResetCamera => KeyCombo::new(false, false, false, "home"),
             Self::CancelLoaderDrop => KeyCombo::new(false, true, false, "g"),

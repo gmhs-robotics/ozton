@@ -10,6 +10,7 @@ use crate::{
 #[derive(Clone, Copy)]
 pub(crate) enum SimulationCommand {
     Start,
+    StartDriver,
     RunBehaviorBatch,
     CancelBuild,
     Stop { setup_again: bool },
@@ -122,10 +123,15 @@ impl Sim {
         use ozton_sim_core::competition;
 
         match command {
-            SimulationCommand::Start if !self.locked() && !build_blocked => {
+            SimulationCommand::Start | SimulationCommand::StartDriver
+                if !self.locked() && !build_blocked =>
+            {
                 let Some(root) = root else {
                     return false;
                 };
+                if matches!(command, SimulationCommand::StartDriver) {
+                    self.select_event(ozton_sim_core::MatchMode::Practice);
+                }
                 let timing = self.practice.timing;
                 if self.mode == SimMode::Match && timing.driver_s == 0 && timing.autonomous_s == 0 {
                     return false;

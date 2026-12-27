@@ -51,7 +51,7 @@ impl Hub {
         rows.push(self.iphone_publishers_row(p, cx).into_any_element());
         rows.push(self.iphone_combined_array_row(p, cx).into_any_element());
 
-        SectionBlock::new("iPhone Sync", p)
+        SectionBlock::new("Field tracking", p)
             .description(format!(
                 "Pair up to {MAX_CAMERAS} iPhones for field tracking and synchronized recording."
             ))

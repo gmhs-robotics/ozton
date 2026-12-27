@@ -140,6 +140,17 @@ impl Hub {
             )
             .child(
                 button(
+                    "clone-repo",
+                    "link",
+                    "Clone from GitHub…",
+                    p,
+                    cx,
+                    Command::CloneGitHub,
+                )
+                .h(ui_px(40.)),
+            )
+            .child(
+                button(
                     "open-log",
                     "record",
                     "Open recording…",

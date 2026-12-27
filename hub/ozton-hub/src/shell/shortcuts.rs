@@ -132,6 +132,12 @@ impl Hub {
         if key.modifiers.alt || key.modifiers.platform {
             return;
         }
+        // The active keyboard driver owns the right stick, including after a viewport click.
+        if self.model.controller_target() == Some(id)
+            && self.model.field.tabs.iter().any(|tab| tab.id == id && matches!(&tab.source, Source::Simulation(sim) if sim.is_driver_active() && sim.pads.uses_keyboard()))
+        {
+            return;
+        }
         let direction = match key.key.as_str() {
             "left" => emath::vec2(-1., 0.),
             "right" => emath::vec2(1., 0.),
@@ -205,6 +211,24 @@ impl Hub {
         let workspace_focused = self.focus.is_focused(window) || viewport_focused;
 
         if !self.model.modal_open() && !self.model.creating_project() {
+            let fullscreen = self
+                .model
+                .prefs
+                .keybindings
+                .matches(ShortcutAction::FullscreenSimulation, k);
+            if self.menu.is_none()
+                && self.context_menu.is_none()
+                && ((fullscreen
+                    && (workspace_focused || k.key == "f11")
+                    && self.driver_target().is_some())
+                    || (k.key == "escape" && self.driver_id().is_some()))
+            {
+                if !e.is_held {
+                    self.toggle_driver_view(window, cx);
+                }
+                cx.stop_propagation();
+                return;
+            }
             let term_combo = self
                 .model
                 .prefs
@@ -250,6 +274,11 @@ impl Hub {
             }
         }
         if self.model.creating_project() {
+            if k.key == "escape" {
+                if let Some(form) = &self.model.creation {
+                    form.cancel_clone();
+                }
+            }
             cx.stop_propagation();
             return;
         }

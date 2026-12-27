@@ -102,6 +102,7 @@ impl Hub {
 
     pub(crate) fn project_menu_items(&self) -> Vec<MenuItem> {
         [
+            ("Clone from GitHub…", Command::CloneGitHub),
             ("New robot project…", Command::Action(Action::New)),
             ("Open project folder…", Command::Action(Action::Open)),
             ("Save Project", Command::Action(Action::Save)),

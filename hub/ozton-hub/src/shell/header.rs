@@ -21,6 +21,20 @@ pub(super) const FIELD_RAIL_TITLES: [&str; 4] = [
 
 impl Hub {
     pub(crate) fn workspace(&mut self, p: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        if let Some(id) = self.driver_id() {
+            self.model.sync_terminal();
+            self.terminal_view.sync_project(self.model.root(), cx);
+            self.model.prepare_field_geometry();
+            let root = div()
+                .size_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .children(self.agent_status(p, cx))
+                .child(self.pane(id, p, w, cx))
+                .child(self.driver_bar(id, p, w, cx));
+            return self.with_overlays(root, p, w, cx);
+        }
         let m = &mut self.model;
         let vw = f32::from(w.viewport_size().width);
         let layout = crate::theme::responsive_layout(vw / m.prefs.ui_scale());

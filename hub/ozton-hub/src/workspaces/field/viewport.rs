@@ -705,7 +705,9 @@ impl Hub {
                             .child(self.cube(id, cube, cx)),
                     ),
             );
-        if let Some((duration, live)) = telemetry.filter(|_| !self.model.field.hide_timeline) {
+        if let Some((duration, live)) =
+            telemetry.filter(|_| self.driver_id() != Some(id) && !self.model.field.hide_timeline)
+        {
             body = body.child(self.transport(id, duration, live, p, cx));
         }
         body
