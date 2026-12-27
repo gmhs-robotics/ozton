@@ -6,10 +6,13 @@ use ozton_math::{
     uom::ConstZero,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgressFault {
+    #[error("invalid mechanism feedback")]
     InvalidFeedback,
+    #[error("encoder position jumped")]
     EncoderJump,
+    #[error("mechanism made insufficient progress")]
     NoProgress,
 }
 

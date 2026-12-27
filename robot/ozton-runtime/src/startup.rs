@@ -184,18 +184,27 @@ impl Drop for Startup {
 
 /// Return this error from the entry point to record failures propagated with `?`
 /// before the startup guard flushes the log.
+#[derive(thiserror::Error)]
+#[error("Could not initialize robot ({0})")]
 pub struct StartupError(String);
 
 impl std::fmt::Debug for StartupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Could not initialize robot ({})", self.0)
+        Display::fmt(self, f)
     }
 }
 
-impl<E: Display> From<E> for StartupError {
-    fn from(error: E) -> Self {
+impl StartupError {
+    /// Record errors raised by device initialization before logging shuts down.
+    pub fn record(error: impl Display) -> Self {
         let message = error.to_string();
         crate::log_event!(Error, "startup", "Could not initialize robot ({message})");
         Self(message)
+    }
+}
+
+impl From<Box<dyn std::error::Error>> for StartupError {
+    fn from(error: Box<dyn std::error::Error>) -> Self {
+        Self::record(error)
     }
 }

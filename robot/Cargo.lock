@@ -326,6 +326,7 @@ dependencies = [
  "ozton-diagnostics",
  "ozton-math",
  "ozton-tracking",
+ "thiserror",
  "vexide",
 ]
 
@@ -347,6 +348,7 @@ dependencies = [
  "ozton-game",
  "ozton-log",
  "ozton-math",
+ "thiserror",
 ]
 
 [[package]]
@@ -373,6 +375,7 @@ dependencies = [
  "glam",
  "libm",
  "rand",
+ "thiserror",
  "uom",
 ]
 
@@ -388,6 +391,7 @@ dependencies = [
  "ozton-log",
  "ozton-math",
  "ozton-tracking",
+ "thiserror",
  "vexide",
 ]
 
@@ -414,6 +418,7 @@ dependencies = [
  "ozton-motion",
  "ozton-tracking",
  "ozton-ui",
+ "thiserror",
  "vexide",
 ]
 
@@ -427,6 +432,7 @@ dependencies = [
  "ozton-diagnostics",
  "ozton-log",
  "ozton-math",
+ "thiserror",
  "toml",
  "vex-sdk",
  "vexide",

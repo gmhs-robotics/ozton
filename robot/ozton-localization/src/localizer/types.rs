@@ -8,10 +8,13 @@ pub struct Snapshot {
     pub imu: Option<Angle>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
+    #[error("localization is initializing")]
     Initializing,
+    #[error("invalid localization timestamp")]
     Time,
+    #[error("invalid localization estimate")]
     InvalidEstimate,
 }
 

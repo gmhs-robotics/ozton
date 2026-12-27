@@ -10,6 +10,7 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+thiserror = { version = "2", default-features = false }
 ozton-log.workspace = true
 ozton-diagnostics = { workspace = true }
 ozton-game = { workspace = true }

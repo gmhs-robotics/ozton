@@ -1,5 +1,4 @@
 //! Motor-group actuation shared by the drivetrain models.
-use core::{error::Error, fmt};
 
 use ozton_tracking::odometric::{SharedMotors, Wheels};
 use vexide::{
@@ -9,34 +8,12 @@ use vexide::{
 
 use crate::{HasBraking, MotorAddress, WheelCommand};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq)]
 pub enum WheelSpeedError {
+    #[error("Invalid wheel speed command")]
     InvalidCommand,
-    Port(PortError),
-}
-
-impl From<PortError> for WheelSpeedError {
-    fn from(error: PortError) -> Self {
-        Self::Port(error)
-    }
-}
-
-impl fmt::Display for WheelSpeedError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidCommand => f.write_str("Invalid wheel speed command"),
-            Self::Port(error) => error.fmt(f),
-        }
-    }
-}
-
-impl Error for WheelSpeedError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Port(error) => Some(error),
-            _ => None,
-        }
-    }
+    #[error("{0}")]
+    Port(#[from] PortError),
 }
 
 pub(crate) fn drive_commands(

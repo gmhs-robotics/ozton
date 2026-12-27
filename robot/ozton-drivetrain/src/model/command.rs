@@ -1,5 +1,4 @@
 //! Chassis-level commands shared by operator and autonomous controllers.
-use core::{error::Error, fmt};
 
 use glam::DVec2;
 use ozton_math::uom::si::f64::{AngularVelocity, Velocity};
@@ -32,24 +31,15 @@ impl ChassisCommand {
     }
 }
 
-#[derive(Debug)]
+#[derive(thiserror::Error, Debug)]
 pub enum ChassisFault<E> {
+    #[error("Invalid chassis command or calibration")]
     InvalidCommand,
+    #[error("Command is unsupported by this drivetrain")]
     Unsupported,
+    #[error("{0}")]
     Device(E),
 }
-
-impl<E: fmt::Display> fmt::Display for ChassisFault<E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidCommand => f.write_str("Invalid chassis command or calibration"),
-            Self::Unsupported => f.write_str("Command is unsupported by this drivetrain"),
-            Self::Device(error) => error.fmt(f),
-        }
-    }
-}
-
-impl<E: Error + 'static> Error for ChassisFault<E> {}
 
 pub(super) fn apply_effort<D: Drive + ?Sized>(
     drive: &mut D,

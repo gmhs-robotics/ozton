@@ -2,9 +2,44 @@
 
 use core::fmt;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Debug, thiserror::Error)]
+pub enum UnitError {
+    #[error("missing unit in '{0}'")]
+    Missing(String),
+    #[error("expected '<number> <unit>', got '{0}'")]
+    Syntax(String),
+    #[error("invalid {kind} number in '{input}'")]
+    Number {
+        kind: &'static str,
+        input: String,
+        #[source]
+        source: std::num::ParseFloatError,
+    },
+    #[error("non-finite {kind} in '{input}'")]
+    NonFinite { kind: &'static str, input: String },
+    #[error("unknown {kind} unit '{unit}' in '{input}' (expected {expected})")]
+    Unknown {
+        kind: &'static str,
+        input: String,
+        unit: String,
+        expected: &'static str,
+    },
+    #[error("non-zero {0} must specify a unit")]
+    UnitRequired(&'static str),
+}
+
+/// Numeric zero is the only unitless quantity accepted by robot descriptions.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Quantity {
+    Text(String),
+    Number(f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Quantity", into = "String")]
 pub enum Length {
     M(f64),
     Mm(f64),
@@ -26,27 +61,24 @@ impl Length {
         }
     }
 
-    pub fn parse(input: &str) -> Result<Self, String> {
+    pub fn parse(input: &str) -> Result<Self, UnitError> {
         let trimmed = input.trim();
         if trimmed == "0" || trimmed == "0.0" {
             return Ok(Self::M(0.0));
         }
-        let (num_str, unit) = split_number_and_unit(trimmed)?;
-        let value: f64 = num_str
-            .parse()
-            .map_err(|_| format!("invalid length number in '{input}'"))?;
-        if !value.is_finite() {
-            return Err(format!("non-finite length in '{input}'"));
-        }
+        let (value, unit) = split_number_and_unit(trimmed, "length")?;
         match unit.to_ascii_lowercase().as_str() {
             "m" | "meter" | "meters" | "metre" | "metres" => Ok(Self::M(value)),
             "mm" => Ok(Self::Mm(value)),
             "cm" => Ok(Self::Cm(value)),
             "in" | "inch" | "inches" => Ok(Self::In(value)),
             "ft" | "foot" | "feet" => Ok(Self::Ft(value)),
-            _ => Err(format!(
-                "unknown length unit '{unit}' in '{input}' (expected m, mm, cm, in, or ft)"
-            )),
+            _ => Err(UnitError::Unknown {
+                kind: "length",
+                unit: unit.into(),
+                input: input.into(),
+                expected: "m, mm, cm, in, or ft",
+            }),
         }
     }
 }
@@ -63,56 +95,25 @@ impl fmt::Display for Length {
     }
 }
 
-impl Serialize for Length {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
+impl From<Length> for String {
+    fn from(value: Length) -> Self {
+        value.to_string()
     }
 }
 
-impl<'de> Deserialize<'de> for Length {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Visitor;
-        impl de::Visitor<'_> for Visitor {
-            type Value = Length;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a length string with units such as '7.55 in' or '0.3 m'")
-            }
-            fn visit_str<E: de::Error>(self, v: &str) -> Result<Length, E> {
-                Length::parse(v).map_err(E::custom)
-            }
-            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Length, E> {
-                if v == 0 {
-                    Ok(Length::ZERO)
-                } else {
-                    Err(E::custom(
-                        "non-zero length must specify a unit (e.g. 'in', 'mm', 'm')",
-                    ))
-                }
-            }
-            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Length, E> {
-                if v == 0 {
-                    Ok(Length::ZERO)
-                } else {
-                    Err(E::custom(
-                        "non-zero length must specify a unit (e.g. 'in', 'mm', 'm')",
-                    ))
-                }
-            }
-            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Length, E> {
-                if v == 0.0 {
-                    Ok(Length::ZERO)
-                } else {
-                    Err(E::custom(
-                        "non-zero length must specify a unit (e.g. 'in', 'mm', 'm')",
-                    ))
-                }
-            }
+impl TryFrom<Quantity> for Length {
+    type Error = UnitError;
+    fn try_from(value: Quantity) -> Result<Self, UnitError> {
+        match value {
+            Quantity::Text(text) => Self::parse(&text),
+            Quantity::Number(0.0) => Ok(Self::ZERO),
+            Quantity::Number(_) => Err(UnitError::UnitRequired("length")),
         }
-        deserializer.deserialize_any(Visitor)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Quantity", into = "String")]
 pub enum Angle {
     Deg(f64),
     Rad(f64),
@@ -135,24 +136,21 @@ impl Angle {
         }
     }
 
-    pub fn parse(input: &str) -> Result<Self, String> {
+    pub fn parse(input: &str) -> Result<Self, UnitError> {
         let trimmed = input.trim();
         if trimmed == "0" || trimmed == "0.0" {
             return Ok(Self::ZERO);
         }
-        let (num_str, unit) = split_number_and_unit(trimmed)?;
-        let value: f64 = num_str
-            .parse()
-            .map_err(|_| format!("invalid angle number in '{input}'"))?;
-        if !value.is_finite() {
-            return Err(format!("non-finite angle in '{input}'"));
-        }
+        let (value, unit) = split_number_and_unit(trimmed, "angle")?;
         match unit.to_ascii_lowercase().as_str() {
             "deg" | "degree" | "degrees" => Ok(Self::Deg(value)),
             "rad" | "radian" | "radians" => Ok(Self::Rad(value)),
-            _ => Err(format!(
-                "unknown angle unit '{unit}' in '{input}' (expected deg or rad)"
-            )),
+            _ => Err(UnitError::Unknown {
+                kind: "angle",
+                unit: unit.into(),
+                input: input.into(),
+                expected: "deg or rad",
+            }),
         }
     }
 }
@@ -166,63 +164,45 @@ impl fmt::Display for Angle {
     }
 }
 
-impl Serialize for Angle {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
+impl From<Angle> for String {
+    fn from(value: Angle) -> Self {
+        value.to_string()
     }
 }
 
-impl<'de> Deserialize<'de> for Angle {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Visitor;
-        impl de::Visitor<'_> for Visitor {
-            type Value = Angle;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("an angle string with units such as '90 deg' or '1.57 rad'")
-            }
-            fn visit_str<E: de::Error>(self, v: &str) -> Result<Angle, E> {
-                Angle::parse(v).map_err(E::custom)
-            }
-            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Angle, E> {
-                if v == 0 {
-                    Ok(Angle::ZERO)
-                } else {
-                    Err(E::custom(
-                        "non-zero angle must specify a unit ('deg' or 'rad')",
-                    ))
-                }
-            }
-            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Angle, E> {
-                if v == 0 {
-                    Ok(Angle::ZERO)
-                } else {
-                    Err(E::custom(
-                        "non-zero angle must specify a unit ('deg' or 'rad')",
-                    ))
-                }
-            }
-            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Angle, E> {
-                if v == 0.0 {
-                    Ok(Angle::ZERO)
-                } else {
-                    Err(E::custom(
-                        "non-zero angle must specify a unit ('deg' or 'rad')",
-                    ))
-                }
-            }
+impl TryFrom<Quantity> for Angle {
+    type Error = UnitError;
+    fn try_from(value: Quantity) -> Result<Self, UnitError> {
+        match value {
+            Quantity::Text(text) => Self::parse(&text),
+            Quantity::Number(0.0) => Ok(Self::ZERO),
+            Quantity::Number(_) => Err(UnitError::UnitRequired("angle")),
         }
-        deserializer.deserialize_any(Visitor)
     }
 }
 
-fn split_number_and_unit(trimmed: &str) -> Result<(&str, &str), String> {
+fn split_number_and_unit<'a>(
+    trimmed: &'a str,
+    kind: &'static str,
+) -> Result<(f64, &'a str), UnitError> {
     let idx = trimmed
         .find(|c: char| c.is_ascii_alphabetic() || c.is_whitespace())
-        .ok_or_else(|| format!("missing unit in '{trimmed}'"))?;
+        .ok_or_else(|| UnitError::Missing(trimmed.into()))?;
     let num = trimmed[..idx].trim();
     let unit = trimmed[idx..].trim();
     if num.is_empty() || unit.is_empty() {
-        return Err(format!("expected '<number> <unit>', got '{trimmed}'"));
+        return Err(UnitError::Syntax(trimmed.into()));
     }
-    Ok((num, unit))
+    let value = num.parse::<f64>().map_err(|source| UnitError::Number {
+        kind,
+        input: trimmed.into(),
+        source,
+    })?;
+    if !value.is_finite() {
+        return Err(UnitError::NonFinite {
+            kind,
+            input: trimmed.into(),
+        });
+    }
+    Ok((value, unit))
 }

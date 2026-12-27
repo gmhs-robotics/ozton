@@ -20,10 +20,13 @@ pub trait SetPosition: ReadPosition {
 }
 
 /// Why a sensor group could not produce a position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PositionGroupError<E> {
+    #[error("position group has no sensors")]
     Empty,
+    #[error("invalid position feedback")]
     InvalidPosition,
+    #[error("sensor fault: {0}")]
     Device(E),
 }
 

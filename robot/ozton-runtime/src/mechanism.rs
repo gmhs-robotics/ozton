@@ -1,57 +1,27 @@
 //! Common failures for fallible mechanism commands.
 
-use core::{error::Error, fmt};
-
 use vexide::smart::PortError;
 
 use crate::protection::ProgressFault;
 
 pub type MechanismResult<T = ()> = Result<T, MechanismError>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MechanismError {
-    Port(PortError),
-    Protection(ProgressFault),
+    #[error("Mechanism port fault: {0}")]
+    Port(#[from] PortError),
+    #[error("Mechanism protection: {0:?}")]
+    Protection(#[from] ProgressFault),
+    #[error("Invalid mechanism feedback")]
     InvalidFeedback,
+    #[error("Invalid mechanism target")]
     InvalidTarget,
+    #[error("Mechanism command timed out")]
     Timeout,
+    #[error("Mechanism command cancelled")]
     Cancelled,
+    #[error("Mechanism control tick delayed")]
     ControlGap,
-}
-
-impl fmt::Display for MechanismError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Port(error) => write!(f, "Mechanism port fault: {error}"),
-            Self::Protection(error) => write!(f, "Mechanism protection: {error:?}"),
-            Self::InvalidFeedback => f.write_str("Invalid mechanism feedback"),
-            Self::InvalidTarget => f.write_str("Invalid mechanism target"),
-            Self::Timeout => f.write_str("Mechanism command timed out"),
-            Self::Cancelled => f.write_str("Mechanism command cancelled"),
-            Self::ControlGap => f.write_str("Mechanism control tick delayed"),
-        }
-    }
-}
-
-impl Error for MechanismError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Port(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<PortError> for MechanismError {
-    fn from(error: PortError) -> Self {
-        Self::Port(error)
-    }
-}
-
-impl From<ProgressFault> for MechanismError {
-    fn from(error: ProgressFault) -> Self {
-        Self::Protection(error)
-    }
 }
 
 /// A mechanism serviced by a scoped background worker.

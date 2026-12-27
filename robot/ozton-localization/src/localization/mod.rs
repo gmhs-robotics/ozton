@@ -1,5 +1,5 @@
 //! Convert timestamped tracking observations into robot pose and motion.
-use std::{cell::RefCell, fmt, rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 #[cfg(feature = "logging")]
 use ozton_diagnostics::log_event;
@@ -33,34 +33,21 @@ mod observations;
 mod telemetry;
 pub use builder::{LocalizationBuilder, OdometrySettings, RangeRequired};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalizationError {
+    #[error("invalid field geometry or surface map")]
     InvalidFieldConfig,
+    #[error("estimator or DSR requires mapped range sensors")]
     MissingRangeSensors,
+    #[error("invalid localization estimator config")]
     InvalidEstimatorConfig,
+    #[error("pose coordinates or heading must be finite")]
     InvalidPose,
+    #[error("localization is not active (call set_pose before motion)")]
     Unlocalized,
+    #[error("invalid flush-wall contact constraint")]
     InvalidContactWall,
 }
-
-impl fmt::Display for LocalizationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidFieldConfig => f.write_str("invalid field geometry or surface map"),
-            Self::MissingRangeSensors => {
-                f.write_str("estimator or DSR requires mapped range sensors")
-            }
-            Self::InvalidEstimatorConfig => f.write_str("invalid localization estimator config"),
-            Self::InvalidPose => f.write_str("pose coordinates or heading must be finite"),
-            Self::Unlocalized => {
-                f.write_str("localization is not active (call set_pose before motion)")
-            }
-            Self::InvalidContactWall => f.write_str("invalid flush-wall contact constraint"),
-        }
-    }
-}
-
-impl std::error::Error for LocalizationError {}
 
 struct LocalizationInner<B> {
     localizer: Localizer<'static>,
