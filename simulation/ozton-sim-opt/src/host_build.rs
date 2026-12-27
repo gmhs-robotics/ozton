@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use serde_json::Value;
+use cargo_metadata::{Message, TargetKind};
 
 use crate::OptError;
 
@@ -106,41 +106,35 @@ pub fn build_host_sim_binary_streaming(
     let mut executables = Vec::new();
     let mut stderr_tail = VecDeque::new();
     let ok = ozton_analysis::deploy::run_streaming(cmd, cancel.as_ref(), |is_err, line| {
-        if !is_err && let Ok(message) = serde_json::from_str::<Value>(line) {
-            if message.get("reason").and_then(Value::as_str) == Some("compiler-artifact") {
-                on_line(&format!(
-                    "Cargo artifact: {} ({})",
-                    message
-                        .get("package_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("?"),
-                    if message.get("fresh").and_then(Value::as_bool) == Some(true) {
-                        "cached"
-                    } else {
-                        "built"
-                    }
-                ));
-                let matches_bin = message
-                    .get("manifest_path")
-                    .and_then(Value::as_str)
-                    .and_then(|path| Path::new(path).canonicalize().ok())
-                    .is_some_and(|path| path == manifest_path)
-                    && message
-                        .pointer("/target/kind")
-                        .and_then(Value::as_array)
-                        .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"));
-                if matches_bin
-                    && let Some(executable) = message.get("executable").and_then(Value::as_str)
-                {
-                    executables.push(PathBuf::from(executable));
-                }
-            }
-            if let Some(rendered) = message.pointer("/message/rendered").and_then(Value::as_str) {
-                for part in rendered.lines() {
-                    if !part.is_empty() {
-                        on_line(part);
+        if !is_err && let Ok(message) = serde_json::from_str::<Message>(line) {
+            match message {
+                Message::CompilerArtifact(built) => {
+                    on_line(&format!(
+                        "Cargo artifact: {} ({})",
+                        built.package_id,
+                        if built.fresh { "cached" } else { "built" }
+                    ));
+                    if built.target.kind.contains(&TargetKind::Bin)
+                        && built
+                            .manifest_path
+                            .as_std_path()
+                            .canonicalize()
+                            .ok()
+                            .as_ref()
+                            == Some(&manifest_path)
+                        && let Some(executable) = built.executable
+                    {
+                        executables.push(executable.into_std_path_buf());
                     }
                 }
+                Message::CompilerMessage(diagnostic) => {
+                    if let Some(rendered) = diagnostic.message.rendered {
+                        for part in rendered.lines().filter(|part| !part.is_empty()) {
+                            on_line(part);
+                        }
+                    }
+                }
+                _ => {}
             }
             return;
         }

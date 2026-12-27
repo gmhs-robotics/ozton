@@ -1,3 +1,5 @@
+use cargo_metadata::{Message, TargetKind};
+
 use super::*;
 
 fn ensure_lockfile(
@@ -96,40 +98,35 @@ pub fn build_cancellable(
     let mut elf = None;
     let mut ambiguous = false;
     let ok = run(cmd, cancel.as_ref(), |err, line| {
-        if !err {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
-                if v["reason"] == "compiler-artifact" {
-                    log(&format!(
-                        "Cargo artifact: {} ({})",
-                        v["package_id"].as_str().unwrap_or("?"),
-                        if v["fresh"].as_bool() == Some(true) {
-                            "cached"
-                        } else {
-                            "built"
-                        }
-                    ));
-                }
-                if v["reason"] == "compiler-artifact"
-                    && v["target"]["name"] == f.binary
-                    && v["target"]["kind"]
-                        .as_array()
-                        .is_some_and(|a| a.iter().any(|v| v == "bin"))
-                {
-                    if let Some(path) = v["executable"].as_str() {
-                        let p = PathBuf::from(path);
-                        if elf.as_ref().is_some_and(|old| old != &p) {
-                            ambiguous = true;
-                        }
-                        elf = Some(p);
-                    }
-                }
-                if let Some(rendered) = v["message"]["rendered"].as_str() {
-                    log(rendered);
-                }
-                return;
-            }
+        if err {
+            log(line);
+            return;
         }
-        log(line);
+        match serde_json::from_str::<Message>(line) {
+            Ok(Message::CompilerArtifact(built)) => {
+                log(&format!(
+                    "Cargo artifact: {} ({})",
+                    built.package_id,
+                    if built.fresh { "cached" } else { "built" }
+                ));
+                if let Some(path) = built.executable.filter(|_| {
+                    built.target.name == f.binary && built.target.kind.contains(&TargetKind::Bin)
+                }) {
+                    let path = path.into_std_path_buf();
+                    if elf.as_ref().is_some_and(|old| old != &path) {
+                        ambiguous = true;
+                    }
+                    elf = Some(path);
+                }
+            }
+            Ok(Message::CompilerMessage(diagnostic)) => {
+                if let Some(rendered) = diagnostic.message.rendered {
+                    log(&rendered);
+                }
+            }
+            Ok(_) => {}
+            Err(_) => log(line),
+        }
     })?;
     if !ok {
         return Err("Release build failed. No new upload artifact was staged.".into());

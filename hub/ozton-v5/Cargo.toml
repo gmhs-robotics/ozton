@@ -6,6 +6,7 @@ description = "Native VEX V5 build, ELF-to-BIN conversion, radio channel switchi
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+cargo_metadata = "0.23.1"
 bidiff = "1.0"
 flate2 = "1.1"
 object = { version = "0.37.1", default-features = false, features = ["std", "read_core", "elf"] }

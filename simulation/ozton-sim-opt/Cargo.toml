@@ -7,6 +7,7 @@ description = "Headless parallel simulation optimizer for Ozton."
 publish = false
 
 [dependencies]
+cargo_metadata = "0.23.1"
 ozton-log = { path = "../../common/ozton-log" }
 getrandom = "0.4"
 ozton-sim-core = { path = "../ozton-sim-core" }

@@ -10,6 +10,7 @@ name = "ozton_analysis"
 path = "src/lib.rs"
 
 [dependencies]
+cargo_metadata = "0.23.1"
 ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
 ozton-log = { path = "../../common/ozton-log" }
 serde = { version = "1", features = ["derive"] }

@@ -3,10 +3,10 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use crate::{analysis, commands::COMMANDS, log, project};
+use crate::{analysis, commands::commands, log, project};
 pub fn capabilities() -> Value {
     json!({"name":"ozton-hub","schema_version":1,"protocol":"CLI JSON or newline-delimited JSON over stdio (serve) or local MCP (mcp)",
-        "commands":COMMANDS.iter().map(|entry| entry.usage).collect::<Vec<_>>(),
+        "commands":crate::cli::usage(),
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "pose_comparison":crate::pose_comparison::help(),
         "effects":"init/import/build/compact/unpack write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
@@ -16,7 +16,7 @@ pub fn capabilities() -> Value {
 pub fn command_name(args: &[String]) -> &str {
     match args.first().map(String::as_str) {
         None | Some("--help" | "-h") => "capabilities",
-        Some(command) if COMMANDS.iter().any(|entry| entry.name() == command) => command,
+        Some(command) if commands().any(|entry| entry.name == command) => command,
         _ => "unknown-command",
     }
 }
@@ -29,6 +29,14 @@ fn sessions(path: &str) -> Result<Vec<log::Session>, String> {
     }
     Ok(s)
 }
+pub(crate) fn inspect(path: &str) -> Result<Value, String> {
+    let summaries = sessions(path)?
+        .iter()
+        .map(analysis::summary)
+        .collect::<Vec<_>>();
+    Ok(json!({"schema_version":1,"command":"inspect","result":{"path":path,"sessions":summaries}}))
+}
+
 fn session(a: &[String]) -> Result<log::Session, String> {
     let mut s = sessions(arg(a, 1)?)?;
     let index: usize = num(a, 2)?;
@@ -59,9 +67,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
                 .map_err(|e| e.to_string())?;
             json!({"path":a[2], "bytes":bytes})
         }
-        "inspect" => {
-            json!({"path":arg(a,1)?,"sessions":sessions(arg(a,1)?)?.iter().map(analysis::summary).collect::<Vec<_>>()})
-        }
+        "inspect" => return inspect(arg(a, 1)?),
         "compare" => {
             if a.len() < 3 {
                 return Err("compare needs at least two logs".into());
