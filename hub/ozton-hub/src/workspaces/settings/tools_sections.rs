@@ -1,10 +1,10 @@
-//! Firmware & Deploy, Companion & Phone, Agent & MCP settings panels.
+//! Firmware & Deploy and Companion & Phone settings panels.
 use gpui::{prelude::*, *};
 
 use super::primitives::{outline_btn, section_block, setting_row, stepper_control, toggle_switch};
 use crate::{
     shell::{Hub, Menu, Page},
-    theme::{ui_px, Palette},
+    theme::Palette,
 };
 
 impl Hub {
@@ -164,109 +164,5 @@ impl Hub {
         );
 
         div().flex().flex_col().w_full().gap_7().child(section)
-    }
-
-    pub(super) fn render_agent_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
-        let hi = self.settings.highlighted_id;
-        let ipc_running = self.model.ipc.is_some();
-
-        let mcp_section = section_block(
-            "Model Context Protocol (MCP)",
-            Some("Connect coding agents to the same project, log analysis, and simulation engine used by Ozton Hub."),
-            vec![
-                setting_row(
-                    "Local MCP stdio server",
-                    "Configure your agent client with `ozton-cli` and argument `[\"mcp\"]`.",
-                    hi == Some("agent-mcp"),
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .px_2p5()
-                                .py_1()
-                                .rounded_md()
-                                .bg(p.bg)
-                                .border_1()
-                                .border_color(p.border)
-                                .font_family(crate::theme::mono_font())
-                                .text_size(ui_px(12.))
-                                .text_color(p.text)
-                                .child("ozton-cli mcp"),
-                        )
-                        .child(outline_btn(
-                            "agent-copy-mcp",
-                            Some("copy"),
-                            "Copy",
-                            true,
-                            p,
-                            cx,
-                            |hub, _, cx| {
-                                crate::clipboard::set_text(cx, "ozton-cli mcp");
-                                hub.model.succeed("MCP command copied");
-                            },
-                        )),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "CLI capabilities probe",
-                    "Inspect all supported JSON analysis and simulation subcommands.",
-                    false,
-                    outline_btn(
-                        "agent-copy-caps",
-                        Some("copy"),
-                        "Copy command",
-                        true,
-                        p,
-                        cx,
-                        |hub, _, cx| {
-                            crate::clipboard::set_text(cx, "ozton-cli capabilities");
-                            hub.model.succeed("Capabilities command copied");
-                        },
-                    ),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Workspace IPC bridge",
-                    if ipc_running {
-                        "Active — `workspace_state` exposes the open Hub project and active recording to local CLI/MCP calls."
-                    } else {
-                        "Inactive — could not bind the local Hub workspace IPC socket."
-                    },
-                    hi == Some("agent-ipc"),
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .px_2p5()
-                        .py_1()
-                        .rounded_full()
-                        .bg(p.bg)
-                        .border_1()
-                        .border_color(p.border)
-                        .child(
-                            div()
-                                .size(ui_px(7.))
-                                .rounded_full()
-                                .bg(if ipc_running { p.green } else { p.red }),
-                        )
-                        .child(
-                            div()
-                                .text_size(ui_px(11.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text)
-                                .child(if ipc_running { "Running" } else { "Unavailable" }),
-                        ),
-                    p,
-                )
-                .into_any_element(),
-            ],
-            p,
-        );
-
-        div().flex().flex_col().w_full().gap_7().child(mcp_section)
     }
 }

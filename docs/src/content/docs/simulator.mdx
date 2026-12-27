@@ -47,26 +47,23 @@ Live simulations start with tracking overlays and referee markers hidden. Open *
 
 Hub’s V5 Brain screen shows the firmware’s 480 × 240 drawing area with antialiased monospace and proportional fonts. Simulator recordings include a 32-pixel Ozton status strip with elapsed simulation time and battery charge. In a live session, click inside the firmware area to send a touch to the robot program. When the screen would cover the center of the field or exceed the pane, click **V5 Brain** to open it at native resolution in a separate window. Choose **Dock** to put it back over the field when there is room.
 
-## Repeat a run from the CLI
+## Repeat a run through MCP
 
-Run the included scripted arcade run from a source checkout. On NixOS, load the development environment at the repository root with `nix develop` or direnv first.
+Call `sim_run` with the project directory and a fixed seed. To replay the included controller script, start the standalone MCP process with `OZTON_SIM_CONTROLLER_SCRIPT` set to the absolute path of `examples/drivetrain-28002a/arcade.json`.
 
-```sh
-robot="$(cd examples/drivetrain-28002a && pwd)"
-
-OZTON_SIM_MODE=driver OZTON_SIM_CONTROLLER_SCRIPT="$robot/arcade.json" \
-  cargo run --locked -p ozton-cli -- sim-run "$robot" default override_match 6 42
+```json
+{"directory":"examples/drivetrain-28002a","route":"default","field":"override_match","duration_s":6,"seed":42,"mode":"driver"}
 ```
 
 Open the returned `log_path` in **Field → + Source → Replay recording…** to watch it back in 3D.
 
-Hub and the CLI build the simulated robot with `cargo build --release` for the local CPU. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
+Hub and MCP build the simulated robot with `cargo build --release` for the local CPU. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
 
-### CLI launch options
+### Simulation launch options
 
 Single runs and batches accept positive durations in seconds, including fractions. The simulator rounds up to a complete 1 ms physics tick. Durations must fit the V5 clock’s 32-bit millisecond range. Longer runs use more memory and recording space, especially across parallel seeds.
 
-These environment variables configure the CLI launcher. The robot process receives its usual SDK calls and does not inherit these variables.
+These environment variables configure the Simulation launcher. The robot process receives its usual SDK calls and does not inherit these variables.
 
 | Variable | What it does |
 | --- | --- |
@@ -155,16 +152,7 @@ Conditions sample simulated time at 100 Hz. Each enabled phase starts fresh. Cho
 
 The drivetrain example includes two unassigned profiles. **North skills** checks for overlap and alignment within 50 seconds and feeds a three-item order across successive visits. **100 pins** tests throughput, independent of intake contact. Pick **Override Skills**, assign **100 pins**, save, and enable **Stress test**. This relaxes stock for graph releases only. Phase restrictions, loader travel, obstructions, gravity and collisions remain active. Treat the score as unofficial.
 
-From the Ozton root with the CLI built, use a test route to keep other assignments intact.
-
-```sh
-robot="$PWD/examples/drivetrain-28002a"
-cli=target/release/ozton-cli
-"$cli" behaviors-assign "$robot" stress-test '["100 pins"]'
-"$cli" sim-run "$robot" stress-test override_skills 63 42 driver_skills stress
-"$cli" sim-batch "$robot" stress-test override_skills 4 63 10 2 1 coding_skills stress
-"$cli" behaviors-assign "$robot" stress-test '[]'
-```
+Use `behaviors_assign` on a test route, then call `sim_run` or `sim_batch` with `field` set to `override_skills`, `duration_s` set to 63 and `inventory` set to `stress`. Restore the previous assignment after testing.
 
 **Behavior tests** runs multiple seeds with optional start position and heading jitter. Use **Open replay** on a failed seed. Batch runs use the route start and omit Brain display frames to reduce storage. Each assigned run saves a recording and a sibling `.behavior.jsonl` trace in `runs/`. Inspect the timestamp, node and release number to find the first obstruction. A completed simulation can still fail a test. Unfinished assertions count as failures. Seeded timing and throw variation repeat for the same inputs.
 

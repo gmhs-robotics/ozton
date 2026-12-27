@@ -1,10 +1,10 @@
-//! Single-instance local IPC bridge between a running Ozton Hub GUI and MCP/CLI agents.
+//! Single-instance local IPC bridge between a running Ozton Hub GUI and MCP agents.
 //! Uses a local filesystem socket (never a network port) plus an exclusive lock file.
 use std::{
     fs::{self, File},
-    io::{BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     path::PathBuf,
-    sync::{Arc, RwLock},
+    sync::{mpsc, Arc, RwLock},
     thread,
     time::Duration,
 };
@@ -61,45 +61,78 @@ fn lock_path() -> PathBuf {
     runtime_dir().join("hub.lock")
 }
 
+mod connection;
+pub use connection::Connection;
+mod access;
+pub use access::Agent;
+
 pub struct HubServer {
+    pub agents: Vec<Agent>,
+    pub actions: Vec<PendingAction>,
+    events: mpsc::Receiver<Event>,
     snapshot: Arc<RwLock<HubSnapshot>>,
     _lock: File,
     socket: PathBuf,
 }
 
 impl HubServer {
-    /// Claim single-instance ownership and start the local IPC listener.
-    /// Returns `None` if another Hub instance already owns the lock.
-    pub fn start() -> Option<Self> {
-        let dir = runtime_dir();
-        fs::create_dir_all(&dir).ok()?;
+    /// A second launch hands off its files even while the first window is opening.
+    pub fn start(paths: &[PathBuf]) -> io::Result<Option<Self>> {
+        fs::create_dir_all(runtime_dir())?;
         let lock = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
-            .open(lock_path())
-            .ok()?;
-        if lock.try_lock().is_err() {
-            return None;
+            .open(lock_path())?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => {
+                connection::forward(paths)?;
+                return Ok(None);
+            }
+            Err(fs::TryLockError::Error(e)) => return Err(e),
         }
         let socket = socket_path();
         let _ = fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket).ok()?;
+        let listener = UnixListener::bind(&socket)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
+        }
         let snapshot = Arc::new(RwLock::new(HubSnapshot::default()));
         let shared = Arc::clone(&snapshot);
+        let (sender, events) = mpsc::channel();
         thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { break };
                 let shared = Arc::clone(&shared);
-                thread::spawn(move || handle_client(stream, &shared));
+                let sender = sender.clone();
+                thread::spawn(move || {
+                    let _ = access::handle(stream, &shared, sender);
+                });
             }
         });
-        Some(Self {
+        Ok(Some(Self {
             snapshot,
             _lock: lock,
             socket,
-        })
+            agents: Vec::new(),
+            actions: Vec::new(),
+            events,
+        }))
+    }
+
+    pub fn poll(&mut self, mut open: impl FnMut(Vec<PathBuf>)) {
+        self.agents.retain(Agent::connected);
+        for event in self.events.try_iter() {
+            match event {
+                Event::Open(paths) => open(paths),
+                Event::Action(action) => self.actions.push(action),
+                Event::Agent(agent) => self.agents.push(agent),
+            }
+        }
     }
 
     pub fn update(&self, next: HubSnapshot) {
@@ -117,108 +150,18 @@ impl Drop for HubServer {
     }
 }
 
-fn handle_client(mut stream: UnixStream, shared: &Arc<RwLock<HubSnapshot>>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let Ok(reader_stream) = stream.try_clone() else {
-        return;
-    };
-    let mut reader = BufReader::new(reader_stream);
-    let mut line = String::new();
-    if reader
-        .read_line(&mut line)
-        .ok()
-        .filter(|&n| n > 0)
-        .is_none()
-    {
-        return;
-    }
-    let response = match serde_json::from_str::<Value>(&line) {
-        Ok(request) => handle_request(&request, shared),
-        Err(error) => json!({"ok": false, "error": format!("Invalid IPC request: {error}")}),
-    };
-    let _ = serde_json::to_writer(&mut stream, &response);
-    let _ = writeln!(stream);
-    let _ = stream.flush();
+mod actions;
+pub use actions::{Action, PendingAction};
+
+enum Event {
+    Action(PendingAction),
+    Open(Vec<PathBuf>),
+    Agent(Agent),
 }
 
-fn handle_request(request: &Value, shared: &Arc<RwLock<HubSnapshot>>) -> Value {
-    let Ok(guard) = shared.read() else {
-        return json!({"ok": false, "error": "Hub state lock poisoned"});
-    };
-    match request["op"].as_str() {
-        Some("state") => {
-            let mut state = serde_json::to_value(&guard.summary).unwrap_or(Value::Null);
-            if let Some(obj) = state.as_object_mut() {
-                obj.insert("running".into(), json!(true));
-                obj.insert(
-                    "in_memory_session".into(),
-                    json!(guard.active_session.is_some()),
-                );
-            }
-            json!({"ok": true, "result": state})
-        }
-        Some("session_command") => {
-            let Some(args) = request["args"].as_array().and_then(|arr| {
-                arr.iter()
-                    .map(|v| v.as_str().map(str::to_owned))
-                    .collect::<Option<Vec<String>>>()
-            }) else {
-                return json!({"ok": false, "error": "Missing command args"});
-            };
-            let Some(session) = guard.active_session.as_ref().map(Arc::clone) else {
-                return json!({"ok": false, "error": "No recording or live telemetry session is currently open in Ozton Hub"});
-            };
-            let path = guard
-                .summary
-                .open_log
-                .as_ref()
-                .or(guard.summary.live_capture.as_ref())
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "<live>".into());
-            let session_index = guard.summary.session_index;
-            drop(guard);
-            match crate::session::dispatch_on_session(&args, &session, &path, session_index) {
-                Ok(value) => json!({"ok": true, "result": value}),
-                Err(error) => json!({"ok": false, "error": error.to_string()}),
-            }
-        }
-        _ => json!({"ok": false, "error": "Unknown IPC operation"}),
-    }
-}
-
-fn send_ipc(request: &Value) -> Option<Value> {
-    let mut stream = UnixStream::connect(socket_path()).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-    serde_json::to_writer(&mut stream, request).ok()?;
-    writeln!(stream).ok()?;
-    stream.flush().ok()?;
-    let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).ok()?;
-    serde_json::from_str(&line).ok()
-}
-
-/// Query the single running Ozton Hub instance for its current workspace state.
-pub fn query_state() -> Option<Value> {
-    let response = send_ipc(&json!({"op": "state"}))?;
-    response["ok"].as_bool().filter(|&ok| ok)?;
-    Some(response["result"].clone())
-}
-
-/// Execute a session-scoped analysis command directly against the running Hub's in-memory session.
-/// Returns `None` if no Hub instance is running.
-pub fn query_session_command(args: &[String]) -> Option<Result<Value, crate::WorkspaceError>> {
-    let response = send_ipc(&json!({"op": "session_command", "args": args}))?;
-    if response["ok"].as_bool() == Some(true) {
-        Some(Ok(response["result"].clone()))
-    } else {
-        Some(Err(response["error"]
-            .as_str()
-            .unwrap_or("Hub IPC error")
-            .to_owned()
-            .into()))
-    }
+fn send(stream: &mut UnixStream, message: &Value) -> io::Result<()> {
+    serde_json::to_writer(&mut *stream, message)?;
+    stream.write_all(b"\n")
 }
 
 #[cfg(test)]

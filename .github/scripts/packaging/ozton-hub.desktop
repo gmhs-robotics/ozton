@@ -2,7 +2,7 @@
 Type=Application
 Name=Ozton Hub
 Comment=Configure robots and analyze field sessions
-Exec=ozton-hub %F
+Exec=ozton %F
 Icon=ozton-hub
 Terminal=false
 Categories=Development;

@@ -28,7 +28,7 @@ token passed to `with_bearer_token`. The caller manages the OAuth grant and
 token refresh. Typed assembly, mass property, and Part Studio feature reads
 support the Hub's v10 CAD import workflow, including its synchronous GLB export.
 Other operations accept caller-supplied Serde models or raw bodies. The
-`ozton-workspace` crate owns the Hub and CLI import workflow.
+`ozton-workspace` crate owns the Hub and MCP import workflow.
 
 To refresh the catalog, download the public schema and regenerate the Rust file
 from this crate's directory:

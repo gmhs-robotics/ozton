@@ -10,11 +10,25 @@ autotests = false
 doctest = false
 
 [[bin]]
-name = "ozton-hub"
+name = "ozton"
 path = "src/main.rs"
 test = false
 
+[[test]]
+name = "mcp_http"
+path = "tests/mcp_http.rs"
+
+[[test]]
+name = "standalone"
+path = "tests/standalone.rs"
+
+[[test]]
+name = "pose_comparison"
+path = "tests/pose_comparison.rs"
+
 [dependencies]
+clap = { version = "4.6", features = ["derive"] }
+ozton-mcp = { path = "../ozton-mcp" }
 ozton-log = { path = "../../common/ozton-log" }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "font-kit"] }

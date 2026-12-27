@@ -1,6 +1,17 @@
 #[derive(Debug, thiserror::Error)]
 pub enum WorkspaceError {
     #[error(transparent)]
+    Game(#[from] ozton_sim_core::GameError),
+    #[error(transparent)]
+    Optimization(#[from] ozton_sim_opt::OptError),
+    #[error(transparent)]
+    Spec(#[from] ozton_sim_core::SpecError),
+    #[error(transparent)]
+    Description(#[from] ozton_robot::DescriptionError),
+    #[error(transparent)]
+    Import(#[from] ozton_sim_onshape::ImportError),
+
+    #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),

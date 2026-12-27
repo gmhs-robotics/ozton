@@ -23,13 +23,7 @@ Turn on the `logging` feature in firmware to record CRC-checked **OZLOG v5** (`.
 | **3D Simulator** | `<project>/runs/` | Ground truth, CAD joints, game pieces, plus firmware logs |
 | **iPhone Companion** | `<project>/runs/camera-*.log` | Field-registered camera pose and observed AprilTag robot pose |
 
-Open any file in Hub via **Field → + Source → Replay recording…**, or inspect it from the terminal:
-
-```sh
-ozton-cli inspect 1.log
-ozton-cli channels 1.log 0
-ozton-cli export 1.log jsonl > run.jsonl
-```
+Open any file in Hub via **Field → + Source → Replay recording…**. Agents can call `inspect` and `channels` through [MCP](/docs/hub/#connect-an-agent) with an explicit log path or the active Hub recording.
 
 ## Live capture over Controller USB
 
@@ -74,12 +68,9 @@ For analysis of any number of inputs, put their paths and clock anchors in a JSO
 }
 ```
 
-```sh
-ozton-cli session session.json 0 20000000
-ozton-cli session-compare session.json brain robot reference camera 0.1
-```
+Call the MCP `session` tool with `manifest`, `start_us` and `end_us`. Use `session_compare` to compare aligned inputs.
 
-The manifest can reference open capture files and saved recordings together. Each query reads the available frames. The original times, values, and provenance stay with their inputs. Optional `session-fuse` creates a separate derived recording with its input alignment and weights. Keep the independent observations for evaluating accuracy.
+The manifest can reference open capture files and saved recordings together. Each query reads the available frames. The original times, values, and provenance stay with their inputs. Optional `session_fuse` creates a separate derived recording with its input alignment and weights. Keep the independent observations for evaluating accuracy.
 
 <details>
 <summary>OZLOG 5 frames and lossless storage</summary>
@@ -90,13 +81,13 @@ Hub stores captures as independent checksummed Zstandard frames. Decompressing t
 
 During simulation, the live view reads incoming records while a background worker groups them for compression. Hub targets a disk checkpoint every quarter second and writes full blocks sooner. **Stop & review** drains the remaining records before opening the replay. A forced quit or power loss can leave the last batch unsaved. USB and phone captures keep their own write schedules.
 
-Use `ozton-cli compact original.log compact.log` to archive an existing run or `ozton-cli unpack compact.log restored.log` for an older tool. Both commands refuse to overwrite files or convert damaged input. Standard `zstd -dc compact.log > restored.log` also works. Compression preserves every byte, including timestamps and floating-point measurements.
+For older tools, decompress a recording with `zstd -dc compact.log > restored.log`. Compression preserves every byte, including timestamps and floating-point measurements.
 
 - The header is `OZLOG 05 FB`. Each record contains sync bytes `D3 FB`, a little-endian 16-bit payload length (up to 8,192 bytes), a FlatBuffers `Record` with identifier `OZFB`, and a little-endian CRC-16/CCITT-FALSE over the length and payload. The record header and checksum let readers recover after incomplete or damaged writes.
 - `common/ozton-log/schema/ozlog.fbs` defines telemetry for Rust and Swift. Run `cargo xtask bindings` in the Nix development shell to regenerate both bindings with `flatc` 25.12.19. Use `cargo xtask bindings --check` to verify them without writing files. The header identifies the FlatBuffers v5 format. Recordings from the earlier development codec need to be recorded again.
 - SD and iPhone HTTPS use whole native OZLOG files. The simulator's internal telemetry channel carries native records directly. The VEX USB adapter escapes reserved bytes and marks record boundaries so the Hub can remove Controller FIFO padding and recover after partial reads. The Hub removes the adapter framing before saving a USB capture.
-- Readers automatically recover after damaged frames and report counts under `recording_integrity` in CLI/MCP.
-- Desktop Hub, CLI, and MCP also write process JSONL journals under the Hub settings `logs/` folder (find it via `ozton-cli diagnostics-path` or `OZTON_HUB_LOG_DIR`). Paired iPhone scanner summaries flow into that journal every ~5 seconds.
+- Readers automatically recover after damaged frames and report counts under `recording_integrity` in MCP.
+- Desktop Hub and MCP also write process JSONL journals under the Hub settings `logs/` folder (find it via `diagnostics_path` or `OZTON_HUB_LOG_DIR`). Paired iPhone scanner summaries flow into that journal every ~5 seconds.
 
 </details>
 

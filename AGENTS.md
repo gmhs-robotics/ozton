@@ -26,7 +26,7 @@
 
 Initialize devices before `.compete().await`. At Override startup, keep the mechanism stowed and the chassis still while references are established, the IMU calibrates, and the distance sensors become ready. Give each device one owner.
 
-The default firmware performs no logging. The `logging` feature emits USB diagnostics and automatically creates a new numbered `.log` file when the Brain has an SD card. The recording writer flushes in batches roughly once a second and retries after card errors. Inspect copied logs with `cargo run -p ozton-cli -- inspect /path/to/1.log` or open them in the Hub’s Field workspace. See `hub/ozton-hub/AGENTS.md` for the headless CLI, MCP, and export formats. PROFILE rows contain inclusive per-stage timing summaries. Wheel and IMU logs help verify tuning and geometry, while clearance, polarity, loaded stability, and contact thresholds require a robot.
+The default firmware performs no logging. The `logging` feature emits USB diagnostics and automatically creates a new numbered `.log` file when the Brain has an SD card. The recording writer flushes in batches roughly once a second and retries after card errors. Inspect copied logs with the MCP `inspect` tool or open them in the Hub’s Field workspace. See `hub/ozton-hub/AGENTS.md` for MCP and recording analysis. PROFILE rows contain inclusive per-stage timing summaries. Wheel and IMU logs help verify tuning and geometry, while clearance, polarity, loaded stability, and contact thresholds require a robot.
 
 ## Drivetrain and tracking
 

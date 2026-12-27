@@ -12,12 +12,6 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    #[error("invalid response to {command}: {source}")]
-    Response {
-        command: String,
-        #[source]
-        source: serde_json::Error,
-    },
     #[error(transparent)]
     Manifest(#[from] toml_edit::TomlError),
     #[error(transparent)]

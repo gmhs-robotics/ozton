@@ -12,34 +12,33 @@ def check_linux_binaries(binaries, control):
     if not baseline:
         raise SystemExit("Missing minimum glibc version in the Debian control file")
     maximum = tuple(map(int, baseline[1].split(".")))
-    for name in ("ozton-hub", "ozton-cli"):
-        binary = binaries / name
-        elf = subprocess.check_output(
-            ["readelf", "-W", "--program-headers", "--dynamic", "--version-info", binary],
-            env={**os.environ, "LC_ALL": "C"},
-            text=True,
+    binary = binaries / "ozton"
+    elf = subprocess.check_output(
+        ["readelf", "-W", "--program-headers", "--dynamic", "--version-info", binary],
+        env={**os.environ, "LC_ALL": "C"},
+        text=True,
+    )
+    loader = re.search(r"Requesting program interpreter: ([^\]]+)", elf)
+    versions = re.findall(r"Name: GLIBC_([0-9.]+)", elf)
+    required = max((tuple(map(int, v.split("."))) for v in versions), default=None)
+    problems = []
+    if not loader or loader[1] != "/lib64/ld-linux-x86-64.so.2":
+        problems.append(f"unexpected loader {loader[1] if loader else 'missing'}")
+    if not required or required > maximum:
+        found = ".".join(map(str, required)) if required else "unknown"
+        problems.append(f"requires glibc {found}, package declares {baseline[1]}")
+    for search in re.findall(r"\(R(?:UN)?PATH\).*?\[([^\]]*)\]", elf):
+        if any(
+            path != "$ORIGIN" and not path.startswith("$ORIGIN/")
+            for path in search.split(":")
+        ):
+            problems.append("library search path depends on the build machine")
+    if problems:
+        reason = ", ".join(problems)
+        raise SystemExit(
+            f"{binary.name} cannot ship in the Ubuntu package ({reason}). "
+            "Build in a clean Ubuntu 24.04 environment. Use the flake for NixOS."
         )
-        loader = re.search(r"Requesting program interpreter: ([^\]]+)", elf)
-        versions = re.findall(r"Name: GLIBC_([0-9.]+)", elf)
-        required = max((tuple(map(int, v.split("."))) for v in versions), default=None)
-        problems = []
-        if not loader or loader[1] != "/lib64/ld-linux-x86-64.so.2":
-            problems.append(f"unexpected loader {loader[1] if loader else 'missing'}")
-        if not required or required > maximum:
-            found = ".".join(map(str, required)) if required else "unknown"
-            problems.append(f"requires glibc {found}, package declares {baseline[1]}")
-        for search in re.findall(r"\(R(?:UN)?PATH\).*?\[([^\]]*)\]", elf):
-            if any(
-                path != "$ORIGIN" and not path.startswith("$ORIGIN/")
-                for path in search.split(":")
-            ):
-                problems.append("library search path depends on the build machine")
-        if problems:
-            reason = ", ".join(problems)
-            raise SystemExit(
-                f"{binary.name} cannot ship in the Ubuntu package ({reason}). "
-                "Build in a clean Ubuntu 24.04 environment. Use the flake for NixOS."
-            )
 
 
 def debian(package, version, output, resources, icon, smoke):

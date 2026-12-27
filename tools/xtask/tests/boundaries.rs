@@ -62,10 +62,9 @@ fn host_frontends_remain_independent() -> Result<()> {
     forbid(
         &host,
         "ozton-workspace",
-        &["ozton-cli", "ozton-hub", "gpui"],
+        &["ozton-mcp", "ozton-hub", "gpui"],
     )?;
-    forbid(&host, "ozton-cli", &["ozton-hub", "gpui"])?;
-    forbid(&host, "ozton-hub", &["ozton-cli"])
+    forbid(&host, "ozton-mcp", &["ozton-hub", "gpui", "gpui-component"])
 }
 
 #[test]

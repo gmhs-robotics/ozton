@@ -177,14 +177,14 @@ Drop an optional `sim-goals.json` next to `Cargo.toml` to score pass/fail tolera
 }
 ```
 
-Then sweep randomized starting positions across CPU cores:
+Call `sim_batch` over MCP to sweep randomized starting positions across CPU cores.
 
-```sh
-ozton-cli sim-batch examples/drivetrain-28002a default empty 20 12 5 4 1.5
+```json
+{"directory":"examples/drivetrain-28002a","route":"default","field":"empty","count":20,"duration_s":12,"jitter_mm":5,"workers":4,"heading_jitter_deg":1.5}
 ```
 
 *(20 trials, 12 s max, ±5 mm start jitter, 4 workers, ±1.5° heading jitter.)*
 
 ## Running vexide projects without Ozton
 
-You can point Hub or `ozton-cli sim-run` at **any** host-buildable `vexide 0.9.0-beta.1` project with a wired CAD model. Hub drives and renders a plain Vexide program using the simulated SDK and physics state. For projects with an Ozton dependency, the launcher enables `ozton/sim` to send firmware OZLOG records on standard output for Hub and CLI to capture automatically.
+You can point Hub or `sim_run` at **any** host-buildable `vexide 0.9.0-beta.1` project with a wired CAD model. Hub drives and renders a plain Vexide program using the simulated SDK and physics state. For projects with an Ozton dependency, the launcher enables `ozton/sim` to send firmware OZLOG records on standard output for Hub and MCP to capture automatically.

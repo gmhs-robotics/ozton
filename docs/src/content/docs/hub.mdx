@@ -4,7 +4,7 @@ description: "Your native 3D workspace for robot setup, live telemetry, replay, 
 section: "Tools and apps"
 ---
 
-Use **Ozton Hub** to create a robot project, run a simulation, review recordings and upload firmware to a V5 Brain. The included **`ozton-cli`** runs the same workflows from a terminal.
+Use **Ozton Hub** to create a robot project, run a simulation, review recordings and upload firmware to a V5 Brain.
 
 ## Install Ozton Hub
 
@@ -25,25 +25,13 @@ sudo apt install ./ozton-1.0.0-x86_64-unknown-linux-gnu.deb rustup build-essenti
 
 Start with [Your first robot](/docs/getting-started/). Stay online for the first simulation and firmware build while Hub downloads the project's Rust toolchain and dependencies. A Brain is only needed for upload.
 
-### Using the CLI
+### Launch Ozton
 
-The Ubuntu package installs `ozton-cli` on your path. For a default Windows or Mac installation, use the following command in the terminal where you want to run the CLI examples.
+Run `ozton` to open Hub or `ozton /path/to/1.log` to open a recording. The desktop prints the Ozton mark to stdout. Use `ozton --logging` (or `-v`) to mirror the journal as JSON lines on stderr. The same flag works with `--mcp`. A second launch activates the existing window. For portable archives, keep `bin` and `share` together.
 
-**Windows PowerShell**
-
-```powershell
-$env:Path = "$env:LOCALAPPDATA\Programs\Ozton Hub\bin;$env:Path"
-ozton-cli --version
-```
-
-**macOS Terminal**
-
-```sh
-export PATH="/Applications/Ozton Hub.app/Contents/MacOS:$PATH"
-ozton-cli --version
-```
-
-If you use a portable archive, keep `bin` and `share` together. The app and CLI are both in `bin`.
+- Ubuntu and Nix use `ozton` on your path.
+- macOS uses `/Applications/Ozton Hub.app/Contents/MacOS/ozton`.
+- Windows uses `%LOCALAPPDATA%\Programs\Ozton Hub\bin\ozton.exe`.
 
 ### V5 USB access on Linux
 
@@ -75,7 +63,7 @@ The Nix package includes the pinned Rust toolchain and can also be installed in 
 
 ```sh
 nix profile add github:gmhs-robotics/ozton
-ozton-hub
+ozton
 ```
 
 With a user-profile installation, manage device permissions, USB tethering and firewall access through your own OS configuration.
@@ -181,17 +169,31 @@ Open **Settings → Keybindings** to review and edit workspace, zoom, replay, an
 4. For the same simulator recording, pick **Shared clock**. For separate Brain + iPhone logs, pause both at a visible shared event and click **Use cursor**.
 5. Click **Compare** to see error distributions and jump straight to the worst mismatch.
 
-## Headless CLI & MCP
+## Connect an agent
 
-Every `ozton-cli` command outputs clean JSON (`schema_version: 1`):
+Hub starts a Streamable HTTP MCP server at `http://127.0.0.1:8721/mcp` by default. Copy the active URL from **Settings → Agent & MCP** into each agent’s HTTP MCP configuration. Several agents can use the same endpoint.
 
-```sh
-ozton-cli capabilities
-ozton-cli inspect /path/to/1.log
-ozton-cli channels /path/to/1.log 0
-ozton-cli events /path/to/1.log 0 0 200
-ozton-cli export /path/to/1.log jsonl > telemetry.jsonl
-ozton-cli compare-poses robot.log 0 robot camera.log 0 camera 0.2 1.1 0.5 9.2 8.6
-```
+1. Call `workspace_state`. Hub shows the client’s self-reported name and requested access. Choose **Allow** or **Deny**. Approve each session separately. Approval lasts for that session, including project changes.
+2. Omit `directory` to use the active project. Omit `log` and `session` to analyze the current recording or live capture. Check `workspace_state` again after switching projects.
+3. Use `hub_open_project` or `hub_open_recording` to request a change in the running Hub. Hub handles unsaved work and loads files asynchronously. Use `hub_seek_replay` with `time_s` to pause the active replay at a specific time.
 
-To connect an AI or editor tool via stdio MCP, point it at your `ozton-cli` binary with args `["mcp"]`.
+The status bar counts agents currently executing tools. Settings shows connected and working agents. Firmware builds, uploads and robot controls stay in Hub.
+
+### Hosting without a window
+
+Run `ozton --mcp`. The terminal reports the endpoint and the path of a private file containing the session’s bearer token. Configure the HTTP client with that token. You can also provide `OZTON_MCP_TOKEN` through the environment with at least 32 printable characters and no spaces. Use a randomly generated value. The first host owns the server until it exits.
+
+Pass a saved path to `inspect`, for example `{"log":"/path/to/1.log"}`. No project is required. Pass `directory` for project operations such as `sim_run`. A headless host can attach to Hub when it opens, subject to approval.
+
+### Hosting settings
+
+Save defaults in **Settings → Agent & MCP** and restart the host to apply them. Explicit flags take priority for `ozton --mcp` only. Desktop launches use saved settings.
+
+| Setting | Headless override | Default |
+| --- | --- | --- |
+| Loopback address | `--mcp-host 127.0.0.1` or `--mcp-host ::1` | `127.0.0.1` |
+| Port | `--mcp-port 8721` | `8721`. Use `0` for an available port. |
+| Standalone mode | `--mcp-standalone true` or `false` | Off. Follow the current Hub workspace. |
+| Read-only tools | `--mcp-read-only true` or `false` | Off. Allow edits, replay controls and simulations. |
+
+Standalone mode requires explicit paths and disables desktop controls. Read-only mode removes write tools from discovery and blocks calls to them.

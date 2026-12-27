@@ -10,32 +10,15 @@ cargo run --release --locked -p ozton-hub
 
 Use the launcher to open a project or go directly to **Field sessions**. Field tabs support independent USB captures, replays, simulations, and camera feeds. Turn on **Tile** and pin the sessions you want to see together. Standard field meshes ship inside the Hub, and projects can supply their own assets.
 
-See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls and private companion setup. See the [verification notes](companion/verification.md) for a loopback camera smoke test. The headless `ozton-cli` uses the same Rust analysis and binary log reader.
+See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls and private companion setup. See the [verification notes](companion/verification.md) for a loopback camera smoke test.
 
-## Agent CLI
+## Agent access
 
-```sh
-cargo build --release --locked -p ozton-cli
-./target/release/ozton-cli capabilities
-./target/release/ozton-cli inspect /path/to/52.log
-./target/release/ozton-cli channels /path/to/52.log 0
-./target/release/ozton-cli events /path/to/52.log 0 0 200
-./target/release/ozton-cli compare /path/to/52.log /path/to/60.log
-```
+Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by default. Use `ozton --mcp` for headless hosting. See [Connect an agent](../../docs/src/content/docs/hub.mdx#connect-an-agent) for access, standalone mode and read-only settings.
 
-Use the CLI or `ozton-cli serve` for versioned newline-delimited JSON. Use `ozton-cli mcp` for the local stdio MCP adapter. In your agent's MCP configuration, point command to the absolute path of the compiled ozton-cli binary, args ["mcp"]. No display server is needed.
+## Robot projects
 
-## Robot setup
-
-```sh
-./target/release/ozton-cli init ~/robots/override Override
-./target/release/ozton-cli validate ~/robots/override
-./target/release/ozton-cli import ~/robots/override /path/to/52.log
-./target/release/ozton-cli runs ~/robots/override
-cargo run --release --locked -p ozton-hub
-```
-
-The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and CAD references. The Robot workspace opens on the configured chassis and sensor directions. Use **Field** to show the event field around the robot. The Field workspace uses the same match summary as the CLI.
+The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and CAD references. The Robot workspace opens on the configured chassis and sensor directions. Use **Field** to show the event field around the robot. The Field workspace uses the same match summary as MCP.
 
 ## Recording analysis
 
@@ -43,7 +26,7 @@ The manifest records geometry, pivot offset, range mounts, drive gearing and por
 - `step`: observed rise time, overshoot, settling.
 - `query`, `series`, `decode`: paginated records/series for agent analysis.
 
-See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Use `ozton-cli export LOG jsonl|text` for export.
+See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery.
 
 
 ## Building from source
@@ -140,15 +123,7 @@ Open **Behaviors** to create simulated teammate profiles for autonomous and driv
 
 Use the top-right **Build**, **Upload**, and **Run** buttons from any workspace. **Build** stages a checksum-verified firmware binary and its provenance in `.ozton/builds/<id>/`. **Upload** builds and uploads to the selected Brain slot without starting it. **Run** builds, uploads, and starts the selected Brain slot. In **Firmware**, choose the logging profile, manage staged builds, or click **Upload selected** to transfer a previously staged artifact. USB capture must be stopped before the Hub can upload.
 
-Agent commands:
-```sh
-ozton-cli project-info /path/to/override
-ozton-cli build /path/to/override competition
-ozton-cli builds /path/to/override
-ozton-cli verify-build /path/to/override BUILD_ID
-ozton-cli upload /path/to/override BUILD_ID 1 --confirm
-```
-Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying. Real hardware transfer should be verified before retiring Override's existing upload script.
+Agents can inspect staged artifacts through `project_info`, `builds` and `verify_build`. Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying. Real hardware transfer should be verified before retiring Override's existing upload script.
 
 ## Toolchain
 The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code generation. When `rustup` is installed, the Hub invokes the pinned compiler for firmware builds; otherwise it uses `cargo` on `PATH`. An application's own pin must match Ozton's; incompatible pins are rejected. The Vexide release is locked to 0.9.0-beta.1. CI reads the same root toolchain file rather than maintaining a second compiler pin.

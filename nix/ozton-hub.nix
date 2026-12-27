@@ -22,6 +22,8 @@ let
     src = source;
     cargoLock.lockFile = ../Cargo.lock;
     cargoBuildFlags = [ "-p" "xtask" ];
+    nativeBuildInputs = [ pkgs.pkg-config ];
+    buildInputs = [ pkgs.udev pkgs.zstd ];
     buildType = "debug";
     doCheck = false;
     installPhase = ''
@@ -38,12 +40,12 @@ rustPlatform.buildRustPackage {
   passthru.sdk = sdk;
 
   cargoLock.lockFile = ../Cargo.lock;
-  cargoBuildFlags = [ "-p" "ozton-hub" "-p" "ozton-cli" ];
+  cargoBuildFlags = [ "-p" "ozton-hub" ];
   # The workspace checks run independently of the installation build.
   doCheck = false;
 
   nativeBuildInputs = with pkgs; [ makeWrapper pkg-config ];
-  buildInputs = replayLibraries ++ replayDevLibraries ++ [ pkgs.aws-lc pkgs.udev ];
+  buildInputs = replayLibraries ++ replayDevLibraries ++ [ pkgs.aws-lc pkgs.udev pkgs.zstd ];
 
   postInstall = ''
     install -Dm644 ${../.github/scripts/packaging/70-ozton-v5.rules} "$out/lib/udev/rules.d/70-ozton-v5.rules"
@@ -51,13 +53,11 @@ rustPlatform.buildRustPackage {
     ln -s ${sdk} "$out/share/ozton-hub/sdk"
     cp ${source}/hub/ozton-hub/themes/*.toml "$out/share/ozton-hub/themes/"
 
-    for executable in ozton-hub ozton-cli; do
-      wrapProgram "$out/bin/$executable" \
+    wrapProgram "$out/bin/ozton" \
         --prefix PATH : ${lib.makeBinPath tools} \
         --prefix LD_LIBRARY_PATH : /run/opengl-driver/lib:${lib.makeLibraryPath replayLibraries} \
         --prefix PKG_CONFIG_PATH : ${replayPkgConfigPath} \
         --set-default OZTON_THEMES_DIR "$out/share/ozton-hub/themes"
-    done
 
     install -Dm644 ${icon} "$out/share/pixmaps/ozton-hub.png"
     mkdir -p "$out/share/applications"
@@ -65,7 +65,7 @@ rustPlatform.buildRustPackage {
     [Desktop Entry]
     Type=Application
     Name=Ozton Hub
-    Exec=$out/bin/ozton-hub %F
+    Exec=$out/bin/ozton %F
     Icon=$out/share/pixmaps/ozton-hub.png
     Terminal=false
     Categories=Development;
@@ -74,7 +74,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Robot setup, field sessions, and recording analysis for Ozton";
-    mainProgram = "ozton-hub";
+    mainProgram = "ozton";
     platforms = lib.platforms.linux;
   };
 }

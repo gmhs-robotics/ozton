@@ -1,4 +1,4 @@
-//! Live Onshape import shared by the Hub and the headless CLI.
+//! Live Onshape import shared by the Hub and MCP.
 use std::{
     env,
     path::{Path, PathBuf},

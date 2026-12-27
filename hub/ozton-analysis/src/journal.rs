@@ -3,13 +3,23 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::Serialize;
 
 pub use crate::paths::settings_dir;
+
+static MIRROR_STDERR: AtomicBool = AtomicBool::new(false);
+
+/// Enable terminal diagnostics for the current process before starting either frontend.
+pub fn enable_stderr() {
+    MIRROR_STDERR.store(true, Ordering::Relaxed);
+}
 
 pub fn directory() -> PathBuf {
     std::env::var_os("OZTON_HUB_LOG_DIR")
@@ -83,6 +93,10 @@ impl Journal {
         let mut bytes = Vec::new();
         for event in events {
             encode(&mut bytes, event)?;
+        }
+        if MIRROR_STDERR.load(Ordering::Relaxed) {
+            // A closed log pipe must not interrupt journal commits.
+            let _ = io::stderr().lock().write_all(&bytes);
         }
         let mut file = self
             .file

@@ -40,8 +40,8 @@ cargo doc -p ozton --no-deps --open
 | Crate | Purpose |
 | --- | --- |
 | `ozton-hub` | Native 3D desktop workspace (`GPUI` + `wgpu`) |
-| `ozton-cli` | Headless CLI, JSON-line `serve`, and stdio MCP server |
-| `ozton-workspace` | Session queries and local IPC shared by Hub and CLI |
+| `ozton-mcp` | Streamable HTTP MCP server |
+| `ozton-workspace` | Project, simulation and recording backend shared by Hub and MCP |
 | `ozton-scene` | Shared field and scene data |
 | `ozton-analysis` | Binary log decoder, tracking metrics, and project manager |
 | `ozton-robot` | `robot.yaml` parser, validator, and SI unit types |

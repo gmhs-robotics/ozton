@@ -24,7 +24,7 @@ Open or resume a thread on the host that owns it. Keep instructions as a concise
 ## Build and test roles
 
 - **iOS build and test** uses macOS with Xcode, the Metal Toolchain and an iPhone simulator.
-- **Linux build and test** covers Hub, CLI, simulation, and the framework and V5 toolchain checks.
+- **Linux build and test** covers Hub, MCP, simulation, and the framework and V5 toolchain checks.
 - **Physical validation** uses a computer that can run Hub, an iPhone for camera and pairing checks, and a V5 Brain for robot USB checks.
 
 Check peers with `ssh -o BatchMode=yes -o ConnectTimeout=5 <alias> ...` (strict host keys, no agent forwarding). Use a T3 worker (`delegate_task`) only when there is a genuinely separate job (different host, independent review, or parallel scoped edit); avoid spawning workers for trivial lookups.
@@ -44,7 +44,7 @@ Check peers with `ssh -o BatchMode=yes -o ConnectTimeout=5 <alias> ...` (strict 
 
 1. Record the base `main` commit and confirm the [Hub listener and companion contract](../hub/ozton-hub/AGENTS.md).
 2. Build the iPhone app in Debug and Release and report the commit and simulator test results.
-3. Verify the Hub and CLI on Linux, integrate into `main` and record the resulting commit.
+3. Verify the Hub and MCP on Linux, integrate into `main` and record the resulting commit.
 4. Build both apps from the integrated commit. Use a physical iPhone to verify Wi-Fi and USB tethering. Check USB telemetry separately with a V5 Brain. Follow the [pairing guide](src/sdk-hub.md#pair-an-iphone).
 5. Record the commit, commands, test results, and any outstanding physical checks in Basic Memory.
 

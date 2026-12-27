@@ -6,6 +6,9 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+schemars = "1.2"
+ozton-robot = { path = "../../common/ozton-robot" }
+ozton-sim-opt = { path = "../../simulation/ozton-sim-opt" }
 onshape-api = { path = "../../crates/onshape-api" }
 ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
 thiserror = "2"

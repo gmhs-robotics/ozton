@@ -1,7 +1,6 @@
 """Package a native Hub build and exercise the redistributable files."""
 
 import argparse
-import json
 import os
 import shutil
 import subprocess
@@ -30,8 +29,7 @@ def stage(package, build_dir):
     binaries = package / "bin"
     binaries.mkdir(parents=True)
     extension = ".exe" if sys.platform == "win32" else ""
-    for executable in ("ozton-hub", "ozton-cli"):
-        shutil.copy2(build_dir / f"{executable}{extension}", binaries)
+    shutil.copy2(build_dir / f"ozton{extension}", binaries)
     for filename in DOCUMENTS:
         source = ROOT / ("docs/releases.md" if filename == "README.md" else filename)
         shutil.copy2(source, package / filename)
@@ -46,30 +44,21 @@ def stage(package, build_dir):
 
 def smoke(binaries, version, *, test_project=False):
     extension = ".exe" if sys.platform == "win32" else ""
-    cli = binaries / f"ozton-cli{extension}"
-    hub = binaries / f"ozton-hub{extension}"
+    hub = binaries / f"ozton{extension}"
     data = binaries.parent / "share/ozton-hub"
     if not os.access(hub, os.X_OK) or not hub.stat().st_size:
         raise SystemExit(f"Missing Hub executable: {hub}")
     if not (data / "themes/ozton.toml").is_file():
         raise SystemExit(f"Missing built-in theme under {data}")
     with TemporaryDirectory() as cwd:
-        reported = subprocess.check_output([cli, "--version"], cwd=cwd, text=True)
-        if reported.strip() != f"ozton-cli {version}":
-            raise SystemExit(f"Unexpected CLI version: {reported.strip()}")
-        capabilities = subprocess.check_output([cli, "capabilities"], cwd=cwd)
-        if json.loads(capabilities).get("name") != "ozton-hub":
-            raise SystemExit("Unexpected CLI capabilities response")
-        if test_project:
-            xtask("student-workflow", cli.resolve(), cwd)
-            project = Path(cwd) / "Student Robot"
-        else:
-            env = os.environ.copy()
-            env.pop("OZTON_FIRMWARE_PATH", None)
-            project = Path(cwd) / "Robot Project"
-            subprocess.run(
-                [cli, "init", project, "Release smoke test", "drivetrain"], cwd=cwd, env=env, check=True
-            )
+        reported = subprocess.check_output([hub, "--version"], cwd=cwd, text=True)
+        if reported.strip() != f"ozton {version}":
+            raise SystemExit(f"Unexpected Ozton version: {reported.strip()}")
+        command = ["student-workflow", hub.resolve(), cwd]
+        if not test_project:
+            command.append("--init-only")
+        xtask(*command)
+        project = Path(cwd) / "Student Robot"
         for source in (
             "Cargo.toml",
             "robot/ozton/Cargo.toml",

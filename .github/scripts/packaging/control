@@ -10,6 +10,6 @@ Depends: libc6 (>= 2.39), libgcc-s1, libstdc++6, libudev1, libfontconfig1, libfr
  libwayland-cursor0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1,
  libxi6, libxcursor1, libxrandr2, libxext6, libxinerama1, libxfixes3
 Recommends: xdg-desktop-portal
-Description: Ozton Hub and command-line tools for robotics
+Description: Ozton Hub and local MCP server for robotics
  Configure robots, work with field sessions and analyze recordings.
  Includes bundled themes and SDK sources.
