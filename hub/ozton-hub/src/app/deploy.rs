@@ -3,10 +3,14 @@ use std::{
     sync::mpsc,
 };
 
-use ozton_analysis::deploy::{self, Artifact, CancellationToken, Firmware};
+use ozton_analysis::deploy::{self, Artifact, Firmware};
 use ozton_v5::{UploadEvent, UploadStage};
+use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::App;
+use crate::{
+    build_progress::{BuildProgress, Phase},
+    App,
+};
 
 pub(crate) mod format;
 mod ui;
@@ -78,10 +82,8 @@ pub struct Deployment {
     pub(crate) logging: bool,
     pub(crate) slot: u8,
     pub(crate) cold: bool,
-    active: Option<(Operation, CancellationToken, mpsc::Receiver<Message>)>,
-    stage: u8,
-    compiled: usize,
-    cargo_units: Option<(u32, u32)>,
+    active: Option<(Operation, DropGuard, mpsc::Receiver<Message>)>,
+    build: BuildProgress,
     upload_event: Option<UploadEvent>,
     status: String,
     run_completed: bool,
@@ -122,7 +124,7 @@ impl Deployment {
 
     pub fn cancel(&self) {
         if let Some((_, flag, _)) = &self.active {
-            flag.cancel();
+            flag.token().cancel();
         }
     }
 
@@ -132,9 +134,9 @@ impl Deployment {
 
     pub fn progress(&self) -> Option<&'static str> {
         self.active.as_ref().map(|(job, _, _)| match job {
-            op if op.builds() && self.stage >= 4 => "Uploading firmware",
-            op if op.builds() && self.stage >= 2 => "Staging firmware",
-            op if op.builds() && self.stage == 1 => "Compiling firmware",
+            op if op.builds() && self.build.phase == Phase::Uploading => "Uploading firmware",
+            op if op.builds() && self.build.phase >= Phase::Finished => "Staging firmware",
+            op if op.builds() && self.build.phase == Phase::Compiling => "Compiling firmware",
             _ => job.label(),
         })
     }
@@ -146,11 +148,10 @@ impl Deployment {
                 return Some((ev.bytes_sent as f32 / ev.total_bytes as f32).clamp(0.0, 1.0));
             }
         }
-        match job {
-            op if op.builds() && self.stage == 1 => self
-                .cargo_units
-                .map(|(done, total)| done as f32 / total as f32),
-            _ => None,
+        if job.builds() {
+            self.build.fraction()
+        } else {
+            None
         }
     }
 
@@ -182,18 +183,15 @@ impl Deployment {
         if matches!(
             self.active.as_ref().map(|(op, _, _)| op),
             Some(Operation::Upload)
-        ) || self.stage >= 4
-        {
+        ) {
             return "Transferring firmware to Brain".into();
         }
-        match self.stage {
-            0 => "Preparing toolchain".into(),
-            1 => self.cargo_units.map_or_else(
-                || format!("Compiling · {} artifacts reported", self.compiled),
-                |(done, total)| format!("Compiling · {done}/{total} units"),
-            ),
-            2 => "Cargo finished · staging".into(),
-            _ => "Artifact written".into(),
+        match self.build.phase {
+            Phase::Preparing => "Preparing toolchain".into(),
+            Phase::Compiling => format!("Compiling · {}", self.build.counts()),
+            Phase::Finished => "Cargo finished · staging".into(),
+            Phase::Staged => "Artifact written".into(),
+            Phase::Uploading => "Transferring firmware to Brain".into(),
         }
     }
 
@@ -284,11 +282,9 @@ impl Deployment {
         let (tx, rx) = mpsc::channel();
         let cancel = CancellationToken::new();
         let cancel_worker = cancel.clone();
-        self.stage = 0;
-        self.compiled = 0;
-        self.cargo_units = None;
+        self.build = BuildProgress::default();
         self.upload_event = None;
-        self.active = Some((operation, cancel, rx));
+        self.active = Some((operation, cancel.drop_guard(), rx));
         self.status = operation.label().into();
         std::thread::spawn(move || {
             let source = operation.source();
@@ -360,27 +356,11 @@ impl Deployment {
             match receiver.try_recv() {
                 Ok(Message::Line(line)) => {
                     if operation.builds() {
-                        if let Some(counts) = deploy::cargo_progress(&line) {
-                            self.cargo_units = Some(counts);
-                            self.stage = self.stage.max(1);
-                        }
-                        if line.starts_with("Cargo artifact: ") {
-                            self.compiled += 1;
-                            self.stage = self.stage.max(1);
-                        }
-                        if line.starts_with("Cargo build finished") {
-                            self.stage = self.stage.max(2);
-                        }
-                        if line.starts_with("Staged ") && line.contains("SHA-256") {
-                            self.stage = self.stage.max(3);
-                        }
-                        if line.starts_with("Uploading staged ") {
-                            self.stage = self.stage.max(4);
-                        }
+                        self.build.observe(&line);
                     }
                 }
                 Ok(Message::Upload(ev)) => {
-                    self.stage = self.stage.max(4);
+                    self.build.phase = Phase::Uploading;
                     self.upload_event = Some(ev);
                 }
                 Ok(Message::Done(result)) => {

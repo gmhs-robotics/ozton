@@ -23,13 +23,17 @@ use std::{
 
 pub(crate) use ipc::LiveViewport;
 pub use ipc::{SimStatus, SimView};
-use ozton_analysis::deploy::CancellationToken;
 use ozton_sim_core::{
     protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
     FieldRegistry, PhysicsParams, SimRobotSpec,
 };
+use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::{theme::Palette, Form};
+use crate::{
+    build_progress::{BuildProgress, Phase},
+    theme::Palette,
+    Form,
+};
 
 const DEFAULT_ROUTES: [&str; 1] = ["default"];
 const CONTROLLER_SEND_INTERVAL: Duration = Duration::from_millis(33);
@@ -110,11 +114,9 @@ enum SimBuildMessage {
 }
 
 struct SimBuild {
-    cancel: CancellationToken,
+    cancel: DropGuard,
     rx: mpsc::Receiver<SimBuildMessage>,
-    stage: u8,
-    compiled: usize,
-    cargo_units: Option<(u32, u32)>,
+    progress: BuildProgress,
 }
 
 pub struct Sim {
@@ -192,41 +194,29 @@ impl Sim {
 
     pub fn cancel_build(&self) {
         if let Some(build) = &self.build {
-            build.cancel.cancel();
+            build.cancel.token().cancel();
         }
     }
 
     pub fn build_progress(&self) -> Option<&'static str> {
-        self.build.as_ref().map(|build| match build.stage {
-            0 => "Building simulator",
-            1 => "Compiling simulator",
+        self.build.as_ref().map(|build| match build.progress.phase {
+            Phase::Preparing => "Building simulator",
+            Phase::Compiling => "Compiling simulator",
             _ => "Starting simulator",
         })
     }
 
     pub fn build_fraction(&self) -> Option<f32> {
-        let build = self.build.as_ref()?;
-        (build.stage == 1)
-            .then_some(build.cargo_units)
-            .flatten()
-            .map(|(done, total)| done as f32 / total as f32)
+        self.build.as_ref()?.progress.fraction()
     }
 
     pub fn build_stage_label(&self) -> String {
         let Some(build) = &self.build else {
             return String::new();
         };
-        match build.stage {
-            0 => "Preparing simulator build".into(),
-            1 => build.cargo_units.map_or_else(
-                || {
-                    format!(
-                        "Compiling simulator · {} artifacts reported",
-                        build.compiled
-                    )
-                },
-                |(done, total)| format!("Compiling simulator · {done}/{total} units"),
-            ),
+        match build.progress.phase {
+            Phase::Preparing => "Preparing simulator build".into(),
+            Phase::Compiling => format!("Compiling simulator · {}", build.progress.counts()),
             _ => "Cargo finished · launching simulator".into(),
         }
     }
@@ -301,10 +291,8 @@ impl Sim {
             self.behaviors = Default::default();
             self.practice = Default::default();
             self.return_to_setup = false;
-            // Discard the build result when switching to another project.
-            if let Some(build) = self.build.take() {
-                build.cancel.cancel();
-            }
+            // Dropping the guard cancels the worker and discards its result.
+            self.build = None;
         }
         if self.locked() {
             return;
@@ -412,11 +400,9 @@ impl Sim {
         let cancel = CancellationToken::new();
         let cancel_worker = cancel.clone();
         self.build = Some(SimBuild {
-            cancel,
+            cancel: cancel.drop_guard(),
             rx,
-            stage: 0,
-            compiled: 0,
-            cargo_units: None,
+            progress: BuildProgress::default(),
         });
         thread::spawn(move || {
             crate::app::journal::event(
@@ -458,17 +444,7 @@ impl Sim {
             for _ in 0..1000 {
                 match build.rx.try_recv() {
                     Ok(SimBuildMessage::Line(line)) => {
-                        if let Some(counts) = ozton_analysis::deploy::cargo_progress(&line) {
-                            build.cargo_units = Some(counts);
-                            build.stage = build.stage.max(1);
-                        }
-                        if line.starts_with("Cargo artifact: ") {
-                            build.compiled += 1;
-                            build.stage = build.stage.max(1);
-                        }
-                        if line.starts_with("Cargo build finished") {
-                            build.stage = build.stage.max(2);
-                        }
+                        build.progress.observe(&line);
                     }
                     Ok(SimBuildMessage::Done(result)) => {
                         outcome = Some(result);

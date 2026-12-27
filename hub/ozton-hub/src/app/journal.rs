@@ -1,17 +1,12 @@
 //! Persistent Hub diagnostics and a bounded live console.
 pub(crate) mod line;
 
-use std::{
-    collections::VecDeque,
-    io,
-    path::Path,
-    sync::{Mutex, OnceLock},
-};
+use std::{collections::VecDeque, io, path::Path, sync::Mutex};
 
+use once_cell::sync::OnceCell;
 use ozton_analysis::journal::{Event, Journal};
 
-static JOURNAL: OnceLock<Journal> = OnceLock::new();
-static INITIALIZING: Mutex<()> = Mutex::new(());
+static JOURNAL: OnceCell<Journal> = OnceCell::new();
 const CAPACITY: usize = 4000;
 static LINES: Mutex<Console> = Mutex::new(Console::new());
 
@@ -61,18 +56,7 @@ pub(crate) fn sequence() -> usize {
 }
 
 fn journal() -> io::Result<&'static Journal> {
-    if let Some(journal) = JOURNAL.get() {
-        return Ok(journal);
-    }
-    let _initializing = INITIALIZING
-        .lock()
-        .map_err(|_| io::Error::other("Hub diagnostic log initialization lock poisoned"))?;
-    if JOURNAL.get().is_none() {
-        let _ = JOURNAL.set(Journal::open("hub")?);
-    }
-    JOURNAL
-        .get()
-        .ok_or_else(|| io::Error::other("Hub diagnostic log unavailable"))
+    JOURNAL.get_or_try_init(|| Journal::open("hub"))
 }
 
 pub(crate) fn path() -> Option<&'static Path> {

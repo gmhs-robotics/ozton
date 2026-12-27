@@ -189,12 +189,11 @@ mod tests {
         assert!(!sim.set_start_pose(f64::NAN, 0.0, 0.0));
 
         let (tx, rx) = std::sync::mpsc::channel();
+        let token = tokio_util::sync::CancellationToken::new();
         sim.build = Some(super::super::SimBuild {
-            cancel: Default::default(),
+            cancel: token.clone().drop_guard(),
             rx,
-            stage: 0,
-            compiled: 0,
-            cargo_units: None,
+            progress: Default::default(),
         });
         drop(tx);
         assert!(sim.locked());
@@ -202,5 +201,8 @@ mod tests {
         let [lx, ly, _] = sim.start_pose();
         assert!((lx - 1.83).abs() < 1e-6);
         assert!((ly + 1.83).abs() < 1e-6);
+        assert!(!token.is_cancelled());
+        drop(sim);
+        assert!(token.is_cancelled());
     }
 }
