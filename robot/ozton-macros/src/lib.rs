@@ -177,7 +177,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
             .and_then(|f| {
                 f.with_reference_offset(::ozton::math::geometry::DVec2::new(#ox, #oy))
             })
-            .ok_or_else(|| ::ozton::runtime::StartupError::record("invalid chassis footprint or tracking_origin in robot model"))?;
+            .ok_or(::ozton::runtime::StartupError::InvalidChassis)?;
 
             Ok(#hw_ident {
                 display: __p.display,

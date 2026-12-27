@@ -182,11 +182,16 @@ impl Drop for Startup {
     }
 }
 
-/// Return this error from the entry point to record failures propagated with `?`
-/// before the startup guard flushes the log.
+/// Failures while constructing the competition application.
 #[derive(thiserror::Error)]
-#[error("Could not initialize robot ({0})")]
-pub struct StartupError(String);
+pub enum StartupError {
+    /// The generated hardware constructor delegates logging to the runtime.
+    #[error("invalid chassis footprint or tracking_origin in robot model")]
+    InvalidChassis,
+    /// An entry point with a manually managed startup guard already logged this failure.
+    #[error("Could not initialize robot ({0})")]
+    Recorded(String),
+}
 
 impl std::fmt::Debug for StartupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -199,7 +204,7 @@ impl StartupError {
     pub fn record(error: impl Display) -> Self {
         let message = error.to_string();
         crate::log_event!(Error, "startup", "Could not initialize robot ({message})");
-        Self(message)
+        Self::Recorded(message)
     }
 }
 
