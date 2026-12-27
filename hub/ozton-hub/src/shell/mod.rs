@@ -146,38 +146,7 @@ pub(crate) fn run() {
                         }
                     })
                     .detach();
-                    Hub {
-                        model,
-                        menu: None,
-                        context_menu: None,
-                        brain: brain_overlay::BrainState::default(),
-                        inspector_window_open: false,
-                        inspector_preview: Default::default(),
-                        rules: Default::default(),
-                        detached: HashSet::new(),
-                        fields: Fields::default(),
-                        focus,
-                        overlay_focus: None,
-                        keys: Keys::default(),
-                        scenes: Scenes::default(),
-                        views: HashMap::new(),
-                        session_strip: Default::default(),
-                        panels: Default::default(),
-                        panel_drag: None,
-                        split_bounds: Rc::new(Cell::new(Bounds::default())),
-                        terminal_view: TerminalView::default(),
-                        appearance: AppearanceUi::default(),
-                        settings: SettingsUi::default(),
-                        palette: None,
-                        deploy_search: None,
-                        runs_search: None,
-                        runs_sort: RunSort::Newest,
-                        runs_confirm_delete: None,
-                        titlebar: titlebar::TitlebarState::new(window, cx),
-                        last: Instant::now(),
-                        last_palette: None,
-                        system_light: is_system_light(window),
-                    }
+                    Hub::new(model, focus, window, cx)
                 });
                 let weak = hub.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
@@ -192,6 +161,46 @@ pub(crate) fn run() {
 }
 
 impl Hub {
+    pub(crate) fn new(
+        model: Model,
+        focus: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Hub {
+            model,
+            menu: None,
+            context_menu: None,
+            brain: brain_overlay::BrainState::default(),
+            inspector_window_open: false,
+            inspector_preview: Default::default(),
+            rules: Default::default(),
+            detached: HashSet::new(),
+            fields: Fields::default(),
+            focus,
+            overlay_focus: None,
+            keys: Keys::default(),
+            scenes: Scenes::default(),
+            views: HashMap::new(),
+            session_strip: Default::default(),
+            panels: Default::default(),
+            panel_drag: None,
+            split_bounds: Rc::new(Cell::new(Bounds::default())),
+            terminal_view: TerminalView::default(),
+            appearance: AppearanceUi::default(),
+            settings: SettingsUi::default(),
+            palette: None,
+            deploy_search: None,
+            runs_search: None,
+            runs_sort: RunSort::Newest,
+            runs_confirm_delete: None,
+            titlebar: titlebar::TitlebarState::new(window, cx),
+            last: Instant::now(),
+            last_palette: None,
+            system_light: is_system_light(window),
+        }
+    }
+
     fn request_window_close(&mut self, cx: &mut Context<Self>) -> bool {
         self.model.request_close();
         cx.notify();
