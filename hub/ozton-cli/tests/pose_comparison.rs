@@ -9,6 +9,8 @@ use std::{
 use ozton_log::{self as wire, Value as Wire};
 use serde_json::{json, Value};
 
+mod support;
+
 #[test]
 fn cli_and_mcp_compare_independently_captured_pose_logs() {
     let nonce = SystemTime::now()
@@ -30,27 +32,50 @@ fn cli_and_mcp_compare_independently_captured_pose_logs() {
         .args(["0", "camera:field-camera:201", "0.2", "0", "0"])
         .output()
         .unwrap();
-    let mut mcp = Command::new(env!("CARGO_BIN_EXE_ozton-cli"))
-        .arg("mcp")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let request = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {
+    let mut client = support::Mcp::connect();
+    let mcp = client.request(
+        "tools/call",
+        json!({
             "name": "compare_poses",
             "arguments": {
                 "left_log": left, "left_session": 0, "left_source": "robot",
                 "right_log": right, "right_session": 0, "right_source": "camera:field-camera:201",
                 "max_gap_s": 0.2, "left_origin_s": 0, "right_origin_s": 0
             }
-        }
-    });
-    writeln!(mcp.stdin.take().unwrap(), "{request}").unwrap();
-    let mcp = mcp.wait_with_output().unwrap();
+        }),
+    );
+    let inspected = client.request(
+        "tools/call",
+        json!({
+            "name": "inspect", "arguments": {"log": left}
+        }),
+    );
+    assert_eq!(inspected["isError"], false);
+    let inspected: Value =
+        serde_json::from_str(inspected["content"][0]["text"].as_str().unwrap()).unwrap();
+    let path = left.to_str().unwrap();
+    assert_eq!(inspected, run_cli(&["inspect", path]));
+    let mut serve = Command::new(env!("CARGO_BIN_EXE_ozton-cli"))
+        .arg("serve")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        serve.stdin.take().unwrap(),
+        "{}",
+        json!({"id":"inspect","args":["inspect",path]})
+    )
+    .unwrap();
+    let response = serve.wait_with_output().unwrap();
+    assert!(response.status.success());
+    let response: Value = serde_json::from_slice(&response.stdout).unwrap();
+    assert_eq!(
+        response,
+        json!({"schema_version":1,"id":"inspect","result":inspected})
+    );
+
+    client.close();
     fs::remove_dir_all(directory).unwrap();
 
     assert!(
@@ -81,11 +106,8 @@ fn cli_and_mcp_compare_independently_captured_pose_logs() {
     );
     assert_eq!(cli["result"]["right"]["identity"]["tag_id"], 201);
 
-    assert!(mcp.status.success());
-    let mcp: Value = serde_json::from_slice(&mcp.stdout).unwrap();
-    assert_eq!(mcp["result"]["isError"], false);
-    let mcp: Value =
-        serde_json::from_str(mcp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(mcp["isError"], false);
+    let mcp: Value = serde_json::from_str(mcp["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(mcp, cli);
 }
 
@@ -170,20 +192,17 @@ fn session_commands_align_original_timestamps_and_store_fusion_lineage() {
         "0.2",
     ]);
     assert_eq!(compare["result"]["residuals"]["translation_m"]["rms"], 0.75);
-    let mut mcp = Command::new(env!("CARGO_BIN_EXE_ozton-cli"))
-        .arg("mcp")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let request = json!({
-        "jsonrpc":"2.0", "id":1, "method":"tools/call",
-        "params":{"name":"session","arguments":{"manifest":manifest,"start_us":-50,"end_us":50}}
-    });
-    writeln!(mcp.stdin.take().unwrap(), "{request}").unwrap();
-    let response: Value = serde_json::from_slice(&mcp.wait_with_output().unwrap().stdout).unwrap();
+    let mut client = support::Mcp::connect();
+    let response = client.request(
+        "tools/call",
+        json!({
+            "name":"session",
+            "arguments":{"manifest":manifest,"start_us":-50,"end_us":50}
+        }),
+    );
+    client.close();
     let mcp_timeline: Value =
-        serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        serde_json::from_str(response["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(mcp_timeline, timeline);
 
     let original = fs::read(&brain).unwrap();

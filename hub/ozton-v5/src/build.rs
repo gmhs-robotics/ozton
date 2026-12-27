@@ -7,8 +7,8 @@ use std::{
     },
 };
 
+use cargo_metadata::{Message, diagnostic::DiagnosticLevel};
 use object::{Object, ObjectSection, ObjectSegment};
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
@@ -58,20 +58,6 @@ pub enum BuildEvent {
     CompilerArtifact { package_id: String },
     Diagnostic { rendered: String, is_error: bool },
     ObjcopyFinished { bin_path: PathBuf, size: usize },
-}
-
-#[derive(Deserialize)]
-struct CargoMessage {
-    reason: String,
-    package_id: Option<String>,
-    executable: Option<PathBuf>,
-    message: Option<CompilerDiagnostic>,
-}
-
-#[derive(Deserialize)]
-struct CompilerDiagnostic {
-    level: String,
-    rendered: Option<String>,
 }
 
 /// Runs `cargo build --target thumbv7a-vex-v5 --message-format=json-render-diagnostics`
@@ -147,29 +133,22 @@ pub async fn build_project(
             return Err(V5Error::Cancelled);
         }
 
-        let Ok(msg) = serde_json::from_str::<CargoMessage>(&line) else {
-            continue;
-        };
-
-        match msg.reason.as_str() {
-            "compiler-artifact" => {
-                if let Some(pkg) = &msg.package_id {
-                    on_event(BuildEvent::CompilerArtifact {
-                        package_id: pkg.clone(),
-                    });
-                }
-                if let (Some(pkg), Some(exe)) = (msg.package_id, msg.executable) {
-                    artifact = Some((pkg, exe));
+        match serde_json::from_str::<Message>(&line) {
+            Ok(Message::CompilerArtifact(built)) => {
+                let package_id = built.package_id.repr;
+                on_event(BuildEvent::CompilerArtifact {
+                    package_id: package_id.clone(),
+                });
+                if let Some(executable) = built.executable {
+                    artifact = Some((package_id, executable.into_std_path_buf()));
                 }
             }
-            "compiler-message" => {
-                if let Some(diag) = msg.message
-                    && let Some(rendered) = diag.rendered
-                {
-                    let is_error = diag.level == "error";
+            Ok(Message::CompilerMessage(diagnostic)) => {
+                if let Some(rendered) = diagnostic.message.rendered {
+                    let is_error = diagnostic.message.level == DiagnosticLevel::Error;
                     if is_error {
                         errors.push_str(&rendered);
-                    } else if diag.level == "warning" {
+                    } else if diagnostic.message.level == DiagnosticLevel::Warning {
                         warnings.push(rendered.clone());
                     }
                     on_event(BuildEvent::Diagnostic { rendered, is_error });

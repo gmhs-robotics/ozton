@@ -1,5 +1,6 @@
 //! Headless CLI, JSON-line agent server, live IPC, and stdio MCP adapter.
 pub mod agent;
+pub mod cli;
 pub mod diagnostics;
 pub use ozton_workspace::instance;
 mod commands;
