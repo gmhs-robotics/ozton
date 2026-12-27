@@ -6,6 +6,8 @@ use super::{rigid_transform, z_up_to_view};
 use crate::render3d::{draw_box, Color, Mat4, Vec3};
 
 pub(super) struct Net {
+    pub(super) id: String,
+    pub(super) legacy: bool,
     body_id: String,
     rest: Mat4,
     strips: Vec<(Mat4, Vec3)>,
@@ -15,15 +17,21 @@ impl Net {
     pub(super) fn load(spec: &SimRobotSpec) -> Vec<Self> {
         spec.components
             .rubber_band_nets
-            .values()
-            .filter_map(|net| net.geometry(spec).ok())
+            .iter()
+            .filter_map(|(id, net)| Some((id, true, net.geometry(spec).ok()?)))
             .chain(
                 spec.components
                     .rubber_bands
-                    .values()
-                    .filter_map(|band| band.route.as_ref()?.geometry(spec, band.spec?.model).ok()),
+                    .iter()
+                    .filter_map(|(id, band)| {
+                        Some((
+                            id,
+                            false,
+                            band.route.as_ref()?.geometry(spec, band.spec?.model).ok()?,
+                        ))
+                    }),
             )
-            .filter_map(|geometry| {
+            .filter_map(|(id, legacy, geometry)| {
                 let body = spec
                     .bodies
                     .iter()
@@ -45,6 +53,8 @@ impl Net {
                     })
                     .collect();
                 Some(Self {
+                    id: id.clone(),
+                    legacy,
                     body_id: body.id.clone(),
                     rest: z_up_to_view()
                         * rigid_transform(
@@ -55,6 +65,22 @@ impl Net {
                 })
             })
             .collect()
+    }
+
+    pub(super) fn ray_hit(&self, world: Mat4, origin: Vec3, step: Vec3) -> Option<f32> {
+        self.strips
+            .iter()
+            .filter_map(|&(strip, size)| {
+                let inv = (world * self.rest * strip).inverse();
+                let half = size * 0.5;
+                crate::shell::context_menus::hit_test::ray_aabb_enter(
+                    inv.transform_point3(origin),
+                    inv.transform_vector3(step),
+                    -half,
+                    half,
+                )
+            })
+            .min_by(f32::total_cmp)
     }
 
     pub(super) fn draw(

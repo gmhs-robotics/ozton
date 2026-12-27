@@ -192,23 +192,32 @@ impl GpuMesh {
             let a = Vec3::from_array(self.data.vertices[tri[0] as usize].pos);
             let b = Vec3::from_array(self.data.vertices[tri[1] as usize].pos);
             let c = Vec3::from_array(self.data.vertices[tri[2] as usize].pos);
-            let edge = b - a;
-            let side = c - a;
-            let p = step.cross(side);
-            let det = edge.dot(p);
-            let tol = f32::EPSILON * edge.length() * p.length();
-            if det.abs() <= tol || (cull && det < 0.0) {
-                continue;
-            }
-            let offset = origin - a;
-            let u = offset.dot(p) / det;
-            let q = offset.cross(edge);
-            let v = step.dot(q) / det;
-            let t = side.dot(q) / det;
-            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t >= 0.0 && t < nearest {
+            if let Some(t) = ray_triangle(origin, step, [a, b, c], cull).filter(|&t| t < nearest) {
                 nearest = t;
             }
         }
         (nearest < limit).then_some(nearest)
     }
+}
+
+pub(super) fn ray_triangle(
+    origin: Vec3,
+    step: Vec3,
+    [a, b, c]: [Vec3; 3],
+    cull: bool,
+) -> Option<f32> {
+    let edge = b - a;
+    let side = c - a;
+    let p = step.cross(side);
+    let det = edge.dot(p);
+    let tol = f32::EPSILON * edge.length() * p.length();
+    if det.abs() <= tol || (cull && det < 0.0) {
+        return None;
+    }
+    let offset = origin - a;
+    let u = offset.dot(p) / det;
+    let q = offset.cross(edge);
+    let v = step.dot(q) / det;
+    let t = side.dot(q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t >= 0.0).then_some(t)
 }

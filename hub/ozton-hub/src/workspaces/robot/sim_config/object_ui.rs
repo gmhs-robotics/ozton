@@ -1,0 +1,124 @@
+//! Contextual properties for the selected robot object.
+use super::{assignments, cad_device_for_occurrence, device_bindings, materials, SimConfigPanel};
+use crate::{
+    workspaces::robot::{object, RobotInteraction, RobotSection, RobotSelection},
+    Form,
+};
+
+impl SimConfigPanel {
+    pub(crate) fn object_ui(&mut self, ui: &mut Form, interaction: &mut RobotInteraction) {
+        let (Some(bundle), Some(selection)) = (&mut self.bundle, interaction.selection.clone())
+        else {
+            return;
+        };
+        let properties = interaction.section == RobotSection::Part;
+        if let Some((ok, message)) = &interaction.notice {
+            ui.colored_label(if *ok { ui.p.green } else { ui.p.yellow }, message);
+        }
+        let edited = match selection {
+            RobotSelection::CadPart(part) => {
+                ui.heading(&part.label);
+                let kind = object::kind(Some(bundle), &part.occurrence, &part.label);
+                if !properties {
+                    if kind == "Unidentified" {
+                        ui.colored_label(ui.p.red, "Unidentified object");
+                        let mut edited = false;
+                        ui.menu("Set object type", |ui| {
+                            if ui.button("Polycarbonate") {
+                                materials::create_sheet(bundle, &part);
+                                edited = true;
+                            }
+                            if ui.button("Custom CAD part") {
+                                edited = bundle
+                                    .overrides
+                                    .custom_parts
+                                    .insert(part.occurrence.clone());
+                            }
+                        });
+                        edited
+                    } else {
+                        ui.label(format!("Type · {kind}"));
+                        kind == "Custom CAD part"
+                            && ui.destructive("Clear object type")
+                            && bundle.overrides.custom_parts.remove(&part.occurrence)
+                    }
+                } else if let Some(id) = cad_device_for_occurrence(bundle, &part.occurrence) {
+                    device_bindings::show_port(ui, bundle, &id)
+                } else if let Some(wheel) = object::wheel_at(bundle, &part.occurrence) {
+                    let occurrence = wheel.occurrence.clone();
+                    assignments::treads::wheel_friction_ui(ui, bundle, Some(&occurrence))
+                } else if kind == "Polycarbonate" {
+                    let id = bundle
+                        .overrides
+                        .components
+                        .polycarbonates
+                        .iter()
+                        .find(|(_, sheet)| sheet.occurrence == part.occurrence)
+                        .map(|(id, _)| id.clone());
+                    id.is_some_and(|id| materials::show_saved(ui, bundle, &id))
+                } else {
+                    materials::show_contact(ui, bundle, &part.occurrence)
+                }
+            }
+            RobotSelection::CadComponent(id) => {
+                let kind = bundle.constraints.component_kind(&id);
+                if properties {
+                    device_bindings::show_port(ui, bundle, &id)
+                } else {
+                    ui.heading(id);
+                    ui.label(if kind == Some(ozton_robot::DeviceKind::Motor) {
+                        "Type · Motor"
+                    } else {
+                        "Type · Sensor"
+                    });
+                    false
+                }
+            }
+            RobotSelection::RubberBand(id) => {
+                if properties {
+                    self.band_editor.show(ui, bundle, ui.p, interaction, true)
+                } else {
+                    ui.heading(id);
+                    ui.label("Type · Rubber band");
+                    false
+                }
+            }
+            RobotSelection::Polycarbonate(id) => {
+                if properties {
+                    let edited = materials::show_saved(ui, bundle, &id);
+                    if !bundle.overrides.components.polycarbonates.contains_key(&id) {
+                        interaction.clear_selection();
+                    }
+                    edited
+                } else {
+                    ui.heading(id);
+                    ui.label("Type · Polycarbonate");
+                    false
+                }
+            }
+            RobotSelection::RubberBandNet(id) => {
+                ui.heading(&id);
+                if properties {
+                    let converted = self.band_pattern_editor.show_legacy(ui, bundle, &id);
+                    if converted {
+                        interaction.clear_selection();
+                    }
+                    converted
+                } else {
+                    ui.label("Type · Rubber band");
+                    false
+                }
+            }
+            RobotSelection::ContactMaterial(path) if properties => {
+                materials::show_contact(ui, bundle, &path)
+            }
+            _ => false,
+        };
+        if edited {
+            self.dirty = true;
+            self.revision += 1;
+            let snapshot = bundle.clone();
+            self.recompile(&snapshot);
+        }
+    }
+}

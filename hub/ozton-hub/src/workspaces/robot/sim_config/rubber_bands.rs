@@ -40,6 +40,7 @@ impl Editor {
         bundle: &mut RobotCadBundle,
         palette: Palette,
         interaction: &mut RobotInteraction,
+        properties: bool,
     ) -> bool {
         let has_ozton = bundle.has_ozton_connectors();
         let pending_auto = bundle.pending_ozton_band_pairs();
@@ -68,6 +69,10 @@ impl Editor {
         let mut run_auto_connect = false;
 
         ui.panel(|ui| {
+            if properties {
+                changed = self.show_properties(ui, &visible_anchors, anchors, &anchor_positions, bands, interaction);
+                return;
+            }
             ui.row(|ui| {
                 ui.strong(format!("Rubber bands ({})", bands.len()));
                 ui.weak(format!("· {} connectors", visible_anchors.len()));
@@ -154,56 +159,6 @@ impl Editor {
                 interaction.selection = Some(RobotSelection::RubberBand(id));
             }
 
-            let draft = self.draft.as_mut().filter(|(id, _)| {
-                matches!(&interaction.selection, Some(RobotSelection::RubberBand(selected)) if selected == id)
-            });
-            if let Some((id, band)) = draft {
-                ui.separator();
-                ui.strong(id.as_str());
-                let error = if let Some(route) = &band.route {
-                    let mut model = band.spec.map_or(RubberBandModel::OfficeDepot64Crepe, |spec| spec.model);
-                    let mut edited = false;
-                    ui.menu(model.label(), |ui| {
-                        for option in RubberBandModel::ALL {
-                            edited |= ui.choice(&mut model, option, option.label());
-                        }
-                    });
-                    let error = route.validate_connectors(anchors, model).err().map(crate::HubError::from);
-                    if edited {
-                        band.apply_spec(RubberBandSpec::new(model, 1, 1));
-                    }
-                    error
-                } else {
-                    let rest_spacing = anchor_spacing(&anchor_positions, &band.anchors);
-                    edit_band(ui, &visible_anchors, anchors, band, rest_spacing, palette);
-                    validate(anchors, band).err()
-                };
-                if let Some(error) = &error {
-                    ui.colored_label(palette.yellow, error);
-                }
-                let mut close = false;
-                ui.row(|ui| {
-                    if ui.enabled_action(error.is_none(), "Apply band") {
-                        bands.insert(id.clone(), band.clone());
-                        changed = true;
-                        close = true;
-                    }
-                    if ui.button("Close") {
-                        close = true;
-                    }
-                    if bands.contains_key(id) && ui.destructive("Delete") {
-                        bands.remove(id);
-                        changed = true;
-                        close = true;
-                    }
-                });
-                if close {
-                    self.draft = None;
-                    if matches!(&interaction.selection, Some(RobotSelection::RubberBand(_))) {
-                        interaction.selection = None;
-                    }
-                }
-            }
         });
 
         if run_auto_connect {
@@ -219,6 +174,72 @@ impl Editor {
             }
         }
 
+        changed
+    }
+
+    fn show_properties(
+        &mut self,
+        ui: &mut Form,
+        visible_anchors: &[CadConnector],
+        anchors: &[CadConnector],
+        anchor_positions: &std::collections::HashMap<String, [f64; 3]>,
+        bands: &mut std::collections::BTreeMap<String, RubberBand>,
+        interaction: &mut RobotInteraction,
+    ) -> bool {
+        let palette = ui.p;
+        let mut changed = false;
+        let draft = self.draft.as_mut().filter(|(id, _)| {
+            matches!(&interaction.selection, Some(RobotSelection::RubberBand(selected)) if selected == id)
+        });
+        if let Some((id, band)) = draft {
+            ui.heading(id.as_str());
+            let error = if let Some(route) = &band.route {
+                ui.label("Routed loop");
+                let mut model = band
+                    .spec
+                    .map_or(RubberBandModel::OfficeDepot64Crepe, |spec| spec.model);
+                let mut edited = false;
+                ui.menu(model.label(), |ui| {
+                    for option in RubberBandModel::ALL {
+                        edited |= ui.choice(&mut model, option, option.label());
+                    }
+                });
+                let error = route
+                    .validate_connectors(anchors, model)
+                    .err()
+                    .map(crate::HubError::from);
+                if edited {
+                    band.apply_spec(RubberBandSpec::new(model, 1, 1));
+                }
+                error
+            } else {
+                let rest_spacing = anchor_spacing(anchor_positions, &band.anchors);
+                edit_band(ui, visible_anchors, anchors, band, rest_spacing, palette);
+                validate(anchors, band).err()
+            };
+            if let Some(error) = &error {
+                ui.colored_label(palette.yellow, error);
+            }
+            let mut close = false;
+            ui.row(|ui| {
+                if ui.enabled_action(error.is_none(), "Apply band") {
+                    bands.insert(id.clone(), band.clone());
+                    changed = true;
+                }
+                if ui.button("Close") {
+                    close = true;
+                }
+                if bands.contains_key(id) && ui.destructive("Delete") {
+                    bands.remove(id);
+                    changed = true;
+                    close = true;
+                }
+            });
+            if close {
+                self.draft = None;
+                interaction.clear_selection();
+            }
+        }
         changed
     }
 }

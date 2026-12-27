@@ -138,7 +138,7 @@ impl Replay {
         assets: Option<&models::Assets>,
         robot: Option<&models::RobotModel>,
         show_field: bool,
-        highlight_occurrence: Option<&[String]>,
+        appearance: &crate::workspaces::robot::object::SetupAppearance<'_>,
     ) -> Option<Camera3D> {
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return None;
@@ -153,7 +153,7 @@ impl Replay {
         } else {
             self.draw_robot_stage(rect, cfg, robot)
         };
-        scene::draw_setup(cfg, robot, highlight_occurrence);
+        scene::draw_setup(cfg, robot, appearance);
         Some(camera)
     }
 

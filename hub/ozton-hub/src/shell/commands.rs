@@ -84,6 +84,7 @@ pub(crate) enum Command {
     SetFirmwareLogging(bool),
     SetFirmwareSlot(u8),
     OpenRobotSection(RobotSection),
+    SelectRubberBand(String, bool),
     OpenFieldInspector(usize),
     ReloadRobot,
     ImportModel(crate::workspaces::robot::ImportCommand),
@@ -182,6 +183,9 @@ impl Command {
                     })
             }
             Self::PlaceAprilTag(_) => app.project.is_some(),
+            Self::SelectRubberBand(..) | Self::SelectCadPart(_) => {
+                app.project.is_some() && !app.deployment.busy()
+            }
             _ => true,
         }
     }
@@ -535,6 +539,11 @@ impl Hub {
                 }
             }
             Command::PlaceAprilTag(coordinates) => self.place_apriltag_at(coordinates),
+            Command::SelectRubberBand(id, legacy) => self.inspect_robot_modification(if legacy {
+                crate::workspaces::robot::RobotSelection::RubberBandNet(id)
+            } else {
+                crate::workspaces::robot::RobotSelection::RubberBand(id)
+            }),
             Command::SelectCadPart(part) => self.inspect_robot_modification(
                 crate::workspaces::robot::RobotSelection::CadPart((*part).clone()),
             ),

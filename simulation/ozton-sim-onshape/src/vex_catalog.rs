@@ -113,6 +113,16 @@ pub(crate) fn resolve(
     (component, None)
 }
 
+/// Recognize a part from its own CAD label (without parent assembly names).
+pub fn component_from_label(label: &str) -> Component {
+    resolve(label, "", None).0
+}
+
+/// Check the same catalog wheel identities used during assembly import.
+pub fn is_catalog_wheel(label: &str) -> bool {
+    wheel_by_sku(label, "").is_some()
+}
+
 impl Component {
     pub(crate) fn fallback_size_m(self) -> V {
         use Component::*;

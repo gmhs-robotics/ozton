@@ -136,6 +136,9 @@ pub struct CadMotorSpec {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadWheelSpec {
+    /// Imported assembly occurrence for a wheel made of multiple CAD meshes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assembly_occurrence: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flex_shore_a: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

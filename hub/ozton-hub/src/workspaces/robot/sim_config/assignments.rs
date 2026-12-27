@@ -3,7 +3,7 @@
 
 use ozton_sim_core::{GearRelationOverride, MotorGearset, RobotCadBundle};
 
-mod treads;
+pub(super) mod treads;
 use super::compact_cad_label;
 use crate::{theme::Palette, Form};
 
@@ -11,7 +11,7 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bo
     let mut edited = false;
     edited |= motor_assignments_ui(ui, bundle, p);
     edited |= gear_relations_ui(ui, bundle);
-    edited |= treads::wheel_friction_ui(ui, bundle);
+    edited |= treads::wheel_friction_ui(ui, bundle, None);
     edited
 }
 

@@ -1,7 +1,9 @@
-use std::{collections::BTreeMap, f32::consts::TAU};
+use std::collections::BTreeMap;
 
 use ozton_sim_core::{
-    components::mechanical::rubber_band::LoopGeometry, protocol::BodyPose, SimRobotSpec,
+    components::mechanical::rubber_band::{LoopGeometry, RubberBandModel},
+    protocol::BodyPose,
+    SimRobotSpec,
 };
 
 use super::{rigid_transform, z_up_to_view};
@@ -11,7 +13,8 @@ use crate::{
 };
 
 pub(super) struct Band {
-    id: String,
+    pub(super) id: String,
+    section_m: [f32; 2],
     anchors: [(String, Vec3); 2],
     geometry: LoopGeometry,
     rest_points: Vec<[f32; 3]>,
@@ -23,6 +26,17 @@ impl Band {
             .rubber_bands
             .iter()
             .filter_map(|(id, band)| {
+                if band.route.is_some() {
+                    return None;
+                }
+                let model = band
+                    .spec
+                    .map_or(RubberBandModel::OfficeDepot64Crepe, |spec| spec.model);
+                let entry = model.entry();
+                let strands = band.spec.map_or(1., |spec| {
+                    f64::from(spec.effective_count()) * f64::from(spec.effective_wraps())
+                });
+                let section_m = [entry.width_m as f32, (entry.thickness_m * strands) as f32];
                 let anchors = band.attachment_points(spec).ok()?;
                 let rest = anchors.map(|anchor| {
                     let body = spec
@@ -45,6 +59,7 @@ impl Band {
                 let rest_points = Self::pose_points(geometry, &anchors, rest);
                 Some(Self {
                     id: id.clone(),
+                    section_m,
                     anchors,
                     geometry,
                     rest_points,
@@ -75,6 +90,12 @@ impl Band {
             .collect()
     }
 
+    pub(super) fn ray_hit(&self, world: Mat4, origin: Vec3, step: Vec3) -> Option<f32> {
+        triangles(&self.rest_points, world * z_up_to_view(), self.section_m)
+            .filter_map(|triangle| super::super::gpu::ray_triangle(origin, step, triangle, false))
+            .min_by(f32::total_cmp)
+    }
+
     pub(super) fn draw(
         &self,
         chassis_in_view: Mat4,
@@ -85,7 +106,14 @@ impl Band {
     ) {
         let color = tint.unwrap_or(Color::new(0.55, 0.34, 0.17, 1.0));
         let draw = |points: &[[f32; 3]], transform: Mat4| {
-            draw_loop(points, transform, self.geometry.radius_m as f32, color);
+            let color = color.to_f32_array();
+            record_triangles(
+                triangles(points, transform, self.section_m).flat_map(|[a, b, c]| {
+                    let normal = (b - a).cross(c - a).normalize_or_zero().to_array();
+                    [a, b, c]
+                        .map(|point| GpuVertex::lit(point.to_array(), normal, color, 0.0, 0.82))
+                }),
+            );
         };
         if let Some(points) = loops.and_then(|loops| loops.get(&self.id)) {
             draw(points, body_to_view);
@@ -104,44 +132,48 @@ impl Band {
     }
 }
 
-fn draw_loop(points: &[[f32; 3]], transform: Mat4, radius: f32, color: Color) {
-    const SIDES: usize = 8;
-    if points.len() < 3 {
-        return;
-    }
+/// Extrude a flat belt around the loop. The width follows the mounting axis and the
+/// thinner dimension follows the bend. Both rendering and picking use these faces.
+fn triangles(
+    points: &[[f32; 3]],
+    transform: Mat4,
+    [width, thickness]: [f32; 2],
+) -> impl Iterator<Item = [Vec3; 3]> {
     let len = points.len();
     let point = |i: usize| transform.transform_point3(Vec3::from_array(points[i]));
-    let color = color.to_f32_array();
-    let mut normal = Vec3::ZERO;
-    let rings: Vec<[_; SIDES]> = (0..len)
-        .map(|i| {
-            let center = point(i);
-            let incoming = (center - point((i + len - 1) % len)).normalize_or_zero();
-            let outgoing = (point((i + 1) % len) - center).normalize_or_zero();
-            let tangent = (incoming + outgoing).normalize_or(outgoing.normalize_or(Vec3::X));
-            normal = (normal - tangent * normal.dot(tangent))
-                .normalize_or(tangent.any_orthonormal_vector());
-            let binormal = tangent.cross(normal);
-            std::array::from_fn(|side| {
-                let (sin, cos) = (TAU * side as f32 / SIDES as f32).sin_cos();
-                let outward = normal * cos + binormal * sin;
-                GpuVertex::lit(
-                    (center + outward * radius).to_array(),
-                    outward.to_array(),
-                    color,
-                    0.0,
-                    0.82,
-                )
+    let rings: Vec<_> = if len < 4 {
+        Vec::new()
+    } else {
+        let direction = (point(len / 2 - 1) - point(0)).normalize_or(Vec3::Y);
+        let width_axis = direction
+            .cross(point(len - 1) - point(0))
+            .normalize_or(direction.any_orthonormal_vector());
+        (0..len)
+            .map(|i| {
+                let center = point(i);
+                let incoming = (center - point((i + len - 1) % len)).normalize_or_zero();
+                let outgoing = (point((i + 1) % len) - center).normalize_or_zero();
+                let tangent = (incoming + outgoing).normalize_or(outgoing.normalize_or(direction));
+                let wide = (width_axis - tangent * width_axis.dot(tangent))
+                    .normalize_or(tangent.any_orthonormal_vector());
+                let thin = tangent.cross(wide);
+                let w = wide * (width * 0.5);
+                let t = thin * (thickness * 0.5);
+                [
+                    center + w + t,
+                    center - w + t,
+                    center - w - t,
+                    center + w - t,
+                ]
             })
+            .collect()
+    };
+    (0..rings.len()).flat_map(move |i| {
+        let a = rings[i];
+        let b = rings[(i + 1) % len];
+        (0..4).flat_map(move |j| {
+            let k = (j + 1) % 4;
+            [[a[j], a[k], b[j]], [a[k], b[k], b[j]]]
         })
-        .collect();
-    record_triangles((0..len).flat_map(|i| {
-        let next = (i + 1) % len;
-        let rings = &rings;
-        (0..SIDES).flat_map(move |j| {
-            let k = (j + 1) % SIDES;
-            let (a, b, c, d) = (rings[i][j], rings[i][k], rings[next][j], rings[next][k]);
-            [a, b, c, b, d, c]
-        })
-    }));
+    })
 }

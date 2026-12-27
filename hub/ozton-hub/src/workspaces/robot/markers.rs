@@ -18,19 +18,22 @@ impl Hub {
         p: Palette,
         cx: &Context<Self>,
     ) -> Div {
-        let markers = self.model.markers(matrix, rect);
-        let cad_pins = self.model.cad_component_pins(matrix, rect);
-        let (connectors, bands) = self.model.connector_overlays(matrix, rect);
         let tags = self.model.projected_tags(matrix, rect);
 
         let show_connectors = self.model.robot_ui.show_band_connectors
             || self.model.robot_ui.connecting_from.is_some();
+        let connectors = if show_connectors {
+            self.model.connector_overlays(matrix, rect)
+        } else {
+            Vec::new()
+        };
+        let show_tag_direction = self.model.robot_ui.section == RobotSection::AprilTags;
         let connecting_from = self.model.robot_ui.connecting_from.clone();
         let connecting_body = connecting_from.as_deref().and_then(|from| {
             connectors
                 .iter()
                 .find(|c| c.id == from)
-                .map(|c| (c.body_id.clone(), c.position, c.pos_3d))
+                .map(|c| (c.body_id.clone(), c.position))
         });
         let hovered_conn = self
             .model
@@ -41,26 +44,13 @@ impl Hub {
                 connectors
                     .iter()
                     .find(|c| c.id == hid)
-                    .map(|c| (c.position, c.pos_3d, c.body_id.clone()))
+                    .map(|c| (c.position, c.body_id.clone()))
             });
         let pointer = self.model.robot_ui.pointer_in_viewport;
 
-        // Collect 2D vector geometry to paint cleanly in one canvas pass!
-        let mut directions: Vec<(emath::Pos2, emath::Vec2, Rgba)> = markers
-            .iter()
-            .filter_map(|m| Some((m.position, m.direction?, p.accent)))
-            .collect();
-        for pin in &cad_pins {
-            if pin.selected {
-                if let Some(dir) = pin.direction {
-                    directions.push((pin.position, dir, p.accent));
-                }
-            }
-        }
-        let preview_line: Option<(emath::Pos2, emath::Pos2, Rgba)> = connecting_body
-            .as_ref()
-            .and_then(|(from_body, from_pt, _)| {
-                if let Some((to_pt, _, to_body)) = &hovered_conn {
+        let preview_line: Option<(emath::Pos2, emath::Pos2, Rgba)> =
+            connecting_body.as_ref().and_then(|(from_body, from_pt)| {
+                if let Some((to_pt, to_body)) = &hovered_conn {
                     let col = if to_body == from_body { p.red } else { p.green };
                     Some((*from_pt, *to_pt, col))
                 } else {
@@ -110,12 +100,13 @@ impl Hub {
                         if let Ok(path) = border.build() {
                             w.paint_path(path, if *selected { p.accent } else { p.yellow });
                         }
-                        // TOP / FWD arrow
-                        let mut arrow = PathBuilder::stroke(px(2.4));
-                        arrow.move_to(pos(*center));
-                        arrow.line_to(pos(*top_tip));
-                        if let Ok(path) = arrow.build() {
-                            w.paint_path(path, p.accent);
+                        if show_tag_direction && *selected {
+                            let mut arrow = PathBuilder::stroke(px(2.4));
+                            arrow.move_to(pos(*center));
+                            arrow.line_to(pos(*top_tip));
+                            if let Ok(path) = arrow.build() {
+                                w.paint_path(path, p.accent);
+                            }
                         }
                     }
 
@@ -128,52 +119,11 @@ impl Hub {
                             w.paint_path(path, col);
                         }
                     }
-
-                    // Axis/yaw direction arrows
-                    for (start, dir, col) in &directions {
-                        let mut line = PathBuilder::stroke(px(2.));
-                        line.move_to(pos(*start));
-                        line.line_to(pos(*start + *dir * 24.));
-                        if let Ok(path) = line.build() {
-                            w.paint_path(path, *col);
-                        }
-                    }
                 },
             )
             .absolute()
             .size_full(),
         );
-
-        // Live distance badge while connecting a rubber band
-        if let (Some((_, from_pt, from_3d)), Some((to_pt, to_3d, _))) =
-            (&connecting_body, &hovered_conn)
-        {
-            let dist_m = ((from_3d[0] - to_3d[0]).powi(2)
-                + (from_3d[1] - to_3d[1]).powi(2)
-                + (from_3d[2] - to_3d[2]).powi(2))
-            .sqrt();
-            let mid = from_pt.lerp(*to_pt, 0.5);
-            scene = scene.child(
-                div()
-                    .absolute()
-                    .left(px(mid.x - 42.))
-                    .top(px(mid.y - 24.))
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded_sm()
-                    .bg(p.panel)
-                    .border_1()
-                    .border_color(p.accent)
-                    .font_family(crate::theme::mono_font())
-                    .text_size(px(10.))
-                    .text_color(p.accent)
-                    .child(format!(
-                        "{:.1} mm · {:.2}\"",
-                        dist_m * 1000.0,
-                        dist_m / 0.0254
-                    )),
-            );
-        }
 
         // Clickable AprilTag ID pills
         for tag in &tags {
@@ -209,69 +159,13 @@ impl Hub {
             );
         }
 
-        // Band labels stay available in Modifications with connector picking turned off.
-        if self.model.robot_ui.section == RobotSection::Modifications
-            && !self.model.deployment.busy()
-            && !self.model.description.editing_device()
-        {
-            for (i, band) in bands.iter().enumerate() {
-                let mid = band.a.lerp(band.b, 0.5);
-                let band_id = band.id.clone();
-                let tension_text = if band.rest_tension_n > 0.01 {
-                    format!("{:.1} N", band.rest_tension_n)
-                } else {
-                    "slack".to_owned()
-                };
-                let label = format!(
-                    "{band_id} · {} · {:.1} mm ({tension_text})",
-                    band.summary,
-                    band.distance_m * 1000.0
-                );
-                let pill_text = format!("{} · {tension_text}", band.summary);
-                let selected = band.selected;
-                scene = scene.child(
-                    div()
-                        .id(("band-pill", i))
-                        .absolute()
-                        .left(px(mid.x - 42.))
-                        .top(px(mid.y - 10.))
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(if selected { p.accent } else { p.border })
-                        .bg(p.panel)
-                        .font_family(crate::theme::mono_font())
-                        .text_size(px(9.))
-                        .text_color(if selected {
-                            p.accent
-                        } else if band.rest_tension_n > 0.01 {
-                            p.yellow
-                        } else {
-                            p.dim
-                        })
-                        .cursor_pointer()
-                        .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
-                        .child(pill_text)
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            hub.inspect_robot_modification(RobotSelection::RubberBand(
-                                band_id.clone(),
-                            ));
-                            hub.model.sim_config.select_rubber_band(&band_id);
-                            cx.notify();
-                        })),
-                );
-            }
-        }
-
         // Interactive mate connector pins (click connector A -> click connector B to create rubber band!)
         if show_connectors {
             for (i, conn) in connectors.iter().enumerate() {
                 let is_source = connecting_from.as_deref() == Some(conn.id.as_str());
                 let same_body = connecting_body
                     .as_ref()
-                    .is_some_and(|(from_body, _, _)| from_body == &conn.body_id && !is_source);
+                    .is_some_and(|(from_body, _)| from_body == &conn.body_id && !is_source);
                 let is_valid_target = connecting_body.is_some() && !is_source && !same_body;
                 let is_ozton = conn.ozton_type.is_some();
                 let border_col = if is_source {
@@ -368,9 +262,9 @@ impl Hub {
                                 } else {
                                     match hub.model.sim_config.connect_rubber_band(&from, &cid) {
                                         Ok(band_id) => {
-                                            hub.model.robot_ui.connecting_from = None;
-                                            hub.model.robot_ui.selection =
-                                                Some(RobotSelection::RubberBand(band_id.clone()));
+                                            hub.inspect_robot_modification(
+                                                RobotSelection::RubberBand(band_id.clone()),
+                                            );
                                             hub.model.robot_ui.notice =
                                                 Some((true, format!("Connected {band_id}")));
                                         }
@@ -387,114 +281,6 @@ impl Hub {
                             }
                             cx.notify();
                         })),
-                );
-            }
-        }
-
-        // Interactive CAD motor & sensor port pins (click to assign Smart Port!)
-        let editable = !self.model.deployment.busy() && !self.model.description.editing_device();
-        let show_cad_pins = !self.model.robot_ui.placing_tag
-            && self.model.robot_ui.connecting_from.is_none()
-            && !self.model.robot_ui.show_band_connectors;
-        if show_cad_pins {
-            for (i, pin) in cad_pins.iter().enumerate() {
-                let text = pin
-                    .port
-                    .map_or_else(|| pin.kind_tag.to_owned(), |port| format!("P{port:02}"));
-                let tip = match pin.port {
-                    Some(port) => format!("{} · Port {port} (click to reassign)", pin.label),
-                    None => format!("{} · Unwired (click to assign port)", pin.label),
-                };
-                let accent = if pin.selected {
-                    p.accent
-                } else if pin.port.is_some() {
-                    if pin.is_motor {
-                        p.blue
-                    } else if pin.kind_tag == "IMU" {
-                        p.yellow
-                    } else {
-                        p.green
-                    }
-                } else {
-                    p.outline
-                };
-                let cid = pin.id.clone();
-                scene = scene.child(
-                    div()
-                        .id(("cad-pin", i))
-                        .absolute()
-                        .left(px(pin.position.x - 16.))
-                        .top(px(pin.position.y - 11.))
-                        .h(px(22.))
-                        .min_w(px(32.))
-                        .px_1p5()
-                        .rounded_full()
-                        .bg(if pin.selected { p.accent } else { p.panel })
-                        .border_2()
-                        .border_color(accent)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .font_family(crate::theme::mono_font())
-                        .text_size(px(10.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(if pin.selected {
-                            p.on_action
-                        } else if pin.port.is_some() {
-                            p.text
-                        } else {
-                            p.dim
-                        })
-                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                        .when(editable, |el| {
-                            el.cursor_pointer()
-                                .hover(move |s| s.border_color(p.accent))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |hub, _, _, cx| {
-                                    hub.inspect_robot_modification(RobotSelection::CadComponent(
-                                        cid.clone(),
-                                    ));
-                                    cx.notify();
-                                }))
-                        })
-                        .child(text),
-                );
-            }
-        }
-
-        // Surveyed `robot.yaml` device pins
-        if show_cad_pins {
-            for (index, m) in markers.into_iter().enumerate() {
-                let label = format!("{} · Port {}", m.label, m.port);
-                scene = scene.child(
-                    div()
-                        .id(("device", index))
-                        .absolute()
-                        .left(px(m.position.x - 11.))
-                        .top(px(m.position.y - 11.))
-                        .size(px(22.))
-                        .rounded_full()
-                        .bg(p.panel)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .border_2()
-                        .border_color(if m.editing { p.yellow } else { p.blue })
-                        .font_family(crate::theme::mono_font())
-                        .text_size(px(10.))
-                        .child(m.port.to_string())
-                        .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
-                        .when(editable, |el| {
-                            el.cursor_pointer()
-                                .hover(move |el| el.border_color(p.accent))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |hub, _, _, cx| {
-                                    hub.model.robot_ui.set_section(RobotSection::Modifications);
-                                    hub.model.description.select_device(&m.key);
-                                    hub.model.field.inspector_open = Some(true);
-                                    cx.notify();
-                                }))
-                        }),
                 );
             }
         }

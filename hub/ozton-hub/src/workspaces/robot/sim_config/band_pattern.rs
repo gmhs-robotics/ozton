@@ -30,11 +30,36 @@ impl Default for Editor {
 }
 
 impl Editor {
+    pub(super) fn show_legacy(
+        &mut self,
+        ui: &mut Form,
+        bundle: &mut RobotCadBundle,
+        id: &str,
+    ) -> bool {
+        let Some(net) = bundle.overrides.components.rubber_band_nets.get(id) else {
+            return false;
+        };
+        if self.selected.as_deref() != Some(id) {
+            self.selected = Some(id.to_owned());
+            self.draft = net.clone();
+        }
+        self.show_pattern(ui, bundle, false)
+    }
+
     pub(super) fn show(&mut self, ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
+        self.show_pattern(ui, bundle, true)
+    }
+
+    fn show_pattern(
+        &mut self,
+        ui: &mut Form,
+        bundle: &mut RobotCadBundle,
+        choose_pattern: bool,
+    ) -> bool {
         let anchors = &bundle.constraints.connectors;
         let options = sprocket_options(anchors);
         let profiles = &mut bundle.overrides.components;
-        if !profiles.rubber_band_nets.is_empty() {
+        if choose_pattern && !profiles.rubber_band_nets.is_empty() {
             ui.menu(
                 self.selected
                     .clone()
