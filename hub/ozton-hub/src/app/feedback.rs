@@ -105,15 +105,6 @@ impl Feedback {
             .collect()
     }
 
-    pub fn latest(&self) -> Option<(&str, bool)> {
-        self.toasts
-            .front()
-            .filter(|n| {
-                n.since.elapsed().as_secs() < if n.kind == NoticeKind::Error { 10 } else { 4 }
-            })
-            .map(|n| (n.text.as_str(), n.kind == NoticeKind::Error))
-    }
-
     pub fn details(&mut self, ui: &mut Form) {
         if let Some(text) = self.last_error.clone() {
             ui.heading("Last error");

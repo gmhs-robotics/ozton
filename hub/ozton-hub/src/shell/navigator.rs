@@ -3,7 +3,7 @@ use gpui_component::{button::Button, tooltip::Tooltip};
 
 use super::{commands::Command, popup_menus::popup_button, *};
 use crate::{
-    app::keybindings::ShortcutAction,
+    app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
     ui::{self as controls, shortcut_hint},
     workspaces::runs as runs_ui,
@@ -81,6 +81,12 @@ impl Hub {
             - 40. * (controls.left.len() + controls.right.len()) as f32;
         let condensed = available < 860.;
         let minimal = available < 540.;
+        let unread_errors = self.model.terminal.unread_errors();
+        let terminal_label: SharedString = if unread_errors == 0 {
+            "Toggle terminal".into()
+        } else {
+            format!("Toggle terminal ({unread_errors} unread errors)").into()
+        };
         let has_left = left_controls.is_some();
         let has_right = right_controls.is_some();
         let radii = gpui_component::window_corner_radii(w, cx);
@@ -142,6 +148,27 @@ impl Hub {
                 p,
                 cx,
             ))
+            .when(self.model.has_changes(), |el| {
+                el.child(
+                    button(
+                        "save-project",
+                        "edit",
+                        if condensed { "" } else { "Save" },
+                        p,
+                        cx,
+                        Command::Action(Action::Save),
+                    )
+                    .flex_none()
+                    .accessibility_label("Save project")
+                    .tooltip(shortcut_hint(
+                        "Save project",
+                        self.model
+                            .prefs
+                            .keybindings
+                            .display_for(ShortcutAction::SaveChanges),
+                    )),
+                )
+            })
             .child(
                 self.titlebar_drag_region("titlebar-drag", w, cx)
                     .flex_1()
@@ -173,9 +200,21 @@ impl Hub {
             .when(!minimal, |el| {
                 el.child(self.device_bar(p, available < 1180., cx)).child(
                     button("output", "terminal", "", p, cx, Command::ToggleTerminal)
-                        .accessibility_label("Toggle terminal")
+                        .relative()
+                        .accessibility_label(terminal_label.clone())
+                        .when(unread_errors > 0, |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .top(ui_px(5.))
+                                    .right(ui_px(5.))
+                                    .size(ui_px(6.))
+                                    .rounded_full()
+                                    .bg(p.red),
+                            )
+                        })
                         .tooltip(shortcut_hint(
-                            "Toggle terminal",
+                            terminal_label,
                             self.model
                                 .prefs
                                 .keybindings

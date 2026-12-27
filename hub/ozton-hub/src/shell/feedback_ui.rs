@@ -1,8 +1,9 @@
 //! Floating toast notifications and shared determinate/indeterminate progress bars.
-use super::*;
+use super::{commands::Command, *};
 use crate::{
-    app::feedback::{indeterminate_offset, NoticeKind},
+    app::feedback::{NoticeKind, indeterminate_offset},
     theme::ui_px,
+    ui::{Button, ButtonSize},
 };
 
 pub(crate) fn progress_bar(fraction: Option<f32>, p: Palette, track: Rgba, height_px: f32) -> Div {
@@ -33,22 +34,70 @@ pub(crate) fn progress_bar(fraction: Option<f32>, p: Palette, track: Rgba, heigh
 }
 
 impl Hub {
-    pub(super) fn render_toasts(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
-        let mut toasts = self.model.feedback.active_toasts();
-        // The status bar already carries the latest notice unless a task owns it.
-        if self.model.active_task().is_none() {
-            if let Some((latest, _)) = self.model.feedback.latest() {
-                toasts
-                    .retain(|(_, text, kind)| matches!(kind, NoticeKind::Error) || *text != latest);
-            }
+    pub(super) fn task_progress(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
+        let task = self.model.active_task()?;
+        if self.model.terminal.open && task.terminal_job && task.cancellable {
+            return None;
         }
+        let sim_tab = task.sim_tab;
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .border_b_1()
+                .border_color(p.border)
+                .bg(p.panel)
+                .text_size(ui_px(12.))
+                .child(
+                    div()
+                        .id("active-task-label")
+                        .min_w_0()
+                        .truncate()
+                        .text_color(p.accent)
+                        .when(task.terminal_job, |el| {
+                            el.cursor_pointer()
+                                .on_click(cx.listener(|hub, _, window, cx| {
+                                    hub.dispatch(Command::RevealTerminal, window, cx);
+                                }))
+                        })
+                        .child(task.label),
+                )
+                .child(div().w(ui_px(100.)).min_w_0().child(progress_bar(
+                    task.fraction,
+                    p,
+                    p.raised,
+                    4.,
+                )))
+                .when(task.cancellable, |el| {
+                    el.child(
+                        Button::Quiet
+                            .component_sized("cancel-active-task", ButtonSize::Xs, true, p)
+                            .compact()
+                            .flex_none()
+                            .child("Cancel")
+                            .text_color(p.red)
+                            .accessibility_label("Cancel active operation")
+                            .on_click(cx.listener(move |hub, _, window, cx| {
+                                hub.dispatch(Command::CancelBuild(sim_tab), window, cx);
+                            })),
+                    )
+                }),
+        )
+    }
+
+    pub(super) fn render_toasts(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
+        let toasts = self.model.feedback.active_toasts();
         if toasts.is_empty() {
             return None;
         }
         let mut stack = div()
             .absolute()
             .right_4()
-            .bottom(ui_px(58.))
+            .top(ui_px(56.))
             .flex()
             .flex_col()
             .items_end()
