@@ -12,6 +12,10 @@ Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `com
 | Change pose updates or motion | `robot/ozton-localization/src/localization/` or `robot/ozton-motion/src/` | Pure algorithms live in `ozton-math`. Keep cancellation, braking, and fault handling on the production path. |
 | Change telemetry | `common/ozton-log/` and `robot/ozton-diagnostics/` | Edit the schema at its source. Check decoding in `hub/ozton-analysis/src/log/` and preserve existing recordings. |
 
+## Onshape
+
+[onshape-api](../crates/onshape-api) is a standalone read-only HTTP client. It accepts Serde response types and has no dependencies on Ozton. Pin the workspace to the assembly microversion before reading related geometry. [ozton-sim-onshape](../simulation/ozton-sim-onshape) owns Ozton credential discovery, CAD interpretation, connector matching and robot bundle construction.
+
 ## Hub and companion
 
 - **Add a recording query.** Implement the calculation in `ozton-analysis` and wire it into [session dispatch](../hub/ozton-workspace/src/session.rs). Both the Hub’s live snapshot and CLI file input use that function. Add the CLI arguments to [the Clap parser](../hub/ozton-cli/src/cli.rs) and declare the MCP argument types, session scope, and read-only status in the [command inventory](../hub/ozton-cli/src/commands.rs). Exercise CLI, `serve`, and MCP discovery. Keep UI state in `ozton-hub` and local IPC in `ozton-workspace::instance`.

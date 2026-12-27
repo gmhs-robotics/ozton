@@ -6,6 +6,7 @@ exclude = [
     "simulation/ozton-sim",
 ]
 members = [
+    "crates/onshape-api",
     "common/ozton-game",
     "common/ozton-log",
     "common/ozton-math",

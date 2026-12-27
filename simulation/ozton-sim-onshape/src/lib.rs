@@ -23,7 +23,7 @@ pub use assembly::{
     MateFeatureData, MateRelationData, Occurrence, OnshapeAssembly, OnshapeMassProperties,
     RootAssembly, SubAssembly,
 };
-pub use client::{OnshapeClient, OnshapeConfig, sign_request};
+pub use client::{OnshapeClient, OnshapeConfig, OnshapeRef, sign_request};
 pub use geometry::{Bounds, TriangleMesh, onshape_occurrence, resolve_node_occurrence};
 use ozton_sim_core::RobotCadBundle;
 pub use project_import::PreparedImport;
@@ -37,20 +37,12 @@ pub enum ImportError {
     Io(#[from] std::io::Error),
     #[error("JSON parse error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("Onshape API error: {0}")]
-    Api(String),
+    #[error(transparent)]
+    Onshape(#[from] onshape_api::Error),
     #[error("Invalid assembly input: {0}")]
     Invalid(String),
     #[error(transparent)]
     Spec(#[from] ozton_sim_core::SpecError),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OnshapeRef {
-    pub document_id: String,
-    pub wvm_type: String,
-    pub wvm_id: String,
-    pub element_id: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

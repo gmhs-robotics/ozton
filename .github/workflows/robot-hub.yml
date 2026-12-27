@@ -5,6 +5,7 @@ on:
     paths:
       - 'hub/**'
       - 'tools/xtask/**'
+      - 'crates/onshape-api/**'
       - '.cargo/config.toml'
       - 'nix/ozton-hub.nix'
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
@@ -25,6 +26,7 @@ on:
     paths:
       - 'hub/**'
       - 'tools/xtask/**'
+      - 'crates/onshape-api/**'
       - '.cargo/config.toml'
       - 'nix/ozton-hub.nix'
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'

@@ -5,7 +5,7 @@ use std::{
 
 use serde::Deserialize;
 
-use crate::ImportError;
+use crate::Error;
 
 const ACCESS_KEY: &str = "ONSHAPE_ACCESS_KEY";
 const SECRET_KEY: &str = "ONSHAPE_SECRET_KEY";
@@ -39,39 +39,21 @@ struct SavedCredentials {
 }
 
 impl OnshapeConfig {
-    /// Use an explicit environment pair or the per-user credentials for cad.onshape.com.
-    pub fn load() -> Result<Self, ImportError> {
-        if env::var_os(ACCESS_KEY).is_some_and(|value| !value.is_empty())
-            || env::var_os(SECRET_KEY).is_some_and(|value| !value.is_empty())
-        {
-            return Self::from_env();
-        }
-
-        let config_home = env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_absolute())
-            .or_else(|| env::home_dir().map(|home| home.join(".config")))
-            .ok_or_else(|| {
-                ImportError::Api("cannot locate the user configuration directory".into())
-            })?;
-        Self::load_from_file(&config_home.join("ozton/onshape.json"))
-    }
-
-    pub(super) fn load_from_file(path: &Path) -> Result<Self, ImportError> {
+    pub fn load_from_file(path: &Path) -> Result<Self, Error> {
         let bytes = fs::read(path).map_err(|error| {
-            ImportError::Api(format!(
+            Error::Api(format!(
                 "cannot read Onshape credentials at {} ({error})",
                 path.display()
             ))
         })?;
         let saved: SavedCredentials = serde_json::from_slice(&bytes).map_err(|_| {
-            ImportError::Api(format!(
+            Error::Api(format!(
                 "invalid Onshape credentials file at {}",
                 path.display()
             ))
         })?;
         if saved.access_key.trim().is_empty() || saved.secret_key.trim().is_empty() {
-            return Err(ImportError::Api(format!(
+            return Err(Error::Api(format!(
                 "Onshape credentials at {} require a nonempty access_key and secret_key",
                 path.display()
             )));
@@ -83,12 +65,12 @@ impl OnshapeConfig {
         })
     }
 
-    pub fn from_env() -> Result<Self, ImportError> {
+    pub fn from_env() -> Result<Self, Error> {
         let key = |name| {
             env::var(name)
                 .ok()
                 .filter(|value| !value.is_empty())
-                .ok_or_else(|| ImportError::Api(format!("missing {name}")))
+                .ok_or_else(|| Error::Api(format!("missing {name}")))
         };
         Ok(Self {
             access_key: key(ACCESS_KEY)?,
@@ -96,5 +78,34 @@ impl OnshapeConfig {
             base_url: env::var("ONSHAPE_BASE_URL").unwrap_or_else(|_| DEFAULT_ORIGIN.into()),
             cache_dir: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utc_dates() {
+        use std::time::{Duration, UNIX_EPOCH};
+        assert_eq!(
+            httpdate::fmt_http_date(UNIX_EPOCH),
+            "Thu, 01 Jan 1970 00:00:00 GMT"
+        );
+        assert_eq!(
+            httpdate::fmt_http_date(UNIX_EPOCH + Duration::from_secs(951827696)),
+            "Tue, 29 Feb 2000 12:34:56 GMT"
+        );
+    }
+
+    #[test]
+    fn loads_saved_credentials_file_with_snake_or_camel_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("onshape.json");
+        fs::write(&file, r#"{"accessKey":"ak123","secretKey":"sk456"}"#).unwrap();
+        let cfg = OnshapeConfig::load_from_file(&file).unwrap();
+        assert_eq!(cfg.access_key, "ak123");
+        assert_eq!(cfg.secret_key, "sk456");
+        assert_eq!(cfg.base_url, "https://cad.onshape.com");
     }
 }

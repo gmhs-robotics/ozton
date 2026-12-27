@@ -36,7 +36,7 @@ impl PreparedImport {
         project_root: &Path,
     ) -> Result<Self, ImportError> {
         let client = OnshapeClient::new(config);
-        let mut doc = client.get_assembly(reference)?;
+        let mut doc: OnshapeAssembly = client.get_assembly(reference)?;
         let microversion = doc.root_assembly.document_microversion.clone();
         let revision = reference.pin_workspace(&microversion)?;
         doc.root_assembly
@@ -58,7 +58,8 @@ impl PreparedImport {
                 "Onshape assembly mass properties unavailable ({error}); using geometry estimates"
             )),
         };
-        let connector_warnings = client.resolve_band_connectors(&revision, &mut doc);
+        let connector_warnings =
+            crate::client::resolve_band_connectors(&client, &revision, &mut doc);
         let glb = client.export_glb(&revision)?;
         let source = OnshapeSource {
             url: reference.canonical_url(&config.base_url),

@@ -7,6 +7,7 @@ description = "Onshape-URL-only Robot CAD bundle importer, explicit mate/relatio
 publish = false
 
 [dependencies]
+onshape-api = { path = "../../crates/onshape-api" }
 ozton-sim-core = { path = "../ozton-sim-core" }
 ozton-robot = { path = "../../common/ozton-robot" }
 serde = { version = "1", features = ["derive"] }
@@ -14,10 +15,7 @@ serde_json = "1"
 thiserror = "2"
 tempfile = "3"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extensions"] }
-hmac = "0.12"
 sha2 = "0.10"
-base64 = "0.22"
-ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 
 [lints.rust]
 warnings = "deny"
