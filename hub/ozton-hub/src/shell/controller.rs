@@ -10,7 +10,11 @@ use keys::send_key;
 use ozton_sim_core::protocol::{btn, ControllerInput};
 
 use super::{commands::Command, Hub, Source};
-use crate::{app::controller::Layout, theme::Palette, ui::gamepad::Prompts};
+use crate::{
+    app::controller::{Layout, PadButton},
+    theme::Palette,
+    ui::gamepad::Prompts,
+};
 
 #[derive(Default)]
 pub(super) struct Navigation {
@@ -37,6 +41,7 @@ impl Hub {
             && self.context_menu.is_none()
             && !self.model.v5.popover_open
             && self.appearance.dialog.is_none()
+            && self.settings.editing_button.is_none()
             && self.settings.capturing_shortcut.is_none()
             && self.settings.shortcut_conflict.is_none()
     }
@@ -93,7 +98,8 @@ impl Hub {
         self.keys.active &= destination == routing::Destination::Robot
             || (driving.is_none() && destination == routing::Destination::Hub);
         let bindings = model.prefs.controller.bindings;
-        let mut pressed = bindings.translate(input.buttons & !nav.previous);
+        let raw_pressed = input.buttons & !nav.previous;
+        let mut pressed = bindings.translate(raw_pressed);
         nav.previous = input.buttons;
         let [fullscreen, context, settings] =
             std::array::from_fn(|i| extra[i] && !nav.previous_extra[i]);
@@ -102,6 +108,21 @@ impl Hub {
             nav.keyboard = None;
             nav.repeat = Default::default();
             nav.pointer.cancel(w, cx);
+            return;
+        }
+        // Capture physical edges before applying the current assignments.
+        if self.settings.editing_button.is_some() {
+            nav.pointer.cancel(w, cx);
+            if menu || settings {
+                self.settings.editing_button = None;
+                cx.notify();
+            } else if let Some(button) = PadButton::ALL
+                .into_iter()
+                .find(|b| b.mask() & raw_pressed != 0)
+            {
+                self.assign_controller_button(button);
+                cx.notify();
+            }
             return;
         }
         input.buttons = bindings.translate(input.buttons);

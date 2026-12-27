@@ -73,8 +73,6 @@ fn lucide_icon(name: &str) -> Option<Icon> {
         "gear" => Icon::Settings,
         "plus" => Icon::Plus,
         "circle" => Icon::Circle,
-        "triangle" => Icon::Triangle,
-        "dpad" => Icon::Move,
         "split" => Icon::Columns2,
         "close" => Icon::X,
         "detail" => Icon::Sparkles,
