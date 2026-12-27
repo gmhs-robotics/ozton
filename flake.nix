@@ -7,6 +7,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       flake-utils,
       rust-overlay,
@@ -40,5 +41,8 @@
           inherit (env) rustToolchain replayLibraries replayDevLibraries replayPkgConfigPath;
         };
       }
-    );
+    )
+    // {
+      nixosModules.default = import ./nix/nixos-module.nix self;
+    };
 }

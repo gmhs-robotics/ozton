@@ -60,21 +60,31 @@ Reconnect the device and open Hub as your regular desktop user.
 
 ### Linux with Nix flakes
 
-The Nix package includes the pinned Rust toolchain.
+On NixOS, add `inputs.ozton.url = "github:gmhs-robotics/ozton";` to your system flake. Import the module in your system configuration and enable it:
+
+```nix
+{
+  imports = [ inputs.ozton.nixosModules.default ];
+  programs.ozton.enable = true;
+}
+```
+
+Pass `inputs` to the configuration through your flake's `specialArgs` or import the module directly in the flake's `modules` list. After applying the configuration, open **Ozton Hub** from the app launcher. The module installs Hub, registers its V5 USB rules, and sets up iPhone USB pairing and tether access. If you previously imported `nix/iphone-companion.nix`, remove that import and its `services.ozton-iphone-companion` settings when switching to this module.
+
+The Nix package includes the pinned Rust toolchain and can also be installed in a user profile:
 
 ```sh
 nix profile add github:gmhs-robotics/ozton
 ozton-hub
 ```
 
+With a user-profile installation, manage device permissions, USB tethering and firewall access through your own OS configuration.
+
 For development on NixOS, launch the Hub from the repository root with `nix develop -c cargo run --locked -p ozton-hub`. If you already loaded the development shell, run Cargo directly.
 
 ```sh
 cargo run --locked -p ozton-hub
 ```
-
-> [!TIP]
-> On NixOS, set `inputs.ozton.url = "github:gmhs-robotics/ozton"` in your system flake. Add `inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.default` to both `environment.systemPackages` and `services.udev.packages` to install the app and enable V5 serial access.
 
 ## Project SDK and updates
 
@@ -157,22 +167,7 @@ Pair each iPhone and start sharing its pose. Mount the phones where they can see
 > [!NOTE]
 > Keep your pairing QR private—it grants access while the listener is running. If you restart the listener or force-quit the iPhone app, scan the new QR code.
 
-<details>
-<summary>Optional NixOS iPhone companion module</summary>
-
-Import `"${inputs.ozton}/nix/iphone-companion.nix"` in your system configuration to configure `usbmuxd`, rename the USB tether to `oztoniphone`, and open port `8710`.
-
-```nix
-services.ozton-iphone-companion = {
-  enable = true;
-  interfaces = [ "wlan0" ];
-  port = 8710;
-};
-```
-
-Omit `interfaces` for USB only.
-
-</details>
+On NixOS with [the Ozton module enabled](#linux-with-nix-flakes), unlock the iPhone, accept **Trust This Computer** if prompted, and select **iPhone USB tether** in Hub. The module allows TCP port `8710` on the USB tether interface. Configure firewall access in your OS if you use a different port or connect over Wi-Fi.
 
 ## Keyboard shortcuts
 
