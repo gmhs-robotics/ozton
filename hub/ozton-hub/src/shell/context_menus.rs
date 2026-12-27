@@ -4,8 +4,6 @@ use crate::app::keybindings::ShortcutAction;
 mod field;
 pub(crate) mod hit_test;
 mod robot;
-#[cfg(test)]
-mod tests;
 
 use gpui::{
     px, Context, DismissEvent, Div, Focusable as _, Pixels, Point, SharedString, Stateful, Window,

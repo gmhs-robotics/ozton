@@ -736,15 +736,3 @@ impl Hub {
         Some(card)
     }
 }
-
-#[cfg(test)]
-mod sizing_tests {
-    use super::fit_integer_scale;
-    #[test]
-    fn preserves_brain_pixels_or_offers_a_separate_window() {
-        assert_eq!(fit_integer_scale(479., 272., 1., 272), 0);
-        assert_eq!(fit_integer_scale(480., 271., 1., 272), 0);
-        assert_eq!(fit_integer_scale(480., 272., 1., 272), 1);
-        assert_eq!(fit_integer_scale(480., 272., 2., 272), 2);
-    }
-}

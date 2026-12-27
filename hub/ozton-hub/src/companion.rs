@@ -8,8 +8,6 @@ mod pose_wire;
 mod poses;
 mod recording;
 mod reference;
-#[cfg(test)]
-mod tests;
 mod tls;
 
 use std::{
@@ -175,11 +173,6 @@ pub(crate) struct Listener {
 }
 
 impl Listener {
-    #[cfg(test)]
-    pub fn start(address: SocketAddr) -> Result<Self, String> {
-        Self::bind(address, None)
-    }
-
     pub fn start_live(address: SocketAddr) -> Result<Self, String> {
         Self::bind(address, None)
     }

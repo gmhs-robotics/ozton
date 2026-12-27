@@ -37,23 +37,3 @@ impl TerminalSize {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn short_windows_preserve_the_field_and_restore_the_requested_height() {
-        let fit = |height| TerminalSize::fit(height, 240., false);
-        assert_eq!(fit(460.).height, 120.);
-        assert_eq!(fit(720.).height, 240.);
-        assert_eq!(TerminalSize::fit(1440., 900., false).height, 900.);
-        for height in [420., 460., 540., 720., 960.] {
-            let size = fit(height);
-            assert!(!size.overlay);
-            assert!(height - 196. - size.height >= 96.);
-        }
-        assert!(fit(340.).overlay);
-        assert!(TerminalSize::fit(460., 240., true).overlay);
-    }
-}

@@ -95,23 +95,6 @@ impl StreamingRun {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_parts(
-        cancel: Arc<AtomicBool>,
-        receiver: mpsc::Receiver<StreamUpdate>,
-        total_bytes: u64,
-        autoplay: bool,
-    ) -> Self {
-        Self {
-            cancel,
-            receiver,
-            bytes_read: 0,
-            total_bytes,
-            autoplay,
-            received_data: false,
-        }
-    }
-
     pub(crate) fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }

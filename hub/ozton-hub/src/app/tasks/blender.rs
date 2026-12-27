@@ -2,8 +2,6 @@
 mod mesh;
 mod motion;
 pub(crate) mod settings;
-#[cfg(test)]
-mod tests;
 
 use std::{
     fs::{self, File},

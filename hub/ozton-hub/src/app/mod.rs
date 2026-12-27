@@ -260,7 +260,7 @@ impl App {
 pub(crate) fn value_ui(ui: &mut Form, value: &Value) {
     let text = serde_json::to_string_pretty(value).unwrap_or_else(|_| "Invalid JSON".into());
     if ui.button("Copy JSON") {
-        clipboard::set_text(&text);
+        clipboard::set_text(ui.cx, &text);
     }
     ui.monospace(text);
 }

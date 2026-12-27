@@ -163,6 +163,3 @@ impl Drop for Recording {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

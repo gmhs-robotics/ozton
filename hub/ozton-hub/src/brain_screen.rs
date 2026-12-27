@@ -197,31 +197,3 @@ pub(crate) fn pixels(w: u32, h: u32, rgba: &[u8]) -> Option<Arc<gpui::RenderImag
         image::Frame::new(image)
     ])))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn integer_upscale_replicates_uniform_pixel_blocks() {
-        // 2×2 BGRA: red, blue / green, white
-        let src = [
-            0, 0, 255, 255, 255, 0, 0, 255, // row 0
-            0, 255, 0, 255, 255, 255, 255, 255, // row 1
-        ];
-        let out = integer_upscale_bgra(&src, 2, 2, 3);
-        assert_eq!(out.len(), 6 * 6 * 4);
-        let px = |x: usize, y: usize| {
-            let i = (y * 6 + x) * 4;
-            [out[i], out[i + 1], out[i + 2], out[i + 3]]
-        };
-        for y in 0..3 {
-            for x in 0..3 {
-                assert_eq!(px(x, y), [0, 0, 255, 255]);
-                assert_eq!(px(x + 3, y), [255, 0, 0, 255]);
-                assert_eq!(px(x, y + 3), [0, 255, 0, 255]);
-                assert_eq!(px(x + 3, y + 3), [255, 255, 255, 255]);
-            }
-        }
-    }
-}

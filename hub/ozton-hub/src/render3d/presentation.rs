@@ -16,10 +16,6 @@ pub(super) type Target = Image;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 impl Image {
-    #[cfg(test)]
-    pub(super) fn texture(&self) -> &wgpu::Texture {
-        &self.source.1
-    }
     pub(super) fn new(device: &wgpu::Device, texture: wgpu::Texture) -> Self {
         // Only the identity is used. The atlas takes dimensions from the texture.
         let key = RenderImage::new(smallvec::smallvec![image::Frame::new(

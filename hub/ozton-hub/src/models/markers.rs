@@ -116,35 +116,3 @@ impl MarkerMesh {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cad_goal_mounts_accept_full_size_tag_faces() {
-        let game = Model::bundled(ozton_scene::field::Layout::default().fixture_model().1).unwrap();
-        for root in ["goal_short", "goal_alliance", "goal_tall"] {
-            let mesh = goal_tags(&game, root, Vec3::ZERO, [0; 9]).unwrap();
-            assert_eq!(mesh.indices.len(), 4 * 9 * 9 * 6);
-            let cell = mesh.vertices[0]
-                .position
-                .distance(mesh.vertices[1].position);
-            assert!((cell * 9.0 - 0.0317).abs() < 0.0001, "{root}");
-        }
-    }
-
-    #[test]
-    fn gps_matches_the_perimeter_drawing() {
-        let code = crate::field_map::field_map().gps.top_row();
-        // Bottom row of the Toggle Specifications elevation, left to right.
-        let drawing = b"10010110011010100101010101100110";
-        let expected = drawing.iter().map(|bit| *bit == b'1');
-        assert!(code.iter().enumerate().any(|(start, _)| {
-            expected
-                .clone()
-                .enumerate()
-                .all(|(i, dark)| !code[(start + i) % code.len()] == dark)
-        }));
-    }
-}

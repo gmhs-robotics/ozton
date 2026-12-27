@@ -1,7 +1,7 @@
 //! Font selection and synchronization with `gpui_component::Theme`.
 use std::sync::OnceLock;
 
-use gpui::{rgb, App, Window};
+use gpui::{App, Window};
 use gpui_component::{theme::ThemeTokens, Theme, ThemeMode};
 
 use super::Palette;
@@ -97,7 +97,7 @@ pub fn sync_gpui_theme(palette: Palette, window: Option<&mut Window>, cx: &mut A
         colors.caret = palette.accent.into();
         colors.link = palette.accent.into();
 
-        let shade = rgb(0x121317);
+        let shade = palette.deep;
         colors.button_primary = colors.primary;
         colors.button_primary_foreground = colors.primary_foreground;
         colors.button_primary_hover = palette.accent.blend(shade.opacity(0.08)).into();

@@ -132,9 +132,9 @@ impl SimConfigPanel {
         match command {
             ImportCommand::Fetch => {
                 let project_root = root.to_path_buf();
-                match OnshapeRef::parse_url(&self.onshape_url)
-                    .and_then(|reference| Ok((reference, ozton_sim_onshape::client::load_config()?)))
-                {
+                match OnshapeRef::parse_url(&self.onshape_url).and_then(|reference| {
+                    Ok((reference, ozton_sim_onshape::client::load_config()?))
+                }) {
                     Ok((reference, config)) => {
                         let status = "Fetching Onshape assembly…";
                         feedback.info(status.into());

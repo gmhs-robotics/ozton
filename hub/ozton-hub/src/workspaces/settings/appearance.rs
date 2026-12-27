@@ -36,7 +36,7 @@ pub(crate) struct ThemeEditor {
     pub(crate) light: Option<ThemeColors>,
     pub(crate) dark: Option<ThemeColors>,
     pub(crate) edit_light: bool,
-    pub(crate) hex_inputs: HashMap<(bool, &'static str), Entity<InputState>>,
+    pub(crate) hex_inputs: HashMap<(bool, ColorKey), Entity<InputState>>,
     pub(crate) error: Option<String>,
 }
 
@@ -71,10 +71,10 @@ impl Hub {
                     let mut l = def.light_variant(sel).map(|(_, c)| c).unwrap_or(base_light);
                     let mut d = def.dark_variant(sel).map(|(_, c)| c).unwrap_or(base_dark);
                     if let Some(hex) = def.accents.color_for(true, active_accent) {
-                        l.accent = hex;
+                        l.set(ColorKey::Accent, hex);
                     }
                     if let Some(hex) = def.accents.color_for(false, active_accent) {
-                        d.accent = hex;
+                        d.set(ColorKey::Accent, hex);
                     }
                     (l, d)
                 });
@@ -184,11 +184,11 @@ impl Hub {
                         "Open user themes folder",
                         p,
                         cx,
-                        move |hub, _, _| {
+                        move |hub, _, cx| {
                             if let Err(err) = std::fs::create_dir_all(&themes_dir_open) {
                                 hub.model.fail(err);
                             } else {
-                                crate::clipboard::open_folder(&themes_dir_open);
+                                cx.open_with_system(&themes_dir_open);
                             }
                         },
                     ))
@@ -227,7 +227,7 @@ impl Hub {
             let mut orbs = div().flex().items_start().justify_center().gap_5();
             if let Some((var_meta, mut light_c)) = light_pair {
                 if let Some(hex) = def.accents.color_for(true, active_accent) {
-                    light_c.accent = hex;
+                    light_c.set(ColorKey::Accent, hex);
                 }
                 let badge = (has_variants || dark_pair.is_none()).then_some("sun");
                 let caption = var_meta.map(|v| (v.label.as_str(), None));
@@ -255,7 +255,7 @@ impl Hub {
             }
             if let Some((var_meta, mut dark_c)) = dark_pair {
                 if let Some(hex) = def.accents.color_for(false, active_accent) {
-                    dark_c.accent = hex;
+                    dark_c.set(ColorKey::Accent, hex);
                 }
                 let badge = (has_variants || light_pair.is_none()).then_some("moon");
                 let caption = var_meta.map(|v| (v.label.as_str(), extra_badge.as_deref()));
@@ -316,8 +316,8 @@ impl Hub {
                     "Export theme TOML",
                     p,
                     cx,
-                    move |hub, _, _| {
-                        export_theme_toml(hub, &for_export);
+                    move |hub, _, cx| {
+                        export_theme_toml(hub, &for_export, cx);
                     },
                 ));
                 actions.push(icon_btn(
@@ -408,34 +408,34 @@ impl Hub {
                                     .px_3()
                                     .py_2()
                                     .rounded_lg()
-                                    .bg(rgb(fc.panel))
+                                    .bg(rgb(fc.get(ColorKey::Panel)))
                                     .border(px(if showing { 2. } else { 1. }))
                                     .border_color(if showing {
-                                        rgb(fc.accent)
+                                        rgb(fc.get(ColorKey::Accent))
                                     } else if paired {
                                         p.accent
                                     } else {
-                                        rgb(fc.border)
+                                        rgb(fc.get(ColorKey::Border))
                                     })
                                     .cursor_pointer()
                                     .child(
                                         div()
                                             .size(ui_px(12.))
                                             .rounded_full()
-                                            .bg(rgb(fc.accent))
+                                            .bg(rgb(fc.get(ColorKey::Accent)))
                                             .border_1()
-                                            .border_color(rgb(fc.border)),
+                                            .border_color(rgb(fc.get(ColorKey::Border))),
                                     )
                                     .child(
                                         div()
                                             .text_size(ui_px(12.))
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(fc.text))
+                                            .text_color(rgb(fc.get(ColorKey::Text)))
                                             .child(var.label.clone()),
                                     )
                                     .child(icon_sized(
                                         if is_light_var { "sun" } else { "moon" },
-                                        rgb(fc.dim),
+                                        rgb(fc.get(ColorKey::Dim)),
                                         12.,
                                     ))
                                     .on_click(cx.listener(move |hub, _, _, cx| {
@@ -580,7 +580,7 @@ impl Hub {
     }
 }
 
-fn export_theme_toml(hub: &mut Hub, theme: &ThemeDef) {
+fn export_theme_toml(hub: &mut Hub, theme: &ThemeDef, cx: &gpui::App) {
     let toml_text = match theme.to_toml() {
         Ok(text) => text,
         Err(err) => {
@@ -600,7 +600,8 @@ fn export_theme_toml(hub: &mut Hub, theme: &ThemeDef) {
                 .succeed(format!("Exported theme to {}", path.display())),
             Err(err) => hub.model.fail(format!("Export failed: {err}")),
         }
-    } else if crate::clipboard::set_text(&toml_text) {
+    } else {
+        crate::clipboard::set_text(cx, &toml_text);
         hub.model.succeed("Theme TOML copied to clipboard");
     }
 }
@@ -714,3 +715,5 @@ fn theme_action(
             cx.notify();
         }))
 }
+
+use crate::theme::colors::ColorKey;

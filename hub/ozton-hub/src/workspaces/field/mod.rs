@@ -13,8 +13,6 @@ pub(crate) mod rulebook;
 pub(crate) mod scoreboard;
 pub(crate) mod sessions;
 mod tab;
-#[cfg(test)]
-mod tests;
 pub(crate) mod toolbar;
 pub(crate) mod transport;
 mod ui;

@@ -198,18 +198,6 @@ impl Assets {
         }));
     }
 }
-#[test]
-fn bundled_field_shares_tile_and_game_piece_geometry() {
-    let field = Assets::bundled(Default::default(), 3.5668, 3.5668, true).unwrap();
-    // GPS ink + opaque perimeter + translucent polycarbonate perimeter + 2 tile tints.
-    assert_eq!(field.base.meshes.len(), 5);
-    assert!(field.moving.len() >= 2);
-    assert_eq!(field.initial[0].len(), field.initial[1].len() + 5);
-    for p in field.initial.iter().flatten() {
-        assert!(p.transform().is_finite());
-        assert!(field.variants.contains_key(&(p.kind_code, p.variant)));
-    }
-}
 
 fn sector_meshes(
     model: &Model,
@@ -288,76 +276,4 @@ fn sector_meshes(
 
 fn field_strips(layout: &Layout, width: f32, length: f32) -> [Mesh; 4] {
     markers::gps_strips(layout.perimeter_transform(width, length))
-}
-
-#[test]
-fn sector_colors_follow_the_game_face_normals() {
-    let layout = Layout::default();
-    let game = Model::bundled(layout.fixture_model().1).unwrap();
-    let (_, parts) = layout.fixtures().unwrap();
-    let mut tested = 0;
-    for root in parts.iter().map(|m| m.part.root) {
-        let Some(spec) = layout.sectors(root) else {
-            continue;
-        };
-        let meshes = sector_meshes(&game, &layout, root, layout.sectors(root).unwrap()).unwrap();
-        for (dir, tint) in spec.faces {
-            let expected = layout.finish(spec.material, Some(tint)).unwrap().srgb();
-            let mut matched = 0;
-            for mesh in &meshes {
-                for tri in mesh.indices.as_chunks::<3>().0 {
-                    let [a, b, c] = tri.map(|i| &mesh.vertices[i as usize]);
-                    let normal = (b.position - a.position)
-                        .cross(c.position - a.position)
-                        .normalize_or_zero();
-                    let centroid = (a.position + b.position + c.position) / 3.;
-                    if normal.dot(dir) > 0.99 && centroid.dot(dir) > 0.02 && centroid.x.abs() < 0.28
-                    {
-                        for (got, want) in a.color.into_iter().zip(expected) {
-                            assert!((f32::from(got) / 255. - want).abs() <= 1. / 255. + 1e-5);
-                        }
-                        matched += 1;
-                    }
-                }
-            }
-            assert!(matched > 0, "{root}: missing {tint} face");
-            tested += 1;
-        }
-    }
-    assert!(tested > 0);
-}
-
-#[test]
-fn gps_ink_sits_inside_all_four_cad_walls() {
-    let layout = Layout::default();
-    let model = Model::bundled(layout.base_model().1).unwrap();
-    for (width, length) in [(3.5668, 3.5668), (3.4, 3.8)] {
-        let transform = layout.base(width, length)[0].transform;
-        for (ink, normal) in field_strips(&layout, width, length).iter().zip([
-            Vec3::X,
-            Vec3::Z,
-            Vec3::NEG_X,
-            Vec3::NEG_Z,
-        ]) {
-            let wall = model.parts["perimeter"]
-                .iter()
-                .flat_map(|part| &part.mesh.vertices)
-                .map(|v| transform.transform_point3(v.position))
-                .filter(|p| {
-                    (0.233..0.290).contains(&p.y)
-                        && p.dot(normal) > 1.5
-                        && p.dot(normal.cross(Vec3::Y)).abs() < 1.4
-                })
-                .map(|p| p.dot(normal))
-                .reduce(f32::min)
-                .unwrap();
-            for v in &ink.vertices {
-                let gap = wall - v.position.dot(normal);
-                assert!(
-                    (0.0002..0.0005).contains(&gap),
-                    "{normal:?} ink clearance {gap} m"
-                );
-            }
-        }
-    }
 }

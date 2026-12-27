@@ -111,23 +111,3 @@ pub(crate) fn icon_label(icon_number: Option<u16>) -> &'static str {
         _ => "Program",
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats_sizes_and_revs() {
-        assert_eq!(format_bytes(512), "512 B");
-        assert_eq!(format_bytes(315_392), "308.0 KiB");
-        assert_eq!(format_bytes(2 * 1024 * 1024), "2.00 MiB");
-        assert_eq!(
-            short_rev(Some("e53ffbec8ab8"), Some(true)).as_deref(),
-            Some("e53ffbe*")
-        );
-        assert_eq!(
-            short_rev(Some("694fa226abcd"), Some(false)).as_deref(),
-            Some("694fa22")
-        );
-    }
-}

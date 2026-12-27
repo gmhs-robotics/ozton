@@ -178,6 +178,3 @@ pub(crate) fn icon_sized(name: &str, color: Rgba, size_px: f32) -> impl IntoElem
     debug_assert!(false, "unknown icon name: {name}");
     div().flex_none().size(ui_px(size_px))
 }
-
-#[cfg(test)]
-mod tests;

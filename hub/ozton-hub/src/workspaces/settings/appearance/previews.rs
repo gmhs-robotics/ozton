@@ -8,25 +8,33 @@ use crate::{
 
 /// Miniature window mockup used inside the System / Light / Dark scheme cards.
 pub(super) fn scheme_mockup(colors: ThemeColors, is_light: bool) -> Div {
-    let bg = rgb(colors.bg);
-    let sidebar = rgb(colors.panel);
-    let border = rgb(colors.border);
+    let bg = rgb(colors.get(ColorKey::Bg));
+    let sidebar = rgb(colors.get(ColorKey::Panel));
+    let border = rgb(colors.get(ColorKey::Border));
     let pill = rgb(mix_rgb(
-        colors.accent,
-        colors.panel,
+        colors.get(ColorKey::Accent),
+        colors.get(ColorKey::Panel),
         if is_light { 0.72 } else { 0.74 },
     ));
-    let bar = rgb(mix_rgb(colors.border, colors.dim, 0.25));
-    let bar_soft = rgb(mix_rgb(colors.panel, colors.border, 0.55));
+    let bar = rgb(mix_rgb(
+        colors.get(ColorKey::Border),
+        colors.get(ColorKey::Dim),
+        0.25,
+    ));
+    let bar_soft = rgb(mix_rgb(
+        colors.get(ColorKey::Panel),
+        colors.get(ColorKey::Border),
+        0.55,
+    ));
     let card_bg = rgb(mix_rgb(
-        colors.panel,
-        colors.raised,
+        colors.get(ColorKey::Panel),
+        colors.get(ColorKey::Raised),
         if is_light { 0.35 } else { 0.6 },
     ));
-    let accent = rgb(colors.accent);
-    let dot_a = rgb(colors.green);
-    let dot_b = rgb(colors.accent);
-    let dot_c = rgb(colors.yellow);
+    let accent = rgb(colors.get(ColorKey::Accent));
+    let dot_a = rgb(colors.get(ColorKey::Green));
+    let dot_b = rgb(colors.get(ColorKey::Accent));
+    let dot_c = rgb(colors.get(ColorKey::Yellow));
 
     div()
         .relative()
@@ -232,3 +240,5 @@ pub(super) fn swatch_orb(
     }
     col
 }
+
+use crate::theme::colors::ColorKey;

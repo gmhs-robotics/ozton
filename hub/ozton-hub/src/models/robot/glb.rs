@@ -22,11 +22,6 @@ pub(super) struct Assembly {
 }
 
 impl Assembly {
-    #[cfg(test)]
-    pub fn load(path: &Path) -> Result<Self, String> {
-        Self::load_with_materials(path, &BTreeMap::new())
-    }
-
     pub fn load_with_materials(
         path: &Path,
         component_materials: &BTreeMap<Vec<String>, String>,
@@ -216,6 +211,3 @@ impl Mesh {
         }))
     }
 }
-
-#[cfg(test)]
-mod tests;

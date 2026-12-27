@@ -38,7 +38,7 @@ pub(crate) enum DeviceCommand {
 }
 
 impl Hub {
-    pub(super) fn dispatch_device(&mut self, command: DeviceCommand) -> bool {
+    pub(super) fn dispatch_device(&mut self, command: DeviceCommand, cx: &gpui::App) -> bool {
         let field = &mut self.model.field;
         match command {
             DeviceCommand::SetListenAddress(address) => field.set_listen_address(address),
@@ -80,11 +80,8 @@ impl Hub {
                         (fingerprint, "Certificate fingerprint copied")
                     }
                 };
-                if crate::clipboard::set_text(&text) {
-                    self.model.succeed(message);
-                } else {
-                    self.model.fail("Clipboard unavailable");
-                }
+                crate::clipboard::set_text(cx, &text);
+                self.model.succeed(message);
             }
             DeviceCommand::ToggleCamera(publisher) => field.devices.toggle_camera(&publisher),
             DeviceCommand::OpenPhone(publisher) => {

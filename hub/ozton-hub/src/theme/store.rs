@@ -61,12 +61,14 @@ pub struct ThemeDef {
     pub source_path: Option<PathBuf>,
 }
 
-#[derive(Deserialize)]
+#[serde_with::skip_serializing_none]
+#[derive(Deserialize, Serialize)]
 struct RawThemeFile {
     #[serde(default)]
     id: Option<String>,
     name: String,
     #[serde(default)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     builtin: bool,
     #[serde(default)]
     default_light_variant: Option<String>,
@@ -77,43 +79,18 @@ struct RawThemeFile {
     #[serde(default)]
     dark: Option<PartialThemeColors>,
     #[serde(default)]
+    #[serde(skip_serializing_if = "is_accents_empty")]
     accents: ThemeAccents,
     #[serde(default)]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     variants: BTreeMap<String, RawVariant>,
 }
 
-#[derive(Deserialize)]
+#[serde_with::skip_serializing_none]
+#[derive(Deserialize, Serialize)]
 struct RawVariant {
     #[serde(default)]
     label: Option<String>,
-    mode: VariantMode,
-    #[serde(flatten)]
-    colors: PartialThemeColors,
-}
-
-#[derive(Serialize)]
-struct SerializedThemeFile<'a> {
-    id: &'a str,
-    name: &'a str,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    builtin: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    default_light_variant: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    default_dark_variant: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    light: Option<PartialThemeColors>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    dark: Option<PartialThemeColors>,
-    #[serde(skip_serializing_if = "is_accents_empty")]
-    accents: &'a ThemeAccents,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    variants: BTreeMap<&'a str, SerializedVariant<'a>>,
-}
-
-#[derive(Serialize)]
-struct SerializedVariant<'a> {
-    label: &'a str,
     mode: VariantMode,
     #[serde(flatten)]
     colors: PartialThemeColors,
@@ -203,23 +180,23 @@ impl ThemeDef {
         let mut variants = BTreeMap::new();
         for var in &self.variants {
             variants.insert(
-                var.id.as_str(),
-                SerializedVariant {
-                    label: &var.label,
+                var.id.clone(),
+                RawVariant {
+                    label: Some(var.label.clone()),
                     mode: var.mode,
                     colors: var.colors.to_partial(),
                 },
             );
         }
-        let doc = SerializedThemeFile {
-            id: &self.id,
-            name: &self.name,
+        let doc = RawThemeFile {
+            id: Some(self.id.clone()),
+            name: self.name.clone(),
             builtin: self.builtin,
-            default_light_variant: self.default_light_variant.as_deref(),
-            default_dark_variant: self.default_dark_variant.as_deref(),
+            default_light_variant: self.default_light_variant.clone(),
+            default_dark_variant: self.default_dark_variant.clone(),
             light: self.light.map(ThemeColors::to_partial),
             dark: self.dark.map(ThemeColors::to_partial),
-            accents: &self.accents,
+            accents: self.accents.clone(),
             variants,
         };
         toml::to_string_pretty(&doc).map_err(|e| e.to_string())
@@ -304,7 +281,7 @@ impl ThemeDef {
             (false, ThemeColors::fallback(false))
         };
         if let Some(hex) = self.accents.color_for(is_light, accent) {
-            colors.accent = hex;
+            colors.set(super::colors::ColorKey::Accent, hex);
         }
         (is_light, colors)
     }

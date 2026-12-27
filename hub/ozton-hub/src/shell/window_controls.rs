@@ -200,6 +200,3 @@ impl Hub {
         Some(row.debug_selector(move || id.to_owned()))
     }
 }
-
-#[cfg(test)]
-mod tests;

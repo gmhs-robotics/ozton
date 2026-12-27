@@ -145,15 +145,14 @@ impl Hub {
                             )
                             .child(small_ghost_btn("deploy-copy-root", "copy", "Copy", p, cx, {
                                 let path = root.display().to_string();
-                                move |hub| {
-                                    if crate::clipboard::set_text(&path) {
-                                        hub.model.succeed("Project path copied");
-                                    }
+                                move |hub, cx| {
+                                    crate::clipboard::set_text(cx, &path);
+hub.model.succeed("Project path copied");
                                 }
                             }))
                             .child(small_ghost_btn("deploy-open-root", "folder", "Open", p, cx, {
                                 let path = root.clone();
-                                move |_| crate::clipboard::open_folder(&path)
+                                move |_, cx| cx.open_with_system(&path)
                             })),
                     ),
             )
@@ -273,7 +272,7 @@ impl Hub {
                 "Full output in Terminal",
                 p,
                 cx,
-                |hub| hub.model.terminal.reveal(),
+                |hub, _| hub.model.terminal.reveal(),
             ));
 
         centered_shell(
@@ -698,7 +697,7 @@ fn render_slots_card(
                         ),
                 )
                 .child(div().flex().items_center().gap_2().child(conn_pill).child(
-                    small_ghost_btn("slots-refresh", "refresh", "Refresh", p, cx, |hub| {
+                    small_ghost_btn("slots-refresh", "refresh", "Refresh", p, cx, |hub, _| {
                         hub.model.v5.trigger_refresh();
                     }),
                 )),
@@ -986,14 +985,14 @@ pub(super) fn small_ghost_btn(
     label: &'static str,
     p: Palette,
     cx: &Context<Hub>,
-    on_click: impl Fn(&mut Hub) + 'static,
+    on_click: impl Fn(&mut Hub, &gpui::App) + 'static,
 ) -> gpui_component::button::Button {
     Button::Quiet
         .component(id, true, p)
         .child(icon(glyph, p.dim))
         .child(label)
         .on_click(cx.listener(move |hub, _, _, cx| {
-            on_click(hub);
+            on_click(hub, cx);
             cx.notify();
         }))
 }

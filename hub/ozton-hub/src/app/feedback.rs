@@ -119,11 +119,8 @@ impl Feedback {
             ui.heading("Last error");
             ui.monospace(&text);
             if ui.button("Copy") {
-                if crate::clipboard::set_text(&text) {
-                    self.success("Error copied".into());
-                } else {
-                    self.error("Clipboard unavailable".into());
-                }
+                crate::clipboard::set_text(ui.cx, &text);
+                self.success("Error copied".into());
             }
         }
         ui.dialog_actions(|ui| {

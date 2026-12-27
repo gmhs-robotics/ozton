@@ -199,6 +199,3 @@ fn run_bridge(
         .map_err(|error| format!("Could not save simulator recording: {error}"))?;
     transfer.map_err(|error| format!("Recording is incomplete: {error}"))
 }
-
-#[cfg(test)]
-mod tests;

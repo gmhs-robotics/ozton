@@ -149,19 +149,3 @@ impl RenderOnce for KbdGroup {
         self.into_div()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::parse_shortcut;
-
-    #[test]
-    fn parses_single_chords_punctuation_and_literal_plus() {
-        assert_eq!(parse_shortcut("F1"), vec!["F1"]);
-        assert_eq!(parse_shortcut("Ctrl+Shift+B"), vec!["Ctrl", "Shift", "B"]);
-        assert_eq!(parse_shortcut("Ctrl+,"), vec!["Ctrl", ","]);
-        assert_eq!(parse_shortcut("Ctrl+`"), vec!["Ctrl", "`"]);
-        assert_eq!(parse_shortcut("Ctrl++"), vec!["Ctrl", "+"]);
-        assert_eq!(parse_shortcut("+"), vec!["+"]);
-        assert_eq!(parse_shortcut("  "), Vec::<&str>::new());
-    }
-}

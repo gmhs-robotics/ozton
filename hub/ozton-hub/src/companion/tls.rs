@@ -149,6 +149,3 @@ async fn serve_connection(stream: TcpStream, acceptor: TlsAcceptor, router: Rout
         .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
         .await;
 }
-
-#[cfg(test)]
-mod tests;

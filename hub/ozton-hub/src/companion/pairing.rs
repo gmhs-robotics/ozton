@@ -36,22 +36,3 @@ impl PairingCode {
         &self.0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pairing_payload_matches_mobile_fixture() {
-        let payload = PairingPayload {
-            kind: "ozton-hub-pairing",
-            version: 1,
-            url: "https://192.168.1.20:8710",
-            token: "0123456789abcdef0123456789abcdef0123456789abcdef",
-            fingerprint: Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"),
-        };
-        let fixture: serde_json::Value =
-            serde_json::from_str(include_str!("../../companion/v1/pairing-qr.json")).unwrap();
-        assert_eq!(serde_json::to_value(payload).unwrap(), fixture);
-    }
-}

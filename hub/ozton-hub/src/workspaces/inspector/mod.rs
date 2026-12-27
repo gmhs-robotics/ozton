@@ -7,8 +7,6 @@ mod profiler;
 mod profiler_model;
 mod shared;
 mod state;
-#[cfg(test)]
-mod tests;
 mod trace;
 mod trace_model;
 

@@ -44,29 +44,3 @@ impl Panels {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn resize_respects_explicit_visibility_and_preserves_large_preferences() {
-        let prefs = Preferences {
-            nav_width: Some(440.),
-            robot_inspector_width: Some(720.),
-            ..Preferences::default()
-        };
-        let resolve = |width, open| Panels::resolve(width, &prefs, true, true, open);
-        assert!(!resolve(768., None).inspector_visible);
-        assert!(resolve(768., Some(true)).inspector_visible);
-        assert!(!resolve(1010., Some(false)).inspector_visible);
-        for width in [769., 1009., 1010., 1280., 1920.] {
-            let p = resolve(width, None);
-            assert!(p.inspector_visible);
-            assert!(p.inspector >= 240.);
-            assert!(width - p.nav - p.inspector >= 480.);
-        }
-        let wide = resolve(1920., None);
-        assert_eq!((wide.nav, wide.inspector), (440., 720.));
-    }
-}

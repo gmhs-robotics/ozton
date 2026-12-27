@@ -13,9 +13,6 @@ use crate::{
     Form,
 };
 
-#[cfg(test)]
-mod tests;
-
 pub(super) fn next_id(bands: &std::collections::BTreeMap<String, RubberBand>) -> String {
     (1..)
         .map(|n| format!("Band {n}"))

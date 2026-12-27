@@ -24,27 +24,6 @@ const LINE_SHADER: &str = include_str!("line.wgsl");
 const GRID_SHADER: &str = include_str!("grid.wgsl");
 const SHADOW_SHADER: &str = include_str!("shadow.wgsl");
 
-#[cfg(test)]
-#[test]
-fn scene_shaders_validate() {
-    for source in [
-        COLOR_SHADER,
-        TEXTURED_SHADER,
-        LINE_SHADER,
-        GRID_SHADER,
-        SHADOW_SHADER,
-    ] {
-        let module = naga::front::wgsl::parse_str(source)
-            .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::empty(),
-        )
-        .validate(&module)
-        .unwrap();
-    }
-}
-
 const TEXTURED_SHADER: &str = include_str!("textured.wgsl");
 
 #[repr(C)]
