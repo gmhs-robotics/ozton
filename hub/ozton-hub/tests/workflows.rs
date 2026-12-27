@@ -102,3 +102,39 @@ fn field_tabs_keep_the_remaining_camera_after_closing_a_split() {
     assert!(field.secondary.is_none());
     assert!(field.new_view_of(a).is_none());
 }
+
+#[gpui::test]
+fn settings_shortcut_dispatch_respects_the_saved_chord(cx: &mut gpui::TestAppContext) {
+    use gpui::{AppContext as _, KeyDownEvent, Keystroke};
+
+    use crate::shell::Hub;
+
+    // Exercise the window and focus handling without starting the hardware polling loop.
+    cx.add_empty_window().update(|window, cx| {
+        let hub = cx.new(|cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            let mut model = App::default();
+            model.prefs =
+                serde_json::from_str(r#"{"keybindings":{"open_settings":"Ctrl+Shift+K"}}"#)
+                    .unwrap();
+            Hub::new(model, focus, window, cx)
+        });
+        for (chord, held, expected) in [
+            ("ctrl-,", false, false),
+            ("ctrl-shift-k", false, true),
+            ("ctrl-shift-k", true, true),
+            ("escape", false, false),
+        ] {
+            let event = KeyDownEvent {
+                keystroke: Keystroke::parse(chord).unwrap(),
+                is_held: held,
+                prefer_character_input: false,
+            };
+            hub.update(cx, |hub, cx| {
+                hub.key(&event, window, cx);
+                assert_eq!(hub.settings.open, expected, "{chord}, held={held}");
+            });
+        }
+    });
+}
