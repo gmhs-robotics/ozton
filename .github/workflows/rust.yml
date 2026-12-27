@@ -33,22 +33,9 @@ jobs:
           workspaces: robot -> target
           cache-bin: 'false'
           cache-on-failure: 'true'
-      - name: Verify platform-independent dependency boundaries
+      - run: cargo test --locked -p xtask --test boundaries portable_cores
+      - name: Check motion and localization
         run: |
-          # ozton-motion uses vexide::time::sleep_until and competition::mode()
-          # directly (backed by simulation/ozton-sim on host), so keep the SDK-free
-          # check on the pure core and telemetry crates.
-          for package in ozton-game ozton-physics ozton-math ozton-localization ozton-diagnostics; do
-            manifest=Cargo.toml
-            case "$package" in
-              ozton-localization|ozton-diagnostics) manifest=robot/Cargo.toml ;;
-            esac
-            tree="$(cargo tree --manifest-path "$manifest" --locked -p "$package" --all-features --target x86_64-unknown-linux-gnu -e normal)"
-            if grep -E 'vexide v|vex-sdk v' <<< "$tree"; then
-              echo "$package must not depend on the VEX SDK on the host"
-              exit 1
-            fi
-          done
           cargo test --manifest-path robot/Cargo.toml --locked -p ozton-motion --lib
           cargo check --manifest-path robot/Cargo.toml --locked -p ozton-motion --all-features
           cargo check --manifest-path robot/Cargo.toml --locked -p ozton-localization --all-features

@@ -14,11 +14,20 @@ let
   icon = ../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png;
   source = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../README.md ../LICENSE-APACHE.md ../LICENSE-MIT.md ../rust-toolchain.toml ../hub ../simulation ../common ../robot ../examples/drivetrain-28002a ../examples/first_robot.rs ../examples/field_swift.rs ../docs/public/assets/lockup.svg ../docs/public/assets/lockup-light.svg icon ];
+    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../README.md ../LICENSE-APACHE.md ../LICENSE-MIT.md ../rust-toolchain.toml ../tools/xtask ../hub ../simulation ../common ../robot ../examples/drivetrain-28002a ../examples/first_robot.rs ../examples/field_swift.rs ../docs/public/assets/lockup.svg ../docs/public/assets/lockup-light.svg icon ];
   };
-  sdk = pkgs.runCommand "ozton-project-sdk" { } ''
-    ${pkgs.python3}/bin/python3 ${../.github/scripts/stage_sdk.py} --filtered-source ${source} "$out"
-  '';
+  sdk = rustPlatform.buildRustPackage {
+    pname = "ozton-project-sdk";
+    version = (builtins.fromTOML (builtins.readFile ../Cargo.toml)).workspace.package.version;
+    src = source;
+    cargoLock.lockFile = ../Cargo.lock;
+    cargoBuildFlags = [ "-p" "xtask" ];
+    buildType = "debug";
+    doCheck = false;
+    installPhase = ''
+      target/${pkgs.stdenv.hostPlatform.rust.rustcTarget}/debug/xtask stage-sdk --filtered-source ${source} "$out"
+    '';
+  };
   # The installed host tools also compile project firmware and simulation binaries.
   tools = with pkgs; [ git pkg-config stdenv.cc rustToolchain ];
 in

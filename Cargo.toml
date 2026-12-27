@@ -20,6 +20,7 @@ members = [
     "hub/ozton-cli",
     "hub/ozton-scene",
     "hub/ozton-hub",
+    "tools/xtask",
 ]
 resolver = "2"
 

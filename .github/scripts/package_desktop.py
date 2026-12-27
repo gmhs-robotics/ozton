@@ -15,13 +15,15 @@ from package_macos import disk_image
 from package_windows import installer, sign_binaries
 from release_assets import DESKTOP
 from release_version import validate_version
-from stage_sdk import stage_sdk
-from student_workflow import student_workflow
 
 ROOT = Path(__file__).resolve().parents[2]
 ICON = ROOT / "ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 RESOURCES = Path(__file__).resolve().parent / "packaging"
 DOCUMENTS = ("LICENSE-APACHE.md", "LICENSE-MIT.md", "README.md")
+
+
+def xtask(*args):
+    subprocess.run(["cargo", "xtask", *args], cwd=ROOT, check=True)
 
 
 def stage(package, build_dir):
@@ -39,7 +41,7 @@ def stage(package, build_dir):
         shutil.copy2(RESOURCES / "70-ozton-v5.rules", rules)
     data = package / "share/ozton-hub"
     shutil.copytree(ROOT / "hub/ozton-hub/themes", data / "themes")
-    stage_sdk(ROOT, data / "sdk")
+    xtask("stage-sdk", data / "sdk")
 
 
 def smoke(binaries, version, *, test_project=False):
@@ -59,7 +61,8 @@ def smoke(binaries, version, *, test_project=False):
         if json.loads(capabilities).get("name") != "ozton-hub":
             raise SystemExit("Unexpected CLI capabilities response")
         if test_project:
-            project = student_workflow(cli, Path(cwd))
+            xtask("student-workflow", cli.resolve(), cwd)
+            project = Path(cwd) / "Student Robot"
         else:
             env = os.environ.copy()
             env.pop("OZTON_FIRMWARE_PATH", None)

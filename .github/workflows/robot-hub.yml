@@ -4,6 +4,9 @@ on:
     branches: [main, 'integration/**', 'feat/**']
     paths:
       - 'hub/**'
+      - 'tools/xtask/**'
+      - '.cargo/config.toml'
+      - 'nix/ozton-hub.nix'
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
       - 'examples/field_swift.rs'
       - 'examples/first_robot.rs'
@@ -21,6 +24,9 @@ on:
   pull_request:
     paths:
       - 'hub/**'
+      - 'tools/xtask/**'
+      - '.cargo/config.toml'
+      - 'nix/ozton-hub.nix'
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
       - 'examples/field_swift.rs'
       - 'examples/first_robot.rs'
@@ -55,7 +61,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/linux-desktop
       - uses: ./.github/actions/setup-rust
-      - run: bash hub/check-boundaries.sh
       - run: cargo run --locked -p ozton-scene --example field_swift -- --check
       - run: cargo check --workspace --all-targets --locked
       - run: cargo test --workspace --locked
@@ -91,7 +96,7 @@ jobs:
       - run: cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
         working-directory: robot
       - run: cargo check --workspace --all-targets --locked
-      - run: cargo test --locked -p ozton-v5 -p ozton-analysis
+      - run: cargo test --locked -p ozton-v5 -p ozton-analysis -p xtask
       - run: cargo test --locked -p ozton-hub --bin ozton-hub
       - run: cargo test --locked -p ozton-cli --all-targets
       - run: cargo test --locked -p ozton-cli --test standalone -- --ignored
