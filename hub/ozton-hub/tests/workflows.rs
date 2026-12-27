@@ -114,10 +114,11 @@ fn settings_shortcut_dispatch_respects_the_saved_chord(cx: &mut gpui::TestAppCon
         let hub = cx.new(|cx| {
             let focus = cx.focus_handle();
             focus.focus(window, cx);
-            let mut model = App::default();
-            model.prefs =
-                serde_json::from_str(r#"{"keybindings":{"open_settings":"Ctrl+Shift+K"}}"#)
-                    .unwrap();
+            let model = App {
+                prefs: serde_json::from_str(r#"{"keybindings":{"open_settings":"Ctrl+Shift+K"}}"#)
+                    .unwrap(),
+                ..App::default()
+            };
             Hub::new(model, focus, window, cx)
         });
         for (chord, held, expected) in [
