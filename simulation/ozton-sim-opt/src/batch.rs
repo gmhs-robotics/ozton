@@ -91,6 +91,24 @@ fn build_rayon_pool(workers: usize, tasks: usize) -> Result<rayon::ThreadPool, O
 
 /// Run a batch sweep across multiple seeds concurrently using Rayon.
 pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptError> {
+    let profiles = ozton_sim_core::behavior::Library::load(&cfg.project_root)?;
+    run_batch(cfg, &profiles, false)
+}
+
+/// Run all seeds with one validated snapshot of the caller's behavior library.
+pub fn run_parallel_batch_with_profiles(
+    cfg: &BatchRolloutConfig,
+    profiles: &ozton_sim_core::behavior::Library,
+) -> Result<BatchReport, OptError> {
+    run_batch(cfg, profiles, true)
+}
+
+fn run_batch(
+    cfg: &BatchRolloutConfig,
+    profiles: &ozton_sim_core::behavior::Library,
+    require_draft_support: bool,
+) -> Result<BatchReport, OptError> {
+    profiles.validate_route(&cfg.route)?;
     rollout_duration(cfg.duration_s)?;
     if cfg.seeds.is_empty() {
         return Err(OptError::Sim(
@@ -112,7 +130,6 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
     if cfg.behavior_stress {
         env.insert("OZTON_SIM_BEHAVIOR_STRESS".into(), "1".into());
     }
-    let profiles = ozton_sim_core::behavior::Library::load(&cfg.project_root)?;
     let captures = if profiles.assigned(&cfg.route).is_empty() {
         None
     } else {
@@ -156,7 +173,7 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
                     env_overrides: &env,
                     robot_spec: Some(&spec),
                 };
-                rollout::run_single_rollout_with_profiles(&req, &profiles)
+                rollout::run_rollout(&req, profiles, require_draft_support)
             })
             .collect::<Result<Vec<_>, OptError>>()
     })?;

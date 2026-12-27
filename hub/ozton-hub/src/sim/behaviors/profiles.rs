@@ -118,7 +118,6 @@ impl Editor {
                 self.assign(&self.name.clone(), &self.route.clone());
             }
             ui.separator();
-            self.properties(ui);
             if !self.nodes().is_empty() {
                 if let Err(e) = self.draft.validate() {
                     ui.colored_label(ui.p.danger, e)

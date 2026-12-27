@@ -6,14 +6,22 @@ use ozton_sim_core::{
 };
 
 pub(super) struct Session {
+    route: String,
+    seed: u64,
+    stress: bool,
     runner: Runner,
     trace: Option<Trace>,
     partner: Option<ControllerInput>,
 }
 impl Session {
     pub fn load(root: &Path, route: &str, seed: u64) -> Option<Self> {
-        let doc = Library::load(root).expect("invalid behaviors.json");
-        if doc.assigned(route).is_empty() {
+        let settings = super::launch::settings();
+        let draft = settings.get(Library::LAUNCH_SETTING);
+        let doc = match draft {
+            Some(json) => serde_json::from_str(json).expect("invalid Hub behavior draft"),
+            None => Library::load(root).expect("invalid behaviors.json"),
+        };
+        if draft.is_none() && doc.assigned(route).is_empty() {
             return None;
         }
         let stress = super::launch::settings().get("OZTON_SIM_BEHAVIOR_STRESS") == Some("1");
@@ -22,10 +30,22 @@ impl Session {
             .get(Trace::ENV)
             .map(|path| Trace::create(Path::new(path)).expect("create behavior trace"));
         Some(Self {
+            route: route.to_owned(),
+            seed,
+            stress,
             runner,
             trace,
             partner: None,
         })
+    }
+    pub fn replace(
+        &mut self,
+        doc: &Library,
+        time_s: f64,
+    ) -> Result<(), ozton_sim_core::SimulationError> {
+        let next = Runner::new(doc, &self.route, self.seed, self.stress)?;
+        self.runner.replace(next, time_s);
+        Ok(())
     }
     pub fn owns_partner(&self) -> bool {
         self.partner.is_some()

@@ -85,7 +85,6 @@ pub(crate) enum Command {
     SetFirmwareSlot(u8),
     OpenRobotSection(RobotSection),
     OpenFieldInspector(usize),
-    SaveRobot,
     ReloadRobot,
     ImportModel(crate::workspaces::robot::ImportCommand),
     ApplySimulationPhysics,
@@ -142,7 +141,6 @@ impl Command {
             Self::Preference(command) => command.enabled(hub),
             Self::Recordings(command) => command.enabled(hub),
             Self::LoadRecording(_) => !app.recordings.busy(),
-            Self::SaveRobot => app.robot_has_unsaved_changes(),
             Self::ReloadRobot | Self::OpenRobotSection(_) => app.project.is_some(),
             Self::OpenFieldInspector(_) => app.field.active.is_some(),
             Self::ImportModel(command) => {
@@ -322,12 +320,6 @@ impl Hub {
                 self.model.field.select_inspector(index);
                 self.focus.focus(window, cx);
             }
-            Command::SaveRobot => {
-                self.model.save_robot_changes();
-                if let Some(view) = self.views.get_mut(&0) {
-                    view.dirty = true;
-                }
-            }
             Command::ReloadRobot => {
                 self.model
                     .request(crate::app::transition::Transition::ReloadRobot);
@@ -487,8 +479,15 @@ impl Hub {
                 }
             }
             Command::Behavior(action) => {
+                let opens_menu = matches!(
+                    action,
+                    BehaviorCommand::Add | BehaviorCommand::ToggleAddMenu
+                );
                 if !self.dispatch_behavior(action, window) {
                     return false;
+                }
+                if opens_menu {
+                    self.open_behavior_menu(window, cx);
                 }
             }
             Command::Camera(id, action) => self.dispatch_camera(id, action),

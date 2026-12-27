@@ -60,6 +60,7 @@ impl Hub {
                     );
                 }));
             let item = Tab::new()
+                .px_2()
                 .label(name.clone())
                 .prefix(icon_sized(
                     "nodes",

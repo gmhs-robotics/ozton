@@ -60,17 +60,16 @@ impl Runner {
         seed: u64,
         stress: bool,
     ) -> Result<Self, crate::SimulationError> {
-        doc.validate()?;
-        let mut instances = Vec::new();
-        for name in doc.assigned(route) {
-            let p = &doc.profiles[name];
-            instances.push(Instance {
-                name: name.clone(),
-                program: doc.expand(p)?.compile()?,
+        let instances = doc
+            .compile_route(route)?
+            .into_iter()
+            .map(|(name, program)| Instance {
+                name: name.to_owned(),
+                program,
                 states: vec![],
                 failed: false,
-            });
-        }
+            })
+            .collect();
         let mut runner = Self {
             instances,
             phase: Phase::Disabled,
@@ -98,6 +97,41 @@ impl Runner {
             kind: "reset".into(),
             detail: format!("seed={} stress={}", self.seed, self.stress),
         });
+    }
+
+    /// Apply a validated project draft while preserving the phase clock and
+    /// state of profiles whose compiled behavior is unchanged.
+    pub fn replace(&mut self, mut next: Self, time_s: f64) {
+        let mut previous = std::mem::take(&mut self.instances);
+        for incoming in &mut next.instances {
+            let unchanged = previous.iter().position(|old| {
+                old.name == incoming.name
+                    && old.program.len() == incoming.program.len()
+                    && old.program.iter().zip(&incoming.program).all(|(a, b)| {
+                        a.node.id == b.node.id && a.node.op == b.node.op && a.args == b.args
+                    })
+            });
+            if let Some(index) = unchanged {
+                *incoming = previous.swap_remove(index);
+            } else {
+                incoming.states = incoming.program.iter().map(|_| State::default()).collect();
+            }
+        }
+        for old in previous {
+            for (step, state) in old.program.iter().zip(old.states) {
+                if state.high {
+                    self.events.push(Event {
+                        time_s,
+                        profile: old.name.clone(),
+                        node: step.node.id.clone(),
+                        kind: "off".into(),
+                        detail: "Profile changed".into(),
+                    });
+                }
+            }
+        }
+        self.instances = next.instances;
+        self.next = time_s;
     }
     pub fn drain(&mut self) -> impl Iterator<Item = Event> + '_ {
         self.events.drain(..)

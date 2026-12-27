@@ -17,6 +17,7 @@ pub enum SimCommand {
     SetSpeed(SimSpeed),
     Controller(ControllerInput),
     LoadParams(Box<PhysicsParams>),
+    LoadBehaviors(Vec<u8>),
     ResetWorld,
     Recharge,
     Cool,
@@ -50,6 +51,9 @@ impl SimCommand {
             SimCommand::LoadParams(params) => {
                 let json = serde_json::to_vec(&params).ok()?;
                 encode_frame(CMD_LOAD_PARAMS, &json)
+            }
+            SimCommand::LoadBehaviors(json) => {
+                encode_frame(ozton_sim_core::protocol::CMD_LOAD_BEHAVIORS, &json)
             }
             SimCommand::Recharge => {
                 encode_frame(ozton_sim_core::protocol::CMD_RECHARGE_BATTERY, &[])

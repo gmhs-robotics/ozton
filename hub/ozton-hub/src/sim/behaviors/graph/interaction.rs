@@ -12,7 +12,10 @@ impl Editor {
         let radius = (10. / self.view.zoom).clamp(8., 16.);
         for n in self.ordered().rev() {
             let local = at - position(n);
-            if local.x < -radius || local.x > WIDTH + radius || local.y < 0. || local.y > height(n)
+            if local.x < -radius
+                || local.x > WIDTH + radius
+                || local.y < 0.
+                || local.y > self.view.card_height(n)
             {
                 continue;
             }
@@ -33,9 +36,20 @@ impl Editor {
         None
     }
     pub fn down(&mut self, pt: Vec2, pan: bool, right: bool) {
-        self.view.cancel();
         self.view.hint.clear();
         let hit = self.hit(pt).map(|(n, s)| (n.id.clone(), s, position(n)));
+        if !pan && !right {
+            if let (Some((_, from, _)), Some((_, Some(to), _))) = (self.view.wire(), &hit) {
+                if matches!(
+                    (from, to),
+                    (Socket::Out, Socket::In(_)) | (Socket::In(_), Socket::Out)
+                ) {
+                    self.release(pt);
+                    return;
+                }
+            }
+        }
+        self.view.cancel();
         if right {
             if !self.name.is_empty() {
                 self.view.open_menu(pt);
@@ -88,12 +102,16 @@ impl Editor {
         true
     }
     pub fn release(&mut self, pt: Vec2) {
-        let Some(Drag::Wire(id, port, _)) = self.view.drag.take() else {
+        let Some(Drag::Wire(id, port, cursor)) = self.view.drag.take() else {
             return;
         };
         let Some((n, Some(other))) = self.hit(pt) else {
             return;
         };
+        if n.id == id && other == port {
+            self.view.drag = Some(Drag::Wire(id, port, cursor));
+            return;
+        }
         let (from, to, i) = match (port, other) {
             (Socket::Out, Socket::In(i)) => (id, n.id.clone(), i),
             (Socket::In(i), Socket::Out) => (n.id.clone(), id, i),
@@ -156,5 +174,51 @@ impl Editor {
             .last_mut()
             .unwrap()
             .inputs = node.inputs;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sockets_connect_by_click_or_drag_in_either_direction() {
+        for (click, reverse) in [(true, false), (true, true), (false, false), (false, true)] {
+            let mut editor = Editor {
+                name: "Test".into(),
+                ..Editor::default()
+            };
+            let source = Node {
+                id: "Source".into(),
+                inputs: vec![],
+                xy: [0., 0.],
+                op: Op::Elapsed { seconds: 1. },
+            };
+            let target = Node {
+                id: "Target".into(),
+                inputs: vec![],
+                xy: [0.6, 0.],
+                op: Op::Not,
+            };
+            let out = endpoint(&source, Socket::Out);
+            let input = endpoint(&target, Socket::In(0));
+            editor.draft.profiles.insert(
+                editor.name.clone(),
+                ozton_sim_core::behavior::Profile {
+                    nodes: vec![source, target],
+                },
+            );
+            let (start, end) = if reverse { (input, out) } else { (out, input) };
+            editor.down(start, false, false);
+            if click {
+                editor.release(start);
+                assert!(editor.view.wire().is_some());
+                editor.motion(end);
+                editor.down(end, false, false);
+            }
+            editor.release(end);
+            assert!(editor.view.wire().is_none());
+            assert_eq!(editor.nodes()[1].inputs, ["Source"]);
+        }
     }
 }

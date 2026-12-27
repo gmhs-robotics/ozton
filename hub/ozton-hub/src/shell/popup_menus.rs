@@ -24,20 +24,23 @@ pub(crate) fn popup_button(
     trigger
         .ghost()
         .h(ui_px(32.))
-        .dropdown_menu_with_anchor(anchor, move |mut menu, _, cx| {
+        .dropdown_menu_with_anchor(anchor, move |mut menu, window, cx| {
             let Some(owner) = hub.upgrade() else {
                 return menu;
             };
             let items = build_items(owner.read(cx));
-            let scrollable = items.len() > 10;
+            let keybindings = owner.read(cx).model.prefs.keybindings.clone();
             for item in items {
                 menu = menu.item(item.into_popup(
                     p,
-                    |shortcut| owner.read(cx).model.prefs.keybindings.display_for(shortcut),
+                    &|shortcut| keybindings.display_for(shortcut),
                     hub.clone(),
+                    window,
+                    cx,
                 ));
             }
-            menu.scrollable(scrollable)
+            menu.scrollable(true)
+                .max_h((window.viewport_size().height - px(18.)).max(px(0.)))
         })
         .on_open_change(move |open, _, cx| {
             if *open {
@@ -101,7 +104,7 @@ impl Hub {
         [
             ("New robot project…", Command::Action(Action::New)),
             ("Open project folder…", Command::Action(Action::Open)),
-            ("Save changes", Command::Action(Action::Save)),
+            ("Save Project", Command::Action(Action::Save)),
             ("Close project", Command::Action(Action::CloseProject)),
             ("Open recording…", Command::Action(Action::OpenRecording)),
             ("Import recordings…", Command::Action(Action::Import)),

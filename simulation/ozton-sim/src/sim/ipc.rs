@@ -29,6 +29,10 @@ pub struct IpcClient {
 }
 
 impl IpcClient {
+    pub(super) fn announce_behavior_draft(&mut self) {
+        self.send_frame(ozton_sim_core::protocol::MSG_BEHAVIOR_DRAFT_READY, &[]);
+    }
+
     /// Keep the socket alive while the scheduler releases the world lock.
     #[cfg(target_os = "linux")]
     pub(crate) fn command_socket(&self) -> std::io::Result<Option<UnixStream>> {

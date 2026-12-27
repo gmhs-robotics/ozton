@@ -15,8 +15,25 @@ use crate::{
 };
 
 impl ThemeEditor {
+    fn variant_label(&self, light: bool) -> String {
+        let (id, colors, mode) = if light {
+            (&self.light_variant, self.light, "Light")
+        } else {
+            (&self.dark_variant, self.dark, "Dark")
+        };
+        if let (Some(theme), Some(id)) = (&self.original, id) {
+            if let Some(variant) = theme.variants.iter().find(|variant| variant.id == *id) {
+                return variant.label.clone();
+            }
+        }
+        if colors.is_some() {
+            mode.into()
+        } else {
+            format!("+ {mode}")
+        }
+    }
+
     pub(super) fn new(
-        editing_id: Option<String>,
         name: String,
         light: Option<ThemeColors>,
         dark: Option<ThemeColors>,
@@ -36,7 +53,9 @@ impl ThemeEditor {
             dark.is_none()
         };
         Self {
-            editing_id,
+            original: None,
+            light_variant: None,
+            dark_variant: None,
             name_input,
             light,
             dark,
@@ -132,7 +151,6 @@ impl Hub {
             .prefs
             .resolved_is_light(&mut self.model.themes, self.system_light);
         let editor = ThemeEditor::new(
-            None,
             "My Theme".into(),
             Some(base_light),
             Some(base_dark),
@@ -153,15 +171,25 @@ impl Hub {
             .model
             .prefs
             .resolved_is_light(&mut self.model.themes, self.system_light);
-        let editor = ThemeEditor::new(
-            Some(theme.id),
-            theme.name,
-            theme.light,
-            theme.dark,
+        let selected = self
+            .model
+            .prefs
+            .theme_variants
+            .get(&theme.id)
+            .map(String::as_str);
+        let light = theme.light_variant(selected);
+        let dark = theme.dark_variant(selected);
+        let mut editor = ThemeEditor::new(
+            theme.name.clone(),
+            light.map(|(_, colors)| colors),
+            dark.map(|(_, colors)| colors),
             start_light,
             window,
             cx,
         );
+        editor.light_variant = light.and_then(|(variant, _)| variant.map(|v| v.id.clone()));
+        editor.dark_variant = dark.and_then(|(variant, _)| variant.map(|v| v.id.clone()));
+        editor.original = Some(theme);
         self.appearance.dialog = Some(AppearanceDialog::Editor(Box::new(editor)));
     }
 
@@ -177,15 +205,7 @@ impl Hub {
             .model
             .prefs
             .resolved_is_light(&mut self.model.themes, self.system_light);
-        let editor = ThemeEditor::new(
-            None,
-            format!("{name} Copy"),
-            light,
-            dark,
-            start_light,
-            window,
-            cx,
-        );
+        let editor = ThemeEditor::new(format!("{name} Copy"), light, dark, start_light, window, cx);
         self.appearance.dialog = Some(AppearanceDialog::Editor(Box::new(editor)));
     }
 
@@ -202,7 +222,7 @@ impl Hub {
         });
     }
 
-    pub(crate) fn appearance_dialog(
+    pub(super) fn appearance_editor(
         &mut self,
         p: Palette,
         window: &mut Window,
@@ -220,38 +240,7 @@ impl Hub {
                 render_import(textarea, error.as_deref(), p, cx)
             }
         };
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .bg(rgba(0x00000088))
-                .flex()
-                .items_center()
-                .justify_center()
-                .occlude()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|hub, _, _, cx| {
-                        hub.appearance.dialog = None;
-                        cx.notify();
-                    }),
-                )
-                .child(
-                    div()
-                        .id("appearance-dialog")
-                        .w(ui_px(620.))
-                        .max_w(relative(0.92))
-                        .max_h(relative(0.88))
-                        .overflow_y_scroll()
-                        .bg(p.panel)
-                        .border_1()
-                        .border_color(p.border)
-                        .rounded_xl()
-                        .p_5()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(body),
-                ),
-        )
+        Some(body)
     }
 }
 
@@ -278,7 +267,7 @@ fn render_editor(
     p: Palette,
     cx: &mut Context<Hub>,
 ) -> Div {
-    let title = if editor.editing_id.is_some() {
+    let title = if editor.original.is_some() {
         "Edit theme"
     } else {
         "Create theme"
@@ -338,7 +327,7 @@ fn render_editor(
                     controls::segment("ed-tab-light", edit_light, true)
                         .gap_1p5()
                         .child(icon_sized("sun", p.text, 13.))
-                        .child(if has_light { "Light" } else { "+ Light" })
+                        .child(editor.variant_label(true))
                         .on_click(cx.listener(|hub, _, w, cx| {
                             let (base_l, _) = hub.model.themes.base_pair(hub.model.prefs.accent);
                             if let Some(AppearanceDialog::Editor(ed)) =
@@ -357,7 +346,7 @@ fn render_editor(
                     controls::segment("ed-tab-dark", !edit_light, true)
                         .gap_1p5()
                         .child(icon_sized("moon", p.text, 13.))
-                        .child(if has_dark { "Dark" } else { "+ Dark" })
+                        .child(editor.variant_label(false))
                         .on_click(cx.listener(|hub, _, w, cx| {
                             let (_, base_d) = hub.model.themes.base_pair(hub.model.prefs.accent);
                             if let Some(AppearanceDialog::Editor(ed)) =
@@ -373,30 +362,38 @@ fn render_editor(
                         })),
                 ),
         )
-        .when(has_light && has_dark, |el| {
-            el.child(
-                Button::Quiet
-                    .component("ed-remove-variant", true, p)
-                    .text_color(p.danger)
-                    .child(if edit_light {
-                        "Remove light"
-                    } else {
-                        "Remove dark"
-                    })
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        if let Some(AppearanceDialog::Editor(ed)) = hub.appearance.dialog.as_mut() {
-                            if ed.edit_light && ed.dark.is_some() {
-                                ed.light = None;
-                                ed.edit_light = false;
-                            } else if !ed.edit_light && ed.light.is_some() {
-                                ed.dark = None;
-                                ed.edit_light = true;
+        .when(
+            has_light
+                && has_dark
+                && editor.light_variant.is_none()
+                && editor.dark_variant.is_none(),
+            |el| {
+                el.child(
+                    Button::Quiet
+                        .component("ed-remove-variant", true, p)
+                        .text_color(p.danger)
+                        .child(if edit_light {
+                            "Remove light"
+                        } else {
+                            "Remove dark"
+                        })
+                        .on_click(cx.listener(|hub, _, _, cx| {
+                            if let Some(AppearanceDialog::Editor(ed)) =
+                                hub.appearance.dialog.as_mut()
+                            {
+                                if ed.edit_light && ed.dark.is_some() {
+                                    ed.light = None;
+                                    ed.edit_light = false;
+                                } else if !ed.edit_light && ed.light.is_some() {
+                                    ed.dark = None;
+                                    ed.edit_light = true;
+                                }
                             }
-                        }
-                        cx.notify();
-                    })),
-            )
-        });
+                            cx.notify();
+                        })),
+                )
+            },
+        );
 
     let preset_row = div()
         .flex()
@@ -571,22 +568,36 @@ fn render_editor(
                                 };
                                 ed.sync_from_inputs(cx)?;
                                 let name = ed.name_input.read(cx).value().trim().to_owned();
-                                let id = ed
-                                    .editing_id
-                                    .clone()
-                                    .unwrap_or_else(|| hub.model.themes.unique_id(&name));
-                                let def = ThemeDef {
-                                    id,
-                                    name,
+                                let mut def = ed.original.clone().unwrap_or_else(|| ThemeDef {
+                                    id: hub.model.themes.unique_id(&name),
+                                    name: String::new(),
                                     builtin: false,
                                     default_light_variant: None,
                                     default_dark_variant: None,
-                                    light: ed.light,
-                                    dark: ed.dark,
+                                    light: None,
+                                    dark: None,
                                     accents: ThemeAccents::default(),
                                     variants: vec![],
                                     source_path: None,
-                                };
+                                });
+                                def.name = name;
+                                if ed.light_variant.is_none() {
+                                    def.light = ed.light;
+                                }
+                                if ed.dark_variant.is_none() {
+                                    def.dark = ed.dark;
+                                }
+                                for variant in &mut def.variants {
+                                    for (id, colors) in
+                                        [(&ed.light_variant, ed.light), (&ed.dark_variant, ed.dark)]
+                                    {
+                                        if id.as_ref() == Some(&variant.id) {
+                                            if let Some(colors) = colors {
+                                                variant.colors = colors;
+                                            }
+                                        }
+                                    }
+                                }
                                 hub.model.themes.save_user_theme(def.clone())?;
                                 Ok::<ThemeDef, crate::HubError>(def)
                             })();

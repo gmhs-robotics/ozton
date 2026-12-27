@@ -50,7 +50,6 @@ pub(super) fn robot(hub: &Hub) -> Vec<MenuItem> {
         return Vec::new();
     }
     [
-        ("Save robot changes", Command::SaveRobot),
         ("Reload robot from project", Command::ReloadRobot),
         (
             "Fetch model from Onshape",
@@ -136,11 +135,6 @@ pub(super) fn behaviors(hub: &Hub) -> Vec<MenuItem> {
     let mut items = [
         ("New behavior profile", B::NewProfile, true),
         ("Reload behavior profiles", B::ReloadProfiles, true),
-        (
-            "Save behavior profiles",
-            B::Save,
-            editor.dirty() && !hub.model.busy(),
-        ),
         (
             "Rename current behavior profile",
             B::RenameProfile(None),

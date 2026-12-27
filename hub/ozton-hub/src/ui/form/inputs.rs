@@ -1,4 +1,7 @@
-use gpui_component::input::{Input, InputState};
+use gpui_component::{
+    input::{Input, InputState},
+    menu::{DropdownMenu, PopupMenuItem},
+};
 
 use super::*;
 use crate::theme::ui_px;
@@ -10,6 +13,66 @@ pub(super) struct Field {
 }
 
 impl Form<'_, '_> {
+    #[track_caller]
+    pub fn select<T: Clone + PartialEq + Hash>(
+        &mut self,
+        label: &str,
+        value: &mut T,
+        options: impl IntoIterator<Item = (T, String)>,
+    ) {
+        let id = self.key(label);
+        let owner = self.cx.weak_entity();
+        let options: Vec<_> = options
+            .into_iter()
+            .map(|(option, caption)| (hash((id, &option)), option, caption))
+            .collect();
+        for (key, option, _) in &options {
+            if self.consume_action(*key, self.enabled) {
+                *value = option.clone();
+                break;
+            }
+        }
+        let items: Vec<_> = options
+            .into_iter()
+            .map(|(key, option, caption)| (key, caption, option == *value))
+            .collect();
+        let selected = items
+            .iter()
+            .find(|(_, _, selected)| *selected)
+            .map_or_else(|| "Select…".to_owned(), |(_, name, _)| name.clone());
+        self.push(
+            Button::Secondary
+                .component(
+                    ("form-select", id),
+                    self.enabled && !items.is_empty(),
+                    self.p,
+                )
+                .w_full()
+                .accessibility_label(label.to_owned())
+                .label(format!("{label} · {selected}"))
+                .dropdown_menu(move |mut menu, window, _| {
+                    menu = menu
+                        .scrollable(true)
+                        .max_h((window.viewport_size().height - px(18.)).max(px(0.)));
+                    for (key, caption, selected) in &items {
+                        let owner = owner.clone();
+                        let key = *key;
+                        menu = menu.item(
+                            PopupMenuItem::new(caption.clone())
+                                .checked(*selected)
+                                .on_click(move |_, _, cx| {
+                                    let _ = owner.update(cx, |hub, cx| {
+                                        hub.fields.action = Some(key);
+                                        cx.notify();
+                                    });
+                                }),
+                        );
+                    }
+                    menu
+                }),
+        );
+    }
+
     #[track_caller]
     pub fn text(&mut self, value: &mut String, hint: &str) -> bool {
         let id = self.key(hint);

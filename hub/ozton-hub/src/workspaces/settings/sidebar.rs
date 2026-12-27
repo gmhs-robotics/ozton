@@ -258,40 +258,6 @@ impl Hub {
             }
         }
 
-        let project_label = self
-            .model
-            .project
-            .as_ref()
-            .map(|proj| proj.name.clone())
-            .unwrap_or_else(|| "No project".into());
-
-        let footer = div()
-            .flex_none()
-            .border_t_1()
-            .border_color(p.border)
-            .px_3()
-            .py_2p5()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(ui_px(11.))
-                    .text_color(p.dim)
-                    .child(project_label),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .font_family(crate::theme::mono_font())
-                    .text_size(ui_px(11.))
-                    .text_color(p.dimmer)
-                    .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
-            );
-
         div()
             .w(ui_px(
                 if w.viewport_size().width < ui_px(840.).to_pixels(w.rem_size()) {
@@ -311,6 +277,5 @@ impl Hub {
             .rounded_l_lg()
             .child(search_bar)
             .child(list)
-            .child(footer)
     }
 }

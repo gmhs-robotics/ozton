@@ -26,6 +26,7 @@ pub const MSG_STATS: u8 = 0x08;
 pub const MSG_OZLOG: u8 = 0x09;
 pub const MSG_STDOUT: u8 = 0x0a;
 pub const MSG_LIVE_SCENE: u8 = 0x0b;
+pub const MSG_BEHAVIOR_DRAFT_READY: u8 = 0x0c;
 
 pub use ozton_log::observation::{BodyPose, ScreenPlane, TreadPatch};
 
@@ -48,6 +49,7 @@ pub const CMD_COOL_MOTORS: u8 = 0x19;
 pub const CMD_SET_FIDELITY: u8 = 0x1A;
 pub const CMD_GAME_ACTION: u8 = 0x1B;
 pub const CMD_SAMPLE_SCENE: u8 = 0x1C;
+pub const CMD_LOAD_BEHAVIORS: u8 = 0x1D;
 
 // V5 competition-control flags carried by SET_COMP and TruthSnapshot.
 pub const COMP_DISABLED: u32 = 1 << 0;
@@ -190,6 +192,7 @@ pub enum HubCommand {
     SetSpeed(SimSpeed),
     Controller(ControllerInput),
     LoadParams(Box<PhysicsParams>),
+    LoadBehaviors(crate::behavior::Library),
     SetFidelity(SimFidelity),
     RechargeBattery,
     CoolMotors,
@@ -365,6 +368,9 @@ pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
         CMD_COOL_MOTORS => Some(HubCommand::CoolMotors),
         CMD_RESET_WORLD => Some(HubCommand::ResetWorld),
         CMD_SAMPLE_SCENE if body.is_empty() => Some(HubCommand::SampleScene),
+        CMD_LOAD_BEHAVIORS => serde_json::from_slice(body)
+            .ok()
+            .map(HubCommand::LoadBehaviors),
         CMD_QUIT => Some(HubCommand::Quit),
         _ => None,
     }

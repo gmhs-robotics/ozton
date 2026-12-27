@@ -18,17 +18,15 @@ pub(super) fn edit(
                 ui.choice(phase, Phase::Driver, "Driver");
             });
         }
-        GameItem { .. } => {}
+        GameItem { item } => preview::edit_item(game, preview, ui, item),
         Group { profile, output } => {
             ui.weak("Reuse a condition and its inputs from another profile.");
-            ui.menu(format!("Condition · {profile}/{output}"), |ui| {
-                for (p, n) in sources {
-                    if ui.button(format!("{p}/{n}")) {
-                        *profile = p.clone();
-                        *output = n.clone();
-                    }
-                }
-            });
+            let mut selected = (profile.clone(), output.clone());
+            let options = sources
+                .iter()
+                .map(|(p, n)| ((p.clone(), n.clone()), format!("{p}/{n}")));
+            ui.select("Condition", &mut selected, options);
+            (*profile, *output) = selected;
         }
 
         Region { .. } | Rect { .. } | Near { .. } | Approaching { .. } => {
@@ -55,22 +53,7 @@ pub(super) fn edit(
             dwell_s,
         } => {
             ui.weak("Input · release. All part centers must stay inside this body-local box.");
-            ui.menu(
-                format!(
-                    "Frame · {}",
-                    if link.is_empty() {
-                        "Chassis"
-                    } else {
-                        link.as_str()
-                    }
-                ),
-                |ui| {
-                    ui.choice(link, String::new(), "Chassis");
-                    for id in links {
-                        ui.choice(link, id.clone(), id);
-                    }
-                },
-            );
+            spatial::link_options(ui, "Frame", "Chassis", link, links);
             for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
                 ui.row(|ui| {
                     ui.number(&mut center_m[i], None, &format!("m {axis}"));
@@ -84,7 +67,7 @@ pub(super) fn edit(
             spatial::select_link(ui, link, links)
         }
         Elapsed { seconds } | Cooldown { seconds } => {
-            ui.number(seconds, None, "s");
+            ui.number(seconds, Some(0.0..=3600.), "s");
         }
         Stable { seconds, jitter_s } => {
             ui.row(|ui| {
@@ -137,24 +120,23 @@ pub(super) fn edit(
             let mut remove = None;
             for (i, item) in items.iter_mut().enumerate() {
                 ui.scope(i, |ui| {
-                    ui.section(format!("Piece {}", i + 1), false, |ui| {
-                        if let Some(node) = game.item_node() {
-                            (node.edit)(ui, item);
+                    ui.strong(format!("Piece {}", i + 1));
+                    if let Some(node) = game.item_node() {
+                        (node.edit)(ui, item);
+                    }
+                    if *order == Order::Weighted {
+                        ui.number(&mut weights[i], None, "weight");
+                    }
+                    ui.row(|ui| {
+                        if ui.enabled_action(i > 0, "Earlier") {
+                            reorder = Some((i, i - 1))
                         }
-                        if *order == Order::Weighted {
-                            ui.number(&mut weights[i], None, "weight");
+                        if ui.enabled_action(i + 1 < length, "Later") {
+                            reorder = Some((i, i + 1))
                         }
-                        ui.row(|ui| {
-                            if ui.enabled_action(i > 0, "Earlier") {
-                                reorder = Some((i, i - 1))
-                            }
-                            if ui.enabled_action(i + 1 < length, "Later") {
-                                reorder = Some((i, i + 1))
-                            }
-                            if ui.button("Remove piece") {
-                                remove = Some(i)
-                            }
-                        });
+                        if ui.button("Remove piece") {
+                            remove = Some(i)
+                        }
                     });
                 });
             }

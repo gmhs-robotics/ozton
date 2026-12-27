@@ -64,7 +64,7 @@ pub(crate) enum ShortcutAction {
     )]
     OpenRecording,
     #[strum(
-        message = "Save changes",
+        message = "Save Project",
         detailed_message = "Save robot settings and behavior profiles."
     )]
     SaveChanges,

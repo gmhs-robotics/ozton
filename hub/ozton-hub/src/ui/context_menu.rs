@@ -15,6 +15,7 @@ use crate::{
 pub(crate) enum MenuItem {
     Header(SharedString),
     Separator,
+    Submenu(&'static str, Vec<Self>),
     Action {
         label: String,
         glyph: Option<&'static str>,
@@ -97,12 +98,26 @@ impl MenuItem {
     pub(crate) fn into_popup(
         self,
         p: Palette,
-        shortcut_text: impl FnOnce(ShortcutAction) -> String,
+        shortcut_text: &dyn Fn(ShortcutAction) -> String,
         owner: WeakEntity<Hub>,
+        window: &mut Window,
+        cx: &mut App,
     ) -> PopupMenuItem {
         match self {
             Self::Header(label) => PopupMenuItem::label(label),
             Self::Separator => PopupMenuItem::separator(),
+            Self::Submenu(label, children) => {
+                let max_height = (window.viewport_size().height - px(18.)).max(px(0.));
+                let submenu = PopupMenu::build(window, cx, |menu, window, cx| {
+                    children.into_iter().fold(
+                        menu.scrollable(true).max_h(max_height),
+                        |menu, child| {
+                            menu.item(child.into_popup(p, shortcut_text, owner.clone(), window, cx))
+                        },
+                    )
+                });
+                PopupMenuItem::submenu(label, submenu)
+            }
             Self::Action {
                 label,
                 glyph,

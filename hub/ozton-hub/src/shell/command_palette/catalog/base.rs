@@ -118,7 +118,7 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Project,
             glyph: "check",
-            title: "Save changes".into(),
+            title: "Save Project".into(),
             subtitle: (!m.has_changes()).then(|| "No unsaved changes".into()),
             command: Command::Action(Action::Save),
         },

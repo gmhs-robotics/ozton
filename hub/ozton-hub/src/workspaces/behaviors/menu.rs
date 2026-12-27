@@ -1,10 +1,8 @@
 //! Contextual right-click menu builders for the Behaviors workspace.
 
-use crate::app::keybindings::ShortcutAction;
-mod render;
-
 use super::*;
 use crate::{
+    app::keybindings::ShortcutAction,
     shell::{
         commands::Command,
         context_menus::{command, danger, MenuItem as HubMenuItem},
@@ -43,77 +41,6 @@ fn socket_title(node: &Node, socket: Socket) -> String {
     }
 }
 
-pub(super) enum CanvasEntry {
-    Header {
-        title: String,
-        shortcut: Option<ShortcutAction>,
-    },
-    Separator,
-    Action {
-        label: String,
-        glyph: Option<&'static str>,
-        shortcut: Option<ShortcutAction>,
-        danger: bool,
-        enabled: bool,
-        command: BehaviorCommand,
-    },
-    Submenu(&'static str),
-    Back(&'static str),
-    AddNode {
-        title: &'static str,
-        op: Op,
-    },
-}
-
-impl CanvasEntry {
-    fn action(
-        label: impl Into<String>,
-        glyph: Option<&'static str>,
-        shortcut: Option<ShortcutAction>,
-        command: BehaviorCommand,
-    ) -> Self {
-        Self::Action {
-            label: label.into(),
-            glyph,
-            shortcut,
-            danger: false,
-            enabled: true,
-            command,
-        }
-    }
-
-    fn danger(
-        label: impl Into<String>,
-        glyph: Option<&'static str>,
-        shortcut: Option<ShortcutAction>,
-        command: BehaviorCommand,
-    ) -> Self {
-        Self::Action {
-            label: label.into(),
-            glyph,
-            shortcut,
-            danger: true,
-            enabled: true,
-            command,
-        }
-    }
-
-    fn enabled(mut self, value: bool) -> Self {
-        if let Self::Action { enabled, .. } = &mut self {
-            *enabled = value;
-        }
-        self
-    }
-
-    pub(super) fn estimated_height(&self) -> f32 {
-        match self {
-            Self::Separator => 9.,
-            Self::Header { .. } => 24.,
-            _ => 28.,
-        }
-    }
-}
-
 impl Hub {
     /// Context menu items for right-clicking a Behavior profile tab.
     pub(super) fn behavior_tab_menu_items(&self, profile: String) -> Vec<HubMenuItem> {
@@ -145,179 +72,107 @@ impl Hub {
         ]
     }
 
-    pub(super) fn add_menu(
-        &self,
-        menu: graph::Menu,
-        p: Palette,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let e = &self.model.behaviors;
-        let can_save = e.dirty() && !self.model.busy();
-        let entries = build_canvas_entries(e, menu, can_save);
-        render::render_menu(
-            entries,
-            menu.at,
-            e.view.size(),
-            p,
-            &self.model.prefs.keybindings,
-            cx,
-        )
+    pub(crate) fn open_behavior_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = &self.model.behaviors;
+        let Some(menu) = editor.view.menu else {
+            self.context_menu = None;
+            return;
+        };
+        let position = editor.view.bounds.origin + point(px(menu.at.x), px(menu.at.y));
+        self.open_context_menu(position, canvas_items(editor, menu), window, cx);
     }
 }
 
-fn build_canvas_entries(
-    e: &behaviors::Editor,
-    menu: graph::Menu,
-    can_save: bool,
-) -> Vec<CanvasEntry> {
-    let mut entries = Vec::new();
-    if menu.tab {
-        let profile = e.name.clone();
-        entries.extend([
-            CanvasEntry::action(
-                "Rename",
-                Some("edit"),
-                None,
-                BehaviorCommand::RenameProfile(None),
-            ),
-            CanvasEntry::action(
-                "Duplicate profile",
-                Some("copy"),
-                None,
-                BehaviorCommand::DuplicateProfile(None),
-            ),
-            CanvasEntry::action(
-                "Reload profiles",
-                Some("refresh"),
-                None,
-                BehaviorCommand::ReloadProfiles,
-            ),
-            CanvasEntry::Separator,
-            CanvasEntry::danger(
-                "Delete profile",
-                Some("trash"),
-                None,
-                BehaviorCommand::DeleteProfile(profile),
-            ),
-        ]);
-        return entries;
-    }
+fn behavior_action(
+    label: &str,
+    glyph: &'static str,
+    shortcut: Option<ShortcutAction>,
+    action: BehaviorCommand,
+) -> HubMenuItem {
+    command(label, Some(glyph), shortcut, Command::Behavior(action))
+}
 
-    if menu.context && !e.selected.is_empty() {
+fn node_categories(editor: &behaviors::Editor) -> Vec<HubMenuItem> {
+    let nodes = behaviors::palette(editor.game, editor.preview.west);
+    CATEGORIES
+        .into_iter()
+        .map(|group| {
+            let items = nodes
+                .iter()
+                .filter(|(_, op)| category(op) == group)
+                .map(|(title, op)| {
+                    behavior_action(
+                        title,
+                        "nodes",
+                        None,
+                        BehaviorCommand::InsertNode(title, op.clone()),
+                    )
+                })
+                .collect();
+            UiMenuItem::Submenu(group, items)
+        })
+        .collect()
+}
+
+fn canvas_items(editor: &behaviors::Editor, menu: graph::Menu) -> Vec<HubMenuItem> {
+    use BehaviorCommand as Action;
+    if menu.context && !editor.selected.is_empty() {
         if let Some(socket) = menu.socket {
-            let title = e
+            let title = editor
                 .nodes()
                 .iter()
-                .find(|n| n.id == e.selected)
-                .map(|n| socket_title(n, socket))
+                .find(|node| node.id == editor.selected)
+                .map(|node| socket_title(node, socket))
                 .unwrap_or_else(|| "Socket".into());
-            entries.extend([
-                CanvasEntry::Header {
-                    title,
-                    shortcut: None,
-                },
-                CanvasEntry::action(
-                    "Disconnect socket",
-                    Some("link"),
-                    None,
-                    BehaviorCommand::Disconnect,
-                ),
-                CanvasEntry::action(
-                    "Add node…",
-                    Some("plus"),
-                    Some(ShortcutAction::AddNode),
-                    BehaviorCommand::AddAtContext,
-                ),
-            ]);
-            return entries;
+            return vec![
+                UiMenuItem::header(title),
+                behavior_action("Disconnect socket", "link", None, Action::Disconnect),
+                UiMenuItem::Submenu("Add node", node_categories(editor)),
+            ];
         }
-
-        entries.extend([
-            CanvasEntry::Header {
-                title: e.selected.clone(),
-                shortcut: None,
-            },
-            CanvasEntry::action(
-                "Edit properties",
-                Some("sliders"),
-                None,
-                BehaviorCommand::ShowProperties,
-            ),
-            CanvasEntry::action(
+        return vec![
+            UiMenuItem::header(editor.selected.clone()),
+            behavior_action(
                 "Duplicate",
-                Some("copy"),
+                "copy",
                 Some(ShortcutAction::DuplicateNode),
-                BehaviorCommand::Duplicate,
+                Action::Duplicate,
             ),
-            CanvasEntry::action(
-                "Disconnect all",
-                Some("link"),
-                None,
-                BehaviorCommand::Disconnect,
-            ),
-            CanvasEntry::Separator,
-            CanvasEntry::danger(
+            behavior_action("Disconnect all", "link", None, Action::Disconnect),
+            UiMenuItem::separator(),
+            danger(
                 "Delete node",
                 Some("trash"),
-                Some(ShortcutAction::DeleteNode),
-                BehaviorCommand::Delete,
-            ),
-        ]);
-        return entries;
-    }
-
-    if let Some(cat) = menu.category {
-        entries.push(CanvasEntry::Back(cat));
-        entries.push(CanvasEntry::Separator);
-        for (title, op) in behaviors::palette(e.game, e.preview.west)
-            .into_iter()
-            .filter(|(_, op)| category(op) == cat)
-        {
-            entries.push(CanvasEntry::AddNode { title, op });
-        }
-        return entries;
-    }
-
-    entries.push(CanvasEntry::Header {
-        title: "ADD NODE".into(),
-        shortcut: Some(ShortcutAction::AddNode),
-    });
-    entries.extend(CATEGORIES.into_iter().map(CanvasEntry::Submenu));
-    if menu.context {
-        entries.extend([
-            CanvasEntry::Separator,
-            CanvasEntry::action(
-                "Undo",
-                Some("rotate_ccw"),
-                Some(ShortcutAction::Undo),
-                BehaviorCommand::Undo,
-            ),
-            CanvasEntry::action(
-                "Redo",
-                Some("rotate_cw"),
-                Some(ShortcutAction::Redo),
-                BehaviorCommand::Redo,
-            ),
-            CanvasEntry::action(
-                "Fit all",
-                Some("corner"),
-                Some(ShortcutAction::FitView),
-                BehaviorCommand::Fit,
-            ),
-            CanvasEntry::action(
-                "Arrange nodes",
-                Some("nodes"),
-                None,
-                BehaviorCommand::Arrange,
-            ),
-            CanvasEntry::action(
-                "Save profiles",
-                Some("check"),
-                Some(ShortcutAction::SaveChanges),
-                BehaviorCommand::Save,
+                Command::Behavior(Action::Delete),
             )
-            .enabled(can_save),
+            .with_shortcut(ShortcutAction::DeleteNode),
+        ];
+    }
+    let mut items = vec![UiMenuItem::header("ADD NODE")];
+    items.extend(node_categories(editor));
+    if menu.context {
+        items.extend([
+            UiMenuItem::separator(),
+            behavior_action(
+                "Undo",
+                "rotate_ccw",
+                Some(ShortcutAction::Undo),
+                Action::Undo,
+            ),
+            behavior_action(
+                "Redo",
+                "rotate_cw",
+                Some(ShortcutAction::Redo),
+                Action::Redo,
+            ),
+            behavior_action(
+                "Fit all",
+                "corner",
+                Some(ShortcutAction::FitView),
+                Action::Fit,
+            ),
+            behavior_action("Arrange nodes", "nodes", None, Action::Arrange),
         ]);
     }
-    entries
+    items
 }

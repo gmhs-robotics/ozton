@@ -21,7 +21,7 @@ impl Editor {
         let mut hi = -lo;
         for n in self.nodes() {
             lo = lo.min(position(n));
-            hi = hi.max(position(n) + Vec2::new(WIDTH, height(n)));
+            hi = hi.max(position(n) + Vec2::new(WIDTH, self.view.card_height(n)));
         }
         let size = self.view.size();
         if size.min_element() <= 0. {
@@ -45,11 +45,11 @@ impl Editor {
         let columns = p.layout_columns();
         let mut y = vec![0.; p.nodes.len() + 1];
         for (n, &column) in p.nodes.iter().zip(&columns) {
-            y[column] -= (height(n) + 32.) * 0.5;
+            y[column] -= (self.view.card_height(n) + 32.) * 0.5;
         }
         for (n, depth) in p.nodes.iter_mut().zip(columns) {
             n.xy = [depth as f32 * (WIDTH + 96.) / 1000., y[depth] / 1000.];
-            y[depth] += height(n) + 32.;
+            y[depth] += self.view.card_height(n) + 32.;
         }
         self.fit()
     }

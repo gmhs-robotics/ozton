@@ -1,6 +1,16 @@
 use super::*;
 
 impl Preview {
+    pub fn field_diagram(&self, ui: &mut Form) -> Option<[f32; 2]> {
+        let [width, height] = self.half;
+        let aspect = if width > 0. && height > 0. {
+            width / height
+        } else {
+            1.
+        };
+        ui.diagram_aspect(&self.top, 272., aspect, vec![], vec![])
+    }
+
     pub fn section(&self, ui: &mut Form) {
         ui.weak("Release · side section · inward →");
         ui.diagram(&self.side, 272., vec![], vec![]);
@@ -22,7 +32,7 @@ impl Preview {
         ui.strong(format!("Field · {}", sim.route));
         let [_, _, heading] = sim.start_pose();
         ui.enabled(!sim.locked(), |ui| {
-            if let Some([x, y]) = ui.diagram(&self.top, 272., vec![], vec![]) {
+            if let Some([x, y]) = self.field_diagram(ui) {
                 let [w, h] = self.half;
                 sim.set_start_pose(
                     ((2. * x - 1.) * w) as f64,

@@ -18,9 +18,6 @@ impl Hub {
     ) -> Div {
         let editor = &self.model.behaviors;
         let enabled = !editor.name.is_empty();
-        let dirty = editor.dirty();
-        let busy = self.model.busy();
-        let can_save = dirty && !busy;
         let compact = board_width < 660.;
         let menu_open = editor.view.menu.is_some();
         let start_mode = editor.preview.start;
@@ -104,29 +101,6 @@ impl Hub {
             );
         }
 
-        let save_btn = (if can_save {
-            Button::Primary
-        } else {
-            Button::Quiet
-        })
-        .icon_component("save-graphs", ButtonSize::Sm, can_save, p, "check")
-        .when(!compact, |b| b.child("Save"))
-        .accessibility_label("Save profiles")
-        .tooltip(crate::ui::shortcut_hint(
-            "Save profiles",
-            self.model
-                .prefs
-                .keybindings
-                .display_for(ShortcutAction::SaveChanges),
-        ))
-        .when(can_save, |el| {
-            el.on_click(cx.listener(|h, _, w, cx| {
-                h.focus.focus(w, cx);
-                h.context_menu = None;
-                h.dispatch(Command::Behavior(BehaviorCommand::Save), w, cx);
-            }))
-        });
-
         let start_btn = (if start_mode {
             Button::Selected
         } else {
@@ -151,7 +125,7 @@ impl Hub {
             );
         }));
 
-        island = island.child(save_btn).child(start_btn);
+        island = island.child(start_btn);
 
         if enabled && board_width >= 400. {
             let zoom_btn = Button::Quiet
@@ -203,7 +177,7 @@ impl Hub {
                 p,
                 if hidden { "side" } else { "right" },
             )
-            .when(show_label, |b| b.child("Properties"))
+            .when(show_label, |b| b.child("Profile settings"))
             .accessibility_label(if hidden {
                 "Open properties"
             } else {

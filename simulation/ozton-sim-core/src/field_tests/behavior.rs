@@ -155,3 +155,38 @@ fn captured_parts_must_remain_in_the_box_for_the_full_dwell() {
     assert!(events.iter().any(|e| e.kind == "capture"));
     assert!(events.iter().any(|e| e.kind == "passed"));
 }
+
+#[test]
+fn live_draft_update_keeps_the_phase_clock_and_unchanged_profiles() {
+    let mut draft = library(json!([
+        {"id":"Timer","op":{"type":"elapsed","seconds":3.0}}
+    ]));
+    let unchanged = library(json!([
+        {"id":"Already active","op":{"type":"elapsed","seconds":0.0}}
+    ]));
+    draft
+        .profiles
+        .insert("Unchanged".into(), unchanged.profiles["operator"].clone());
+    draft
+        .routes
+        .get_mut("skills")
+        .unwrap()
+        .push("Unchanged".into());
+
+    let mut world = PhysicsWorld::new(robot(), "skills", (0., 0., 0.), 5).unwrap();
+    world.set_competition(competition::DRIVER, None);
+    let mut runner = Runner::new(&draft, "skills", 5, false).unwrap();
+    assert!(
+        run(&mut runner, &mut world, 1.)
+            .iter()
+            .any(|event| event.node == "Already active" && event.kind == "on")
+    );
+    assert!(run(&mut runner, &mut world, 1.8).is_empty());
+
+    draft.profiles.get_mut("operator").unwrap().nodes[0].op = Op::Elapsed { seconds: 0.5 };
+    runner.replace(Runner::new(&draft, "skills", 5, false).unwrap(), 1.8);
+    let events = run(&mut runner, &mut world, 1.8);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].node, "Timer");
+    assert_eq!(events[0].kind, "on");
+}

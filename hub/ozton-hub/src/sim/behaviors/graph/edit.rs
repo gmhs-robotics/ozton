@@ -27,7 +27,7 @@ impl Editor {
             && p.nodes.iter().any(|other| {
                 let delta = at - position(other);
                 delta.x.abs() < WIDTH + 12.
-                    && delta.y < height(other) + 12.
+                    && delta.y < self.view.card_height(other) + 12.
                     && delta.y > -height(&n) - 12.
             })
         {
@@ -58,56 +58,5 @@ impl Editor {
         }
         self.selected.clear();
         self.view.cancel();
-    }
-    pub(in crate::sim::behaviors) fn properties(&mut self, ui: &mut Form) {
-        let sources = self
-            .draft
-            .profiles
-            .iter()
-            .filter(|(name, _)| **name != self.name)
-            .flat_map(|(name, p)| {
-                p.nodes
-                    .iter()
-                    .filter(|n| n.op.group_condition())
-                    .map(move |n| (name.clone(), n.id.clone()))
-            })
-            .collect::<Vec<_>>();
-        let Some(n) = self
-            .draft
-            .profiles
-            .get_mut(&self.name)
-            .and_then(|p| p.nodes.iter_mut().find(|n| n.id == self.selected))
-        else {
-            ui.weak("Select a node to edit its settings.");
-            return;
-        };
-        ui.strong(&n.id);
-        if matches!(n.op, Op::Action { .. }) {
-            for (i, hint) in [
-                "Connect a condition to When.",
-                "Connect the last item or a Sequence to Pieces.",
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if n.inputs.get(i).is_none_or(String::is_empty) {
-                    ui.weak(hint)
-                }
-            }
-        }
-        ui.scope(&n.id, |ui| {
-            inspector::edit(
-                self.game,
-                ui,
-                &mut n.op,
-                self.field.as_ref().map(|(_, f)| f),
-                &self.links,
-                &sources,
-                &mut self.preview,
-            )
-        });
-        if ui.button("Remove node") {
-            self.remove()
-        }
     }
 }

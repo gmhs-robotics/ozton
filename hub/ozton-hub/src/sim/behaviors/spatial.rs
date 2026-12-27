@@ -1,21 +1,18 @@
 use super::*;
 pub(super) fn select_link(ui: &mut Form, link: &mut String, links: &[String]) {
-    ui.menu(
-        format!(
-            "Body · {}",
-            if link.is_empty() {
-                "Entire robot"
-            } else {
-                link.as_str()
-            }
-        ),
-        |ui| {
-            ui.choice(link, String::new(), "Entire robot");
-            for id in links {
-                ui.choice(link, id.clone(), id);
-            }
-        },
-    );
+    link_options(ui, "Body", "Entire robot", link, links);
+}
+
+pub(super) fn link_options(
+    ui: &mut Form,
+    label: &str,
+    origin: &str,
+    link: &mut String,
+    links: &[String],
+) {
+    let options = std::iter::once((String::new(), origin.to_owned()))
+        .chain(links.iter().map(|id| (id.clone(), id.clone())));
+    ui.select(label, link, options);
 }
 pub(super) fn edit(
     ui: &mut Form,
@@ -43,13 +40,8 @@ pub(super) fn edit(
     let mut labels = vec![];
     match op {
         Op::Region { zone, .. } => {
-            ui.menu(format!("Zone · {zone}"), |ui| {
-                if let Some(f) = field {
-                    for z in &f.zones {
-                        ui.choice(zone, z.id.clone(), &z.name);
-                    }
-                }
-            });
+            let zones = field.into_iter().flat_map(|f| &f.zones);
+            ui.select("Zone", zone, zones.map(|z| (z.id.clone(), z.name.clone())));
         }
         Op::Rect {
             center_m: [x, y],
@@ -90,7 +82,7 @@ pub(super) fn edit(
         Op::Approaching { point_m } => labels.push((map(*point_m), "Target".into(), ui.p.accent)),
         _ => {}
     }
-    let drag = ui.diagram(top, 272., paths, labels);
+    let drag = ui.diagram_aspect(top, 272., (w / h) as f32, paths, labels);
     if let (Op::Region { zone, .. }, Some(field)) = (&mut *op, field) {
         ui.weak("Click an outlined zone to select it.");
         if let Some([x, y]) = drag {

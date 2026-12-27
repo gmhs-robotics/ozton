@@ -257,13 +257,16 @@ impl Hub {
                 .prefs
                 .resolve_palette(&mut self.model.themes, self.system_light)
         });
+        let owner = cx.weak_entity();
         let items = items
             .into_iter()
             .map(|item| {
                 item.into_popup(
                     p,
-                    |shortcut| self.model.prefs.keybindings.display_for(shortcut),
-                    cx.weak_entity(),
+                    &|shortcut| self.model.prefs.keybindings.display_for(shortcut),
+                    owner.clone(),
+                    window,
+                    cx,
                 )
             })
             .collect::<Vec<_>>();
@@ -274,7 +277,7 @@ impl Hub {
                 .action_context(focus)
                 .scrollable(true)
                 .max_w((viewport.width - px(16.)).max(px(0.)).min(px(420.)))
-                .max_h((viewport.height - px(16.)).max(px(0.)));
+                .max_h((viewport.height - px(18.)).max(px(0.)));
             items.into_iter().fold(menu, PopupMenu::item)
         });
         if popup.read(cx).is_empty() {
@@ -287,6 +290,7 @@ impl Hub {
                 .is_some_and(|menu| &menu.popup == popup)
             {
                 hub.context_menu = None;
+                hub.model.behaviors.view.cancel();
                 cx.notify();
             }
         });
@@ -302,6 +306,7 @@ impl Hub {
     pub(crate) fn render_context_menu(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
         Some(self.context_menu.as_ref()?.render(cx, |hub, window, cx| {
             hub.context_menu = None;
+            hub.model.behaviors.view.cancel();
             hub.focus.focus(window, cx);
             cx.stop_propagation();
             cx.notify();

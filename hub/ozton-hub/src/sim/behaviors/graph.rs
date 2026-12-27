@@ -1,35 +1,21 @@
 //! Graph coordinates stay independent of window size and zoom.
 use super::*;
 mod edit;
+mod forms;
 mod interaction;
 mod layout;
-mod quick;
-pub use quick::controls;
 pub(crate) mod ports;
+mod quick;
 use glam::Vec2;
 pub(crate) use ports::{Kind, Socket};
-pub const WIDTH: f32 = 184.;
+pub const WIDTH: f32 = 250.;
 pub const ROW: f32 = 23.;
 pub const OUTPUT: f32 = 66.;
 pub fn position(n: &Node) -> Vec2 {
     Vec2::from(n.xy) * 1000.
 }
 pub fn height(n: &Node) -> f32 {
-    OUTPUT
-        + ROW * ports::inputs(n).len() as f32
-        + 17.
-        + if !matches!(
-            n.op,
-            Op::GameItem { .. }
-                | Op::During { .. }
-                | Op::Action { .. }
-                | Op::Elapsed { .. }
-                | Op::Near { .. }
-        ) {
-            0.
-        } else {
-            30.
-        }
+    OUTPUT + ROW * ports::inputs(n).len() as f32 + 17.
 }
 pub fn endpoint(n: &Node, port: Socket) -> Vec2 {
     position(n)
@@ -49,9 +35,7 @@ enum Drag {
 pub struct Menu {
     pub at: Vec2,
     pub context: bool,
-    pub tab: bool,
     pub socket: Option<Socket>,
-    pub category: Option<&'static str>,
 }
 pub struct View {
     pub bounds: gpui::Bounds<gpui::Pixels>,
@@ -59,6 +43,8 @@ pub struct View {
     pub zoom: f32,
     pub menu: Option<Menu>,
     auto_fit: bool,
+    card_heights: std::collections::HashMap<String, f32>,
+    arrange_when_measured: bool,
     drag: Option<Drag>,
     pub hint: String,
 }
@@ -70,12 +56,21 @@ impl Default for View {
             zoom: 1.,
             menu: None,
             auto_fit: true,
+            card_heights: Default::default(),
+            arrange_when_measured: false,
             drag: None,
             hint: String::new(),
         }
     }
 }
 impl View {
+    pub fn card_height(&self, n: &Node) -> f32 {
+        self.card_heights
+            .get(&n.id)
+            .copied()
+            .unwrap_or_else(|| height(n))
+    }
+
     pub fn size(&self) -> Vec2 {
         Vec2::new(
             self.bounds.size.width.into(),
@@ -121,10 +116,8 @@ impl View {
         };
         self.menu = Some(Menu {
             at,
-            tab: false,
             context: false,
             socket: None,
-            category: None,
         });
     }
     pub fn cancel(&mut self) {
