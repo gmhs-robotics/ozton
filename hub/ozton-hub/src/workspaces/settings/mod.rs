@@ -35,6 +35,8 @@ pub(crate) struct SettingsUi {
     pub(crate) search_input: Option<Entity<InputState>>,
     pub(crate) active_result: usize,
     pub(crate) highlighted_id: Option<&'static str>,
+    binding_focus: Option<[FocusHandle; 8]>,
+    hovered_button: Option<crate::app::controller::PadButton>,
     pub(crate) editing_button: Option<crate::app::controller::PadButton>,
     pub(crate) capturing_shortcut: Option<ShortcutAction>,
     pub(crate) shortcut_conflict: Option<keybindings::KeybindingConflict>,
@@ -56,17 +58,8 @@ impl Hub {
         self.menu = None;
         self.context_menu = None;
         self.settings.open = true;
-        self.settings.section = section;
-        self.settings.highlighted_id = None;
-        self.settings.editing_button = None;
-        self.settings.capturing_shortcut = None;
-        self.settings.shortcut_conflict = None;
         self.settings.runs_confirm_cleanup = false;
-        if section == SettingsSection::Recordings {
-            self.model.refresh_runs();
-        }
-        self.clear_settings_search(window, cx);
-        self.focus.focus(window, cx);
+        self.jump_to_setting(section, None, window, cx);
     }
 
     pub(crate) fn toggle_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -80,6 +73,7 @@ impl Hub {
     pub(crate) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.open = false;
         self.settings.highlighted_id = None;
+        self.settings.hovered_button = None;
         self.settings.editing_button = None;
         self.settings.capturing_shortcut = None;
         self.settings.shortcut_conflict = None;
@@ -148,6 +142,7 @@ impl Hub {
     ) {
         self.settings.section = section;
         self.settings.highlighted_id = target_id;
+        self.settings.hovered_button = None;
         self.settings.editing_button = None;
         self.settings.capturing_shortcut = None;
         self.settings.shortcut_conflict = None;
@@ -155,7 +150,11 @@ impl Hub {
             self.model.refresh_runs();
         }
         self.clear_settings_search(window, cx);
-        self.focus.focus(window, cx);
+        if section == SettingsSection::Controller {
+            self.focus_bindings(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
     }
 
     /// Handles keyboard shortcuts while the Settings pop-out modal is open.
@@ -209,6 +208,7 @@ impl Hub {
                 self.appearance.dialog = None;
                 self.focus.focus(window, cx);
             } else if self.settings.editing_button.is_some() {
+                self.settings.hovered_button = None;
                 self.settings.editing_button = None;
             } else if self.settings.shortcut_conflict.is_some() {
                 self.settings.shortcut_conflict = None;
@@ -317,7 +317,11 @@ impl Hub {
             ),
             SettingsSection::Workspace => self.render_workspace_settings(p, w, cx),
             SettingsSection::Viewport => self.render_viewport_settings(p, cx),
-            SettingsSection::Controller => self.controller_settings(p, cx),
+            SettingsSection::Controller => {
+                let width = ((vw - 2. * pad) / self.model.prefs.ui_scale()).min(1240.) - 2.;
+                let pane = width - sidebar::width(w).min(width * 0.38);
+                self.controller_settings(p, pane.min(960.) - if compact { 24. } else { 48. }, w, cx)
+            }
             SettingsSection::Keybindings => self.render_keybindings_settings(p, cx),
             SettingsSection::Firmware => self.render_firmware_settings(p, cx),
             SettingsSection::Companion => self.render_companion_settings(p, cx),
@@ -418,7 +422,11 @@ impl Hub {
                         div()
                             .mx_auto()
                             .w_full()
-                            .max_w(ui_px(840.))
+                            .max_w(ui_px(if section == SettingsSection::Controller {
+                                960.
+                            } else {
+                                840.
+                            }))
                             .when_else(compact, |el| el.px_3(), |el| el.px_6())
                             .pt_6()
                             .pb_12()

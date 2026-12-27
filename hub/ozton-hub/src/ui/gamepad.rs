@@ -4,8 +4,11 @@ use gpui::{prelude::*, *};
 use crate::{
     app::controller::{Bindings, Layout, PadButton},
     theme::{ui_px, Palette},
-    ui::icon_sized,
 };
+mod vectors;
+use vectors::*;
+
+const SIZE: f32 = 24.;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Prompts {
@@ -27,62 +30,84 @@ impl Prompts {
         })[button as usize]
     }
 
-    pub fn stick(self, right: bool) -> Div {
-        self.cap(if right { "R" } else { "L" })
-            .rounded_full()
-            .border_2()
-    }
-
-    pub fn stick_press(self, right: bool) -> Div {
-        self.cap(match (self.layout, right) {
-            (Layout::Xbox | Layout::Auto | Layout::Nintendo, true) => "RS",
-            (Layout::Xbox | Layout::Auto | Layout::Nintendo, false) => "LS",
-            (_, true) => "R3",
-            (_, false) => "L3",
-        })
-        .rounded_full()
-    }
-
-    pub fn view(self) -> Div {
-        self.cap(match self.layout {
-            Layout::PlayStation => "Share",
-            Layout::Nintendo => "−",
-            _ => "View",
-        })
-    }
-
-    pub fn menu(self) -> Div {
-        self.cap(match self.layout {
-            Layout::PlayStation => "Options",
-            Layout::Nintendo => "+",
-            Layout::Vex => "VEX",
-            _ => "Menu",
-        })
-    }
-
-    pub fn cap(self, label: &'static str) -> Div {
-        let p = self.p;
+    fn cap(self, width: f32, height: f32) -> Div {
         div()
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .h(ui_px(21.))
-            .min_w(ui_px(21.))
-            .px_1()
-            .rounded_md()
+            .w(ui_px(width))
+            .h(ui_px(height))
+            .rounded_full()
             .border_1()
-            .border_color(p.outline)
-            .bg(p.raised)
-            .text_size(ui_px(11.))
-            .line_height(ui_px(14.))
-            .text_color(p.text)
+            .border_color(self.p.outline.opacity(0.72))
+            .bg(self.p.deep)
+            .text_size(ui_px(height * 0.51))
+            .line_height(ui_px(height * 0.7))
+            .text_color(self.p.text)
             .font_weight(FontWeight::SEMIBOLD)
-            .child(label)
+    }
+
+    pub fn stick(self, right: bool) -> Div {
+        self.stick_at(right, SIZE)
+    }
+
+    pub fn stick_at(self, right: bool, size: f32) -> Div {
+        self.cap(size, size)
+            .relative()
+            .text_size(ui_px(size * 0.37))
+            .child(mask(STICK, self.p.text, size - 2.).absolute())
+            .child(if right { "R" } else { "L" })
+    }
+
+    pub fn stick_press(self, right: bool) -> Div {
+        let label = match (self.layout, right) {
+            (Layout::Xbox | Layout::Auto | Layout::Nintendo, true) => "RS",
+            (Layout::Xbox | Layout::Auto | Layout::Nintendo, false) => "LS",
+            (_, true) => "R3",
+            (_, false) => "L3",
+        };
+        self.cap(SIZE, SIZE)
+            .child(self.cap(18., 18.).bg(self.p.raised).child(label))
+    }
+
+    pub fn view(self) -> Div {
+        let data = match self.layout {
+            Layout::PlayStation => SHARE,
+            Layout::Nintendo => MINUS,
+            _ => VIEW,
+        };
+        self.system(data)
+    }
+
+    pub fn menu(self) -> Div {
+        match self.layout {
+            Layout::Nintendo => self.system(PLUS),
+            Layout::Vex => self.cap(34., 20.).child("VEX"),
+            _ => self.system(MENU),
+        }
+    }
+
+    fn system(self, data: &'static [u8]) -> Div {
+        let cap = if self.layout == Layout::Nintendo {
+            self.cap(SIZE, SIZE)
+        } else {
+            self.cap(32., 19.)
+        };
+        cap.child(mask(data, self.p.text, 18.))
     }
 
     pub fn dpad(self) -> Div {
-        self.cap("").child(icon_sized("dpad", self.p.text, 15.))
+        self.dpad_at(SIZE)
+    }
+
+    pub fn dpad_at(self, size: f32) -> Div {
+        div()
+            .relative()
+            .flex_none()
+            .size(ui_px(size))
+            .child(mask(CROSS, self.p.deep, size).absolute())
+            .child(mask(PAD, self.p.muted, size).absolute())
     }
 
     pub fn glyph(self, action: PadButton) -> Div {
@@ -90,20 +115,33 @@ impl Prompts {
     }
 
     pub fn physical(self, button: PadButton) -> Div {
+        self.physical_at(button, SIZE)
+    }
+
+    pub fn physical_at(self, button: PadButton, size: f32) -> Div {
         use PadButton::*;
         let label = self.label(button);
+        let p = self.p;
         match button {
             South | East | West | North => {
-                let face = self.cap("").rounded_full().w(ui_px(21.)).px_0();
-                if self.layout == Layout::PlayStation {
-                    let shape = ["close", "circle", "stop", "triangle"][button as usize];
-                    face.child(icon_sized(shape, self.p.text, 14.))
-                } else {
-                    face.child(label)
-                }
+                let color = match self.layout {
+                    Layout::Auto | Layout::Xbox => {
+                        [p.pad_a, p.pad_b, p.pad_x, p.pad_y][button as usize]
+                    }
+                    Layout::PlayStation => {
+                        [p.pad_x, p.pad_b, p.pad_square, p.pad_triangle][button as usize]
+                    }
+                    _ => p.text,
+                };
+                self.cap(size, size)
+                    .child(mask(face(label), color, size - 2.))
             }
-            LeftBumper | RightBumper => self.cap(label).rounded_t_lg().rounded_b_sm(),
-            LeftTrigger | RightTrigger => self.cap(label).rounded_t_sm().rounded_b_lg(),
+            LeftBumper | RightBumper | LeftTrigger | RightTrigger => self
+                .cap(size * 1.4, size * 0.84)
+                .when(matches!(button, LeftTrigger | RightTrigger), |el| {
+                    el.rounded_b_sm()
+                })
+                .child(label),
         }
     }
 

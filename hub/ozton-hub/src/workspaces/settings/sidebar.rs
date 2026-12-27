@@ -15,6 +15,14 @@ use crate::{
     ui::{self as controls, icons::icon_sized},
 };
 
+pub(super) fn width(w: &Window) -> f32 {
+    if w.viewport_size().width < ui_px(840.).to_pixels(w.rem_size()) {
+        196.
+    } else {
+        236.
+    }
+}
+
 impl Hub {
     pub(super) fn render_settings_sidebar(
         &mut self,
@@ -246,16 +254,9 @@ impl Hub {
                                     .text_color(if active { p.text } else { p.muted })
                                     .child(section.label()),
                             )
-                            .on_click(cx.listener(move |hub, _, _, cx| {
-                                hub.settings.section = section;
-                                hub.settings.highlighted_id = None;
-                                hub.settings.editing_button = None;
-                                hub.settings.capturing_shortcut = None;
-                                hub.settings.shortcut_conflict = None;
+                            .on_click(cx.listener(move |hub, _, w, cx| {
                                 hub.settings.runs_confirm_cleanup = false;
-                                if section == SettingsSection::Recordings {
-                                    hub.model.refresh_runs();
-                                }
+                                hub.jump_to_setting(section, None, w, cx);
                                 cx.notify();
                             }))
                             .a11y_disabled(false),
@@ -265,13 +266,7 @@ impl Hub {
         }
 
         div()
-            .w(ui_px(
-                if w.viewport_size().width < ui_px(840.).to_pixels(w.rem_size()) {
-                    196.
-                } else {
-                    236.
-                },
-            ))
+            .w(ui_px(width(w)))
             .max_w(relative(0.38))
             .flex_none()
             .h_full()

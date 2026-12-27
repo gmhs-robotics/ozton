@@ -90,6 +90,12 @@ pub struct Palette {
     pub red: Rgba,
     pub blue: Rgba,
     pub green: Rgba,
+    pub pad_a: Rgba,
+    pub pad_b: Rgba,
+    pub pad_x: Rgba,
+    pub pad_y: Rgba,
+    pub pad_square: Rgba,
+    pub pad_triangle: Rgba,
     pub deep: Rgba,
     // v2.1 design contract semantic tokens
     pub on_action: Rgba,

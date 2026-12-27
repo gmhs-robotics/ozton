@@ -71,6 +71,12 @@ impl Hub {
                     .child(g.hint(g.menu(), "Navigate Hub")),
             );
         }
+        if self.settings.editing_button.is_some() {
+            return Some(
+                bar.child(status("Press a face button, bumper or trigger"))
+                    .child(g.hint(g.menu(), "Cancel")),
+            );
+        }
         if self.settings.capturing_shortcut.is_some() {
             return Some(bar.child(g.hint(g.glyph(East), "Cancel shortcut")));
         }

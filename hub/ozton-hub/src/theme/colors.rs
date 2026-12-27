@@ -1,9 +1,9 @@
-//! Serializable theme color definitions, hex conversion, and contrast checks.
+//! Serializable theme colors, hex conversion and palette generation.
 use std::{collections::BTreeMap, sync::LazyLock};
 
 use enum_map::EnumMap;
 use gpui::{rgb, Rgba};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use strum::{EnumMessage, VariantArray};
 
 use super::Palette;
@@ -41,63 +41,12 @@ pub fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
     (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
-/// Semantic roles shared by the TOML loader, editor, and GPUI palette.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    enum_map::Enum,
-    strum::VariantArray,
-    strum::EnumMessage,
-    Deserialize,
-    Serialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ColorKey {
-    #[strum(message = "Window background")]
-    Bg,
-    #[strum(message = "Panel & sidebar")]
-    Panel,
-    #[strum(message = "Raised control")]
-    Raised,
-    #[strum(message = "Viewport canvas")]
-    Deep,
-    #[strum(message = "Border hairline")]
-    Border,
-    #[strum(message = "Control outline")]
-    Outline,
-    #[strum(message = "Primary text")]
-    Text,
-    #[strum(message = "Secondary label")]
-    Muted,
-    #[strum(message = "Dim hint text")]
-    Dim,
-    #[strum(message = "Decorative text")]
-    Dimmer,
-    #[strum(message = "Accent")]
-    Accent,
-    #[strum(message = "Text on accent")]
-    OnAction,
-    #[strum(message = "Danger")]
-    Danger,
-    #[strum(message = "Danger pressed")]
-    DangerPressed,
-    #[strum(message = "Text on danger")]
-    OnDanger,
-    #[strum(message = "Yellow")]
-    Yellow,
-    #[strum(message = "Red")]
-    Red,
-    #[strum(message = "Blue")]
-    Blue,
-    #[strum(message = "Green")]
-    Green,
-}
+mod key;
+pub use key::ColorKey;
+
+#[cfg(test)]
+mod tests;
+
 pub type PartialThemeColors = BTreeMap<ColorKey, String>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +105,12 @@ impl ThemeColors {
             red: rgb(self.get(ColorKey::Red)),
             blue: rgb(self.get(ColorKey::Blue)),
             green: rgb(self.get(ColorKey::Green)),
+            pad_a: rgb(self.get(ColorKey::PadA)),
+            pad_b: rgb(self.get(ColorKey::PadB)),
+            pad_x: rgb(self.get(ColorKey::PadX)),
+            pad_y: rgb(self.get(ColorKey::PadY)),
+            pad_square: rgb(self.get(ColorKey::PadSquare)),
+            pad_triangle: rgb(self.get(ColorKey::PadTriangle)),
             deep: rgb(self.get(ColorKey::Deep)),
             on_action: rgb(self.get(ColorKey::OnAction)),
             muted: rgb(self.get(ColorKey::Muted)),
