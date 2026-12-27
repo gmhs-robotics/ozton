@@ -10,6 +10,8 @@ cargo run --release --locked -p ozton-hub
 
 Use the launcher to open a project or go directly to **Field sessions**. Field tabs support independent USB captures, replays, simulations, and camera feeds. Turn on **Tile** and pin the sessions you want to see together. Standard field meshes ship inside the Hub, and projects can supply their own assets.
 
+Under **Settings → Controls**, use **Controller (UI)** for [gamepad navigation](../../docs/src/content/docs/hub.mdx#controller-navigation) and **Keyboard** for shortcuts. Bumpers cycle workspaces, Field tabs and settings sections. Robot driving controls remain specific to the selected robot.
+
 
 ## Agent access
 

@@ -1,3 +1,5 @@
+use gpui_component::scroll::ScrollableElement as _;
+
 use super::*;
 use crate::theme::ui_px;
 
@@ -55,11 +57,11 @@ impl Hub {
             .occlude()
             .child(
                 div()
+                    .overflow_y_scrollbar()
                     .id("dialog")
                     .w_full()
                     .max_w(ui_px(440.))
                     .max_h(relative(0.85))
-                    .overflow_y_scroll()
                     .bg(p.panel)
                     .border_1()
                     .border_color(p.border)

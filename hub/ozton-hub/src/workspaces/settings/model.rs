@@ -9,6 +9,7 @@ pub(crate) enum SettingsSection {
     Workspace,
     Viewport,
     Keybindings,
+    Controller,
     Firmware,
     Companion,
     Agent,
@@ -24,7 +25,8 @@ impl SettingsSection {
             Self::Appearance => "Appearance",
             Self::Workspace => "Workspace",
             Self::Viewport => "Viewport & 3D",
-            Self::Keybindings => "Keybindings",
+            Self::Keybindings => "Keyboard",
+            Self::Controller => "Controller (UI)",
             Self::Firmware => "Firmware Defaults",
             Self::Companion => "Companion & Phone",
             Self::Agent => "Agent & MCP",
@@ -41,6 +43,7 @@ impl SettingsSection {
             Self::Workspace => "layout",
             Self::Viewport => "cad",
             Self::Keybindings => "keyboard",
+            Self::Controller => "controller",
             Self::Firmware => "chip",
             Self::Companion => "phone",
             Self::Agent => "plug",
@@ -76,8 +79,11 @@ pub(crate) const NAV_GROUPS: &[NavGroup] = &[
             SettingsSection::Appearance,
             SettingsSection::Workspace,
             SettingsSection::Viewport,
-            SettingsSection::Keybindings,
         ],
+    },
+    NavGroup {
+        heading: Some("Controls"),
+        sections: &[SettingsSection::Controller, SettingsSection::Keybindings],
     },
     NavGroup {
         heading: Some("Robot & Tools"),
@@ -262,6 +268,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         section: SettingsSection::Viewport,
         title: "Render statistics",
         keywords: "fps frame time diagnostics hud overlay",
+    },
+    SearchItem {
+        id: "controller-ui",
+        section: SettingsSection::Controller,
+        title: "Controller (UI)",
+        keywords: "gamepad controls buttons bumpers shortcuts layout prompts xbox playstation vex steam deck switch navigation bindings",
     },
     // Keybindings
     SearchItem {

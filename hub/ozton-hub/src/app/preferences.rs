@@ -35,6 +35,7 @@ pub(crate) struct Preferences {
     pub(crate) default_logging_build: Option<bool>,
     pub(crate) default_cold_upload: Option<bool>,
     pub(crate) keybindings: Keybindings,
+    pub(crate) controller: super::controller::ControllerSettings,
 }
 
 pub(crate) const UI_SCALE_MIN: f32 = 0.8;
@@ -184,6 +185,7 @@ impl Preferences {
             || self.default_logging_build.is_some()
             || self.default_cold_upload.is_some()
             || self.keybindings.has_custom_bindings()
+            || self.controller != Default::default()
     }
 
     /// Resets device-level preferences back to factory defaults while preserving project history.

@@ -4,6 +4,7 @@ pub(crate) mod button;
 pub(crate) mod card;
 pub(crate) mod context_menu;
 pub(crate) mod form;
+pub(crate) mod gamepad;
 pub(crate) mod icons;
 pub(crate) mod kbd;
 pub(crate) mod rail;

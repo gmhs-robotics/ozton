@@ -1,6 +1,10 @@
 //! Project launcher. The example render never starts a viewport or loads project CAD.
 use std::sync::{Arc, LazyLock};
 
+// GPUI Base uses this wrapper to reveal custom controls during focus traversal.
+use gpui_base::A11yDisabledExt as _;
+use gpui_component::scroll::ScrollableElement as _;
+
 use super::{commands::Command, navigator::button, *};
 use crate::{
     app::{commands::Action, keybindings::ShortcutAction},
@@ -37,9 +41,9 @@ impl Hub {
     fn recent_projects(&self, p: Palette, cx: &Context<Self>) -> Div {
         let paths = &self.model.prefs.recent;
         let list = div()
+            .overflow_y_scrollbar()
             .id("recent-projects")
             .min_h_0()
-            .overflow_y_scroll()
             .when(paths.is_empty(), |el| {
                 el.child(
                     div()
@@ -89,6 +93,7 @@ impl Hub {
                     .on_click(cx.listener(move |hub, _, window, cx| {
                         hub.dispatch(Command::OpenRecentProject(path.clone()), window, cx);
                     }))
+                    .a11y_disabled(false)
             }));
         div()
             .flex()
@@ -222,6 +227,9 @@ impl Hub {
                     ))
                     .child(icon("gear", p.muted))
                     .child("Settings")
+                    .when(!self.settings.open, |el| {
+                        el.children(self.navigation_prompts(p).map(|g| g.menu()))
+                    })
                     .on_click(cx.listener(|hub, _, w, cx| {
                         hub.dispatch(Command::ToggleSettings, w, cx);
                     })),

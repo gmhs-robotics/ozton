@@ -9,6 +9,7 @@ mod toolbar;
 mod wires;
 use glam::Vec2;
 use gpui::{prelude::*, *};
+use gpui_component::scroll::ScrollableElement as _;
 use ozton_sim_core::behavior::{Node, Op};
 
 use crate::{
@@ -162,10 +163,10 @@ impl Hub {
             )
             .child(
                 div()
+                    .overflow_y_scrollbar()
                     .id("behavior-sidebar")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .p_3()
                     .child(properties),
             );

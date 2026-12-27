@@ -2,6 +2,8 @@
 //! plus readable display naming shared across Field session tabs.
 use std::path::Path;
 
+use gpui_component::scroll::ScrollableElement as _;
+
 mod commands;
 pub(crate) use commands::LibraryCommand;
 use gpui::{prelude::*, *};
@@ -668,9 +670,9 @@ impl Hub {
             })
             .child(
                 div()
+                    .overflow_y_scrollbar()
                     .id("runs-scroll")
                     .max_h(ui_px(440.))
-                    .overflow_y_scroll()
                     .child(list),
             );
 

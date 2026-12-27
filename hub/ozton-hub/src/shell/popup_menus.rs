@@ -195,7 +195,8 @@ impl Hub {
         for (label, section) in [
             ("Settings", settings::SettingsSection::General),
             ("Recordings", settings::SettingsSection::Recordings),
-            ("Keybindings", settings::SettingsSection::Keybindings),
+            ("Controller (UI)", settings::SettingsSection::Controller),
+            ("Keyboard", settings::SettingsSection::Keybindings),
         ] {
             items.push(command(label, None, None, Command::OpenSettings(section)));
         }

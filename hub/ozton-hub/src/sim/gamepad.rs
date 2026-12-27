@@ -49,6 +49,10 @@ impl Gamepads {
         }
     }
 
+    pub fn device(&self, id: GamepadId) -> Option<Gamepad<'_>> {
+        self.backend.as_ref()?.as_ref().ok()?.connected_gamepad(id)
+    }
+
     pub fn navigation(&self) -> Option<(GamepadId, ControllerInput)> {
         let pads = self.backend.as_ref()?.as_ref().ok()?;
         pads.gamepads()

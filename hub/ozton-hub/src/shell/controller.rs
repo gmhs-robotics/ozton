@@ -1,93 +1,122 @@
 //! The main window routes the primary pad either to GPUI or the simulated robot.
+mod hints;
 mod keyboard;
+mod keys;
 mod pointer;
+mod routing;
+mod tabs;
 use gpui::{prelude::*, *};
+use keys::send_key;
 use ozton_sim_core::protocol::{btn, ControllerInput};
 
-use super::{Hub, Source};
-use crate::theme::Palette;
+use super::{commands::Command, Hub, Source};
+use crate::{app::controller::Layout, theme::Palette, ui::gamepad::Prompts};
 
 #[derive(Default)]
 pub(super) struct Navigation {
     owner: Option<gilrs::GamepadId>,
+    detected: Layout,
     previous: u16,
-    was_driving: bool,
-    browsing: bool,
-    wait_neutral: bool,
+    previous_extra: [bool; 3],
+    route: routing::Route,
+    repeat: keys::Repeat,
     pointer: pointer::Pointer,
     keyboard: Option<keyboard::Keyboard>,
 }
 
+impl Navigation {
+    pub(super) fn connected(&self) -> bool {
+        self.owner.is_some()
+    }
+}
+
 impl Hub {
+    fn can_cycle(&self) -> bool {
+        !self.model.modal_open()
+            && self.menu.is_none()
+            && self.context_menu.is_none()
+            && !self.model.v5.popover_open
+            && self.appearance.dialog.is_none()
+            && self.settings.capturing_shortcut.is_none()
+            && self.settings.shortcut_conflict.is_none()
+    }
+
     pub(super) fn navigate_with_controller(
         &mut self,
         dt: f64,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let can_cycle = self.can_cycle();
         let model = &self.model;
-        let sim = model.controller_target().and_then(|id| {
+        let target = model.controller_target();
+        let sim = target.and_then(|id| {
             let tab = model.field.tabs.iter().find(|t| t.id == id)?;
             match &tab.source {
                 Source::Simulation(sim) => Some(sim),
                 _ => None,
             }
         });
-        let driving = sim.is_some_and(|s| s.is_driver_active()) && self.keys.active;
+        let driving = target.filter(|_| sim.is_some_and(|s| s.is_driver_active()));
         let pads = &model.gamepads;
         let source = sim.and_then(|s| s.pads.primary(pads)).or_else(|| {
-            if driving {
+            if driving.is_some() {
                 None
             } else {
                 pads.navigation()
             }
         });
         let nav = &mut self.controller;
-        let Some((id, input)) = source.filter(|_| w.is_window_active()) else {
+        let Some((id, mut input)) = source.filter(|_| w.is_window_active()) else {
             nav.pointer.cancel(w, cx);
             *nav = Navigation::default();
             return;
         };
+        let Some(pad) = pads.device(id) else { return };
+        use gilrs::Button::{LeftThumb, RightThumb, Select};
+        let extra = [LeftThumb, RightThumb, Select].map(|key| pad.is_pressed(key));
         if nav.owner != Some(id) {
             nav.pointer.cancel(w, cx);
             *nav = Navigation {
                 owner: Some(id),
-                previous: input.buttons,
-                wait_neutral: true,
+                detected: Layout::detect(pad.vendor_id(), pad.name()),
                 ..Default::default()
             };
         }
-        let pressed = input.buttons & !nav.previous;
+        let menu = pads.menu_pressed == Some(id);
+        let destination = nav.route.update(
+            driving,
+            self.keys.active,
+            menu,
+            neutral(input) && !extra.contains(&true),
+        );
+        self.keys.active &= destination == routing::Destination::Robot
+            || (driving.is_none() && destination == routing::Destination::Hub);
+        let bindings = model.prefs.controller.bindings;
+        let mut pressed = bindings.translate(input.buttons & !nav.previous);
         nav.previous = input.buttons;
-
-        if nav.was_driving != driving {
-            nav.was_driving = driving;
-            nav.wait_neutral = true;
-        }
-        if driving && pads.menu_pressed == Some(id) {
-            nav.browsing = !nav.browsing;
+        let [fullscreen, context, settings] =
+            std::array::from_fn(|i| extra[i] && !nav.previous_extra[i]);
+        nav.previous_extra = extra;
+        if destination != routing::Destination::Hub {
             nav.keyboard = None;
-            nav.wait_neutral = true;
-        }
-        if !driving {
-            nav.browsing = false;
-        }
-        if nav.wait_neutral {
-            nav.wait_neutral = !neutral(input);
-            self.keys.active = false;
+            nav.repeat = Default::default();
             nav.pointer.cancel(w, cx);
             return;
         }
-        if driving && !nav.browsing {
-            nav.keyboard = None;
+        input.buttons = bindings.translate(input.buttons);
+        pressed |= nav.repeat.directions(input.buttons, pressed);
+        if self.settings.capturing_shortcut.is_some() {
+            if pressed & btn::B != 0 {
+                send_key("escape", w, cx);
+            }
             nav.pointer.cancel(w, cx);
             return;
         }
-        let allow_view = self.keys.active;
-        if nav.browsing {
-            self.keys.active = false;
+        if nav.keyboard.is_some() && !keys::text_entry(w) {
+            nav.keyboard = None;
         }
-        if pressed & btn::X != 0 {
+        if pressed & btn::X != 0 && self.focus.is_rendered(w) && keys::text_entry(w) {
             nav.keyboard = if nav.keyboard.is_some() {
                 None
             } else {
@@ -103,31 +132,42 @@ impl Hub {
             return;
         }
         if pressed & btn::B != 0 {
+            nav.pointer.cancel(w, cx);
             send_key("escape", w, cx);
-        }
-        if pressed & btn::Y != 0 && allow_view && self.driver_target().is_some() {
-            self.toggle_driver_view(w, cx);
             return;
         }
-        let nav = &mut self.controller;
-        for (mask, key) in [
-            (btn::UP, "up"),
-            (btn::DOWN, "down"),
-            (btn::LEFT, "left"),
-            (btn::RIGHT, "right"),
-        ] {
-            if pressed & mask != 0 {
-                send_key(key, w, cx);
+        if settings || menu || fullscreen || pressed & (btn::Y | btn::L1 | btn::R1) != 0 {
+            nav.pointer.cancel(w, cx);
+            if !can_cycle {
+                return;
             }
-        }
-        if pressed & (btn::L1 | btn::R1) != 0 {
-            w.defer(cx, move |w, cx| {
-                if pressed & btn::L1 != 0 {
-                    w.focus_prev(cx)
-                } else {
-                    w.focus_next(cx)
+            if settings || menu {
+                self.dispatch(Command::ToggleSettings, w, cx);
+            } else if pressed & (btn::L1 | btn::R1) != 0 {
+                self.cycle_tab(pressed & btn::R1 != 0, w, cx);
+                // A newly selected simulation must never see the navigation press.
+                self.keys.active = false;
+            } else if !self.settings.open {
+                if fullscreen && self.driver_target().is_some() {
+                    self.toggle_driver_view(w, cx);
+                } else if pressed & btn::Y != 0 {
+                    self.dispatch(Command::QuickActions, w, cx);
                 }
-            });
+            }
+            return;
+        }
+        if context && can_cycle && !self.settings.open {
+            nav.pointer.context_menu(w, cx);
+            return;
+        }
+        if keys::move_focus(pressed, !self.keys.typing, w, cx) {
+            nav.pointer.cancel(w, cx);
+            return;
+        }
+        if pressed & btn::A != 0 && !nav.pointer.active() && input.left_x == 0 && input.left_y == 0
+        {
+            send_key("enter", w, cx);
+            return;
         }
         nav.pointer.update(input, pressed, dt, w, cx);
     }
@@ -138,67 +178,4 @@ fn neutral(input: ControllerInput) -> bool {
         && [input.left_x, input.left_y, input.right_x, input.right_y]
             .iter()
             .all(|&v| v == 0)
-}
-
-fn send_key(key: &str, w: &Window, cx: &mut App) {
-    let stroke = Keystroke {
-        key: key.to_owned(),
-        key_char: None,
-        modifiers: Modifiers::default(),
-    };
-    w.defer(cx, move |w, cx| {
-        w.dispatch_keystroke(stroke.clone(), cx);
-        w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: stroke }), cx);
-    });
-}
-
-impl Navigation {
-    pub(super) fn connected(&self) -> bool {
-        self.owner.is_some()
-    }
-    pub(super) fn overlay(&self, p: Palette) -> Option<Div> {
-        if let Some(keys) = &self.keyboard {
-            return Some(keys.render(p));
-        }
-        let pointer = self.pointer.visible();
-        if pointer.is_none() && !self.browsing {
-            return None;
-        }
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .when(self.browsing, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .left_3()
-                            .top_3()
-                            .px_3()
-                            .py_2()
-                            .bg(p.panel)
-                            .text_color(p.accent)
-                            .rounded_md()
-                            .child("Navigating · Menu to drive"),
-                    )
-                })
-                .when_some(pointer, |el, pos| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .left(pos.x - px(8.))
-                            .top(pos.y - px(8.))
-                            .size(px(16.))
-                            .rounded_full()
-                            .border_2()
-                            .border_color(rgb(0x151515))
-                            .bg(p.accent)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(div().rounded_full().size(px(5.)).bg(p.on_action)),
-                    )
-                }),
-        )
-    }
 }

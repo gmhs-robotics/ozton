@@ -1,6 +1,6 @@
 //! V5 status and connection details.
 
-use gpui_component::{button::ButtonGroup, Selectable as _};
+use gpui_component::{button::ButtonGroup, scroll::ScrollableElement as _, Selectable as _};
 use ozton_v5::{ControllerLink, DeviceKind};
 
 use super::*;
@@ -571,11 +571,11 @@ impl Hub {
                     .items_start()
                     .child(
                         div()
+                            .overflow_y_scrollbar()
                             .id("device-popover")
                             .w(ui_px(390.))
                             .max_w(relative(0.96))
                             .max_h_full()
-                            .overflow_y_scroll()
                             .child(card),
                     ),
             )

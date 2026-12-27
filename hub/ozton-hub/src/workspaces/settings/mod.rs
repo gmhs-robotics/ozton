@@ -3,6 +3,7 @@ mod about;
 mod agents;
 pub(crate) mod appearance;
 mod commands;
+mod controller;
 pub(crate) use commands::PreferenceCommand;
 mod diagnostics;
 mod keybindings;
@@ -14,7 +15,10 @@ mod sidebar;
 mod tools_sections;
 
 use gpui::{prelude::*, *};
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::{
+    input::{InputEvent, InputState},
+    scroll::ScrollableElement as _,
+};
 pub(crate) use model::{SettingsSection, NAV_GROUPS};
 
 use crate::{
@@ -31,6 +35,7 @@ pub(crate) struct SettingsUi {
     pub(crate) search_input: Option<Entity<InputState>>,
     pub(crate) active_result: usize,
     pub(crate) highlighted_id: Option<&'static str>,
+    pub(crate) editing_button: Option<crate::app::controller::PadButton>,
     pub(crate) capturing_shortcut: Option<ShortcutAction>,
     pub(crate) shortcut_conflict: Option<keybindings::KeybindingConflict>,
     checking_tools: bool,
@@ -53,6 +58,7 @@ impl Hub {
         self.settings.open = true;
         self.settings.section = section;
         self.settings.highlighted_id = None;
+        self.settings.editing_button = None;
         self.settings.capturing_shortcut = None;
         self.settings.shortcut_conflict = None;
         self.settings.runs_confirm_cleanup = false;
@@ -74,6 +80,7 @@ impl Hub {
     pub(crate) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.open = false;
         self.settings.highlighted_id = None;
+        self.settings.editing_button = None;
         self.settings.capturing_shortcut = None;
         self.settings.shortcut_conflict = None;
         self.settings.runs_confirm_cleanup = false;
@@ -141,6 +148,7 @@ impl Hub {
     ) {
         self.settings.section = section;
         self.settings.highlighted_id = target_id;
+        self.settings.editing_button = None;
         self.settings.capturing_shortcut = None;
         self.settings.shortcut_conflict = None;
         if section == SettingsSection::Recordings {
@@ -200,6 +208,8 @@ impl Hub {
             if self.appearance.dialog.is_some() {
                 self.appearance.dialog = None;
                 self.focus.focus(window, cx);
+            } else if self.settings.editing_button.is_some() {
+                self.settings.editing_button = None;
             } else if self.settings.shortcut_conflict.is_some() {
                 self.settings.shortcut_conflict = None;
             } else if is_searching {
@@ -307,6 +317,7 @@ impl Hub {
             ),
             SettingsSection::Workspace => self.render_workspace_settings(p, w, cx),
             SettingsSection::Viewport => self.render_viewport_settings(p, cx),
+            SettingsSection::Controller => self.controller_settings(p, cx),
             SettingsSection::Keybindings => self.render_keybindings_settings(p, cx),
             SettingsSection::Firmware => self.render_firmware_settings(p, cx),
             SettingsSection::Companion => self.render_companion_settings(p, cx),
@@ -383,6 +394,7 @@ impl Hub {
             .items_center()
             .gap_3()
             .child(breadcrumb)
+            .when(!compact, |el| el.children(self.tab_prompts(p)))
             .child(div().flex_1())
             .children(restore_btn)
             .child(close_btn);
@@ -398,10 +410,10 @@ impl Hub {
             .child(header)
             .child(
                 div()
+                    .overflow_y_scrollbar()
                     .id(("settings-body-scroll", section as usize))
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .child(
                         div()
                             .mx_auto()

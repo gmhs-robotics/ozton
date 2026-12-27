@@ -117,7 +117,7 @@ Open a project and press **Ctrl + backtick** to show the bottom panel. **Termina
 - Drag to select text, then use **Ctrl+Shift+C** to copy or **Ctrl+Shift+V** to paste. On macOS, use **Cmd+C** and **Cmd+V**. **Ctrl+C** interrupts the foreground command.
 - Scroll or use **Shift+Page Up** and **Shift+Page Down** to review earlier output.
 - **Build** compiles firmware locally. **Upload** writes it to the selected Brain slot. **Upload & Run** also starts the program immediately. For a local simulation, choose **Field → Set up simulation**. Progress and cancellation controls appear above either terminal tab. If the panel is closed, the task opens **Output**.
-- For uploads, connect one V5 Brain over USB or one V5 serial controller linked to the Brain. Refresh the device list if Hub reports no connection. A HID gamepad only controls the simulator.
+- For uploads, connect one V5 Brain over USB or one V5 serial controller linked to the Brain. Refresh the device list if Hub reports no connection. A HID gamepad navigates Hub and controls the simulator. It cannot upload firmware.
 - Use **Output** to filter or copy Hub logs. Its command field runs one command in the project folder and adds the command and output to the logs. Interactive shell input stays out of these logs.
 
 ## Navigate a 3D view
@@ -160,9 +160,29 @@ Pair each iPhone and start sharing its pose. Mount the phones where they can see
 
 On NixOS with [the Ozton module enabled](#linux-with-nix-flakes), unlock the iPhone, accept **Trust This Computer** if prompted, and select **iPhone USB tether** in Hub. The module allows TCP port `8710` on the USB tether interface. Configure firewall access in your OS if you use a different port or connect over Wi-Fi.
 
+## Controller navigation
+
+Connect a USB or Bluetooth gamepad. The bottom bar shows the available controls. Open **Settings → Controls → Controller (UI)** to change button assignments, hide hints, or choose Xbox, PlayStation, VEX V5, Switch or Steam Deck prompts. Choose a layout manually if Steam Input or a controller adapter reports a different device. Changing the layout only changes the icons.
+
+| Action | Default control |
+| --- | --- |
+| Cycle workspaces, Field tabs or settings sections | Left and right bumpers |
+| Move between controls | D-pad or triggers |
+| Select or go back | A or B on Xbox, Cross or Circle on PlayStation |
+| Click and drag | Move the left stick, then hold Select while moving |
+| Scroll at the pointer | Right stick |
+| Open Quick Actions | Y or Triangle |
+| Type in a focused field | X or Square |
+| Toggle simulation fullscreen or open a context menu | Press the left or right stick, respectively, where available |
+| Open Settings | Menu or Options outside driver control |
+
+Choose **Change**, then choose a button to swap its assignment with the current one. The hints update with your assignments. The D-pad, sticks and system buttons keep their fixed roles. Use **Reset buttons** to restore the default UI assignments.
+
+During [driver control](/docs/simulator/), the robot defines its own controls. Press **Menu** to navigate Hub, then press it again to resume driving. Release all controls when switching.
+
 ## Keyboard shortcuts
 
-Open **Settings → Keybindings** to review and edit workspace, zoom, replay, and simulation field controls. Right-click a Field view, loader, replay timeline, or Behaviors canvas to see the actions and shortcuts available there.
+Open **Settings → Controls → Keyboard** to review and edit workspace, zoom, replay, and simulation field controls. Right-click a Field view, loader, replay timeline, or Behaviors canvas to see the actions and shortcuts available there.
 
 ## Compare poses (Robot vs. Sim or iPhone)
 

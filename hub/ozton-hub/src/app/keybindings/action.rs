@@ -3,7 +3,7 @@ use strum::EnumMessage;
 
 use super::KeyCombo;
 
-/// Logical category used to group shortcuts in Settings → Keybindings.
+/// Logical category used to group shortcuts in Settings → Controls → Keyboard.
 #[derive(strum::EnumIter, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ShortcutGroup {
     Workspace,

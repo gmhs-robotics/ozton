@@ -247,7 +247,12 @@ impl Render for Hub {
                 .as_ref()
                 .map_or_else(Vec::new, |proj| proj.all_robot_tags()),
         );
-        if self.menu.is_some() || self.settings.open || m.v5.popover_open || m.modal_open() {
+        if self.menu.is_some()
+            || self.context_menu.is_some()
+            || self.settings.open
+            || m.v5.popover_open
+            || m.modal_open()
+        {
             self.keys.active = false;
             self.keys.pressed.clear();
             self.fields.held = None;
@@ -343,9 +348,10 @@ impl Render for Hub {
                     hub.release_pad(e, w, cx);
                 }),
             )
-            .child(content)
+            .child(div().relative().flex_1().min_h_0().child(content))
+            .children(self.controller_hints(p, window))
             .children(toasts)
             .children(ctx_menu)
-            .children(self.controller.overlay(p))
+            .children(self.controller_overlay(p))
     }
 }

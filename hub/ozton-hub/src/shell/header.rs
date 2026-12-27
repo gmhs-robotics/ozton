@@ -1,3 +1,5 @@
+use gpui_component::scroll::ScrollableElement as _;
+
 use super::{commands::Command, navigator::button, *};
 use crate::{
     theme::ui_px,
@@ -225,6 +227,7 @@ impl Hub {
                 body_col = body_col
                     .child(
                         div()
+                            .overflow_y_scrollbar()
                             .id(if rule_open {
                                 ElementId::Name(self.rules.scroll_key())
                             } else {
@@ -232,7 +235,6 @@ impl Hub {
                             })
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
                             .p_3()
                             .child(page_body),
                     )
