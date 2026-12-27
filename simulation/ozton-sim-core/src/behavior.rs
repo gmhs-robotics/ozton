@@ -3,6 +3,7 @@ mod groups;
 mod legacy;
 mod program;
 mod runtime;
+mod schedule;
 mod storage;
 mod trace;
 use std::collections::BTreeMap;
