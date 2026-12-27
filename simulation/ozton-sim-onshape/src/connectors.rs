@@ -68,3 +68,41 @@ pub(crate) fn extract(scene: &Scene<'_>, built: &BuiltBodies) -> Vec<CadConnecto
         }))
         .collect()
 }
+
+/// Part Studios to consult when an Ozton band has an unmatched connector.
+pub fn band_connector_studios(
+    doc: &crate::OnshapeAssembly,
+    document: &str,
+) -> std::collections::BTreeSet<String> {
+    let mut counts = std::collections::HashMap::new();
+    for assembly in std::iter::once(&doc.root_assembly).chain(&doc.sub_assemblies) {
+        for f in assembly
+            .features
+            .iter()
+            .filter(|f| !f.suppressed && f.feature_type.eq_ignore_ascii_case("mateConnector"))
+        {
+            let name = if f.feature_data.name.trim().is_empty() {
+                &f.name
+            } else {
+                &f.feature_data.name
+            };
+            if let Some(tag) = ozton_sim_core::OztonConnectorTag::parse(name)
+                && tag.kind == ozton_sim_core::OztonConnectorKind::Band
+            {
+                *counts.entry(tag.normalized_id).or_insert(0) += 1;
+            }
+        }
+    }
+    if !counts.values().any(|&n| n == 1) {
+        return std::collections::BTreeSet::new();
+    }
+    doc.parts
+        .iter()
+        .filter(|p| {
+            p.document_id == document
+                && !p.element_id.is_empty()
+                && p.mate_connectors.iter().any(|c| c.name.is_empty())
+        })
+        .map(|p| p.element_id.clone())
+        .collect()
+}

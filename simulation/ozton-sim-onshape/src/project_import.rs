@@ -15,8 +15,8 @@ use ozton_sim_core::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    ImportError, ImportReport, ImportResult, OnshapeAssembly, OnshapeClient, OnshapeConfig,
-    OnshapeRef, bodies, geometry, mechanisms, traversal,
+    ImportError, ImportReport, ImportResult, OnshapeAssembly, bodies, geometry, mechanisms,
+    traversal,
 };
 
 pub struct PreparedImport {
@@ -28,60 +28,7 @@ pub struct PreparedImport {
 }
 
 impl PreparedImport {
-    /// Fetch and validate a live Onshape assembly URL, preparing an atomic install into
-    /// `<project_root>/cad/robot.ozcad/`. Existing authored configuration is preserved for matching IDs.
-    pub fn from_onshape(
-        config: &OnshapeConfig,
-        reference: &OnshapeRef,
-        project_root: &Path,
-    ) -> Result<Self, ImportError> {
-        let client = OnshapeClient::new(config);
-        let mut doc: OnshapeAssembly = client.get_assembly(reference)?;
-        let microversion = doc.root_assembly.document_microversion.clone();
-        let revision = reference.pin_workspace(&microversion)?;
-        doc.root_assembly
-            .document_id
-            .clone_from(&reference.document_id);
-        doc.root_assembly
-            .element_id
-            .clone_from(&reference.element_id);
-
-        if let Ok(Some(elem_name)) = client.get_element_name(&revision) {
-            doc.name = elem_name;
-        }
-        let mass_warning = match client.get_mass_properties(&revision) {
-            Ok(properties) => {
-                doc.mass_properties = properties;
-                None
-            }
-            Err(error) => Some(format!(
-                "Onshape assembly mass properties unavailable ({error}); using geometry estimates"
-            )),
-        };
-        let connector_warnings =
-            crate::client::resolve_band_connectors(&client, &revision, &mut doc);
-        let glb = client.export_glb(&revision)?;
-        let source = OnshapeSource {
-            url: reference.canonical_url(&config.base_url),
-            document_id: revision.document_id,
-            wvm_type: revision.wvm_type,
-            wvm_id: revision.wvm_id,
-            microversion: if microversion.is_empty() {
-                reference.wvm_id.clone()
-            } else {
-                microversion
-            },
-            element_id: revision.element_id,
-        };
-        let mut prepared = Self::from_onshape_snapshot(&doc, glb, source, project_root)?;
-        prepared.report.warnings.extend(mass_warning);
-        prepared.report.warnings.extend(connector_warnings);
-        Ok(prepared)
-    }
-
-    /// Build a canonical bundle from an already-fetched Onshape REST snapshot (used internally
-    /// for offline deterministic tests and cached fixture generation without repeating API calls).
-    #[doc(hidden)]
+    /// Build a canonical bundle from an already-fetched Onshape assembly and GLB.
     pub fn from_onshape_snapshot(
         doc: &OnshapeAssembly,
         glb: Vec<u8>,
@@ -177,6 +124,10 @@ impl PreparedImport {
             report,
             project_root: project_root.to_owned(),
         })
+    }
+
+    pub fn extend_warnings(&mut self, warnings: impl IntoIterator<Item = String>) {
+        self.report.warnings.extend(warnings);
     }
 
     pub fn report(&self) -> &ImportReport {

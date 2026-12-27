@@ -59,9 +59,13 @@ fn inherit(
     let normal = unit(delta);
     // Require parallel, coaxial pilots on the mirror normal.
     if norm(delta) < 1e-6
-        || [rot(a, cs.axis()), rot(a, Z), rot(b, Z)]
-            .iter()
-            .any(|axis| dot(*axis, normal).abs() < 0.999999)
+        || [
+            rot(a, crate::math::connector_axis(cs)),
+            rot(a, Z),
+            rot(b, Z),
+        ]
+        .iter()
+        .any(|axis| dot(*axis, normal).abs() < 0.999999)
     {
         return None;
     }

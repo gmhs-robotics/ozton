@@ -229,12 +229,11 @@ pub fn batch(
 /// `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY` or `~/.config/ozton/onshape.json`) into the
 /// project's canonical `cad/robot.ozcad/` bundle (`sim-import-onshape`).
 pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, crate::CommandError> {
-    use ozton_sim_onshape::{OnshapeRef, PreparedImport};
+    use ozton_workspace::onshape::{self, OnshapeRef};
 
     let reference = OnshapeRef::parse_url(url).map_err(ozton_sim_onshape::ImportError::from)?;
-    let config =
-        ozton_sim_onshape::client::load_config().map_err(ozton_sim_onshape::ImportError::from)?;
-    let prepared = PreparedImport::from_onshape(&config, &reference, project_root)?;
+    let config = onshape::load_config().map_err(ozton_sim_onshape::ImportError::from)?;
+    let prepared = onshape::prepare_import(&config, &reference, project_root)?;
     let res = prepared.save()?;
     Ok(json!({
         "url": url,

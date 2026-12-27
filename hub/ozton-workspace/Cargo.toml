@@ -6,11 +6,16 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+onshape-api = { path = "../../crates/onshape-api" }
+ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
 thiserror = "2"
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true
