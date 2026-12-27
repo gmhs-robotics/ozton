@@ -119,6 +119,19 @@ fn settings_shortcut_dispatch_respects_the_saved_chord(cx: &mut gpui::TestAppCon
                     .unwrap(),
                 ..App::default()
             };
+            let space = Keystroke {
+                modifiers: Default::default(),
+                key: " ".into(),
+                key_char: Some(" ".into()),
+            };
+            assert!(model
+                .prefs
+                .keybindings
+                .matches(ShortcutAction::PlayPause, &space));
+            assert_eq!(
+                KeyCombo::from_keystroke(&space).unwrap().display_string(),
+                "Space"
+            );
             Hub::new(model, focus, window, cx)
         });
         for (chord, held, expected) in [

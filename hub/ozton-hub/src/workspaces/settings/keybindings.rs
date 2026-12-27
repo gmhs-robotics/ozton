@@ -14,7 +14,7 @@ use crate::{
 pub(crate) struct KeybindingConflict {
     pub(crate) action: ShortcutAction,
     pub(crate) combo: KeyCombo,
-    pub(crate) conflicts: Vec<ShortcutAction>,
+    pub(crate) owner: ShortcutAction,
 }
 
 impl Hub {
@@ -72,7 +72,7 @@ impl Hub {
                 .map(|action| {
                     let combo = kb.get(action);
                     let default_combo = action.default_combo();
-                    let is_default = combo == default_combo;
+                    let is_default = combo == &default_combo;
                     let is_capturing = capturing == Some(action);
                     let row_conflict = conflict.filter(|c| c.action == action);
 
@@ -157,12 +157,10 @@ impl Hub {
                     ));
 
                     if let Some(conf) = row_conflict {
-                        let names: Vec<&'static str> =
-                            conf.conflicts.iter().map(|a| a.label()).collect();
                         let combo_str = conf.combo.display_string();
                         let new_combo = conf.combo.clone();
                         let msg =
-                            format!("{combo_str} is already assigned to {}.", names.join(", "));
+                            format!("{combo_str} is already assigned to {}.", conf.owner.label());
                         row = row.child(
                             div()
                                 .mx_4()

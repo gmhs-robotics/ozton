@@ -172,18 +172,18 @@ impl Hub {
                 return true;
             }
             if let Some(combo) = KeyCombo::from_keystroke(k) {
-                let conflicts = self.model.prefs.keybindings.conflicts_for(action, &combo);
                 self.settings.capturing_shortcut = None;
-                if conflicts.is_empty() {
-                    self.settings.shortcut_conflict = None;
-                    self.model.prefs.keybindings.set(action, combo);
-                    self.model.persist_preferences();
-                } else {
+                let keys = &mut self.model.prefs.keybindings;
+                if let Some(owner) = keys.conflict_for(action, &combo) {
                     self.settings.shortcut_conflict = Some(keybindings::KeybindingConflict {
                         action,
                         combo,
-                        conflicts,
+                        owner,
                     });
+                } else {
+                    self.settings.shortcut_conflict = None;
+                    keys.reassign(action, combo);
+                    self.model.persist_preferences();
                 }
                 cx.notify();
             }

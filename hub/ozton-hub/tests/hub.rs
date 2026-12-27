@@ -36,25 +36,67 @@ fn project_history_and_shortcuts_survive_a_settings_upgrade() {
     assert_eq!(keys.display_for(ShortcutAction::OpenSettings), "Ctrl+;");
     for action in ShortcutAction::iter() {
         let combo = keys.get(action);
-        assert_eq!(combo.to_string().parse::<KeyCombo>().unwrap(), combo);
-        assert!(keys.conflicts_for(action, &combo).is_empty(), "{action:?}");
+        assert_eq!(combo.to_string().parse::<KeyCombo>().unwrap(), *combo);
+        assert!(keys.conflict_for(action, combo).is_none(), "{action:?}");
     }
-    let other = keys.get(ShortcutAction::QuickActions);
+    let other = keys.get(ShortcutAction::QuickActions).clone();
     assert_eq!(
-        keys.reassign(ShortcutAction::OpenSettings, other.clone()),
-        [ShortcutAction::QuickActions]
+        keys.conflict_for(ShortcutAction::OpenSettings, &other),
+        Some(ShortcutAction::QuickActions)
     );
+    keys.reassign(ShortcutAction::OpenSettings, other.clone());
     crate::write_json(&path, &prefs).unwrap();
     let mut loaded: Preferences = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-    assert_eq!(loaded.keybindings.get(ShortcutAction::OpenSettings), other);
+    assert_eq!(loaded.keybindings.get(ShortcutAction::OpenSettings), &other);
     assert_eq!(
         loaded.keybindings.display_for(ShortcutAction::QuickActions),
         "Ctrl+;"
     );
+    loaded.keybindings.reset(ShortcutAction::QuickActions);
+    assert_eq!(
+        loaded.keybindings.display_for(ShortcutAction::OpenSettings),
+        "Ctrl+;"
+    );
+    assert!(loaded.keybindings.is_default(ShortcutAction::QuickActions));
     loaded.restore_device_defaults();
     assert_eq!(loaded.recent, [a, b]);
     assert!(!loaded.keybindings.has_custom_bindings());
     assert!("Ctrl+Shift".parse::<KeyCombo>().is_err());
+}
+
+#[test]
+fn obsolete_or_invalid_shortcuts_leave_other_preferences_intact() {
+    let loaded: Preferences = serde_json::from_str(
+        r#"{
+        "recent": ["robot"],
+        "theme_id": "catppuccin",
+        "keybindings": {
+            "retired_action": "Ctrl+R",
+            "open_settings": "Ctrl+;",
+            "quick_actions": "Ctrl+Shift",
+            "toggle_terminal": null
+        }
+    }"#,
+    )
+    .unwrap();
+    assert_eq!(loaded.recent, [std::path::PathBuf::from("robot")]);
+    assert_eq!(loaded.active_theme_id(), "catppuccin");
+    assert_eq!(
+        loaded.keybindings.display_for(ShortcutAction::OpenSettings),
+        "Ctrl+;"
+    );
+    assert_eq!(loaded.keybindings.customized_count(), 1);
+
+    // Older resets could restore a default without releasing its previous owner.
+    let stale: Preferences =
+        serde_json::from_str(r#"{"keybindings":{"open_settings":"F1","quick_actions":"F1"}}"#)
+            .unwrap();
+    let keys = &stale.keybindings;
+    assert_eq!(keys.display_for(ShortcutAction::OpenSettings), "F1");
+    assert_eq!(keys.display_for(ShortcutAction::QuickActions), "Ctrl+,");
+    let restored: Preferences =
+        serde_json::from_value(serde_json::to_value(&stale).unwrap()).unwrap();
+    assert_eq!(restored.keybindings, stale.keybindings);
 }
 
 #[gpui::test]
