@@ -22,6 +22,8 @@ jobs:
   host:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      CARGO_TARGET_DIR: robot/target
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
@@ -61,9 +63,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             ~/.cargo/git/checkouts
-            robot/target
-          key: v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'robot/.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-${{ hashFiles('robot/Cargo.lock', '**/Cargo.toml') }}
+            target
+          key: v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'robot/.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-${{ hashFiles('robot/Cargo.lock', '**/Cargo.toml') }}
           restore-keys: |
-            v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'robot/.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-
+            v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'robot/.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-
       - run: cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
         working-directory: robot

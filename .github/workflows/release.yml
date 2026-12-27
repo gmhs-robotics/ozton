@@ -152,7 +152,7 @@ jobs:
         run: |
           (cd robot && cargo build --release --locked -p ozton --target thumbv7a-vex-v5 --example first_robot)
           mkdir -p dist/stage
-          cp robot/target/thumbv7a-vex-v5/release/examples/first_robot dist/stage/first_robot.elf
+          cp target/thumbv7a-vex-v5/release/examples/first_robot dist/stage/first_robot.elf
           cp LICENSE-APACHE.md LICENSE-MIT.md dist/stage/
           tar -czf "dist/ozton-${VERSION}-v5-example.tar.gz" -C dist/stage .
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0

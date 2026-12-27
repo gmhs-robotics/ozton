@@ -1,2 +1,9 @@
+[build]
+target-dir = "target"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
 [alias]
 xtask = "run --locked --package xtask --"
