@@ -1,7 +1,7 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use ozton_sim_core::competition::MatchTiming;
-use ozton_sim_opt::{run_parallel_batch, BatchReport, BatchRolloutConfig};
+use ozton_sim_opt::{run_parallel_batch_with_profiles, BatchReport, BatchRolloutConfig};
 
 use super::{
     super::{field_control, Sim, SimMode},
@@ -52,8 +52,8 @@ impl Sim {
     pub(in crate::sim) fn test_panel(&mut self, ui: &mut Form, id: u64, editor: &Editor) {
         let field = self.effective_field_id().to_owned();
         let ready = !self.running() && !self.building() && self.mode != SimMode::Disabled;
-        let saved = !editor.dirty();
-        let assigned = !editor.saved.assigned(&self.route).is_empty();
+        let valid = editor.draft().validate_route(&self.route).is_ok();
+        let assigned = !editor.draft().assigned(&self.route).is_empty();
         let sweep = &mut self.behaviors.batch;
         if !assigned && !sweep.running() && sweep.report.is_none() {
             return;
@@ -64,8 +64,8 @@ impl Sim {
                 crate::app::feedback::progress(ui, 0., None);
                 return;
             }
-            if !saved || !assigned {
-                ui.weak("Save and assign profiles before testing.")
+            if !valid || !assigned {
+                ui.weak("Assign valid profiles to this route before testing.")
             }
             let timing = (self.mode == SimMode::Match).then_some(self.practice.timing);
             ui.weak(format!(
@@ -96,7 +96,7 @@ impl Sim {
                 ui.weak(err.to_string())
             }
             ui.command_button(
-                saved && assigned && ready && validation.is_ok(),
+                valid && assigned && ready && validation.is_ok(),
                 false,
                 "Run tests",
                 field_control::session(id, field_control::SimulationCommand::RunBehaviorBatch),
@@ -146,8 +146,8 @@ impl Sim {
             && !self.building()
             && !self.behaviors.batch.running()
             && self.mode != SimMode::Disabled
-            && !editor.dirty()
-            && !editor.saved.assigned(&self.route).is_empty()
+            && !editor.draft().assigned(&self.route).is_empty()
+            && editor.draft().validate_route(&self.route).is_ok()
             && ozton_sim_opt::batch::rollout_duration(duration).is_ok()
     }
 
@@ -175,11 +175,12 @@ impl Sim {
             mode: Some(self.mode.env_name().into()),
             timing,
         };
+        let profiles = editor.draft().clone();
         let (tx, rx) = mpsc::channel();
         sweep.running = Some(rx);
         sweep.report = None;
         std::thread::spawn(move || {
-            let _ = tx.send(run_parallel_batch(&cfg).map_err(Into::into));
+            let _ = tx.send(run_parallel_batch_with_profiles(&cfg, &profiles).map_err(Into::into));
         });
         true
     }

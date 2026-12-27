@@ -25,26 +25,11 @@ pub(super) fn background(
             };
             let emphasized =
                 editor.selected == *id || editor.selected == n.id || active.contains(id);
-            // Route returning links through the gap between rows, clear of both cards.
-            let lane = (end.x <= start.x).then(|| {
-                let span = |node: &Node| {
-                    let top = view.screen(graph::position(node)).y;
-                    (top, top + view.zoom * graph::height(node))
-                };
-                let (a, b) = (span(source), span(n));
-                let (top, bottom) = (a.1.min(b.1), a.0.max(b.0));
-                if bottom > top {
-                    (top + bottom) * 0.5
-                } else {
-                    a.1.max(b.1) + 26. * view.zoom
-                }
-            });
             wires.push((
                 start,
                 end,
                 c.opacity(if emphasized { 1. } else { 0.72 }),
                 emphasized,
-                lane,
             ));
         }
     }
@@ -56,7 +41,7 @@ pub(super) fn background(
             } else {
                 (cursor, point)
             };
-            wires.push((a, b, p.accent, true, None));
+            wires.push((a, b, p.accent, true));
         }
     }
     let handle = cx.weak_entity();
@@ -93,21 +78,12 @@ pub(super) fn background(
                 }
                 x += step;
             }
-            for (a, b, c, bright, lane) in wires {
+            for (a, b, c, bright) in wires {
                 let mut path =
                     PathBuilder::stroke(px((if bright { 3. } else { 2. }) * zoom.clamp(0.6, 1.4)));
                 path.move_to(local(a));
-                if let Some(y) = lane {
-                    let bend = Vec2::X * 40. * zoom;
-                    let first = Vec2::new(a.x, y);
-                    let last = Vec2::new(b.x, y);
-                    path.cubic_bezier_to(local(first), local(a + bend), local(first + bend));
-                    path.line_to(local(last));
-                    path.cubic_bezier_to(local(b), local(last - bend), local(b - bend));
-                } else {
-                    let tangent = Vec2::X * ((a.x - b.x).abs() * 0.52).max(42. * zoom);
-                    path.cubic_bezier_to(local(b), local(a + tangent), local(b - tangent));
-                }
+                let tangent = Vec2::X * ((a.x - b.x).abs() * 0.52).max(42. * zoom);
+                path.cubic_bezier_to(local(b), local(a + tangent), local(b - tangent));
                 if let Ok(line) = path.build() {
                     window.paint_path(line, c)
                 }

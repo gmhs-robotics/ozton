@@ -4,6 +4,8 @@ use super::*;
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(in crate::sim) last_draft: Option<Library>,
+    pub(in crate::sim) warned_legacy_sdk: bool,
     pub(in crate::sim) batch: batch::Sweep,
     pub stress: bool,
     trace: Option<PathBuf>,
@@ -41,11 +43,6 @@ impl Session {
             if ui.button("Open behavior editor") {
                 editor.route = route.to_owned();
                 editor.open_requested = true;
-            }
-            if editor.dirty() && ui.enabled_action(!self.batch.running(), "Save profiles") {
-                if let Err(err) = editor.save() {
-                    editor.notice = err.to_string();
-                }
             }
             if !editor.notice.is_empty() {
                 ui.label(&editor.notice)

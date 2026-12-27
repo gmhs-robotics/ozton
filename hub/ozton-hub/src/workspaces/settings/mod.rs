@@ -1,4 +1,5 @@
 //! T3 Code-style pop-out Settings modal (ported from `AppRouteModal.tsx` and `_chat.settings.tsx`).
+mod about;
 pub(crate) mod appearance;
 mod commands;
 pub(crate) use commands::PreferenceCommand;
@@ -297,6 +298,7 @@ impl Hub {
             SettingsSection::Appearance => self.appearance_settings_body(
                 p,
                 (vw - 2. * pad) / self.model.prefs.ui_scale() < 792.,
+                w,
                 cx,
             ),
             SettingsSection::Workspace => self.render_workspace_settings(p, w, cx),

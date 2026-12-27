@@ -10,6 +10,18 @@ impl Form<'_, '_> {
         paths: Vec<(Vec<[f32; 2]>, Rgba)>,
         labels: Vec<([f32; 2], String, Rgba)>,
     ) -> Option<[f32; 2]> {
+        self.diagram_aspect(view, height, 1., paths, labels)
+    }
+
+    #[track_caller]
+    pub fn diagram_aspect(
+        &mut self,
+        view: &crate::render3d::Viewport,
+        height: f32,
+        aspect: f32,
+        paths: Vec<(Vec<[f32; 2]>, Rgba)>,
+        labels: Vec<([f32; 2], String, Rgba)>,
+    ) -> Option<[f32; 2]> {
         let key = self.key("diagram");
         let handle = self.cx.weak_entity();
         let p = self.p;
@@ -19,7 +31,9 @@ impl Form<'_, '_> {
             .overflow_hidden()
             .bg(p.deep)
             .w_full()
-            .h(px(height))
+            .max_w(ui_px(height * aspect))
+            .mx_auto()
+            .aspect_ratio(aspect)
             .flex_none()
             .when_some(view.image.as_ref(), |area, image| {
                 area.child(div().absolute().inset_0().child(image.element()))

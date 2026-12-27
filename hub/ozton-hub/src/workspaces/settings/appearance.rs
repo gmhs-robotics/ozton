@@ -31,7 +31,9 @@ pub(crate) enum AppearanceDialog {
 }
 
 pub(crate) struct ThemeEditor {
-    pub(crate) editing_id: Option<String>,
+    pub(crate) original: Option<ThemeDef>,
+    pub(crate) light_variant: Option<String>,
+    pub(crate) dark_variant: Option<String>,
     pub(crate) name_input: Entity<InputState>,
     pub(crate) light: Option<ThemeColors>,
     pub(crate) dark: Option<ThemeColors>,
@@ -45,8 +47,12 @@ impl Hub {
         &mut self,
         p: Palette,
         compact: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        if let Some(editor) = self.appearance_editor(p, window, cx) {
+            return editor;
+        }
         let active_scheme = self.model.prefs.scheme();
         let active_theme_id = self.model.prefs.active_theme_id().to_owned();
         let active_accent = self.model.prefs.accent;
@@ -220,67 +226,61 @@ impl Hub {
             let sel_var = selected_variants.get(&def.id).map(String::as_str);
             let light_pair = def.light_variant(sel_var);
             let dark_pair = def.dark_variant(sel_var);
-            let extra_variants = def.variants.len().saturating_sub(2);
-            let extra_badge = (extra_variants > 0).then(|| format!("+{extra_variants}"));
-            let has_variants = !def.variants.is_empty();
-
-            let mut orbs = div().flex().items_start().justify_center().gap_5();
-            if let Some((var_meta, mut light_c)) = light_pair {
-                if let Some(hex) = def.accents.color_for(true, active_accent) {
-                    light_c.set(ColorKey::Accent, hex);
-                }
-                let badge = (has_variants || dark_pair.is_none()).then_some("sun");
-                let caption = var_meta.map(|v| (v.label.as_str(), None));
-                let id_for_orb = def.id.clone();
-                orbs = orbs.child(
-                    div()
-                        .id(("theme-orb-l", idx))
-                        .cursor_pointer()
-                        .child(swatch_orb(
-                            light_c,
-                            true,
-                            selected && resolved_light,
-                            badge,
-                            caption,
-                            p,
-                        ))
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            cx.stop_propagation();
-                            hub.model.prefs.set_active_theme(id_for_orb.clone());
-                            hub.model.prefs.set_scheme(ColorScheme::Light);
-                            hub.model.persist_preferences();
-                            cx.notify();
-                        })),
-                );
+            let mut previews = Vec::new();
+            if let Some((None, colors)) = light_pair {
+                previews.push((None, "Light", VariantMode::Light, colors));
             }
-            if let Some((var_meta, mut dark_c)) = dark_pair {
-                if let Some(hex) = def.accents.color_for(false, active_accent) {
-                    dark_c.set(ColorKey::Accent, hex);
-                }
-                let badge = (has_variants || light_pair.is_none()).then_some("moon");
-                let caption = var_meta.map(|v| (v.label.as_str(), extra_badge.as_deref()));
-                let id_for_orb = def.id.clone();
-                orbs = orbs.child(
-                    div()
-                        .id(("theme-orb-d", idx))
-                        .cursor_pointer()
-                        .child(swatch_orb(
-                            dark_c,
-                            false,
-                            selected && !resolved_light,
-                            badge,
-                            caption,
-                            p,
-                        ))
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            cx.stop_propagation();
-                            hub.model.prefs.set_active_theme(id_for_orb.clone());
-                            hub.model.prefs.set_scheme(ColorScheme::Dark);
-                            hub.model.persist_preferences();
-                            cx.notify();
-                        })),
-                );
+            if let Some((None, colors)) = dark_pair {
+                previews.push((None, "Dark", VariantMode::Dark, colors));
             }
+            previews.extend(def.variants.iter().map(|variant| {
+                (
+                    Some(variant.id.as_str()),
+                    variant.label.as_str(),
+                    variant.mode,
+                    variant.colors,
+                )
+            }));
+            let orbs = div().flex().flex_wrap().justify_center().gap_4().children(
+                previews.into_iter().enumerate().map(
+                    |(index, (variant, label, mode, mut colors))| {
+                        let light = mode == VariantMode::Light;
+                        if let Some(accent) = def.accents.color_for(light, active_accent) {
+                            colors.set(ColorKey::Accent, accent);
+                        }
+                        let resolved = if light { light_pair } else { dark_pair };
+                        let chosen = resolved.and_then(|(meta, _)| meta.map(|v| v.id.as_str()));
+                        let showing = selected && resolved_light == light && chosen == variant;
+                        let theme = def.id.clone();
+                        let variant = variant.map(str::to_owned);
+                        div()
+                            .id(("theme-preview", index))
+                            .cursor_pointer()
+                            .child(swatch_orb(
+                                colors,
+                                light,
+                                showing,
+                                Some(if light { "sun" } else { "moon" }),
+                                Some((label, None)),
+                                p,
+                            ))
+                            .on_click(cx.listener(move |hub, _, _, cx| {
+                                cx.stop_propagation();
+                                hub.model.prefs.set_active_theme(theme.clone());
+                                if let Some(variant) = &variant {
+                                    hub.model.prefs.set_variant(&theme, variant.clone());
+                                }
+                                hub.model.prefs.set_scheme(if light {
+                                    ColorScheme::Light
+                                } else {
+                                    ColorScheme::Dark
+                                });
+                                hub.model.persist_preferences();
+                                cx.notify();
+                            }))
+                    },
+                ),
+            );
 
             let for_dup = def.clone();
             let dup_light = light_pair.map(|(_, c)| c);
@@ -341,118 +341,6 @@ impl Hub {
 
             theme_grid = theme_grid.child(theme_card(idx, def, selected, orbs, actions, p, cx));
         }
-
-        // Show variant pickers for any multi-variant theme (e.g. Catppuccin: Latte, Frappé, Macchiato, Mocha).
-        let variant_cards: Vec<Div> = themes
-            .iter()
-            .filter(|t| t.variants.len() > 1)
-            .map(|def| {
-                let is_active_theme = active_theme.as_ref().is_some_and(|a| a.id == def.id);
-                let sel_id = selected_variants.get(&def.id).map(String::as_str);
-                let active_light_id = def.light_variant(sel_id).and_then(|(v, _)| v.map(|v| v.id.as_str()));
-                let active_dark_id = def.dark_variant(sel_id).and_then(|(v, _)| v.map(|v| v.id.as_str()));
-                let def_id = def.id.clone();
-                let title = format!("{} variants", def.name);
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .rounded_xl()
-                    .bg(p.panel)
-                    .border_1()
-                    .border_color(p.border)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_size(ui_px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(ui_px(11.))
-                                    .text_color(p.dim)
-                                    .child("Pick any variant directly · dark & light pair automatically in System mode"),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .children(def.variants.iter().enumerate().map(|(vi, var)| {
-                                let fc = var.colors;
-                                let is_light_var = var.mode == VariantMode::Light;
-                                let paired = is_active_theme
-                                    && if is_light_var {
-                                        active_light_id == Some(var.id.as_str())
-                                    } else {
-                                        active_dark_id == Some(var.id.as_str())
-                                    };
-                                let showing = paired && (resolved_light == is_light_var);
-                                let tid = def_id.clone();
-                                let vid = var.id.clone();
-                                div()
-                                    .id(("variant", vi))
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_3()
-                                    .py_2()
-                                    .rounded_lg()
-                                    .bg(rgb(fc.get(ColorKey::Panel)))
-                                    .border(px(if showing { 2. } else { 1. }))
-                                    .border_color(if showing {
-                                        rgb(fc.get(ColorKey::Accent))
-                                    } else if paired {
-                                        p.accent
-                                    } else {
-                                        rgb(fc.get(ColorKey::Border))
-                                    })
-                                    .cursor_pointer()
-                                    .child(
-                                        div()
-                                            .size(ui_px(12.))
-                                            .rounded_full()
-                                            .bg(rgb(fc.get(ColorKey::Accent)))
-                                            .border_1()
-                                            .border_color(rgb(fc.get(ColorKey::Border))),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(ui_px(12.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(fc.get(ColorKey::Text)))
-                                            .child(var.label.clone()),
-                                    )
-                                    .child(icon_sized(
-                                        if is_light_var { "sun" } else { "moon" },
-                                        rgb(fc.get(ColorKey::Dim)),
-                                        12.,
-                                    ))
-                                    .on_click(cx.listener(move |hub, _, _, cx| {
-                                        hub.model.prefs.set_active_theme(tid.clone());
-                                        hub.model.prefs.set_variant(&tid, vid.clone());
-                                        hub.model.prefs.set_scheme(if is_light_var {
-                                            ColorScheme::Light
-                                        } else {
-                                            ColorScheme::Dark
-                                        });
-                                        hub.model.persist_preferences();
-                                        cx.notify();
-                                    }))
-                            })),
-                    )
-            })
-            .collect();
 
         let accent_card =
             active_theme
@@ -572,8 +460,7 @@ impl Hub {
                     .flex_col()
                     .gap_3()
                     .child(themes_header)
-                    .child(theme_grid)
-                    .children(variant_cards),
+                    .child(theme_grid),
             )
             .children(accent_card)
             .child(themes_folder_section)
@@ -622,7 +509,7 @@ fn theme_card(
         .flex()
         .flex_col()
         .justify_between()
-        .w(ui_px(270.))
+        .w(ui_px(310.))
         .max_w_full()
         .min_h(ui_px(126.))
         .p_4()

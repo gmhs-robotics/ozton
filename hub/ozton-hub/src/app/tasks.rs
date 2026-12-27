@@ -358,7 +358,10 @@ impl App {
             self.deployment.reserves_serial() || self.field.usb_active() || self.terminal.busy();
         self.v5.poll(v5_paused, self.page == Page::Deploy);
         let root = self.root().map(Path::to_path_buf);
-        for result in self.field.poll(root.as_deref(), dt) {
+        if let Some(root) = root.as_deref() {
+            self.behaviors.load_once(root);
+        }
+        for result in self.field.poll(root.as_deref(), dt, self.behaviors.draft()) {
             self.refresh_runs();
             match result {
                 Ok(message) => self.succeed(message),

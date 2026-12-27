@@ -14,7 +14,6 @@ pub(crate) enum BehaviorCommand {
     Fit,
     Arrange,
     ToggleAddMenu,
-    Save,
     ToggleStartPlacement,
     ResetZoom,
     ToggleProperties,
@@ -25,8 +24,6 @@ pub(crate) enum BehaviorCommand {
     NewProfile,
     ReloadProfiles,
     Disconnect,
-    ShowProperties,
-    AddAtContext,
     InsertNode(&'static str, Op),
 }
 
@@ -64,13 +61,6 @@ impl Hub {
                     v.cancel();
                 } else {
                     v.open_menu(v.size() * 0.5);
-                }
-            }
-            BehaviorCommand::Save => {
-                editor.view.cancel();
-                match editor.save() {
-                    Ok(()) => self.model.succeed("Behavior profiles saved"),
-                    Err(err) => self.model.fail(err),
                 }
             }
             BehaviorCommand::ToggleStartPlacement => {
@@ -117,18 +107,6 @@ impl Hub {
                     .request(crate::app::transition::Transition::ReloadProfiles);
             }
             BehaviorCommand::Disconnect => editor.unlink(),
-            BehaviorCommand::ShowProperties => {
-                editor.hide_properties = false;
-                editor.preview.start = false;
-                editor.view.cancel();
-            }
-            BehaviorCommand::AddAtContext => {
-                if let Some(menu) = &mut editor.view.menu {
-                    menu.context = false;
-                    menu.socket = None;
-                    menu.category = None;
-                }
-            }
             BehaviorCommand::InsertNode(title, op) => editor.add(title, op),
             BehaviorCommand::Add if !editor.name.is_empty() => {
                 let view = &mut editor.view;

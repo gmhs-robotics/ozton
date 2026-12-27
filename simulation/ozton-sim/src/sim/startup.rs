@@ -192,6 +192,12 @@ impl SimWorld {
         let mut ipc = IpcClient::connect();
 
         let behavior = super::behavior::Session::load(&cwd, route, seed);
+        if settings()
+            .get(ozton_sim_core::behavior::Library::LAUNCH_SETTING)
+            .is_some()
+        {
+            ipc.announce_behavior_draft();
+        }
         // Record the configured start before the first firmware poll or physics
         // step. Scene setup and transmission are outside the simulated match.
         let comp_status = COMP_DISABLED | COMP_CONNECTED | COMP_SYSTEM_FIELD;

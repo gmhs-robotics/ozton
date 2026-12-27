@@ -62,22 +62,21 @@ impl Hub {
                 .map_or_else(|| editor.layout().id, |s| s.effective_field_id()),
         );
         let mut create_sim = false;
-        let stack_selected = editor.selected_item() && !editor.preview.start;
-        if !editor.hide_properties || stack_selected {
-            editor.render_preview(
-                &self.model.preview_geometry,
-                sim.as_deref().map(|s| s.as_ref()),
-                &mut self.scenes,
-                &mut form,
-            );
-        }
+        editor.render_preview(
+            &self.model.preview_geometry,
+            sim.as_deref().map(|s| s.as_ref()),
+            &mut self.scenes,
+            &mut form,
+        );
         if !editor.hide_properties {
             if editor.preview.start {
                 if let Some(s) = sim.as_deref_mut() {
                     editor.preview.place(&mut form, s);
                 } else {
                     form.strong("Robot start");
-                    form.diagram(&editor.preview.top, 272., vec![], vec![]);
+                    form.enabled(false, |form| {
+                        editor.preview.field_diagram(form);
+                    });
                     form.weak("Open a simulation to place its robot.");
                     create_sim = form.primary("New simulation");
                 }
@@ -105,12 +104,6 @@ impl Hub {
             self.model.field.add(Source::Simulation(simulation));
         }
         let properties = form.finish();
-        let item_form = stack_selected.then(|| {
-            let scope = ("game-item", &editor.name, &editor.selected);
-            let mut form = Form::new(scope, p, &mut self.fields, w, cx);
-            editor.item_form(&mut form);
-            form.finish()
-        });
         let hidden = editor.hide_properties;
         let start_mode = editor.preview.start;
         let board_width = if hidden { width } else { width - sidebar_width };
@@ -118,7 +111,7 @@ impl Hub {
         let sidebar_title = if start_mode {
             "Robot start"
         } else {
-            "Properties"
+            "Profile settings"
         };
         let close_sidebar = Button::Quiet
             .icon_component(
@@ -177,7 +170,7 @@ impl Hub {
                     .child(properties),
             );
         let tabs = self.behavior_tabs(compact, p, cx);
-        let board = self.graph_board(board_width, p, &active, item_form, cx);
+        let board = self.graph_board(board_width, p, &active, w, cx);
         div()
             .flex()
             .flex_1()

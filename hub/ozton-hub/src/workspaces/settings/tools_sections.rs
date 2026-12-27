@@ -1,11 +1,10 @@
-//! Firmware & Deploy, Companion & Phone, Agent & MCP, and About settings panels.
+//! Firmware & Deploy, Companion & Phone, Agent & MCP settings panels.
 use gpui::{prelude::*, *};
 
 use super::primitives::{outline_btn, section_block, setting_row, stepper_control, toggle_switch};
 use crate::{
     shell::{Hub, Menu, Page},
     theme::{ui_px, Palette},
-    ui::icons::brand,
 };
 
 impl Hub {
@@ -269,129 +268,5 @@ impl Hub {
         );
 
         div().flex().flex_col().w_full().gap_7().child(mcp_section)
-    }
-
-    pub(super) fn render_about_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
-        let hi = self.settings.highlighted_id == Some("about-version");
-        let version = env!("CARGO_PKG_VERSION");
-        let platform = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_4()
-            .p_4()
-            .rounded_xl()
-            .border_1()
-            .border_color(p.border)
-            .bg(p.panel)
-            .child(brand(p.is_light, 28.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_size(ui_px(14.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .child("Ozton Hub"),
-                    )
-                    .child(
-                        div()
-                            .text_size(ui_px(12.))
-                            .text_color(p.dim)
-                            .child("Native robotics engineering workspace for VEX V5 · Garces Memorial · 28002A"),
-                    ),
-            );
-
-        let details = section_block(
-            "Environment",
-            None,
-            vec![
-                setting_row(
-                    "Version",
-                    format!("Ozton Hub {version}"),
-                    hi,
-                    outline_btn(
-                        "hub-releases",
-                        None,
-                        "View releases",
-                        true,
-                        p,
-                        cx,
-                        |_, _, cx| {
-                            cx.open_url("https://github.com/gmhs-robotics/ozton/releases");
-                        },
-                    ),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Project toolchain",
-                    "Rust and Cargo are required to build and simulate.",
-                    false,
-                    outline_btn(
-                        "hub-rustup",
-                        None,
-                        "Install Rust…",
-                        true,
-                        p,
-                        cx,
-                        |_, _, cx| {
-                            cx.open_url("https://rustup.rs/");
-                        },
-                    ),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Platform",
-                    "Host operating system and CPU architecture.",
-                    false,
-                    div()
-                        .font_family(crate::theme::mono_font())
-                        .text_size(ui_px(12.))
-                        .text_color(p.text)
-                        .child(platform),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "UI & 3D Renderer",
-                    "Native GPU desktop shell and shared wgpu scene pipeline.",
-                    false,
-                    div()
-                        .font_family(crate::theme::mono_font())
-                        .text_size(ui_px(12.))
-                        .text_color(p.text)
-                        .child("GPUI 0.3 + wgpu 31"),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "License",
-                    "Dual-licensed open source software.",
-                    false,
-                    div()
-                        .font_family(crate::theme::mono_font())
-                        .text_size(ui_px(12.))
-                        .text_color(p.text)
-                        .child("MIT OR Apache-2.0"),
-                    p,
-                )
-                .into_any_element(),
-            ],
-            p,
-        );
-
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap_7()
-            .child(header)
-            .child(details)
     }
 }

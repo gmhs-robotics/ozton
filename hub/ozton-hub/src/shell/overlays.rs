@@ -23,9 +23,6 @@ impl Hub {
         if let Some(modal) = self.settings_modal(p, w, cx) {
             overlays.push(("settings", modal.into_any_element()));
         }
-        if let Some(dialog) = self.appearance_dialog(p, w, cx) {
-            overlays.push(("appearance", dialog.into_any_element()));
-        }
         if self.model.palette_open {
             overlays.push((
                 "commands",

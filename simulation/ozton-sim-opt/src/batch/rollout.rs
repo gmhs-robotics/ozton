@@ -46,6 +46,14 @@ pub(super) fn run_single_rollout_with_profiles(
     req: &SingleRolloutRequest<'_>,
     profiles: &Library,
 ) -> Result<RolloutOutcome, OptError> {
+    run_rollout(req, profiles, false)
+}
+
+pub(super) fn run_rollout(
+    req: &SingleRolloutRequest<'_>,
+    profiles: &Library,
+    require_draft_support: bool,
+) -> Result<RolloutOutcome, OptError> {
     use ozton_sim_core::local_socket::{UnixListener, UnixStream, temp_root};
 
     let game = ozton_sim_core::games::ProjectGame::read(req.project_root)?;
@@ -93,6 +101,7 @@ pub(super) fn run_single_rollout_with_profiles(
         .map(Trace::path)
         .unwrap_or_else(|| socket_dir.path().join("behavior.jsonl"));
     let mut settings = ozton_sim_core::launch::Settings::from_environment();
+    settings.set(Library::LAUNCH_SETTING, serde_json::to_string(profiles)?);
     settings.remove(Trace::ENV);
     settings.remove("OZTON_SIM_BEHAVIOR_STRESS");
     if assigned {
@@ -206,6 +215,7 @@ pub(super) fn run_single_rollout_with_profiles(
     let mut frame = Vec::new();
     let mut snapshots = crate::recording::SnapshotEncoder::default();
     let mut capture_result = Ok(());
+    let mut draft_ready = false;
     let start = Instant::now();
     let deadline = start + duration + Duration::from_secs(5);
 
@@ -238,6 +248,9 @@ pub(super) fn run_single_rollout_with_profiles(
 
         while let Some((kind, body)) = frames.next_frame() {
             match kind {
+                ozton_sim_core::protocol::MSG_BEHAVIOR_DRAFT_READY if body.is_empty() => {
+                    draft_ready = true;
+                }
                 MSG_OZLOG | ozton_sim_core::protocol::MSG_STDOUT => {
                     let mut consume = |bytes: &[u8]| {
                         receiver.push(bytes);
@@ -291,6 +304,9 @@ pub(super) fn run_single_rollout_with_profiles(
                 }
                 MSG_TRUTH => {
                     if let Some(snap) = TruthSnapshot::decode(body) {
+                        if require_draft_support && !draft_ready {
+                            break 'capture;
+                        }
                         // End on a fixed simulation timestamp, independent of CPU speed
                         // and the number of frames returned by each socket read.
                         if finish_us.is_some_and(|end| snap.time_us >= end) {
@@ -357,6 +373,11 @@ pub(super) fn run_single_rollout_with_profiles(
     let _ = child.wait();
     let sync_result = log_writer.map_or(Ok(()), |mut writer| writer.sync());
     capture_result.and(sync_result)?;
+    if require_draft_support && !draft_ready {
+        return Err(OptError::Sim(
+            "Update the project SDK to test the in-memory behavior draft.".into(),
+        ));
+    }
 
     let wall_elapsed_s = start.elapsed().as_secs_f64();
     let sim_duration_s = truth

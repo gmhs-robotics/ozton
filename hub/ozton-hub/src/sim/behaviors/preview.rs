@@ -144,13 +144,18 @@ impl Editor {
                 aspect: Some(hw / hh),
                 ..Default::default()
             };
-            preview
-                .top
-                .submit(scenes, u64::MAX, [576; 2], 1., ui.p.deep, || {
+            preview.top.submit(
+                scenes,
+                u64::MAX,
+                [hw, hh].map(|h| (h / hw.max(hh) * 576.).round() as u32),
+                1.,
+                ui.p.deep,
+                || {
                     set_camera(&camera, effects());
                     scene::draw_field(&geometry.cfg, assets, layout);
                     robot();
-                });
+                },
+            );
             if let Some(release) = revision
                 .plan
                 .as_ref()
@@ -207,3 +212,4 @@ impl Editor {
 
 mod controls;
 mod item;
+pub(super) use item::edit_item;

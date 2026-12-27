@@ -429,7 +429,11 @@ impl Sim {
         });
     }
 
-    pub fn poll(&mut self, root: Option<&Path>) -> Option<Result<&'static str, crate::HubError>> {
+    pub fn poll(
+        &mut self,
+        root: Option<&Path>,
+        draft: &ozton_sim_core::behavior::Library,
+    ) -> Option<Result<&'static str, crate::HubError>> {
         self.refresh_routes(root);
 
         if let Some(result) = self.behaviors.batch.poll() {
@@ -462,7 +466,7 @@ impl Sim {
             return Some(match result {
                 Ok(bin) => {
                     if let Some(root) = root {
-                        match self.spawn_binary(root, &bin) {
+                        match self.spawn_binary(root, &bin, draft) {
                             Ok(()) => Ok("Simulation started"),
                             Err(err) => {
                                 self.last_error = Some(err.to_string());
@@ -478,6 +482,50 @@ impl Sim {
                     Err(err)
                 }
             });
+        }
+        let draft_changed = self
+            .behaviors
+            .last_draft
+            .as_ref()
+            .is_none_or(|last| !last.same_programs(draft));
+        if self.running() {
+            if let Some(status) = self.status() {
+                if status.behavior_draft_ready {
+                    if draft_changed {
+                        return self.publish_behavior_draft(draft);
+                    }
+                } else if !self.behaviors.warned_legacy_sdk
+                    && (draft_changed || !draft.assigned(&self.route).is_empty())
+                {
+                    self.behaviors.warned_legacy_sdk = true;
+                    return Some(Err("The project SDK uses saved behavior profiles. Update the project SDK to use live profile edits.".into()));
+                }
+            }
+        }
+        None
+    }
+
+    fn publish_behavior_draft(
+        &mut self,
+        draft: &ozton_sim_core::behavior::Library,
+    ) -> Option<Result<&'static str, crate::HubError>> {
+        self.behaviors.last_draft = Some(draft.clone());
+        let update = draft
+            .validate_route(&self.route)
+            .map_err(crate::HubError::from)
+            .and_then(|()| serde_json::to_vec(draft).map_err(crate::HubError::from));
+        match update {
+            Ok(json) => {
+                if let Some(bridge) = &self.bridge {
+                    bridge.send(ipc::SimCommand::LoadBehaviors(json));
+                }
+            }
+            Err(error) => {
+                return Some(Err(format!(
+                    "Simulator is using the last valid profile draft. {error}"
+                )
+                .into()))
+            }
         }
         None
     }
@@ -521,7 +569,13 @@ impl Sim {
         }
     }
 
-    fn spawn_binary(&mut self, root: &Path, binary: &Path) -> Result<(), crate::HubError> {
+    fn spawn_binary(
+        &mut self,
+        root: &Path,
+        binary: &Path,
+        profiles: &ozton_sim_core::behavior::Library,
+    ) -> Result<(), crate::HubError> {
+        profiles.validate_route(&self.route)?;
         let runs_dir = root.join("runs");
         std::fs::create_dir_all(&runs_dir)
             .map_err(|error| format!("Could not create runs folder: {error}"))?;
@@ -536,18 +590,18 @@ impl Sim {
             .ok()
             .map(|manifest| manifest.name);
         let trace = ozton_sim_core::behavior::Trace::path(&capture_path);
-        let profiles = ozton_sim_core::behavior::Library::load(root)?;
         let mut settings = ozton_sim_core::launch::Settings::from_environment();
         settings.remove("OZTON_SIM_BEHAVIOR_STRESS");
-        settings.remove(ozton_sim_core::behavior::Trace::ENV);
-        if !profiles.assigned(&self.route).is_empty() {
-            settings.set(
-                ozton_sim_core::behavior::Trace::ENV,
-                std::path::absolute(trace)?.to_string_lossy(),
-            );
-            if self.behaviors.stress {
-                settings.set("OZTON_SIM_BEHAVIOR_STRESS", "1");
-            }
+        settings.set(
+            ozton_sim_core::behavior::Library::LAUNCH_SETTING,
+            serde_json::to_string(profiles)?,
+        );
+        settings.set(
+            ozton_sim_core::behavior::Trace::ENV,
+            std::path::absolute(trace)?.to_string_lossy(),
+        );
+        if self.behaviors.stress {
+            settings.set("OZTON_SIM_BEHAVIOR_STRESS", "1");
         }
         self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
         settings.remove("OZTON_SIM_TIMING");
@@ -600,6 +654,8 @@ impl Sim {
         self.socket_dir = Some(socket_dir);
         self.bridge = Some(bridge);
         self.child = Some(child);
+        self.behaviors.last_draft = Some(profiles.clone());
+        self.behaviors.warned_legacy_sdk = false;
         Ok(())
     }
 

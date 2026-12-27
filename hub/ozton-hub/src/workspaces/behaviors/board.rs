@@ -1,14 +1,15 @@
 use super::*;
 impl Hub {
     pub(super) fn graph_board(
-        &self,
+        &mut self,
         board_width: f32,
         p: Palette,
         active: &[String],
-        mut item_form: Option<Div>,
-        cx: &Context<Self>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Div {
-        let editor = &self.model.behaviors;
+        let editor = &mut self.model.behaviors;
+        let mut inputs = editor.node_forms(p, &mut self.fields, w, cx);
         let view = &editor.view;
         let mut board = div()
             .id("behavior-graph")
@@ -19,21 +20,14 @@ impl Hub {
             .child(wires::background(editor, p, active, cx));
         for n in editor.ordered() {
             let selected = editor.selected == n.id;
-            let mut card = cards::card(
-                editor.game,
+            let card = cards::card(editor.game, n, view, p, selected, active.contains(&n.id));
+            board = board.child(cards::with_controls(
+                card,
                 n,
-                view,
-                p,
-                selected,
-                active.contains(&n.id),
+                view.zoom,
+                inputs.remove(&n.id),
                 cx,
-            );
-            if selected {
-                if let Some(form) = item_form.take() {
-                    card = card.child(cards::item_editor(n, view, p, form));
-                }
-            }
-            board = board.child(card);
+            ));
         }
         if editor.nodes().is_empty() {
             let msg = if editor.name.is_empty() {
@@ -98,6 +92,9 @@ impl Hub {
                         button == MouseButton::Middle,
                         button == MouseButton::Right,
                     );
+                    if button == MouseButton::Right && ed.view.menu.is_some() {
+                        h.open_behavior_menu(w, cx);
+                    }
                     cx.notify()
                 }),
             );
@@ -150,6 +147,5 @@ impl Hub {
             .child(self.properties_toggle_button(board_width, p, cx))
             .children(self.canvas_error_pill(p))
             .child(self.floating_node_toolbar(board_width, p, cx))
-            .when_some(view.menu, |el, menu| el.child(self.add_menu(menu, p, cx)))
     }
 }

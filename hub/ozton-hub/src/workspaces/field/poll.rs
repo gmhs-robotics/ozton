@@ -18,6 +18,7 @@ impl Workspace {
         &mut self,
         root: Option<&Path>,
         dt: f64,
+        draft: &ozton_sim_core::behavior::Library,
     ) -> Vec<Result<&'static str, crate::HubError>> {
         let mut notices = Vec::new();
         if self.companion_project.as_deref() != root {
@@ -60,7 +61,7 @@ impl Workspace {
                     }
                 }
                 Source::Simulation(sim) => {
-                    if let Some(result) = sim.poll(root) {
+                    if let Some(result) = sim.poll(root, draft) {
                         notices.push(result);
                     }
                     if let Some(result) = sim.take_finished_capture() {

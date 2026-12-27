@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px};
+use gpui::{div, prelude::*};
 
 use super::*;
 
@@ -8,52 +8,43 @@ impl Editor {
             .iter()
             .any(|node| node.id == self.selected && matches!(node.op, Op::GameItem { .. }))
     }
+}
 
-    pub fn item_form(&mut self, ui: &mut Form) {
-        let Some(Op::GameItem { item }) = self
-            .draft
-            .profiles
-            .get_mut(&self.name)
-            .and_then(|profile| {
-                profile
-                    .nodes
-                    .iter_mut()
-                    .find(|node| node.id == self.selected)
-            })
-            .map(|node| &mut node.op)
-        else {
-            return;
-        };
-        let Some(node) = self.game.item_node() else {
-            return;
-        };
-        ui.row(|ui| {
-            ui.choice(&mut self.preview.release_preview, false, node.label);
-            ui.choice(&mut self.preview.release_preview, true, "Release");
-        });
-        if self.preview.release_preview {
-            ui.weak("Release · inward →");
-        }
-        if let Some(error) = &self.preview.side.error {
-            ui.colored_label(ui.p.danger, error);
-        }
-        if (node.validate)(item).is_ok() {
-            let image = self.preview.side.image.as_ref();
-            ui.push(
-                div().flex().justify_center().child(
-                    div()
-                        .relative()
-                        .size(px(180.))
-                        .flex_none()
-                        .bg(ui.p.deep)
-                        .when_some(image, |view, image| {
-                            view.child(div().absolute().inset_0().child(image.element()))
-                        }),
-                ),
-            );
-        }
-        (node.edit)(ui, item);
+pub(in crate::sim::behaviors) fn edit_item(
+    game: ozton_sim_core::games::ProjectGame,
+    preview: &mut Preview,
+    ui: &mut Form,
+    item: &mut serde_json::Value,
+) {
+    let Some(node) = game.item_node() else {
+        return;
+    };
+    ui.row(|ui| {
+        ui.choice(&mut preview.release_preview, false, node.label);
+        ui.choice(&mut preview.release_preview, true, "Release");
+    });
+    if preview.release_preview {
+        ui.weak("Release · inward →");
     }
+    if let Some(error) = &preview.side.error {
+        ui.colored_label(ui.p.danger, error);
+    }
+    if (node.validate)(item).is_ok() {
+        let image = preview.side.image.as_ref();
+        ui.push(
+            div().flex().justify_center().child(
+                div()
+                    .relative()
+                    .size(crate::theme::ui_px(156.))
+                    .flex_none()
+                    .bg(ui.p.deep)
+                    .when_some(image, |view, image| {
+                        view.child(div().absolute().inset_0().child(image.element()))
+                    }),
+            ),
+        );
+    }
+    (node.edit)(ui, item);
 }
 
 impl Preview {
@@ -73,7 +64,7 @@ impl Preview {
         }
         let target = (min + max) * 0.5;
         let camera = Camera3D {
-            position: target + Vec3::new(0.65, 0.35, 1.),
+            position: target + Vec3::Z,
             target,
             up: Vec3::Y,
             projection: Projection::Orthographics,

@@ -10,6 +10,22 @@ pub(crate) enum SessionCommand {
 impl Hub {
     pub(super) fn dispatch_session(&mut self, id: u64, command: SessionCommand) -> bool {
         let root = self.model.root().map(ToOwned::to_owned);
+        if matches!(
+            command,
+            SessionCommand::Simulation(
+                SimulationCommand::Start | SimulationCommand::RunBehaviorBatch
+            )
+        ) {
+            if let Some(root) = &root {
+                let editor = &mut self.model.behaviors;
+                editor.load_once(root);
+                if !editor.loaded() {
+                    let message = format!("Could not load behavior profiles: {}", editor.notice);
+                    self.model.fail(message);
+                    return true;
+                }
+            }
+        }
         let blocked = self.model.deployment.busy() || self.model.terminal.busy();
         let sim_blocked = blocked || self.model.sim_building();
         let occupied = if matches!(command, SessionCommand::Usb(UsbCaptureCommand::Connect)) {

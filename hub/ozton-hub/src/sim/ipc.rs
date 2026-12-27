@@ -37,6 +37,7 @@ pub struct SimStatus {
     pub colliding: bool,
     pub comp_status: u32,
     pub received: bool,
+    pub behavior_draft_ready: bool,
     pub stats: Option<Arc<SimHardwareStats>>,
     pub(crate) hardware: HardwareReadings,
 }
@@ -169,10 +170,14 @@ fn run_bridge(
         };
 
         while let Some((kind, body)) = frames.next_frame() {
-            use ozton_sim_core::protocol::{MSG_OZLOG, MSG_STDOUT};
+            use ozton_sim_core::protocol::{MSG_BEHAVIOR_DRAFT_READY, MSG_OZLOG, MSG_STDOUT};
             if kind == MSG_LIVE_SCENE {
                 viewport.receive(body);
                 connection.sample_pending = false;
+            } else if kind == MSG_BEHAVIOR_DRAFT_READY && body.is_empty() {
+                if let Ok(mut state) = status.lock() {
+                    state.behavior_draft_ready = true;
+                }
             } else if kind == MSG_STDOUT {
                 if let Err(error) = output.read_until(body, |bytes| {
                     telemetry.receive(MSG_OZLOG, bytes, &status, &mut capture);

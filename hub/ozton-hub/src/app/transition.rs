@@ -61,6 +61,12 @@ impl App {
             self.fail("Finish the active task or device edit before saving");
             return false;
         }
+        if self.behaviors.dirty() {
+            if let Err(error) = self.behaviors.draft().validate() {
+                self.fail(error);
+                return false;
+            }
+        }
         if self.robot_has_unsaved_changes() {
             self.save_robot_changes();
             if self.robot_has_unsaved_changes() {
@@ -72,9 +78,12 @@ impl App {
                 self.fail(error);
                 return false;
             }
-            self.succeed("Project saved");
         }
-        !self.has_changes()
+        if self.has_changes() {
+            return false;
+        }
+        self.succeed("Project saved");
+        true
     }
 
     pub(crate) fn transition_dialog(&mut self, target: Transition, ui: &mut Form) {
@@ -131,7 +140,7 @@ impl App {
                     ui.command_button_kind(
                         true,
                         Button::Primary,
-                        "Save changes",
+                        "Save Project",
                         Command::Transition(TransitionCommand::Save),
                     );
                 }
