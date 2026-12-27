@@ -7,7 +7,7 @@ use gpui_component::{
 
 use crate::{
     shell::{commands::Command, navigator::source_glyph, popup_menus::popup_button, Hub},
-    theme::Palette,
+    theme::{ui_px, Palette},
     ui::{
         icons::{icon, icon_sized},
         tooltip, Button, ButtonSize,
@@ -39,6 +39,7 @@ impl Hub {
                 strip.scroll.scroll_to_item(index);
             }
         }
+        const ICON_INSET: f32 = 14.;
         let max_label_width = (width - 210.).clamp(64., 220.);
         let mut bar = TabBar::new("sessions")
             .underline()
@@ -46,7 +47,7 @@ impl Hub {
             .bg(p.bg)
             .border_b_1()
             .border_color(p.border)
-            .max_width(px(max_label_width + 58.))
+            .max_width(px(max_label_width + 58. + ICON_INSET))
             .track_scroll(&strip.scroll);
         for (index, tab) in self.model.field.tabs.iter().enumerate() {
             let id = tab.id;
@@ -68,6 +69,7 @@ impl Hub {
                     hub.dispatch(Command::CloseTab(id), w, cx);
                 }));
             let item = Tab::new()
+                .pl(ui_px(ICON_INSET))
                 .label(title)
                 .prefix(icon_sized(
                     source_glyph(&tab.source),
