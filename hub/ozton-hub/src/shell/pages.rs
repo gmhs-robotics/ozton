@@ -27,16 +27,6 @@ impl Page {
             Self::Deploy => "Firmware",
         }
     }
-
-    pub(crate) fn help(self) -> &'static str {
-        match self {
-            Self::Robot => "Configure robot geometry, hardware devices, and sensor mounts",
-            Self::Field => "View and tile live USB, camera, simulation and replay sessions",
-            Self::Behaviors => "Build teammate behavior graphs and assign them to routes",
-            Self::Devices => "Manage V5 Brains, controllers, HID gamepads, and multi-iPhone sync",
-            Self::Deploy => "Build release firmware and upload over USB/controller",
-        }
-    }
 }
 
 impl Model {

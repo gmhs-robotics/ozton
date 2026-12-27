@@ -1,21 +1,9 @@
-use gpui_component::{button::Button as KitButton, separator::Separator, status_bar::StatusBar};
-
-use super::{
-    commands::{BehaviorCommand, Command},
-    navigator::button,
-    *,
-};
+use super::{commands::Command, navigator::button, *};
 use crate::{
-    app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
-    ui::{rail, shortcut_hint, Button, ButtonSize},
+    ui::{Button, rail},
     workspaces::robot::RobotSection,
 };
-
-fn format_playhead(secs: f64) -> String {
-    let cs = (secs.max(0.0) * 100.).round() as u64;
-    format!("{:02}:{:02}.{:02}", cs / 6000, cs / 100 % 60, cs % 100)
-}
 
 const FIELD_RAIL_ITEMS: [rail::RailItem; 4] = [
     rail::RailItem::new("sim", "Control & Pose"),
@@ -51,9 +39,13 @@ impl Hub {
         let rule_open = self.rules.visible(m);
         let mut root = div().size_full().relative().flex().flex_col();
         if launch {
-            root = root.child(self.launch(p, w, cx));
+            root = root
+                .children(self.task_progress(p, cx))
+                .child(self.launch(p, w, cx));
         } else {
-            root = root.child(self.bar(p, !layout.workspace_tabs, w, cx));
+            root = root
+                .child(self.bar(p, !layout.workspace_tabs, w, cx))
+                .children(self.task_progress(p, cx));
             let mut center = div().relative().flex().flex_1().min_h_0().min_w_0();
             if layout.workspace_tabs {
                 center = center.child(self.navigator(p, cx)).child(self.v_splitter(
@@ -250,18 +242,13 @@ impl Hub {
         } else {
             self.terminal_view.mark_closed(w, &self.focus, cx);
         }
-        if !launch || self.model.feedback.latest().is_some() {
-            root = root.child(self.status(p, cx));
-        }
         self.with_overlays(root, p, w, cx)
     }
 
     fn robot_inspector_footer(&self, p: Palette, cx: &Context<Self>) -> Div {
-        let dirty = self.model.robot_has_unsaved_changes();
         let blocked = self.model.deployment.busy()
             || self.model.sim_config.importing()
             || self.model.description.editing_device();
-        let can_save = dirty && !blocked;
         div()
             .flex()
             .items_center()
@@ -271,18 +258,6 @@ impl Hub {
             .border_t_1()
             .border_color(p.border)
             .bg(p.panel)
-            .child(
-                Button::Primary
-                    .component("robot-save-btn", can_save, p)
-                    .flex_1()
-                    .when(can_save, |el| {
-                        el.on_click(cx.listener(|hub, _, w, cx| {
-                            hub.focus.focus(w, cx);
-                            hub.dispatch(Command::SaveRobot, w, cx);
-                        }))
-                    })
-                    .child(if dirty { "Save changes" } else { "Saved" }),
-            )
             .child(
                 Button::Secondary
                     .component("robot-reload-btn", !blocked, p)
@@ -295,255 +270,4 @@ impl Hub {
                     .child("Reload"),
             )
     }
-
-    fn status(&self, p: Palette, cx: &Context<Self>) -> Div {
-        let m = &self.model;
-        // An open terminal already shows build progress and cancellation.
-        let active_task = m
-            .active_task()
-            .filter(|task| !(m.terminal.open && task.terminal_job && task.cancellable));
-        let (feedback_text, feedback_error) = m
-            .feedback
-            .latest()
-            .map_or((m.page.help(), false), |(msg, err)| (msg, err));
-        let unread_errors = m.terminal.unread_errors();
-        let term_open = m.terminal.open;
-
-        let kind = if term_open {
-            Button::Selected
-        } else {
-            Button::Quiet
-        };
-        let mut term_item = kind
-            .component_sized("term", ButtonSize::Xs, true, p)
-            .compact()
-            .accessibility_label("Terminal")
-            .child(icons::icon_sized(
-                "terminal",
-                if term_open { p.accent } else { p.muted },
-                13.,
-            ))
-            .child("Terminal")
-            .tooltip(shortcut_hint(
-                "Toggle terminal",
-                m.prefs
-                    .keybindings
-                    .display_for(ShortcutAction::ToggleTerminal),
-            ));
-        if unread_errors > 0 {
-            term_item = term_item.child(
-                div()
-                    .text_size(ui_px(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.red)
-                    .child(format!("· {unread_errors} err")),
-            );
-        }
-        let term_bar = term_item
-            .child(icons::icon_sized(
-                if term_open { "down" } else { "chevron_up" },
-                p.dim,
-                12.,
-            ))
-            .on_click(cx.listener(|hub, _, window, cx| {
-                hub.focus.focus(window, cx);
-                hub.menu = None;
-                hub.dispatch(Command::ToggleTerminal, window, cx);
-            }));
-
-        let center_el: AnyElement = if let Some(task) = &active_task {
-            let sim_tab = task.sim_tab;
-            let cancellable = task.cancellable;
-            let terminal_job = task.terminal_job;
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .min_w_0()
-                .child(
-                    div()
-                        .id("status-task-label")
-                        .max_w(ui_px(260.))
-                        .truncate()
-                        .text_color(p.accent)
-                        .when(terminal_job, |el| {
-                            el.cursor_pointer()
-                                .on_click(cx.listener(|hub, _, window, cx| {
-                                    hub.dispatch(Command::RevealTerminal, window, cx);
-                                }))
-                        })
-                        .child(task.label.clone()),
-                )
-                .child(
-                    div()
-                        .w(ui_px(120.))
-                        .flex_none()
-                        .child(feedback_ui::progress_bar(task.fraction, p, p.raised, 4.)),
-                )
-                .when(cancellable, |el| {
-                    el.child(
-                        status_button("status-task-cancel", p)
-                            .accessibility_label("Cancel active operation")
-                            .child(icons::icon_sized("stop", p.red, 13.))
-                            .child("Cancel")
-                            .text_color(p.red)
-                            .tooltip("Cancel active operation")
-                            .on_click(cx.listener(move |hub, _, window, cx| {
-                                hub.dispatch(Command::CancelBuild(sim_tab), window, cx);
-                            })),
-                    )
-                })
-                .into_any_element()
-        } else {
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(if feedback_error { p.red } else { p.muted })
-                .child(feedback_text.to_owned())
-                .into_any_element()
-        };
-
-        let mut right_items: Vec<AnyElement> = Vec::new();
-        let push_right = |items: &mut Vec<AnyElement>, el: AnyElement| {
-            if !items.is_empty() {
-                items.push(Separator::vertical().h(ui_px(14.)).into_any_element());
-            }
-            items.push(el);
-        };
-
-        if m.has_changes() {
-            push_right(
-                &mut right_items,
-                status_button("status-unsaved", p)
-                    .accessibility_label("Save changes")
-                    .child(icons::icon_sized("edit", p.yellow, 13.))
-                    .child("Modified")
-                    .text_color(p.yellow)
-                    .tooltip(shortcut_hint(
-                        "Save changes",
-                        m.prefs.keybindings.display_for(ShortcutAction::SaveChanges),
-                    ))
-                    .on_click(cx.listener(|hub, _, window, cx| {
-                        hub.focus.focus(window, cx);
-                        hub.dispatch(Command::Action(Action::Save), window, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-
-        match m.page {
-            Page::Field => {
-                if let Some(tab) = m
-                    .field
-                    .tabs
-                    .iter()
-                    .find(|tab| Some(tab.id) == m.field.active)
-                {
-                    let context_text = match &tab.source {
-                        Source::Replay { .. } => {
-                            let state = if tab.replay.is_playing() {
-                                "Playing"
-                            } else {
-                                "Paused"
-                            };
-                            format!("{state} · {}", format_playhead(tab.replay.t))
-                        }
-                        Source::Simulation(sim) => {
-                            if sim.running() {
-                                let t = sim.status().map_or(tab.replay.t, |s| s.time_s);
-                                format!("Sim · {}", format_playhead(t))
-                            } else {
-                                "Sim · Idle".to_owned()
-                            }
-                        }
-                        Source::Usb(_) => {
-                            if tab.source.streaming() {
-                                format!("USB · {}", format_playhead(tab.replay.t))
-                            } else {
-                                "USB".to_owned()
-                            }
-                        }
-                        Source::Camera(_) => "Camera".to_owned(),
-                    };
-                    push_right(
-                        &mut right_items,
-                        div()
-                            .px_1()
-                            .font_family(crate::theme::mono_font())
-                            .text_size(ui_px(11.))
-                            .text_color(p.muted)
-                            .child(context_text)
-                            .into_any_element(),
-                    );
-                }
-            }
-            Page::Behaviors => {
-                let zoom_pct = (m.behaviors.view.zoom * 100.).round() as i32;
-                push_right(
-                    &mut right_items,
-                    status_button("status-behavior-zoom", p)
-                        .label(format!("{zoom_pct}%"))
-                        .accessibility_label("Fit behavior graph")
-                        .tooltip(shortcut_hint(
-                            "Fit behavior graph",
-                            m.prefs.keybindings.display_for(ShortcutAction::FitView),
-                        ))
-                        .font_family(crate::theme::mono_font())
-                        .on_click(cx.listener(|hub, _, window, cx| {
-                            hub.focus.focus(window, cx);
-                            hub.dispatch(Command::Behavior(BehaviorCommand::Fit), window, cx);
-                        }))
-                        .into_any_element(),
-                );
-            }
-            _ => {}
-        }
-
-        let scale = m.prefs.ui_scale();
-        if (scale - 1.0).abs() > 0.005 {
-            let scale_pct = (scale * 100.).round() as i32;
-            push_right(
-                &mut right_items,
-                status_button("status-ui-scale", p)
-                    .label(format!("{scale_pct}%"))
-                    .accessibility_label("Reset UI scale to 100%")
-                    .tooltip("Reset UI scale to 100%")
-                    .font_family(crate::theme::mono_font())
-                    .on_click(cx.listener(|hub, _, window, cx| {
-                        hub.focus.focus(window, cx);
-                        hub.dispatch(Command::ResetScale, window, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-
-        let bar = right_items.into_iter().fold(
-            StatusBar::new()
-                .h(ui_px(26.))
-                .py_0()
-                .bg(p.panel)
-                .border_color(p.border)
-                .text_size(ui_px(11.5))
-                .text_color(p.muted)
-                .left(term_bar)
-                .left(Separator::vertical().h(ui_px(14.)))
-                .child(center_el),
-            |bar, item| bar.right(item),
-        );
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .when(!term_open, |el| {
-                el.child(self.h_splitter("status-pull-up", resize::PanelTarget::Terminal, p, cx))
-            })
-            .child(bar)
-    }
-}
-
-fn status_button(id: &'static str, p: Palette) -> KitButton {
-    Button::Quiet
-        .component_sized(id, ButtonSize::Xs, true, p)
-        .compact()
 }
