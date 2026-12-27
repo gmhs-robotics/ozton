@@ -4,7 +4,7 @@ use gpui_component::{checkbox::Checkbox, Disableable};
 use crate::{
     app::commands::Action,
     shell::{commands::Command, Hub},
-    theme::{ui_px, Palette},
+    theme::Palette,
     ui::{Button, SectionBlock},
 };
 
