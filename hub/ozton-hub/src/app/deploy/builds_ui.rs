@@ -172,7 +172,15 @@ impl Hub {
                     meta_parts.push(format!("ozton {oz}"));
                 }
                 let meta_line = meta_parts.join(" · ");
-                let full_id_tip = a.id.clone();
+                let full_id_tip = if a.enabled_features.is_empty() {
+                    format!("Artifact ID: {}", a.id)
+                } else {
+                    format!(
+                        "Artifact ID: {}\nCargo features: {}",
+                        a.id,
+                        a.enabled_features.join(", ")
+                    )
+                };
                 let dirty = a.source_dirty == Some(true) || a.ozton_dirty == Some(true);
 
                 list = list.child(
@@ -194,10 +202,7 @@ impl Hub {
                         .aria_selected(selected)
                         .hover(move |s| s.bg(p.raised))
                         .tooltip(move |w, cx| {
-                            gpui_component::tooltip::Tooltip::new(format!(
-                                "Artifact ID: {full_id_tip}"
-                            ))
-                            .build(w, cx)
+                            gpui_component::tooltip::Tooltip::new(full_id_tip.clone()).build(w, cx)
                         })
                         .child(
                             div()

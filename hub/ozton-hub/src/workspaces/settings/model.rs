@@ -25,7 +25,7 @@ impl SettingsSection {
             Self::Workspace => "Workspace",
             Self::Viewport => "Viewport & 3D",
             Self::Keybindings => "Keybindings",
-            Self::Firmware => "Firmware & Deploy",
+            Self::Firmware => "Firmware Defaults",
             Self::Companion => "Companion & Phone",
             Self::Agent => "Agent & MCP",
             Self::Recordings => "Recordings",
@@ -109,12 +109,6 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         section: SettingsSection::General,
         title: "Reopen last project on launch",
         keywords: "startup launch project remember open automatic",
-    },
-    SearchItem {
-        id: "project-sdk",
-        section: SettingsSection::Firmware,
-        title: "Project SDK",
-        keywords: "ozton package version update dependencies firmware",
     },
     SearchItem {
         id: "recent-projects",

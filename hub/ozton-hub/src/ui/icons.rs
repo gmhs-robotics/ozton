@@ -17,6 +17,8 @@ const BRAIN_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
 /// Hand-drawn VEX V5 Controller silhouette matching Lucide stroke weight (2px on 24x24).
 const CONTROLLER_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.3C16.7 5.3 19.8 6.1 20.8 8.6C21.8 11.1 22.3 14.6 21.7 17.1C21.3 18.7 19.5 19.2 18.3 17.9C17 16.4 16.1 14.5 14 14.5H10C7.9 14.5 7 16.4 5.7 17.9C4.5 19.2 2.7 18.7 2.3 17.1C1.7 14.6 2.2 11.1 3.2 8.6C4.2 6.1 7.3 5.3 12 5.3Z" stroke-width="2"/><rect x="9.35" y="8.1" width="5.3" height="3.8" rx="0.65" stroke-width="1.5"/><circle cx="5.95" cy="10" r="1.25" fill="black" stroke="none"/><circle cx="18.05" cy="10" r="1.25" fill="black" stroke="none"/></svg>"#;
 
+const PHONE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg>"#;
+
 /// Register the bundled Lucide icon font from the `lucide-icons` crate.
 pub(crate) fn init_fonts(cx: &App) {
     if let Err(err) = cx
@@ -114,7 +116,6 @@ fn lucide_icon(name: &str) -> Option<Icon> {
         "list" => Icon::List,
         "compare" => Icon::GitCompareArrows,
         "crosshair" => Icon::Crosshair,
-        "phone" => Icon::Smartphone,
         "rotate_ccw" => Icon::RotateCcw,
         "rotate_cw" => Icon::RotateCw,
         "sliders" => Icon::SlidersVertical,
@@ -136,6 +137,7 @@ fn lucide_icon(name: &str) -> Option<Icon> {
 fn custom_hardware_svg(name: &str) -> Option<&'static [u8]> {
     match name {
         "brain" => Some(BRAIN_SVG),
+        "phone" => Some(PHONE_SVG),
         "controller" => Some(CONTROLLER_SVG),
         _ => None,
     }

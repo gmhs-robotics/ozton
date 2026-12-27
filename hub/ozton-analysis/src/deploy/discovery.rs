@@ -11,6 +11,8 @@ pub struct Firmware {
     pub differential: bool,
     pub compress: bool,
     pub logging_available: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
 
 pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
@@ -44,6 +46,12 @@ pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
         })
         .unwrap_or(&package)
         .to_owned();
+    let features: Vec<String> = t
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|features| features.keys().cloned())
+        .collect();
     Ok(Firmware {
         binary,
         name: package.clone(),
@@ -60,6 +68,7 @@ pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
             .into(),
         differential: get("upload-strategy").and_then(|v| v.as_str()) != Some("monolith"),
         compress: get("compress").and_then(|v| v.as_bool()).unwrap_or(true),
-        logging_available: t.get("features").and_then(|v| v.get("logging")).is_some(),
+        logging_available: features.iter().any(|feature| feature == "logging"),
+        features,
     })
 }

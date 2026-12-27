@@ -11,39 +11,13 @@ use crate::{
 impl Hub {
     pub(super) fn render_firmware_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
         let hi = self.settings.highlighted_id;
-        let slot = if self.model.project.is_some() {
-            self.model.deployment.slot.clamp(1, 8)
-        } else {
-            self.model.prefs.default_slot()
-        };
-        let logging = if self.model.project.is_some() {
-            self.model.deployment.logging
-        } else {
-            self.model.prefs.default_logging_build()
-        };
-        let logging_supported = self
-            .model
-            .deployment
-            .firmware
-            .as_ref()
-            .is_none_or(|f| f.logging_available);
-        let cold = if self.model.project.is_some() {
-            self.model.deployment.cold
-        } else {
-            self.model.prefs.default_cold_upload()
-        };
-
-        let firmware_info = self
-            .model
-            .deployment
-            .firmware
-            .as_ref()
-            .map(|f| format!("{} / {} · thumbv7a-vex-v5", f.package, f.binary))
-            .unwrap_or_else(|| "Open a robot project to inspect its firmware target.".into());
+        let slot = self.model.prefs.default_slot();
+        let logging = self.model.prefs.default_logging_build();
+        let cold = self.model.prefs.default_cold_upload();
 
         let defaults_section = section_block(
             "Build & upload defaults",
-            Some("Saved on this device and synced with the active project’s deployment controls."),
+            Some("Used when a project opens without its own build or deployment choices."),
             vec![
                 setting_row(
                     "Default Brain slot",
@@ -58,25 +32,17 @@ impl Hub {
                         p,
                         cx,
                         |hub| {
-                            let next = hub.model.deployment.slot.saturating_sub(1).clamp(1, 8);
-                            hub.model.deployment.slot = next;
+                            let next = hub.model.prefs.default_slot().saturating_sub(1).clamp(1, 8);
                             hub.model.prefs.default_slot = Some(next);
                             hub.model.persist_preferences();
                         },
                         |hub| {
-                            let next = (hub.model.deployment.slot + 1).clamp(1, 8);
-                            hub.model.deployment.slot = next;
+                            let next = (hub.model.prefs.default_slot() + 1).clamp(1, 8);
                             hub.model.prefs.default_slot = Some(next);
                             hub.model.persist_preferences();
                         },
                         |hub| {
                             hub.model.prefs.default_slot = None;
-                            hub.model.deployment.slot = hub
-                                .model
-                                .deployment
-                                .firmware
-                                .as_ref()
-                                .map_or(1, |f| f.slot);
                             hub.model.persist_preferences();
                         },
                     ),
@@ -85,23 +51,12 @@ impl Hub {
                 .into_any_element(),
                 setting_row(
                     "Enable diagnostic logging",
-                    if logging_supported {
-                        "Compile firmware with the `logging` feature for USB diagnostics and SD card `.log` recording."
-                    } else {
-                        "The active project does not declare a `logging` Cargo feature."
-                    },
+                    "Prefer the logging build when the project declares the logging feature.",
                     hi == Some("firmware-logging"),
-                    toggle_switch(
-                        "fw-logging",
-                        logging && logging_supported,
-                        logging_supported && !self.model.deployment.busy(), cx,
-                        |hub, _, _| {
-                            let next = !hub.model.deployment.logging;
-                            hub.model.deployment.logging = next;
-                            hub.model.prefs.default_logging_build = Some(next);
-                            hub.model.persist_preferences();
-                        },
-                    ),
+                    toggle_switch("fw-logging", logging, true, cx, |hub, _, _| {
+                        hub.model.prefs.default_logging_build = Some(!hub.model.prefs.default_logging_build());
+                        hub.model.persist_preferences();
+                    }),
                     p,
                 )
                 .into_any_element(),
@@ -112,10 +67,9 @@ impl Hub {
                     toggle_switch(
                         "fw-cold",
                         cold,
-                        !self.model.deployment.busy(), cx,
+                        true, cx,
                         |hub, _, _| {
-                            let next = !hub.model.deployment.cold;
-                            hub.model.deployment.cold = next;
+                            let next = !hub.model.prefs.default_cold_upload();
                             hub.model.prefs.default_cold_upload = Some(next);
                             hub.model.persist_preferences();
                         },
@@ -130,28 +84,25 @@ impl Hub {
         let project_section = section_block(
             "Active target",
             None,
-            vec![
-                self.project_sdk(p, cx),
-                setting_row(
-                    "Project firmware",
-                    firmware_info,
-                    false,
-                    outline_btn(
-                        "fw-open-workspace",
-                        Some("chip"),
-                        "Open Firmware",
-                        self.model.project.is_some(),
-                        p,
-                        cx,
-                        |hub, w, cx| {
-                            hub.model.page = Page::Deploy;
-                            hub.close_settings(w, cx);
-                        },
-                    ),
+            vec![setting_row(
+                "Project firmware",
+                "Edit the active project’s build settings, stage artifacts, and deploy.",
+                false,
+                outline_btn(
+                    "fw-open-workspace",
+                    Some("chip"),
+                    "Open Firmware",
+                    self.model.project.is_some(),
                     p,
-                )
-                .into_any_element(),
-            ],
+                    cx,
+                    |hub, w, cx| {
+                        hub.model.page = Page::Deploy;
+                        hub.close_settings(w, cx);
+                    },
+                ),
+                p,
+            )
+            .into_any_element()],
             p,
         );
 

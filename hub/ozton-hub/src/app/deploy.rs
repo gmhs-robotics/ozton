@@ -13,6 +13,7 @@ use crate::{
 };
 
 pub(crate) mod format;
+mod settings_ui;
 mod ui;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -77,9 +78,11 @@ impl Operation {
 pub struct Deployment {
     pub(crate) root: Option<PathBuf>,
     pub(crate) firmware: Option<Firmware>,
+    pub(crate) sdk: Option<crate::project::sdk::Package>,
     artifacts: Vec<Artifact>,
     selected: Option<String>,
     pub(crate) logging: bool,
+    features: Vec<String>,
     pub(crate) slot: u8,
     pub(crate) cold: bool,
     active: Option<(Operation, DropGuard, mpsc::Receiver<Message>)>,
@@ -89,7 +92,6 @@ pub struct Deployment {
     run_completed: bool,
     confirm_clean: bool,
     confirm_erase_slot: Option<u8>,
-    show_hardware_details: bool,
     build_filter: BuildFilter,
     build_search: String,
 }
@@ -199,7 +201,7 @@ impl Deployment {
         if self.root.is_none() {
             Some("Open a robot project to build firmware")
         } else if self.firmware.is_none() {
-            Some("Firmware settings could not be read. See Deploy.")
+            Some("Firmware settings could not be read. See Firmware.")
         } else if self.busy() {
             Some("Wait for the current firmware operation to finish")
         } else {
@@ -221,6 +223,7 @@ impl Deployment {
             ..Self::default()
         };
         if let Some(root) = &self.root {
+            self.sdk = crate::project::sdk::package(root);
             match deploy::discover(root) {
                 Ok(firmware) => {
                     self.slot = firmware.slot;
@@ -233,23 +236,33 @@ impl Deployment {
         }
     }
 
-    pub(crate) fn apply_defaults(
+    pub(crate) fn apply_project_settings(
         &mut self,
-        slot: Option<u8>,
-        logging: Option<bool>,
-        cold: Option<bool>,
+        settings: &crate::project::FirmwareSettings,
+        defaults: &super::preferences::Preferences,
     ) {
-        if let Some(slot) = slot {
-            self.slot = slot.clamp(1, 8);
-        }
-        if let Some(logging) = logging {
-            if !logging || self.firmware.as_ref().is_some_and(|f| f.logging_available) {
-                self.logging = logging;
-            }
-        }
-        if let Some(cold) = cold {
-            self.cold = cold;
-        }
+        let manifest_slot = self.firmware.as_ref().map_or(1, |firmware| firmware.slot);
+        self.set_slot(
+            settings
+                .slot
+                .or(defaults.default_slot)
+                .unwrap_or(manifest_slot)
+                .clamp(1, 8),
+        );
+        let logging_available = self
+            .firmware
+            .as_ref()
+            .is_some_and(|firmware| firmware.logging_available);
+        self.logging = logging_available
+            && settings
+                .logging
+                .or(defaults.default_logging_build)
+                .unwrap_or(logging_available);
+        self.cold = settings
+            .cold_upload
+            .or(defaults.default_cold_upload)
+            .unwrap_or(false);
+        self.features.clone_from(&settings.features);
     }
 
     fn refresh(&mut self) {
@@ -278,6 +291,7 @@ impl Deployment {
             return;
         };
         let id = self.selected.clone();
+        let features = self.features.clone();
         let (logging, slot, cold) = (self.logging, self.slot, self.cold);
         let (tx, rx) = mpsc::channel();
         let cancel = CancellationToken::new();
@@ -305,15 +319,20 @@ impl Deployment {
                 let _ = tx_ev.send(Message::Upload(ev));
             };
             let result = match (operation, port.as_deref()) {
-                (Operation::Build, _) => {
-                    deploy::build_cancellable(&root, logging, Some(cancel_worker), &mut log)
-                }
+                (Operation::Build, _) => deploy::build_with_features(
+                    &root,
+                    logging,
+                    &features,
+                    Some(cancel_worker),
+                    &mut log,
+                ),
                 (_, None) => Err("No verified Brain connection".into()),
                 (_, Some(port)) => {
                     let artifact = if operation.builds() {
-                        deploy::build_cancellable(
+                        deploy::build_with_features(
                             &root,
                             logging,
+                            &features,
                             Some(cancel_worker.clone()),
                             &mut log,
                         )

@@ -1,8 +1,7 @@
-use std::net::SocketAddr;
-
 use super::super::Workspace;
 use crate::{
     shell::commands::{Command, DeviceCommand, PairingValue},
+    workspaces::field::companion_network::{available_interfaces, interface_target},
     Form,
 };
 
@@ -119,57 +118,11 @@ impl Workspace {
     }
 }
 fn address_picker(ui: &mut Form, address: &mut String) {
-    const DEFAULT_PORT: u16 = 8710;
-    let port = address
-        .trim()
-        .parse::<SocketAddr>()
-        .map_or(DEFAULT_PORT, |current| current.port());
-
     ui.menu("Choose network interface", |ui| {
-        #[cfg(unix)]
-        match private_interfaces() {
-            Ok(interfaces) if interfaces.is_empty() => {
-                ui.label("Connect to Wi-Fi or enable the iPhone USB tether.");
+        for (label, ip) in available_interfaces() {
+            if ui.button(format!("{label} · {ip}")) {
+                *address = interface_target(ip, address).to_string();
             }
-            Ok(interfaces) => {
-                for (name, ip) in interfaces {
-                    let name = match name.as_str() {
-                        "oztoniphone" => "iPhone USB tether",
-                        _ => &name,
-                    };
-                    if ui.button(format!("{name} · {ip}")) {
-                        *address = SocketAddr::from((ip, port)).to_string();
-                    }
-                }
-            }
-            Err(_) => {
-                ui.label("Network interfaces unavailable. Enter the Hub address below.");
-            }
-        }
-        #[cfg(not(unix))]
-        ui.label("Enter the Hub address below.");
-        if ui.button("This computer only · 127.0.0.1") {
-            *address = SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port)).to_string();
         }
     });
-}
-
-#[cfg(unix)]
-fn private_interfaces() -> nix::Result<Vec<(String, std::net::Ipv4Addr)>> {
-    use nix::{ifaddrs::getifaddrs, net::if_::InterfaceFlags};
-
-    let mut interfaces: Vec<_> = getifaddrs()?
-        .filter_map(|interface| {
-            if !interface.flags.contains(InterfaceFlags::IFF_UP)
-                || interface.flags.contains(InterfaceFlags::IFF_LOOPBACK)
-            {
-                return None;
-            }
-            let ip = interface.address?.as_sockaddr_in()?.ip();
-            ip.is_private().then_some((interface.interface_name, ip))
-        })
-        .collect();
-    interfaces.sort_unstable_by(|a, b| (a.0 != "oztoniphone", a).cmp(&(b.0 != "oztoniphone", b)));
-    interfaces.dedup();
-    Ok(interfaces)
 }

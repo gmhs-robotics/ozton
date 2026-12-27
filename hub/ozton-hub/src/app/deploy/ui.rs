@@ -1,6 +1,6 @@
 //! Native GPUI Firmware (Build & deploy) workspace with visual Brain slot grid.
 use gpui::{prelude::*, *};
-use gpui_component::{checkbox::Checkbox, input::InputState};
+use gpui_component::{checkbox::Checkbox, input::InputState, Disableable};
 use ozton_v5::V5BrainSnapshot;
 
 use super::format::{format_bytes, format_j2000, icon_label};
@@ -13,16 +13,6 @@ use crate::{
 
 #[path = "builds_ui.rs"]
 mod builds_ui;
-
-fn battery_color(pct: u8, p: Palette) -> Rgba {
-    if pct >= 40 {
-        p.green
-    } else if pct >= 20 {
-        p.yellow
-    } else {
-        p.red
-    }
-}
 
 impl Hub {
     pub(crate) fn deploy_view(
@@ -55,7 +45,7 @@ impl Hub {
                         div()
                             .text_size(ui_px(13.))
                             .text_color(p.dim)
-                            .child("Open a Rust V5 application folder to configure profiles, inspect Brain slots, and stage builds."),
+                            .child("Open a Rust V5 application folder to configure its build, stage artifacts, and deploy to a Brain."),
                     )
                     .child(
                         Button::Primary
@@ -79,13 +69,10 @@ impl Hub {
             || self.model.sim_building();
         let busy = self.model.deployment.busy();
         let firmware = self.model.deployment.firmware.clone();
-        let logging = self.model.deployment.logging;
-        let logging_available = firmware.as_ref().is_some_and(|f| f.logging_available);
         let target_slot = self.model.deployment.target_slot();
         let cold = self.model.deployment.cold;
         let selected_id = self.model.deployment.selected.clone();
         let confirm_erase = self.model.deployment.confirm_erase_slot;
-        let show_hw = self.model.deployment.show_hardware_details;
         let snap = self.model.v5.snapshot.clone();
         let v5_paused = self.model.v5.paused_for_io;
         let connection_error = self.model.v5.deployment_port().err().map(|e| e.0);
@@ -108,7 +95,7 @@ impl Hub {
                             .text_size(ui_px(22.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child("Firmware"),
+                            .child("Firmware deployment"),
                     )
                     .child(
                         div()
@@ -119,7 +106,8 @@ impl Hub {
                                     "{}    bin {}    thumbv7a-vex-v5",
                                     fw.package, fw.binary
                                 ),
-                                None => "Configure firmware profile, inspect V5 Brain slots, and manage staged builds.".to_owned(),
+                                None => "Build firmware, stage artifacts, and deploy to a Brain."
+                                    .to_owned(),
                             }),
                     )
                     .child(
@@ -143,20 +131,33 @@ impl Hub {
                                     .text_color(p.muted)
                                     .child(root.display().to_string()),
                             )
-                            .child(small_ghost_btn("deploy-copy-root", "copy", "Copy", p, cx, {
-                                let path = root.display().to_string();
-                                move |hub, cx| {
-                                    crate::clipboard::set_text(cx, &path);
-hub.model.succeed("Project path copied");
-                                }
-                            }))
-                            .child(small_ghost_btn("deploy-open-root", "folder", "Open", p, cx, {
-                                let path = root.clone();
-                                move |_, cx| cx.open_with_system(&path)
-                            })),
+                            .child(small_ghost_btn(
+                                "deploy-copy-root",
+                                "copy",
+                                "Copy",
+                                p,
+                                cx,
+                                {
+                                    let path = root.display().to_string();
+                                    move |hub, cx| {
+                                        crate::clipboard::set_text(cx, &path);
+                                        hub.model.succeed("Project path copied");
+                                    }
+                                },
+                            ))
+                            .child(small_ghost_btn(
+                                "deploy-open-root",
+                                "folder",
+                                "Open",
+                                p,
+                                cx,
+                                {
+                                    let path = root.clone();
+                                    move |_, cx| cx.open_with_system(&path)
+                                },
+                            )),
                     ),
-            )
-            .child(profile_picker(logging, logging_available, busy, p, cx));
+            );
 
         // Brain slots visual grid card
         let slots_card = render_slots_card(
@@ -172,11 +173,6 @@ hub.model.succeed("Project path copied");
             p,
             cx,
         );
-
-        // Optional collapsible Brain & Smart Ports hardware panel
-        let hw_card = snap
-            .as_ref()
-            .map(|s| render_hardware_card(s, show_hw, p, cx));
 
         // Busy progress bar
         let progress_banner = busy.then(|| {
@@ -283,9 +279,9 @@ hub.model.succeed("Project path copied");
                 .w_full()
                 .child(header)
                 .children(progress_banner)
-                .child(slots_card)
+                .child(self.firmware_project_settings(p, cx))
                 .child(builds_card)
-                .children(hw_card)
+                .child(slots_card)
                 .child(footer),
         )
     }
@@ -322,49 +318,6 @@ fn centered_shell(content: Div) -> Div {
     )
 }
 
-fn profile_picker(
-    logging: bool,
-    logging_available: bool,
-    busy: bool,
-    p: Palette,
-    cx: &Context<Hub>,
-) -> Div {
-    let seg = |id: &'static str, label: &'static str, active: bool, enabled: bool, val: bool| {
-        controls::segment(id, active, enabled)
-            .when(enabled, |el| {
-                el.on_click(cx.listener(move |hub, _, window, cx| {
-                    hub.dispatch(Command::SetFirmwareLogging(val), window, cx);
-                }))
-            })
-            .child(label)
-    };
-
-    div()
-        .flex()
-        .flex_col()
-        .items_end()
-        .gap_1()
-        .child(
-            controls::segments(p)
-                .child(seg("prof-comp", "Competition", !logging, !busy, false))
-                .child(seg(
-                    "prof-log",
-                    "Logging",
-                    logging,
-                    !busy && logging_available,
-                    true,
-                )),
-        )
-        .when(!logging_available, |el| {
-            el.child(
-                div()
-                    .text_size(ui_px(12.))
-                    .text_color(p.dim)
-                    .child("Logging unavailable in this project"),
-            )
-        })
-}
-
 #[allow(clippy::too_many_arguments)]
 fn render_slots_card(
     snap: Option<&V5BrainSnapshot>,
@@ -379,6 +332,7 @@ fn render_slots_card(
     p: Palette,
     cx: &Context<Hub>,
 ) -> Div {
+    let snap = snap.filter(|_| connection_error.is_none() || v5_paused);
     let conn_pill = if v5_paused {
         div()
             .flex()
@@ -393,13 +347,7 @@ fn render_slots_card(
             .as_deref()
             .filter(|n| !n.is_empty())
             .unwrap_or(&s.product);
-        let batt = s
-            .brain_battery_pct
-            .map_or_else(String::new, |pct| format!("  {pct}%"));
-        let team = s
-            .team_number
-            .as_deref()
-            .map_or_else(String::new, |t| format!("  {t}"));
+        let route = crate::workspaces::devices::brain_link_label(s.link).unwrap_or("Verified link");
         div()
             .flex()
             .items_center()
@@ -407,7 +355,7 @@ fn render_slots_card(
             .text_size(ui_px(13.))
             .text_color(p.text)
             .child(icon("brain", p.green))
-            .child(format!("{name}{team}{batt}"))
+            .child(format!("{name} · {route}"))
     } else {
         div()
             .flex()
@@ -415,7 +363,7 @@ fn render_slots_card(
             .gap_1p5()
             .text_size(ui_px(13.))
             .text_color(p.dim)
-            .child("Connect a Brain via USB")
+            .child("No verified deployment target")
     };
 
     let make_slot_row = |range: std::ops::RangeInclusive<u8>| {
@@ -693,14 +641,37 @@ fn render_slots_card(
                                 .text_size(ui_px(15.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
-                                .child("Brain slots"),
+                                .child("Deployment target"),
                         ),
                 )
-                .child(div().flex().items_center().gap_2().child(conn_pill).child(
-                    small_ghost_btn("slots-refresh", "refresh", "Refresh", p, cx, |hub, _| {
-                        hub.model.v5.trigger_refresh();
-                    }),
-                )),
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(conn_pill)
+                        .child(small_ghost_btn(
+                            "slots-refresh",
+                            "refresh",
+                            "Recheck",
+                            p,
+                            cx,
+                            |hub, _| {
+                                hub.model.v5.trigger_refresh();
+                            },
+                        ))
+                        .child(small_ghost_btn(
+                            "slots-devices",
+                            "usb",
+                            "Inspect connection",
+                            p,
+                            cx,
+                            |hub, _| {
+                                hub.show_brain_devices();
+                            },
+                        )),
+                ),
         )
         .child(
             div()
@@ -721,6 +692,7 @@ fn render_slots_card(
                 .child(
                     div().flex().items_center().flex_wrap().gap_2().child(
                         Checkbox::new("toggle-cold-upload")
+                            .disabled(busy)
                             .checked(cold)
                             .tooltip(
                                 "Send a fresh differential base binary instead of a small patch",
@@ -779,183 +751,6 @@ fn render_slots_card(
         .when_some(blocked_hint, |el, msg| {
             el.child(div().text_size(ui_px(12.)).text_color(p.dim).child(msg))
         })
-}
-
-fn render_hardware_card(snap: &V5BrainSnapshot, open: bool, p: Palette, cx: &Context<Hub>) -> Div {
-    let summary = format!(
-        "{} smart device(s){}{}",
-        snap.smart_devices.len(),
-        snap.vexos_version
-            .as_deref()
-            .map_or_else(String::new, |v| format!(" · VEXos {v}")),
-        snap.event_log_count
-            .map_or_else(String::new, |c| format!(" · {c} events")),
-    );
-
-    let mut card = div()
-        .rounded_xl()
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.border)
-        .overflow_hidden()
-        .child(
-            div()
-                .id("deploy-hw-toggle")
-                .flex()
-                .items_center()
-                .justify_between()
-                .h(ui_px(44.))
-                .px_4()
-                .cursor_pointer()
-                .hover(move |s| s.bg(p.raised))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(icon(if open { "down" } else { "right" }, p.dim))
-                        .child(
-                            div()
-                                .text_size(ui_px(13.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child("Brain & smart ports"),
-                        ),
-                )
-                .child(
-                    div()
-                        .font_family(mono_font())
-                        .text_size(ui_px(11.))
-                        .text_color(p.dim)
-                        .child(summary),
-                )
-                .on_click(cx.listener(|hub, _, _, cx| {
-                    hub.model.deployment.show_hardware_details =
-                        !hub.model.deployment.show_hardware_details;
-                    cx.notify();
-                })),
-        );
-
-    if open {
-        let mut facts = div().flex().flex_wrap().gap_3();
-        let fact = |label: &'static str, value: String, color: Rgba| {
-            div()
-                .min_w(ui_px(140.))
-                .p_2p5()
-                .rounded_lg()
-                .bg(p.bg)
-                .border_1()
-                .border_color(p.border)
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(div().text_size(ui_px(10.)).text_color(p.dim).child(label))
-                .child(
-                    div()
-                        .font_family(mono_font())
-                        .text_size(ui_px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color)
-                        .child(value),
-                )
-        };
-        if let Some(pct) = snap.brain_battery_pct {
-            facts = facts.child(fact(
-                "BRAIN BATTERY",
-                if snap.brain_charging {
-                    format!("{pct}% charging")
-                } else {
-                    format!("{pct}%")
-                },
-                battery_color(pct, p),
-            ));
-        }
-        if let Some(pct) = snap.controller_battery_pct {
-            facts = facts.child(fact(
-                "CONTROLLER BATTERY",
-                format!("{pct}%"),
-                battery_color(pct, p),
-            ));
-        }
-        if let Some(ssn) = snap.serial_number {
-            facts = facts.child(fact("SERIAL NUMBER", format!("{ssn:#010X}"), p.text));
-        }
-        if let Some(v) = &snap.cpu0_version {
-            facts = facts.child(fact("CPU0", v.clone(), p.text));
-        }
-        if let Some(v) = &snap.cpu1_version {
-            facts = facts.child(fact("CPU1", v.clone(), p.text));
-        }
-        if let Some(v) = &snap.touch_version {
-            facts = facts.child(fact("TOUCH", v.clone(), p.text));
-        }
-
-        let mut body = div()
-            .p_4()
-            .border_t_1()
-            .border_color(p.border)
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(facts);
-
-        if !snap.smart_devices.is_empty() {
-            let mut ports = div().flex().flex_wrap().gap_2();
-            for dev in &snap.smart_devices {
-                let port_label = match dev.port {
-                    22 => "ADI".to_owned(),
-                    23 => "BAT".to_owned(),
-                    n => format!("P{n}"),
-                };
-                ports = ports.child(
-                    div()
-                        .min_w(ui_px(165.))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_2p5()
-                        .py_1p5()
-                        .rounded_md()
-                        .bg(p.bg)
-                        .border_1()
-                        .border_color(p.border)
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .font_family(mono_font())
-                                        .text_size(ui_px(11.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.accent)
-                                        .child(port_label),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(ui_px(12.))
-                                        .text_color(p.text)
-                                        .truncate()
-                                        .child(dev.kind.clone()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .font_family(mono_font())
-                                .text_size(ui_px(10.))
-                                .text_color(p.dim)
-                                .child(format!("v{}", dev.version)),
-                        ),
-                );
-            }
-            body = body.child(ports);
-        }
-        card = card.child(body);
-    }
-    card
 }
 
 fn action_btn(

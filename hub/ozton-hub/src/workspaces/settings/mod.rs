@@ -25,7 +25,6 @@ use crate::{
 #[derive(Default)]
 pub(crate) struct SettingsUi {
     pub(crate) open: bool,
-    sdk: Option<crate::project::sdk::Package>,
     pub(crate) section: SettingsSection,
     pub(crate) search_input: Option<Entity<InputState>>,
     pub(crate) active_result: usize,
@@ -46,7 +45,6 @@ impl Hub {
     ) {
         self.menu = None;
         self.context_menu = None;
-        self.settings.sdk = self.model.root().and_then(crate::project::sdk::package);
         self.settings.open = true;
         self.settings.section = section;
         self.settings.highlighted_id = None;
@@ -318,7 +316,7 @@ impl Hub {
             .gap_2()
             .text_size(ui_px(13.))
             .when(!compact, |el| {
-                el.child(div().text_color(p.dim).child("Settings"))
+                el.child(div().text_color(p.dim).child("App Settings"))
                     .child(div().text_color(p.dimmer).child("/"))
             })
             .child(
@@ -339,9 +337,6 @@ impl Hub {
                         hub.model.prefs.restore_device_defaults();
                         hub.model.apply_viewport_prefs();
                         hub.mark_all_viewports_dirty();
-                        hub.model
-                            .deployment
-                            .apply_defaults(Some(1), Some(false), Some(false));
                         hub.model.persist_preferences();
                         hub.model.succeed("Device defaults restored");
                         cx.notify();

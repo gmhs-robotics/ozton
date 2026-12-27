@@ -34,6 +34,22 @@ pub struct Drive {
     pub wheel_per_motor_rev_by_port: BTreeMap<u8, f64>,
 }
 
+/// Deployment choices saved with the robot project by the desktop Hub.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct FirmwareSettings {
+    pub slot: Option<u8>,
+    pub logging: Option<bool>,
+    pub cold_upload: Option<bool>,
+    pub features: Vec<String>,
+}
+
+impl FirmwareSettings {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 // Resolve the field after both the game and older display settings have been read.
 impl<'de> Deserialize<'de> for Project {
     fn deserialize<D: serde::Deserializer<'de>>(data: D) -> Result<Self, D::Error> {
@@ -55,6 +71,8 @@ pub struct Project {
     pub game: ozton_sim_core::games::ProjectGame,
     pub schema_version: u32,
     pub name: String,
+    #[serde(default, skip_serializing_if = "FirmwareSettings::is_default")]
+    pub firmware: FirmwareSettings,
     pub scene: Config,
     #[serde(default)]
     pub geometry_measured: bool,
@@ -88,6 +106,7 @@ impl Project {
             game: Default::default(),
             schema_version: 1,
             name,
+            firmware: FirmwareSettings::default(),
             scene,
             geometry_measured: false,
             drive: Drive::default(),
@@ -127,6 +146,13 @@ impl Project {
     pub fn validate(&self) -> Result<Vec<String>, crate::AnalysisError> {
         if self.schema_version != 1 || self.name.trim().is_empty() {
             return Err("Expected project schema_version=1 and nonempty name".into());
+        }
+        if self
+            .firmware
+            .slot
+            .is_some_and(|slot| !(1..=8).contains(&slot))
+        {
+            return Err("Project firmware slot must be 1–8".into());
         }
         self.scene.validate()?;
         let mut seen_tags = std::collections::BTreeSet::new();

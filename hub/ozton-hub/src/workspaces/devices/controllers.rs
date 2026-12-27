@@ -187,7 +187,7 @@ impl Hub {
                 div()
                     .text_size(ui_px(12.5))
                     .text_color(p.muted)
-                    .child("Open a Simulation tab in Field to route HID gamepads (Primary and Partner). V5 Controllers in serial mode handle firmware uploads and wireless downloads."),
+                    .child("Open a Simulation tab in Field to route HID gamepads (Primary and Partner). To upload through a linked V5 Controller, open Firmware."),
             );
         } else {
             let mut list = div().flex().flex_col().gap_1p5();
@@ -334,7 +334,7 @@ impl Hub {
         rows.push(target_panel.into_any_element());
 
         SectionBlock::new("Controllers & Input", p)
-            .description("V5 Serial Controllers, desktop HID gamepads (gilrs), and active simulation input routing.")
+            .description("Inspect V5 controllers and route desktop gamepads to a simulation.")
             .rows(rows)
             .into_div()
     }

@@ -163,7 +163,10 @@ impl Command {
                         .as_ref()
                         .is_some_and(|firmware| !logging || firmware.logging_available)
             }
-            Self::SetFirmwareSlot(slot) => (1..=8).contains(slot),
+            Self::ToggleColdUpload => app.project.is_some() && !app.deployment.busy(),
+            Self::SetFirmwareSlot(slot) => {
+                app.project.is_some() && !app.deployment.busy() && (1..=8).contains(slot)
+            }
             Self::ConfirmEraseSlot(slot) => {
                 *slot == app.deployment.target_slot() && app.slot_port().is_ok()
             }
@@ -278,12 +281,30 @@ impl Hub {
             Command::ToggleTerminal => self.model.terminal.toggle(),
             Command::UploadFirmware => self.model.start_upload(),
             Command::UploadStaged(artifact) => self.model.start_upload_selected(artifact),
-            Command::ToggleColdUpload => self.model.deployment.cold ^= true,
-            Command::SetFirmwareLogging(logging) => self.model.deployment.logging = logging,
+            Command::ToggleColdUpload => {
+                if let Some(project) = &mut self.model.project {
+                    self.model.deployment.cold ^= true;
+                    project.firmware.cold_upload = Some(self.model.deployment.cold);
+                    self.model.dirty = true;
+                }
+            }
+            Command::SetFirmwareLogging(logging) => {
+                if let Some(project) = &mut self.model.project {
+                    self.model.deployment.logging = logging;
+                    project.firmware.logging = Some(logging);
+                    self.model.dirty = true;
+                }
+            }
             Command::SetFirmwareSlot(slot) => {
-                self.model.deployment.set_slot(slot);
-                self.model
-                    .notify(format!("Upload target set to Slot {slot}"));
+                if let Some(project) = &mut self.model.project {
+                    self.model.deployment.set_slot(slot);
+                    if project.firmware.slot != Some(slot) {
+                        project.firmware.slot = Some(slot);
+                        self.model.dirty = true;
+                    }
+                    self.model
+                        .notify(format!("Upload target set to Slot {slot}"));
+                }
             }
             Command::OpenRobotSection(section) => {
                 self.model.page = Page::Robot;

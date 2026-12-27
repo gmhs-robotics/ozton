@@ -9,7 +9,6 @@ use crate::theme::{ui_px, Palette};
 pub(crate) struct Card {
     p: Palette,
     divided: bool,
-    padded: bool,
     children: Vec<AnyElement>,
 }
 
@@ -18,7 +17,6 @@ impl Card {
         Self {
             p,
             divided: false,
-            padded: false,
             children: Vec::new(),
         }
     }
@@ -26,12 +24,6 @@ impl Card {
     /// Insert 1px horizontal dividers between consecutive children.
     pub(crate) fn divided(mut self) -> Self {
         self.divided = true;
-        self
-    }
-
-    /// Apply default internal card padding.
-    pub(crate) fn padded(mut self) -> Self {
-        self.padded = true;
         self
     }
 
@@ -57,10 +49,6 @@ impl Card {
             .border_color(p.border)
             .bg(p.panel)
             .overflow_hidden();
-
-        if self.padded {
-            card = card.p_4().gap_3();
-        }
 
         for (idx, child) in self.children.into_iter().enumerate() {
             if self.divided && idx > 0 {

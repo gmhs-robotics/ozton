@@ -123,6 +123,8 @@ impl App {
             match project::load(path) {
                 Ok(project) => {
                     self.behaviors.set_game(project.game);
+                    self.deployment
+                        .apply_project_settings(&project.firmware, &self.prefs);
                     self.project = Some(project);
                     self.dirty = false;
                 }
