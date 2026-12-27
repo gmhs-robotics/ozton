@@ -112,7 +112,6 @@ pub(super) fn chassis_3d(
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
     bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
-    outline_only: bool,
 ) -> Mat4 {
     let world = p.world_transform();
     if let Some(model) = robot_model {
@@ -126,44 +125,6 @@ pub(super) fn chassis_3d(
             true,
         );
         center_markers_world(p, world, cfg);
-        return world;
     }
-    // The generic solid box can obscure components on snapshot imports without a GLB.
-    if outline_only {
-        outline_world(
-            p,
-            world,
-            cfg,
-            0.008,
-            Color::new(0.95, 0.96, 0.98, 0.95),
-            true,
-        );
-        center_markers_world(p, world, cfg);
-        return world;
-    }
-    let a = cfg.robot_width_m / 2.0;
-    let b = cfg.robot_length_m / 2.0;
-    let h = cfg.robot_height_m;
-    let local_center = vec3(
-        cfg.robot_center_right_m,
-        h * 0.5,
-        -cfg.robot_center_forward_m,
-    );
-    draw_rotated_box(
-        world,
-        local_center,
-        vec3(a, h * 0.5, b),
-        Color::new(0.28, 0.58, 0.78, 1.0),
-        Some(WHITE),
-    );
-    outline_world(
-        p,
-        world,
-        cfg,
-        h + 0.001,
-        Color::new(0.95, 0.96, 0.98, 0.95),
-        true,
-    );
-    center_markers_world(p, world, cfg);
     world
 }

@@ -169,7 +169,6 @@ impl FieldPreview {
                         frame.bodies().as_ref(),
                         score.as_ref(),
                         false,
-                        false,
                         truth.colliding,
                     );
                 } else {

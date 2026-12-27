@@ -353,6 +353,7 @@ impl App {
 
     pub(crate) fn poll(&mut self, dt: f64) {
         self.geometry_cache.poll(&mut self.feedback);
+        self.poll_project_load();
         let v5_paused =
             self.deployment.reserves_serial() || self.field.usb_active() || self.terminal.busy();
         self.v5.poll(v5_paused, self.page == Page::Deploy);
@@ -370,7 +371,7 @@ impl App {
                 }
             }
         }
-        if !self.finish_transition() {
+        if !self.finish_transition() && !self.loading_project() {
             while let Some(path) = self.field.pending_recordings.pop_front() {
                 self.load_run(path);
             }

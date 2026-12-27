@@ -332,8 +332,6 @@ fn draw_inner(
                     ozton_analysis::mechanism_playback::at(s, t),
                 );
                 chassis::center_markers(p, cfg);
-            } else {
-                chassis(p, cfg, None);
             }
             outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
         } else {

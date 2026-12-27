@@ -9,6 +9,8 @@ const CONFIG: &str = include_str!("../../../../robot/.cargo/config.toml");
 const TOOLCHAIN: &str = include_str!("../../../../rust-toolchain.toml");
 const MAIN: &str = include_str!("starter/main.rs");
 const IGNORE: &str = include_str!("starter/gitignore");
+pub const EMPTY_CAD_PATH: &str = "cad/empty.gltf";
+const EMPTY_CAD: &[u8] = include_bytes!("starter/empty.gltf");
 
 pub(super) fn create(
     root: &Path,
@@ -59,6 +61,8 @@ pub(super) fn create(
             super::apply_description(&mut project, &bundle.description())
                 .map_err(io::Error::other)?;
             bundle.save().map_err(io::Error::other)?;
+        } else {
+            write_new(&root.join(EMPTY_CAD_PATH), EMPTY_CAD)?;
         }
         for (name, content) in [
             (".cargo/config.toml", CONFIG.as_bytes()),
@@ -82,6 +86,18 @@ pub(super) fn create(
         }
         format!("Cannot initialize {}: {error}", root.display())
     })?)
+}
+
+pub(super) fn add_empty_cad_if_missing(root: &Path) -> io::Result<()> {
+    match root.join(ozton_sim_core::BUNDLE_DIR).symlink_metadata() {
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    match write_new(&root.join(EMPTY_CAD_PATH), EMPTY_CAD) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        result => result,
+    }
 }
 
 pub(super) fn write_new(path: &Path, content: &[u8]) -> io::Result<()> {

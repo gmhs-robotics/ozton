@@ -123,7 +123,6 @@ impl Replay {
             bodies,
             score,
             self.judgments,
-            screen_plane.is_some(),
             colliding,
         );
         if let Some(plane) = screen_plane {

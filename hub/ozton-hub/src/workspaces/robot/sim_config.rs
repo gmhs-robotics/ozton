@@ -91,6 +91,43 @@ impl SimConfigPanel {
         self.reload(root);
     }
 
+    pub(crate) fn for_project(&self, root: &Path) -> Result<Self, crate::HubError> {
+        let mut panel = Self {
+            revision: self.revision + 1,
+            loaded_root: Some(root.to_owned()),
+            ..Self::default()
+        };
+        let directory = RobotCadBundle::bundle_dir_for_project(root);
+        match directory.symlink_metadata() {
+            Ok(_) => {
+                let bundle = RobotCadBundle::load_from_dir(&directory, Some(root))?;
+                panel.set_bundle(bundle);
+                if let Some(error) = &panel.compile_error {
+                    return Err(error.clone().into());
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let path = root.join(crate::project::EMPTY_CAD_PATH);
+                let cad = gltf::Gltf::open(&path).map_err(|error| {
+                    format!(
+                        "Project CAD is required. Add cad/robot.ozcad or a template empty scene at {} ({error})",
+                        path.display()
+                    )
+                })?;
+                if cad
+                    .default_scene()
+                    .is_none_or(|scene| scene.nodes().next().is_some())
+                {
+                    return Err(
+                        format!("{} must contain an empty default scene", path.display()).into(),
+                    );
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(panel)
+    }
+
     pub fn robot_spec(&mut self, root: &Path) -> (Option<&SimRobotSpec>, u64) {
         self.ensure_loaded(root);
         (self.spec.as_ref(), self.revision)
@@ -125,16 +162,9 @@ impl SimConfigPanel {
         self.band_pattern_editor = band_pattern::Editor::default();
         self.cable_editor = cables::Editor::default();
         self.loaded_root = Some(root.to_path_buf());
-        match RobotCadBundle::load_from_project(root) {
-            Ok(bundle) => {
-                if self.onshape_url.trim().is_empty() {
-                    self.onshape_url.clone_from(&bundle.manifest.onshape.url);
-                }
-                self.recompile(&bundle);
-                self.saved_bundle = Some(bundle.clone());
-                self.bundle = Some(bundle);
-                self.status_msg = None;
-            }
+        let directory = RobotCadBundle::bundle_dir_for_project(root);
+        match RobotCadBundle::load_from_dir(&directory, Some(root)) {
+            Ok(bundle) => self.set_bundle(bundle),
             Err(_) => {
                 self.saved_bundle = None;
                 self.bundle = None;
@@ -142,6 +172,16 @@ impl SimConfigPanel {
                 self.compile_error = None;
             }
         }
+    }
+
+    fn set_bundle(&mut self, bundle: RobotCadBundle) {
+        if self.onshape_url.trim().is_empty() {
+            self.onshape_url.clone_from(&bundle.manifest.onshape.url);
+        }
+        self.recompile(&bundle);
+        self.saved_bundle = Some(bundle.clone());
+        self.bundle = Some(bundle);
+        self.status_msg = None;
     }
 
     fn recompile(&mut self, bundle: &RobotCadBundle) {

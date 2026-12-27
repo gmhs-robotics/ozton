@@ -138,8 +138,7 @@ impl Cache {
 
         let sim_path = spec
             .and_then(|s| s.cad.as_ref())
-            .map(|cad| root.join(&cad.glb_path))
-            .filter(|path| path.is_file());
+            .map(|cad| root.join(&cad.glb_path));
         let robot_key = format!(
             "{root:?}|{spec_revision}|{sim_path:?}|{simulation_joints:?}|{}|{}",
             cfg.robot_center_right_m, cfg.robot_center_forward_m,
