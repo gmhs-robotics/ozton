@@ -5,8 +5,11 @@
 //! import). Under VEX V5RC rules (R19), legal custom non-shattering plastic sheets are up to
 //! `0.070"` (`1.778 mm`) thick.
 
+mod measurement;
+
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use measurement::{MeshMeasurement, SheetMeasurement, measure_mesh};
 use serde::{Deserialize, Serialize};
 
 use crate::{ContactMaterial, SimRobotSpec, engineering::polycarbonate as sheet, spec::INCH_M};
@@ -115,7 +118,7 @@ pub struct Polycarbonate {
     /// Elastic modulus in Pascals (defaults to `2.35 GPa`).
     #[serde(default = "default_youngs_modulus_pa")]
     pub youngs_modulus_pa: f64,
-    /// Optional planar sheet area (`m^2`) measured from the CAD mesh face so changing
+    /// Optional developed sheet area (`m^2`) measured from the CAD solid so changing
     /// `thickness_m` or `density_kg_m3` updates body mass automatically.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub area_m2: Option<f64>,
