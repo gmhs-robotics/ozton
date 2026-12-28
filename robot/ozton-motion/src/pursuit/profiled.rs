@@ -17,7 +17,9 @@ use crate::Lookahead;
 
 pub(crate) struct PathObservation {
     pub distance: f64,
+    #[cfg(feature = "logging")]
     pub cross_track: f64,
+    #[cfg(feature = "logging")]
     pub nominal_progress_time: f64,
 }
 
@@ -96,7 +98,9 @@ impl<'path> ProfiledFollower<'path> {
         self.geometric = path.at_distance(ozton_math::qty!((distance) m));
         PathObservation {
             distance,
+            #[cfg(feature = "logging")]
             cross_track: self.geometric.pose.position.distance(pose.position),
+            #[cfg(feature = "logging")]
             nominal_progress_time: self.geometric.time,
         }
     }

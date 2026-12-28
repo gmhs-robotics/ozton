@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use ozton_diagnostics::serial;
+use ozton_diagnostics::{channel_enabled, serial};
 use vexide::{
     competition,
     task::{Task, spawn},
@@ -20,6 +20,13 @@ use super::Frame;
 const HARDWARE_SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 const INACTIVE_SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
 const STATUS_POLL_INTERVAL: Duration = Duration::from_millis(25);
+
+const STATUS: bool = channel_enabled(ozton_log::CompetitionStatus::KIND);
+const REPORT: bool = ozton_tracking::hardware::SAMPLING_ENABLED || super::LOCALIZATION_ENABLED;
+const SAMPLE: bool = REPORT
+    || channel_enabled("BATTERY")
+    || channel_enabled("HARDWARE_SKIPPED")
+    || (cfg!(not(target_os = "vexos")) && channel_enabled("PROFILE"));
 
 type Source = dyn Fn(Frame);
 
@@ -55,15 +62,24 @@ pub(crate) fn start_diagnostics() -> Task<()> {
         let mut skipped = 0u64;
         loop {
             sleep(STATUS_POLL_INTERVAL).await;
+            // Even a single unrelated channel needs the USB transport drained.
             serial::flush_usb();
+            if !STATUS && !SAMPLE {
+                continue;
+            }
             let status = competition::status();
-            if previous_status != Some(status) {
+            if STATUS && previous_status != Some(status) {
                 record_competition_status(status);
                 previous_status = Some(status);
             }
+            if !SAMPLE {
+                continue;
+            }
             #[cfg(target_os = "vexos")]
             if serial::sd_enabled() && ozton_diagnostics::sd::under_pressure() {
-                skipped += 1;
+                if const { channel_enabled("HARDWARE_SKIPPED") } {
+                    skipped += 1;
+                }
                 continue;
             }
             if !serial::recording_enabled() {
@@ -83,25 +99,33 @@ pub(crate) fn start_diagnostics() -> Task<()> {
             let frame = Frame {
                 stamp: serial::Frame { sequence, time },
             };
-            if skipped > 0 {
+            if const { channel_enabled("HARDWARE_SKIPPED") } && skipped > 0 {
                 frame.row("HARDWARE_SKIPPED", format_args!("pressure_polls={skipped}"));
                 skipped = 0;
             }
-            frame.row(
-                "BATTERY",
-                format_args!(
-                    "volts={:.3},current_a={:.3},capacity={:.3},temp_c={}",
-                    vexide::battery::voltage(),
-                    vexide::battery::current(),
-                    vexide::battery::capacity(),
-                    vexide::battery::temperature(),
-                ),
-            );
-            let _span = crate::profile::Span::new(crate::profile::Stage::HardwareReport);
-            ozton_tracking::hardware::sample(frame.stamp);
-            sample_sources(frame);
+            if const { channel_enabled("BATTERY") } {
+                frame.row(
+                    "BATTERY",
+                    format_args!(
+                        "volts={:.3},current_a={:.3},capacity={:.3},temp_c={}",
+                        vexide::battery::voltage(),
+                        vexide::battery::current(),
+                        vexide::battery::capacity(),
+                        vexide::battery::temperature(),
+                    ),
+                );
+            }
+            if REPORT {
+                let _span = crate::profile::Span::new(crate::profile::Stage::HardwareReport);
+                if ozton_tracking::hardware::SAMPLING_ENABLED {
+                    ozton_tracking::hardware::sample(frame.stamp);
+                }
+                if super::LOCALIZATION_ENABLED {
+                    sample_sources(frame);
+                }
+            }
             #[cfg(not(target_os = "vexos"))]
-            if sequence.is_multiple_of(8) {
+            if const { channel_enabled("PROFILE") } && sequence.is_multiple_of(8) {
                 ozton_diagnostics::profile::flush_summary();
             }
         }

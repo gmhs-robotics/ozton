@@ -58,11 +58,13 @@ pub async fn settle<M: DifferentialModel, T, L: LocalizationEstimate>(
         .brake_drive(BrakeMode::Coast)
         .map_err(MotionError::StopFailed)?;
     let started = Instant::now();
+    #[cfg(feature = "logging")]
     let mut warned = false;
     while started.elapsed() < duration {
         if !drive.motion_active() {
             return Err(MotionError::Cancelled);
         }
+        #[cfg(feature = "logging")]
         if !warned && !drive.localization.pose_trusted() {
             warned = true;
             ozton_diagnostics::log_event!(Warn, "localization", "Initial pose confidence is low");

@@ -106,7 +106,7 @@ pub struct Startup {
     #[cfg(feature = "logging")]
     _writer: Option<vexide::task::Task<()>>,
     #[cfg(feature = "logging")]
-    started: std::time::Instant,
+    started: Option<std::time::Instant>,
 }
 
 impl Startup {
@@ -122,7 +122,9 @@ impl Startup {
     ) -> Self {
         let startup = Self::begin();
         #[cfg(feature = "logging")]
-        if let Some(metadata) = metadata {
+        if const { ozton_diagnostics::channel_enabled("BUILD") }
+            && let Some(metadata) = metadata
+        {
             metadata.record();
         }
         crate::log_event!(Info, "startup", "Initializing robot");
@@ -132,18 +134,21 @@ impl Startup {
     /// Record the time spent initializing the robot.
     pub fn ready(&self) {
         #[cfg(feature = "logging")]
-        crate::log_event!(
-            Info,
-            "startup",
-            "Robot ready in {:.3}s",
-            self.started.elapsed().as_secs_f64()
-        );
+        if let Some(started) = self.started {
+            crate::log_event!(
+                Info,
+                "startup",
+                "Robot ready in {:.3}s",
+                started.elapsed().as_secs_f64()
+            );
+        }
     }
 
     pub(crate) fn begin() -> Self {
         #[cfg(feature = "logging")]
         {
-            let started = std::time::Instant::now();
+            let started =
+                const { ozton_diagnostics::channel_enabled("EVENT") }.then(std::time::Instant::now);
             ozton_diagnostics::serial::set_clock(vexide::time::user_uptime);
             // Keep the platform panic handler: diagnostics supplement it rather
             // than suppressing its normal display and backtrace behavior.
@@ -159,12 +164,14 @@ impl Startup {
             let writer = crate::diagnostics::start_sd_logging();
             use ozton_diagnostics::serial;
             use ozton_log::Value;
-            serial::row_typed(
-                serial::Level::Info,
-                serial::now(),
-                "STREAM_CONTEXT",
-                [("clock", Value::Text(ozton_log::TRACKING_CLOCK))],
-            );
+            if const { ozton_diagnostics::channel_enabled("STREAM_CONTEXT") } {
+                serial::row_typed(
+                    serial::Level::Info,
+                    serial::now(),
+                    "STREAM_CONTEXT",
+                    [("clock", Value::Text(ozton_log::TRACKING_CLOCK))],
+                );
+            }
             Self {
                 _writer: writer,
                 started,
