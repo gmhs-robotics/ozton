@@ -143,6 +143,9 @@ impl Hub {
             }));
         let (title, detail) = description(active);
         let caption = div()
+            // Reserve two lines at compact widths so hovering a longer
+            // description doesn't move the diagram under the pointer.
+            .when(map_width < 485., |el| el.min_h(ui_px(82.)))
             .flex()
             .flex_col()
             .items_center()
@@ -179,7 +182,7 @@ impl Hub {
             .child(self.controller_diagram(
                 g,
                 active,
-                (map_width - 24.).clamp(156., if stacked { 315. } else { 432. }),
+                (map_width - 24.).clamp(156., if stacked { 350. } else { 450. }),
                 cx,
             ))
             .child(caption);
