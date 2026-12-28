@@ -1,58 +1,78 @@
-//! The silhouette and control centers share a 440 × 300 coordinate space.
+//! Button centers measured on the SVGs at 480 units wide. Keep the same
+//! scale for artwork and targets so selecting a layout never moves the rows.
 use super::*;
 
-macro_rules! shell {
-    ($paint:literal) => {
-        concat!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 300"><path "#,$paint,
-        r#" d="M122 48Q220 58 318 48C375 39 393 65 408 119C422 170 438 251 419 273C402 293 377 285 358 265L313 227Q305 219 282 219H158Q135 219 127 227L82 265C63 285 38 293 21 273C2 251 18 170 32 119C47 65 65 39 122 48Z"/></svg>"#).as_bytes()
-    };
-}
-const BODY: &[u8] = shell!(r#"fill="black""#);
-const EDGE: &[u8] = shell!(r#"fill="none" stroke="black" stroke-width="2""#);
-const SEAMS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 300">
-<path d="M37 119Q36 163 78 182L135 211 M403 119Q404 163 362 182L305 211 M125 57Q220 65 315 57" fill="none" stroke="black" stroke-width="2"/>
-<path d="M28 161Q41 181 69 194L116 220L73 264Q42 292 26 263Q12 242 28 161Z M412 161Q399 181 371 194L324 220L367 264Q398 292 414 263Q428 242 412 161Z"/>
-</svg>"#;
-const HANDHELD: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 300">
-<rect x="3" y="54" width="434" height="196" rx="38"/></svg>"#;
-const DISPLAY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 300">
-<rect x="147" y="108" width="146" height="92" rx="5"/>
-<rect x="84" y="175" width="44" height="44" rx="7"/>
-<rect x="312" y="175" width="44" height="44" rx="7"/></svg>"#;
-const TRIM: &[u8] =
-    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 300" stroke="black" fill="none">
-<rect x="3" y="54" width="434" height="196" rx="38" stroke-width="2"/>
-<rect x="147" y="108" width="146" height="92" rx="5"/>
-<rect x="84" y="175" width="44" height="44" rx="7"/>
-<rect x="312" y="175" width="44" height="44" rx="7"/>
-<path d="M26 214h32m-32 5h32m-32 5h32M382 214h32m-32 5h32m-32 5h32" stroke-width="2"/></svg>"#;
-const MARK: &[u8] = include_bytes!("../../../../../../docs/public/assets/mark.svg");
+const WIDTH: f32 = 480.;
+const HEIGHT: f32 = 370.;
+const TRIGGER_OFFSET: f32 = 36.;
 
-impl Hub {
-    fn diagram_button(
-        &self,
-        g: Prompts,
-        action: PadButton,
-        active: bool,
-        size: f32,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let button = g.bindings.button(action);
-        let el = div()
-            .id(("pad-map", button as usize))
-            .rounded_full()
-            .p(ui_px(2.))
-            .border_2()
-            .border_color(if active {
-                g.p.accent
-            } else {
-                g.p.accent.opacity(0.)
-            })
-            .hover(move |s| s.border_color(g.p.accent))
-            .child(g.physical_at(button, size));
-        self.binding_target(el, action, g, cx)
+struct Diagram {
+    svg: &'static [u8],
+    height: f32,
+    bumper: (f32, f32),
+    // South, East, West and North in Hub input order, including the V5's
+    // physical A/B/X/Y arrangement.
+    face: [(f32, f32); 4],
+    diameter: f32,
+}
+
+impl Diagram {
+    fn for_layout(layout: Layout) -> Self {
+        match layout {
+            Layout::Auto | Layout::Xbox => Self {
+                svg: include_bytes!("../../../../assets/controllers/xbox-series.svg"),
+                height: WIDTH * 959. / 1417.,
+                bumper: (118., 17.),
+                face: [(362., 134.), (394., 104.), (330., 104.), (362., 72.)],
+                diameter: 35.,
+            },
+            Layout::PlayStation => Self {
+                svg: include_bytes!("../../../../assets/controllers/dualsense.svg"),
+                height: WIDTH * 952. / 1460.,
+                bumper: (97., 15.),
+                face: [(383., 115.), (412., 87.), (354., 87.), (383., 59.)],
+                diameter: 32.,
+            },
+            Layout::Nintendo => Self {
+                svg: include_bytes!("../../../../assets/controllers/switch-pro.svg"),
+                height: WIDTH * 945. / 1397.,
+                bumper: (111., 16.),
+                face: [(365., 130.), (397., 100.), (333., 100.), (365., 70.)],
+                diameter: 35.,
+            },
+            Layout::Vex => Self {
+                svg: include_bytes!("../../../../assets/controllers/v5.svg"),
+                height: WIDTH * 945. / 1397.,
+                bumper: (111., 16.),
+                face: [(365., 168.), (333., 200.), (333., 136.), (301., 168.)],
+                diameter: 32.,
+            },
+            Layout::Deck => Self {
+                svg: include_bytes!("../../../../assets/controllers/steamdeckFront.svg"),
+                height: WIDTH * 414. / 1024.,
+                bumper: (56., 0.),
+                face: [(450., 49.), (464., 35.), (435., 35.), (450., 20.)],
+                diameter: 19.,
+            },
+        }
     }
 
+    fn target(&self, button: PadButton) -> (f32, f32, f32) {
+        let (left, y) = self.bumper;
+        match button {
+            LeftBumper => (left, y, 34.),
+            RightBumper => (WIDTH - left, y, 34.),
+            LeftTrigger => (left, y - TRIGGER_OFFSET, 34.),
+            RightTrigger => (WIDTH - left, y - TRIGGER_OFFSET, 34.),
+            South | East | West | North => {
+                let (x, y) = self.face[button as usize];
+                (x, y, self.diameter)
+            }
+        }
+    }
+}
+
+impl Hub {
     pub(super) fn controller_diagram(
         &self,
         g: Prompts,
@@ -61,127 +81,66 @@ impl Hub {
         cx: &Context<Self>,
     ) -> Div {
         let p = g.p;
-        let scale = width / 440.;
+        let diagram = Diagram::for_layout(g.layout);
+        let scale = width.min(400.) / WIDTH;
         let length = |v| ui_px(v * scale);
-        let layer = |data: &'static [u8], color: Rgba| {
-            svg().data(data).absolute().size_full().text_color(color)
-        };
-        // A zero-size flex container centers the actual target, including its focus ring.
+        // Center the whole assembly, including the triggers above the SVG.
+        let trigger_clearance = TRIGGER_OFFSET + 20. - diagram.bumper.1;
+        let top = (HEIGHT - diagram.height + trigger_clearance) / 2.;
         let at = |x, y| {
             div()
                 .absolute()
                 .left(length(x))
-                .top(length(y))
+                .top(length(top + y))
                 .size_0()
                 .flex()
                 .items_center()
                 .justify_center()
         };
-        let symmetric = g.layout == Layout::PlayStation;
-        let deck = g.layout == Layout::Deck;
-        let vex = g.layout == Layout::Vex;
-        let (left, pad) = if deck {
-            ((115., 134.), (53., 115.))
-        } else if symmetric {
-            ((151., 180.), (91., 119.))
-        } else {
-            ((91., 119.), (151., 180.))
-        };
-        let (right, face) = if deck {
-            ((325., 134.), (388., 115.))
-        } else if vex {
-            ((352., 109.), (292., 166.))
-        } else {
-            ((286., 180.), (349., 127.))
-        };
-        let stick_size = if deck { 44. } else { 56. };
         let mut map = div()
             .relative()
             .flex_none()
-            .w(ui_px(width))
-            .h(length(300.))
-            .when_else(
-                deck,
-                |el| {
-                    el.child(layer(HANDHELD, p.raised))
-                        .child(layer(DISPLAY, p.panel))
-                        .child(layer(TRIM, p.outline))
-                },
-                |el| {
-                    el.child(layer(BODY, p.raised))
-                        .child(layer(SEAMS, p.border))
-                        .child(layer(EDGE, p.outline))
-                },
-            )
-            .child(at(left.0, left.1).child(g.stick_at(false, stick_size * scale)))
-            .child(at(right.0, right.1).child(g.stick_at(true, stick_size * scale)))
-            .child(at(pad.0, pad.1).child(g.dpad_at(51. * scale)));
-        if symmetric || vex {
-            map = map.child(
-                at(220., 93.).child(
-                    div()
-                        .flex_none()
-                        .w(length(105.))
-                        .h(length(47.))
-                        .bg(p.panel)
-                        .border_1()
-                        .border_color(p.border)
-                        .rounded_md(),
-                ),
-            );
-        }
-        if deck {
-            map = map
-                .child(at(43., 182.).child(g.view()))
-                .child(at(397., 182.).child(g.menu()));
-        } else if vex {
-            map = map.child(at(220., 151.).child(g.menu()));
-        } else {
-            let offset = if symmetric { 79. } else { 48. };
-            let y = if symmetric { 83. } else { 111. };
-            map = map
-                .child(at(220. - offset, y).child(g.view()))
-                .child(at(220. + offset, y).child(g.menu()));
-        }
-        map = map.child(
-            at(220., if symmetric || deck { 154. } else { 93. }).child(
+            .w(length(WIDTH))
+            .h(length(HEIGHT))
+            .child(
                 svg()
-                    .data(MARK)
-                    .flex_none()
-                    .size(length(26.))
-                    .text_color(p.accent),
-            ),
-        );
-        let (x, y) = face;
-        let delta = if vex {
-            30.
-        } else if deck {
-            27.
-        } else {
-            35.
-        };
-        let size = if deck { 25. } else { 31. };
-        for action in PadButton::ALL {
-            let (x, y, size) = match g.bindings.button(action) {
-                LeftTrigger => (98., 19., 32.),
-                RightTrigger => (342., 19., 32.),
-                LeftBumper => (98., 53., 32.),
-                RightBumper => (342., 53., 32.),
-                South if vex => (x + delta, y, 27.),
-                East if vex => (x, y + delta, 27.),
-                West if vex => (x, y - delta, 27.),
-                North if vex => (x - delta, y, 27.),
-                South => (x, y + delta, size),
-                East => (x + delta, y, size),
-                West => (x - delta, y, size),
-                North => (x, y - delta, size),
-            };
-            map = map.child(
-                at(x, y).child(
-                    self.diagram_button(g, action, active == action, size * scale, cx)
-                        .flex_none(),
-                ),
+                    .data(diagram.svg)
+                    .absolute()
+                    .top(length(top))
+                    .w(length(WIDTH))
+                    .h(length(diagram.height))
+                    .text_color(p.muted),
             );
+        if g.layout == Layout::Vex {
+            map = map
+                .child(
+                    at(240., 79.).child(
+                        div()
+                            .flex_none()
+                            .w(length(116.))
+                            .h(length(58.))
+                            .rounded_md()
+                            .border_2()
+                            .border_color(p.muted)
+                            .bg(p.raised),
+                    ),
+                )
+                .child(at(240., 171.).child(g.menu()));
+        }
+        for action in PadButton::ALL {
+            let button = g.bindings.button(action);
+            let (x, y, size) = diagram.target(button);
+            let target = div()
+                .id(("pad-map", button as usize))
+                .flex_none()
+                .rounded_full()
+                .border_1()
+                .border_color(p.accent.opacity(0.))
+                .when(g.layout != Layout::Deck, |el| el.p(length(2.)).border_2())
+                .when(active == action, |el| el.border_color(p.accent))
+                .hover(move |s| s.border_color(p.accent))
+                .child(g.physical_at(button, size * scale));
+            map = map.child(at(x, y).child(self.binding_target(target, action, g, cx)));
         }
         map
     }
