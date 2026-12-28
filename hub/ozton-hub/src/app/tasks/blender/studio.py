@@ -32,7 +32,8 @@ def configure_cycles(c, samples):
     c.adaptive_threshold = {64: 0.035, 192: 0.020, 512: 0.006}[samples]
     c.use_denoising = True
     c.denoiser = "OPENIMAGEDENOISE"
-    c.denoising_use_gpu = True
+    # Enable GPU denoising only when the local OIDN benchmark favors it.
+    c.denoising_use_gpu = False
     c.denoising_input_passes = "RGB_ALBEDO_NORMAL"
     # Fast prefiltering leaves grain in the transparent shields and cups.
     c.denoising_prefilter = "FAST" if samples == 64 else "ACCURATE"
