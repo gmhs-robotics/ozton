@@ -151,6 +151,16 @@ struct Surface {
 const FOAM = 6u; // ozton_scene::texture::Surface::Foam
 struct Finish { albedo: vec3f, rough: f32, normal: vec3f, };
 
+fn view_direction(world_pos: vec3f) -> vec3f {
+    let depth_axis = frame.inverse_vp[2];
+    // Orthographic rays are parallel. Increasing clip depth points away from
+    // the viewer, and it leaves the homogeneous coordinate unchanged.
+    if depth_axis.w == 0.0 {
+        return normalize(-depth_axis.xyz);
+    }
+    return normalize(frame.camera_pos.xyz - world_pos);
+}
+
 fn detail(in: VsOut, v: vec3f, flags: u32) -> Finish {
     var albedo = in.color.rgb;
     var rough = in.material.y;
@@ -191,7 +201,7 @@ fn shade(in: VsOut) -> Surface {
     if dot(in.world_normal, in.world_normal) < 0.01 {
         return Surface(in.color,vec4f(0));
     }
-    let v = normalize(frame.camera_pos.xyz - in.world_pos);
+    let v = view_direction(in.world_pos);
     let finish = detail(in, v, flags);
     let albedo = finish.albedo;
     let rough = finish.rough;
@@ -220,7 +230,7 @@ fn fs_translucent(in: VsOut) -> @location(0) vec4<f32> {
     if dot(in.world_normal, in.world_normal) < 0.01 {
         return vec4(in.color.rgb * in.color.a, in.color.a);
     }
-    let v = normalize(frame.camera_pos.xyz - in.world_pos);
+    let v = view_direction(in.world_pos);
     let finish = detail(in, v, flags);
     let albedo = finish.albedo;
     let rough = finish.rough;
