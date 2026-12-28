@@ -12,6 +12,7 @@ pub enum SolverQuality {
     Standard,
     High,
     Ultra,
+    Passes(std::num::NonZeroU8),
 }
 
 impl SolverQuality {
@@ -23,6 +24,16 @@ impl SolverQuality {
         Self::Ultra,
     ];
 
+    pub fn from_passes(passes: u8) -> Option<Self> {
+        let n = std::num::NonZeroU8::new(passes)?;
+        Some(
+            Self::ALL
+                .into_iter()
+                .find(|q| q.iterations() == usize::from(passes))
+                .unwrap_or(Self::Passes(n)),
+        )
+    }
+
     pub const fn iterations(self) -> usize {
         match self {
             Self::Low => 4,
@@ -30,6 +41,7 @@ impl SolverQuality {
             Self::Standard => 8,
             Self::High => 12,
             Self::Ultra => 16,
+            Self::Passes(n) => n.get() as usize,
         }
     }
 }
@@ -41,6 +53,13 @@ impl SolverQuality {
 #[serde(default)]
 pub struct SimFidelity {
     pub solver_quality: SolverQuality,
+    pub chain_tension: bool,
+    pub link_collisions: bool,
+    pub contact_clustering: bool,
+    pub contact_recycling: bool,
+    pub warmstart_joints: bool,
+    pub extra_contact_pass: bool,
+    pub extra_stabilization: bool,
     /// Track individual roller speeds on omniwheels with roller geometry.
     pub roller_inertia: bool,
     /// Model V5 motor Joule heating, convective cooling, and 55/60/65/70°C thermal throttling.
@@ -67,6 +86,13 @@ impl SimFidelity {
     pub const fn realistic() -> Self {
         Self {
             solver_quality: SolverQuality::Standard,
+            chain_tension: true,
+            link_collisions: false,
+            contact_clustering: true,
+            contact_recycling: true,
+            warmstart_joints: false,
+            extra_contact_pass: false,
+            extra_stabilization: false,
             roller_inertia: true,
             thermal_simulation: true,
             battery_simulation: true,
@@ -80,13 +106,11 @@ impl SimFidelity {
     pub const fn fast_auton() -> Self {
         Self {
             solver_quality: SolverQuality::Low,
+            chain_tension: false,
             roller_inertia: false,
             thermal_simulation: false,
             battery_simulation: false,
-            wheel_slip: true,
-            sensor_noise: true,
-            motor_current_limit: true,
-            drag_and_stiction: true,
+            ..Self::realistic()
         }
     }
 }

@@ -4,8 +4,14 @@ use crate::components::wheel::omni::RollerBank;
 impl PhysicsWorld {
     pub(super) fn apply_solver_settings(&mut self) {
         let fidelity = self.robot.physics.fidelity;
-        self.engine.sim.integration_parameters.num_solver_iterations =
-            fidelity.solver_quality.iterations();
+        let params = &mut self.engine.sim.integration_parameters;
+        params.num_solver_iterations = fidelity.solver_quality.iterations();
+        params.num_internal_pgs_iterations = 1 + usize::from(fidelity.extra_contact_pass);
+        params.num_internal_stabilization_iterations =
+            1 + usize::from(fidelity.extra_stabilization);
+        params.contact_clustering = fidelity.contact_clustering;
+        params.contact_recycling = fidelity.contact_recycling;
+        params.warmstart_joints = fidelity.warmstart_joints;
         for entry in &mut self.robot_physics.wheel_colliders {
             // With no bank the contact solver uses its zero-inertia model, retaining
             // lateral rolling resistance. Never revive stale roller momentum.

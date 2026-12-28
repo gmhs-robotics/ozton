@@ -7,7 +7,9 @@
 mod bundle;
 mod collider_fit;
 mod connector_tags;
+mod occurrence;
 mod overrides;
+pub use occurrence::{onshape_occurrence, resolve_node_occurrence};
 mod validation;
 
 use std::collections::BTreeMap;
@@ -111,6 +113,9 @@ pub struct CadConnector {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadModelSpec {
+    /// Recovered from the GLB when compiling the bundle.
+    #[serde(skip)]
+    pub chain_runs: Vec<crate::components::mechanical::chain::Run>,
     /// Path relative to project root (canonically `cad/robot.ozcad/meshes.glb`).
     pub glb_path: std::path::PathBuf,
     #[serde(default = "default_one")]

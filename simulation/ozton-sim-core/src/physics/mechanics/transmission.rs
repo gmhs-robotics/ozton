@@ -28,13 +28,20 @@ impl PhysicsWorld {
             });
         }
         // Alternating sweeps allow a chain of idlers to load the motor in this step.
+        let tension = self.robot.physics.fidelity.chain_tension;
+        let count = net.meshes.len() + net.chains.len();
+        for chain in &mut net.chains {
+            chain.tension_n = 0.;
+        }
         for sweep in 0..self.engine.sim.integration_parameters.num_solver_iterations {
-            for k in 0..net.meshes.len() {
-                let m = &net.meshes[if sweep % 2 == 0 {
-                    k
+            for k in 0..count {
+                let index = if sweep % 2 == 0 { k } else { count - 1 - k };
+                let chain = index.checked_sub(net.meshes.len());
+                let m = if let Some(i) = chain {
+                    &net.chains[i].mesh
                 } else {
-                    net.meshes.len() - 1 - k
-                }];
+                    &net.meshes[index]
+                };
                 let (a, ra) = endpoints[m.a];
                 let (b, rb) = endpoints[m.b];
                 if a == b {
@@ -50,7 +57,18 @@ impl PhysicsWorld {
                     (m.efficiency, 1.)
                 };
                 let inv = fa * ja * ja / shafts[a].inertia + fb * jb * jb / shafts[b].inertia;
-                let lambda = m.impulse(phase, speed, inv, dt);
+                // Keep the ideal drive ratio even when slack and tension are disabled.
+                let lambda = if chain.is_some() && !tension {
+                    -speed / inv
+                } else {
+                    m.impulse(phase, speed, inv, dt)
+                };
+                if let Some(i) = chain
+                    && tension
+                {
+                    let c = &mut net.chains[i];
+                    c.tension_n += lambda / (dt * c.radius);
+                }
                 for (idx, jac) in [(a, ja * fa), (b, jb * fb)] {
                     let shaft = &mut shafts[idx];
                     shaft.impulse += lambda * jac;

@@ -1,7 +1,7 @@
 //! Explicit revolute-joint & gear-relation mechanical train solver.
 //!
 //! Motors drive ONLY their explicitly assigned revolute joints; torque and motion propagate
-//! strictly through explicit Onshape `GEAR` relations (and future `Chain` relations) into
+//! through explicit Onshape relations and recovered closed sprocket drives into
 //! Rapier rigid bodies, with generalized momentum-conserving velocity & phase synchronization.
 
 use core::f64::consts::TAU;
@@ -45,6 +45,11 @@ struct JointStep {
     impulse: f64,
 }
 
+struct ChainConstraint {
+    mesh: GearMesh,
+    radius: f64,
+    tension_n: f64,
+}
 #[derive(Default)]
 pub(super) struct MechanicalNetwork {
     steps: Vec<JointStep>,
@@ -53,6 +58,7 @@ pub(super) struct MechanicalNetwork {
     trains: Vec<GearTrain>,
     springs: Vec<(usize, crate::components::spring::Spring)>,
     meshes: Vec<GearMesh>,
+    chains: Vec<ChainConstraint>,
     /// Unassigned motors (not yet mated to any revolute joint) spin free rotor shafts.
     unassigned_motors: Vec<(u8, f64, f64)>,
     /// Per-joint reflected motor rotor inertia share (kg*m^2).
@@ -60,7 +66,7 @@ pub(super) struct MechanicalNetwork {
 }
 
 impl PhysicsWorld {
-    /// Transmit motor torques strictly through explicit revolute joints and Onshape gear relations
+    /// Transmit motor torques through revolute joints, gear relations and chain drives
     /// into Rapier rigid bodies, keeping coupled gear trains kinematically synchronized.
     pub(super) fn step_mechanics(&mut self, dt: f64) {
         let battery_v = self.brain.bus_voltage_v;
@@ -191,7 +197,9 @@ impl PhysicsWorld {
             }
         }
 
-        if !self.robot_physics.mechanics.meshes.is_empty() {
+        if !self.robot_physics.mechanics.meshes.is_empty()
+            || !self.robot_physics.mechanics.chains.is_empty()
+        {
             self.transmit_impulses(dt);
         }
 
@@ -211,5 +219,16 @@ impl PhysicsWorld {
                 hinge.apply_impulse(&mut self.engine.sim.bodies, impulse);
             }
         }
+    }
+}
+
+impl PhysicsWorld {
+    /// Difference between the loads on the two spans, in CAD chain order.
+    pub fn chain_tensions_n(&self) -> impl Iterator<Item = f64> + '_ {
+        self.robot_physics
+            .mechanics
+            .chains
+            .iter()
+            .map(|c| c.tension_n)
     }
 }

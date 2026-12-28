@@ -4,6 +4,7 @@ mod curve;
 pub(crate) mod graph;
 mod history;
 mod inspector;
+mod order;
 mod palette;
 mod preview;
 mod profiles;
@@ -148,29 +149,6 @@ impl Editor {
             names.retain(|n| n != name)
         } else {
             names.push(name.into())
-        }
-    }
-    fn assignment(&mut self, ui: &mut Form, route: &str, editable: bool) {
-        let mut toggle = None;
-        ui.enabled(editable, |ui| {
-            for name in self.draft.profiles.keys() {
-                let assigned = self.draft.assigned(route).contains(name);
-                if ui.action(
-                    true,
-                    assigned,
-                    format!("{} {name}", if assigned { "✓" } else { "+" }),
-                ) {
-                    toggle = Some(name.clone())
-                }
-            }
-        });
-        if editable {
-            if let Some(name) = toggle {
-                self.assign(&name, route)
-            }
-        }
-        if self.dirty() {
-            ui.weak("Save edits to use them on the next run.")
         }
     }
 }

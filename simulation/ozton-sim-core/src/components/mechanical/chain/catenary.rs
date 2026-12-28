@@ -29,8 +29,8 @@ impl Span {
             return self.delta * fraction;
         };
         let s = c.start + f64::from(fraction) * c.length;
-        let x = c.a * ((s / c.a).asinh() - c.origin);
-        let y = s.hypot(c.a) - c.start.hypot(c.a);
+        let x = c.a * (libm::asinh(s / c.a) - c.origin);
+        let y = libm::hypot(s, c.a) - libm::hypot(c.start, c.a);
         c.right * x as f32 + c.up * y as f32
     }
 }
@@ -54,25 +54,25 @@ impl Curve {
         // Solve sinh(u)/u = sqrt(L² - rise²)/width for u = width/(2a).
         let ratio = (length * length - rise * rise).sqrt() / width;
         let (mut low, mut high) = (0.0, 1.0_f64);
-        while high.sinh() < ratio * high {
+        while libm::sinh(high) < ratio * high {
             high *= 2.;
         }
         for _ in 0..f32::MANTISSA_DIGITS {
             let mid = (low + high) * 0.5;
-            if mid.sinh() < ratio * mid {
+            if libm::sinh(mid) < ratio * mid {
                 low = mid
             } else {
                 high = mid
             }
         }
         let a = width / (2. * high);
-        let origin = (rise / length).atanh() - high;
+        let origin = libm::atanh(rise / length) - high;
         Some(Self {
             right: horizontal.normalize().as_vec3(),
             up: up.as_vec3(),
             length,
             a,
-            start: a * origin.sinh(),
+            start: a * libm::sinh(origin),
             origin,
         })
     }

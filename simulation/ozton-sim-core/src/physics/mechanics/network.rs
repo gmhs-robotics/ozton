@@ -16,6 +16,26 @@ impl MechanicalNetwork {
 
         let mut adj: Vec<Vec<(usize, f64, f64)>> = vec![Vec::new(); robot.joints.len()];
         let mut meshes = Vec::new();
+        let mut chains: Vec<_> = robot
+            .cad
+            .iter()
+            .flat_map(|cad| &cad.chain_runs)
+            .map(|run| {
+                let [a, b] = run.joints;
+                let radius = f64::from(run.drive.travel_per_rad());
+                ChainConstraint {
+                    mesh: GearMesh {
+                        a,
+                        b,
+                        ratio: run.signs[0] * run.signs[1],
+                        half_gap: f64::from(run.drive.slack()) / radius,
+                        efficiency: 1.,
+                    },
+                    radius,
+                    tension_n: 0.,
+                }
+            })
+            .collect();
         for conn in &robot.connections {
             let (Some(&a), Some(&b)) = (
                 joint_map.get(conn.joint_a.as_str()),
@@ -25,6 +45,18 @@ impl MechanicalNetwork {
             };
             let eff = conn.efficiency.clamp(0.4, 1.0);
             if let Some(ratio) = conn.kind.signed_ratio_b_per_a() {
+                // Replace an existing CAD mate rather than solving it a second
+                // time as a rigid gear. Preserve the specified efficiency.
+                if let Some(chain) = chains
+                    .iter_mut()
+                    .find(|c| (c.mesh.a == a && c.mesh.b == b) || (c.mesh.a == b && c.mesh.b == a))
+                {
+                    chain.mesh.efficiency = eff;
+                    if let ConnectionKind::Chain { slack_rad, .. } = conn.kind {
+                        chain.mesh.half_gap = slack_rad * 0.5;
+                    }
+                    continue;
+                }
                 let half_gap = match conn.kind {
                     ConnectionKind::GearRelation { .. } => {
                         Gear::half_gap(&robot.components.gears, conn, ratio)
@@ -73,7 +105,11 @@ impl MechanicalNetwork {
             }
             let has_edges = !adj[seed].is_empty();
             let has_motor = !joint_motors[seed].is_empty();
-            if !has_edges && !has_motor && !meshes.iter().any(|m| m.a == seed || m.b == seed) {
+            if !has_edges
+                && !has_motor
+                && !chains.iter().any(|c| c.mesh.a == seed || c.mesh.b == seed)
+                && !meshes.iter().any(|m| m.a == seed || m.b == seed)
+            {
                 visited[seed] = true;
                 continue;
             }
@@ -154,6 +190,7 @@ impl MechanicalNetwork {
                 .collect(),
             trains,
             meshes,
+            chains,
             unassigned_motors,
             joint_reflected_inertia,
         }

@@ -4,6 +4,7 @@
 //! enhanced determinism. Host math libraries can round a contact impulse
 //! differently and change which wheel slips on subsequent ticks.
 
+mod chain_contacts;
 mod contact_materials;
 mod contacts;
 mod fidelity;

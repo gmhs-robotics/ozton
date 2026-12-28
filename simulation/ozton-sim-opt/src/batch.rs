@@ -90,7 +90,7 @@ fn build_rayon_pool(workers: usize, tasks: usize) -> Result<rayon::ThreadPool, O
 /// Run a batch sweep across multiple seeds concurrently using Rayon.
 pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptError> {
     let profiles = ozton_sim_core::behavior::Library::load(&cfg.project_root)?;
-    run_batch(cfg, &profiles, false)
+    run_batch(cfg, &profiles, false, None)
 }
 
 /// Run all seeds with one validated snapshot of the caller's behavior library.
@@ -98,13 +98,23 @@ pub fn run_parallel_batch_with_profiles(
     cfg: &BatchRolloutConfig,
     profiles: &ozton_sim_core::behavior::Library,
 ) -> Result<BatchReport, OptError> {
-    run_batch(cfg, profiles, true)
+    run_batch(cfg, profiles, true, None)
+}
+
+/// Run the selected physics settings on every seed. Parallel workers have no shared writable SD.
+pub fn run_batch_with_fidelity(
+    cfg: &BatchRolloutConfig,
+    profiles: &ozton_sim_core::behavior::Library,
+    fidelity: ozton_sim_core::SimFidelity,
+) -> Result<BatchReport, OptError> {
+    run_batch(cfg, profiles, true, Some(fidelity))
 }
 
 fn run_batch(
     cfg: &BatchRolloutConfig,
     profiles: &ozton_sim_core::behavior::Library,
     require_draft_support: bool,
+    fidelity: Option<ozton_sim_core::SimFidelity>,
 ) -> Result<BatchReport, OptError> {
     profiles.validate_route(&cfg.route)?;
     rollout_duration(cfg.duration_s)?;
@@ -119,6 +129,9 @@ fn run_batch(
     let binary = build_host_sim_binary(&cfg.project_root)?;
     let pool = build_rayon_pool(cfg.workers, cfg.seeds.len())?;
     let mut env = BTreeMap::new();
+    if let Some(f) = fidelity {
+        env.insert("OZTON_SIM_FIDELITY".into(), serde_json::to_string(&f)?);
+    }
     if let Some(mode) = &cfg.mode {
         env.insert("OZTON_SIM_MODE".into(), mode.clone());
     }
@@ -171,7 +184,7 @@ fn run_batch(
                     env_overrides: &env,
                     robot_spec: Some(&spec),
                 };
-                rollout::run_rollout(&req, profiles, require_draft_support)
+                rollout::run_rollout(&req, profiles, require_draft_support, false)
             })
             .collect::<Result<Vec<_>, OptError>>()
     })?;

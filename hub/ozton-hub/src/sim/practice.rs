@@ -17,6 +17,7 @@ pub(super) struct Practice {
     pub custom: bool,
     pub pose: [f64; 3],
     pub fidelity: SimFidelity,
+    pub preset: Option<usize>,
 }
 
 impl Sim {
@@ -106,52 +107,5 @@ impl Sim {
         if let Some(bridge) = &self.bridge {
             bridge.send(SimCommand::Fidelity(next));
         }
-    }
-
-    pub(super) fn physics_settings(&mut self, ui: &mut Form) {
-        use ozton_sim_core::spec::SolverQuality;
-        let mut f = self.practice.fidelity;
-        let editable = self.can_edit_physics();
-        if !editable {
-            ui.weak("Physics settings are fixed during timed runs.");
-        }
-        ui.enabled(editable, |ui| {
-            let mut quality = SolverQuality::ALL
-                .iter()
-                .position(|q| *q == f.solver_quality)
-                .unwrap();
-            if ui.step_slider(
-                "Solver quality",
-                &mut quality,
-                &["Low", "Medium", "Standard", "High", "Ultra"],
-            ) {
-                f.solver_quality = SolverQuality::ALL[quality];
-            }
-            ui.weak(format!(
-                "{} solver passes per millisecond. Fewer passes can change contacts and motion.",
-                f.solver_quality.iterations()
-            ));
-            ui.row(|ui| {
-                if ui.action(true, f == SimFidelity::fast_auton(), "Fast auton") {
-                    f = SimFidelity::fast_auton();
-                }
-                if ui.action(true, f == SimFidelity::realistic(), "Realistic") {
-                    f = SimFidelity::realistic();
-                }
-            });
-            ui.toggle(&mut f.roller_inertia, "Omni roller inertia");
-            ui.toggle(&mut f.wheel_slip, "Wheel slip");
-            ui.toggle(&mut f.drag_and_stiction, "Friction & drag");
-            ui.toggle(&mut f.sensor_noise, "Sensor noise");
-            ui.toggle(&mut f.motor_current_limit, "Current limits");
-            ui.toggle(&mut f.thermal_simulation, "Motor heat");
-            ui.toggle(&mut f.battery_simulation, "Battery drain & sag");
-            if !f.thermal_simulation || !f.battery_simulation {
-                ui.weak(
-                    "Disabling heat cools motors. Disabling battery simulation restores charge.",
-                );
-            }
-        });
-        self.apply_fidelity(f);
     }
 }

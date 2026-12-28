@@ -1,7 +1,7 @@
 //! Decode robot GLB meshes once, preserving assembly instances and Onshape occurrence paths.
 use std::{collections::BTreeMap, path::Path, sync::OnceLock};
 
-use ozton_scene::cad::{chain, Variant};
+use ozton_scene::cad::{chain, chain::ViewportMesh, Variant};
 use ozton_sim_core::components::polycarbonate::{measure_mesh, MeshMeasurement};
 
 use crate::{
@@ -10,7 +10,6 @@ use crate::{
 };
 
 pub(super) struct Chain {
-    pub route: chain::Route,
     pub link: GpuMesh,
 }
 
@@ -121,7 +120,7 @@ impl PrimitiveData {
             GpuMesh::from_indexed(vertices, links.indices)
         };
         let link = gpu(chain::LinkMesh::single(route.pitch()));
-        Some((gpu(route.mesh()), Box::new(Chain { route, link })))
+        Some((gpu(route.mesh()), Box::new(Chain { link })))
     }
 }
 

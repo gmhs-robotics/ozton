@@ -162,6 +162,7 @@ fn simulation(hub: &Hub, id: u64, sim: &Sim) -> Vec<MenuItem> {
             S::CancelBuild,
             sim.building_host(),
         ),
+        ("Use project SD card", S::ProjectSd, !locked),
         ("Mount simulation SD folder", S::MountSd, !locked),
         ("Eject simulation SD folder", S::EjectSd, !locked),
         ("Reset simulated robot", S::ResetRobot, running),

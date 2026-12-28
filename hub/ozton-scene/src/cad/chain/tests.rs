@@ -1,6 +1,6 @@
 use std::f32::consts::TAU;
 
-use glam::vec3;
+use glam::{Vec3, vec3};
 
 use super::*;
 

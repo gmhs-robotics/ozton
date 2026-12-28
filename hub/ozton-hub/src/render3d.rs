@@ -265,7 +265,7 @@ thread_local! {
     static ACTIVE_PASS: RefCell<Option<ScenePass>> = const { RefCell::new(None) };
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Effects {
     pub high_quality: bool,
     pub detail: bool,

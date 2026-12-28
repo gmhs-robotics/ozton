@@ -161,6 +161,7 @@ impl RobotModel {
             path,
             started,
         );
+        model.chains = chains::bind(&model.assembly, spec);
         model.band_nets = band_nets::Net::load(spec);
         model.rubber_bands = rubber_bands::Band::load(spec);
         Ok(model)
@@ -199,7 +200,7 @@ impl RobotModel {
                 })
                 .collect(),
             bounds: assembly.bounds(root),
-            chains: chains::bind(&assembly, &bindings),
+            chains: HashMap::new(),
             assembly,
             root,
             rebase,

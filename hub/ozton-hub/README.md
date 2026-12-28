@@ -15,9 +15,11 @@ Under **Settings → Controls**, use **Controller (UI)** for [gamepad navigation
 
 ## Simulation performance
 
-Open **Physics quality** in a Field simulation. Adjust it during practice or before starting a timed run. **Fast auton** selects Low and turns off omni roller inertia, motor heat and battery simulation. **Realistic** restores Standard and all seven effects. You can also toggle wheel slip, friction and drag, sensor noise and current limits individually. Turning off heat cools the motors and turning off battery simulation restores charge.
+In Field control, add behavior profiles to the selected route and drag them into update order. Use **Save Project** to keep the order. Profiles share the simulation clock.
 
-The five slider positions run 4, 6, 8, 12 or 16 solver passes per millisecond. Lower values reduce contact and drivetrain work and can change the robot's motion. Collision detection and sensor updates keep their usual cadence. Recheck routes at Standard before relying on the results.
+Open **Simulation settings** for five physics and graphics presets, independent solver passes, individual effects, speed and the SD card. Adjust physics during practice or before starting a timed run. **Custom** indicates an override. Low minimizes solver work. Standard enables chain tension. High and Ultra also enable individual link collisions. Impact bars are qualitative estimates.
+
+Hub creates a persistent `sd/` folder in the project on simulation launch. Eject or change cards before starting. See the [simulation guide](../../docs/src/content/docs/simulator.mdx) for details.
 
 ## Agent access
 

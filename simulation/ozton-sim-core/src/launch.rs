@@ -35,6 +35,37 @@ impl Settings {
         self.values.remove(key);
     }
 
+    pub fn mount_project_sd(&mut self, project: &std::path::Path) -> io::Result<()> {
+        let path = project.join("sd");
+        if let Err(err) = std::fs::create_dir(&path)
+            && err.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(io::Error::new(
+                err.kind(),
+                format!("Cannot create {}: {err}", path.display()),
+            ));
+        }
+        self.mount_sd(&path)
+    }
+
+    pub fn mount_sd(&mut self, directory: &std::path::Path) -> io::Result<()> {
+        let path = std::path::absolute(directory)?;
+        if !path.symlink_metadata()?.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "SD card must be a directory, not a link: {}",
+                    path.display()
+                ),
+            ));
+        }
+        self.set(
+            "OZTON_SIM_SD_DIRECTORY",
+            path.to_str().ok_or(io::ErrorKind::InvalidInput)?,
+        );
+        Ok(())
+    }
+
     pub fn configure_child(&self, command: &mut Command) -> io::Result<()> {
         let mut input = tempfile::tempfile()?;
         serde_json::to_writer(&mut input, self)?;
@@ -87,5 +118,22 @@ impl Output {
             consume(&buffer[..n]);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn project_card_is_persistent_and_can_be_ejected() {
+        let root = tempfile::tempdir().unwrap();
+        let mut settings = Settings::default();
+        settings.mount_project_sd(root.path()).unwrap();
+        let file = root.path().join("sd/test.log");
+        std::fs::write(&file, b"test").unwrap();
+        settings.remove("OZTON_SIM_SD_DIRECTORY");
+        assert!(settings.get("OZTON_SIM_SD_DIRECTORY").is_none());
+        settings.mount_project_sd(root.path()).unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), b"test");
     }
 }
