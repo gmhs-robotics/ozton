@@ -2,18 +2,20 @@
 use std::{
     sync::mpsc::{self, Receiver, Sender, TryRecvError},
     thread,
+    time::Instant,
 };
 
 use super::{
     lod,
     picking::Picking,
     presentation::Image,
+    stats::{FrameCadence, FrameStats},
     take_scene_pass,
     wgpu_pass::{Frame, SceneRenderer},
     ACTIVE_PASS,
 };
 
-type Output = Result<(Image, (usize, usize), Picking), crate::HubError>;
+type Output = Result<(Image, FrameStats, Picking), crate::HubError>;
 enum Job {
     Draw(Box<Frame>, Sender<Output>),
     Release(u64),
@@ -30,7 +32,8 @@ pub(crate) struct Viewport {
     pending: Option<Receiver<Output>>,
     pub image: Option<Image>,
     pub picking: Option<Picking>,
-    pub stats: (usize, usize),
+    pub stats: Option<FrameStats>,
+    pub cadence: FrameCadence,
     pub error: Option<String>,
 }
 
@@ -107,7 +110,8 @@ impl Viewport {
                         cx.drop_image(previous.key, None);
                     }
                 }
-                self.stats = stats;
+                self.stats = Some(stats);
+                self.cadence.record(Instant::now());
             }
             Err(e) => self.error = Some(e.to_string()),
         }
@@ -178,6 +182,7 @@ impl Gpu {
         }
     }
     fn render(&mut self, mut frame: Frame) -> Output {
+        let start = Instant::now();
         let max = self.device.limits().max_texture_dimension_2d;
         let factor = (max as f32 / *frame.size.iter().max().unwrap() as f32).min(1.);
         frame.size = frame
@@ -189,13 +194,19 @@ impl Gpu {
             .effects
             .shadows
             .then(|| frame.pass.static_draws.clone());
-        let stats = lod::select(&mut frame.pass, emath::vec2(w as f32, h as f32));
-        let image = frame.draw(
+        lod::select(&mut frame.pass, emath::vec2(w as f32, h as f32));
+        let (image, draws) = frame.draw(
             &self.device,
             &self.queue,
             &mut self.renderer,
             shadow_draws.as_deref(),
         )?;
-        Ok((image, stats, Picking::from_pass(frame.pass)))
+        let picking = Picking::from_pass(frame.pass);
+        let stats = FrameStats {
+            size: frame.size,
+            worker_time: start.elapsed(),
+            draws,
+        };
+        Ok((image, stats, picking))
     }
 }

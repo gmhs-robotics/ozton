@@ -27,10 +27,8 @@ fn pixels_per_unit(detail: &Detail, clip: Mat4, size: emath::Vec2) -> Option<f32
     })
 }
 
-pub(crate) fn select(pass: &mut ScenePass, size: emath::Vec2) -> (usize, usize) {
+pub(crate) fn select(pass: &mut ScenePass, size: emath::Vec2) {
     const MAX_ERROR_PX: f32 = 0.65;
-    let mut batches = std::collections::HashSet::new();
-    let mut triangles = 0;
     pass.static_draws.retain_mut(|(mesh, world, _)| {
         let Some(detail) = mesh.detail.as_ref() else {
             return true;
@@ -48,9 +46,6 @@ pub(crate) fn select(pass: &mut ScenePass, size: emath::Vec2) -> (usize, usize) 
                 *mesh = level.clone();
             }
         }
-        triangles += mesh.indices.len() / 3;
-        batches.insert(mesh.id);
         true
     });
-    (triangles, batches.len())
 }

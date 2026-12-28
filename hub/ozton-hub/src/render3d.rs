@@ -2,6 +2,7 @@
 pub(crate) mod lod;
 mod picking;
 mod presentation;
+mod stats;
 mod textures;
 mod wgpu_pass;
 
