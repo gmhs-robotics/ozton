@@ -9,23 +9,25 @@ pub(crate) enum RobotSection {
     AprilTags,
     Model,
     Inspection,
+    Parts,
     Object,
     Part,
 }
 
 impl RobotSection {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Chassis,
         Self::Modifications,
         Self::AprilTags,
         Self::Model,
         Self::Inspection,
+        Self::Parts,
     ];
 
     pub(crate) fn from_index(idx: usize) -> Self {
         match idx {
-            5 => Self::Object,
-            6 => Self::Part,
+            6 => Self::Object,
+            7 => Self::Part,
             _ => Self::ALL.get(idx).copied().unwrap_or_default(),
         }
     }
@@ -37,8 +39,9 @@ impl RobotSection {
             Self::AprilTags => 2,
             Self::Model => 3,
             Self::Inspection => 4,
-            Self::Object => 5,
-            Self::Part => 6,
+            Self::Parts => 5,
+            Self::Object => 6,
+            Self::Part => 7,
         }
     }
 
@@ -49,12 +52,13 @@ impl RobotSection {
             Self::AprilTags => "AprilTags",
             Self::Model => "CAD & Physics",
             Self::Inspection => "Inspection",
+            Self::Parts => "Parts",
             Self::Object => "Object Properties",
             Self::Part => "Part Properties",
         }
     }
 
-    pub(crate) fn rail_items(has_unwired: bool, has_tags: bool, p: Palette) -> [RailItem; 5] {
+    pub(crate) fn rail_items(has_unwired: bool, has_tags: bool, p: Palette) -> [RailItem; 6] {
         [
             RailItem::new("ruler", "Robot Properties"),
             RailItem::new("link", "Modifications").with_dot(has_unwired.then_some(p.yellow)),
@@ -62,6 +66,7 @@ impl RobotSection {
                 .with_dot(has_tags.then_some(p.accent)),
             RailItem::new("tune", "CAD, Replay & Physics"),
             RailItem::new("flag", "Inspection"),
+            RailItem::new("list", "Parts"),
         ]
     }
 }

@@ -22,7 +22,7 @@ pub(crate) fn wheel_by_sku(name: &str, part_number: &str) -> Option<WheelSize> {
 
 // Accept fractional CAD labels and user-defined diameters without rounding
 // custom wheels into the nearest product size.
-fn diameter_inches(s: &str) -> Option<f64> {
+pub(super) fn diameter_inches(s: &str) -> Option<f64> {
     let normalized = s
         .replace(['″', '”'], "\"")
         .replace('⅝', ".625")

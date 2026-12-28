@@ -29,26 +29,8 @@ fn words(label: &str) -> Vec<&str> {
         .collect()
 }
 
-// Exact stock numbers observed in the VEX CAD exports. Several lengths and
-// bore options share a number, so identify the family without inferring dimensions.
 fn by_sku(sku: &str) -> Option<&'static str> {
-    Some(match sku {
-        "217-8004" => "VersaHex adapter",
-        "276-6101" | "276-6103" | "228-3510" => "Shaft collar",
-        "276-3877" | "276-3880" => "Sprocket",
-        "276-2172" => "Chain",
-        "276-8034" | "276-8235" => "Shaft adapter",
-        "276-3881" => "Gear insert",
-        "276-1209" | "276-2016" | "276-8383" => "Bearing",
-        "275-1066" | "276-6340" | "276-3441" => "Spacer",
-        "275-1024" => "Washer",
-        "275-1027" => "Nut",
-        "276-2013" => "Standoff",
-        "276-6484" => "Angle",
-        "276-4993" | "276-4994" | "276-4995" | "276-4996" | "276-4997" | "276-4998"
-        | "276-4999" | "276-5004" | "276-5007" | "276-8016" => "Screw",
-        _ => return None,
-    })
+    super::products::accessory_kind(sku)
 }
 
 /// Accept a cleaned, lowercase leaf label, optionally including the part number.

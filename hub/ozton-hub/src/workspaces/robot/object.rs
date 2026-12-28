@@ -1,7 +1,7 @@
 //! Object identity shared by viewport highlighting, selection, and properties.
 use ozton_sim_core::{CadSensorKind, CadWheelSpec, RobotCadBundle};
 use ozton_sim_onshape::vex_catalog::{
-    component_from_label, is_catalog_wheel, passive_kind, Component,
+    component_from_label, is_catalog_wheel, passive_kind, products, Component,
 };
 
 pub(crate) fn wheel_at<'a>(
@@ -34,7 +34,7 @@ pub(crate) fn kind_with_fallback(
 ) -> &'static str {
     if let Some(bundle) = bundle {
         let c = &bundle.constraints;
-        if matches!(fallback, "Wheel" | "Unidentified") && wheel_at(bundle, path).is_some() {
+        if assembly_wheel(bundle, path, fallback).is_some() {
             return "Wheel";
         }
         if c.motors.iter().any(|motor| motor.occurrence == path) {
@@ -71,11 +71,90 @@ pub(crate) fn kind_with_fallback(
         {
             return "Polycarbonate";
         }
+        if let Some(product) = assigned(bundle, path) {
+            return product.kind;
+        }
         if bundle.overrides.custom_parts.contains(path) {
             return "Custom CAD part";
         }
     }
     fallback
+}
+
+pub(crate) fn assigned(
+    bundle: &RobotCadBundle,
+    path: &[String],
+) -> Option<&'static products::Product> {
+    let entry = bundle
+        .overrides
+        .part_assignments
+        .iter()
+        .find(|entry| entry.occurrence == path)?;
+    products::by_key(&entry.product)
+}
+
+pub(crate) fn product(
+    bundle: &RobotCadBundle,
+    path: &[String],
+    label: &str,
+    kind: &str,
+) -> Option<&'static products::Product> {
+    if let Some(p) = assigned(bundle, path).filter(|p| p.kind == kind) {
+        return Some(p);
+    }
+    let c = &bundle.constraints;
+    if let Some(sensor) = c.sensors.iter().find(|s| s.occurrence == path) {
+        return products::by_key(match sensor.kind {
+            CadSensorKind::Radio => "device/radio",
+            CadSensorKind::Distance => "device/distance",
+            CadSensorKind::Imu => "device/imu",
+            CadSensorKind::Rotation => "device/rotation",
+        });
+    }
+    if let Some(motor) = c.motors.iter().find(|m| m.occurrence == path) {
+        return products::by_key(if motor.is_5_5w {
+            "motor/exp"
+        } else {
+            "motor/v5"
+        });
+    }
+    products::identify(label, kind)
+}
+
+pub(crate) fn assembly_wheel<'a>(
+    bundle: &'a RobotCadBundle,
+    path: &[String],
+    detected: &str,
+) -> Option<&'a CadWheelSpec> {
+    matches!(detected, "Wheel" | "Unidentified")
+        .then(|| wheel_at(bundle, path))
+        .flatten()
+}
+
+impl super::PickedCadPart {
+    pub(crate) fn from_hit(
+        bundle: Option<&RobotCadBundle>,
+        picked: crate::models::robot::PickedPart,
+    ) -> Self {
+        let wheel =
+            bundle.and_then(|b| assembly_wheel(b, &picked.occurrence, picked.detected_kind));
+        Self {
+            detected_kind: picked.detected_kind,
+            occurrence: wheel.map_or(picked.occurrence, |wheel| wheel.occurrence.clone()),
+            label: wheel.map_or(picked.label, |wheel| {
+                ozton_sim_onshape::vex_catalog::part_label(&wheel.name)
+            }),
+            body_id: picked.body_id.unwrap_or_else(|| {
+                bundle
+                    .and_then(|b| b.constraints.chassis_id().map(str::to_owned))
+                    .unwrap_or_else(|| "chassis".into())
+            }),
+            center_drivetrain_m: picked.center_drivetrain_m,
+            volume_m3: picked.volume_m3,
+            min_thickness_m: picked.min_thickness_m,
+            planar_area_m2: picked.planar_area_m2,
+        }
+    }
 }
 
 pub(crate) fn label_kind(label: &str) -> &'static str {
@@ -89,7 +168,9 @@ pub(crate) fn label_kind(label: &str) -> &'static str {
         Component::Battery => "Battery",
         Component::Shaft => "Shaft",
         Component::Channel => "Channel",
-        Component::Unknown => passive_kind(label).unwrap_or("Unidentified"),
+        Component::Unknown => passive_kind(label)
+            .or_else(|| products::stock_kind(label))
+            .unwrap_or("Unidentified"),
     }
 }
 

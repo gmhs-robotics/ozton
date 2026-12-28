@@ -243,6 +243,7 @@ impl App {
                         tag::ui(ui, project, bundle, &mut self.robot_ui, companion_status);
                 }
             }
+            RobotSection::Parts => self.sim_config.parts_ui(ui, self.preview_geometry.robot()),
             RobotSection::Inspection => {
                 let game = self.project.as_ref().map(|project| project.game);
                 let findings = game.and_then(|game| self.sim_config.robot_inspection(&root, game));

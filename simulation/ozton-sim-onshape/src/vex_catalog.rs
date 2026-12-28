@@ -30,6 +30,7 @@ pub use collars::{collar_meshes, is_collar_feature};
 mod devices;
 mod mechanical;
 mod passive;
+pub mod products;
 use devices::gearset;
 pub(crate) use mechanical::wheel_by_sku;
 pub use passive::passive_kind;

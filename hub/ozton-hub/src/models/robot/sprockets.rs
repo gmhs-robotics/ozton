@@ -22,7 +22,12 @@ impl RobotModel {
                 .filter(|(_, p)| p.path == path);
             let (i, part) = matches.next()?;
             let binding = self.bindings.get(i)?.as_ref()?;
-            (matches.next().is_none() && self.label_kinds[i] == "Sprocket")
+            (matches.next().is_none()
+                && crate::workspaces::robot::object::kind_with_fallback(
+                    Some(bundle),
+                    path,
+                    self.label_kinds[i],
+                ) == "Sprocket")
                 .then_some((part, binding))
         };
         let [Some((a, ba)), Some((b, bb))] = paths.map(find) else {

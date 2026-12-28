@@ -39,7 +39,10 @@ impl SimConfigPanel {
             RobotSelection::CadPart(part) => {
                 ui.heading(&part.label);
                 let kind = part.kind(Some(bundle));
-                if kind == "Clear sheet" {
+                if !properties && kind == "Unidentified" {
+                    ui.colored_label(ui.p.red, "Unidentified object");
+                }
+                let edited = if kind == "Clear sheet" {
                     ui.label(format!(
                         "Clear sheet · {:.3}\" thick",
                         part.min_thickness_m / ozton_sim_core::spec::INCH_M
@@ -52,7 +55,6 @@ impl SimConfigPanel {
                     }
                 } else if !properties {
                     if kind == "Unidentified" {
-                        ui.colored_label(ui.p.red, "Unidentified object");
                         let mut edited = false;
                         ui.menu("Set object type", |ui| {
                             if ui.button("Polycarbonate") {
@@ -98,7 +100,12 @@ impl SimConfigPanel {
                     })
                 } else {
                     materials::show_contact(ui, bundle, &part.occurrence)
+                };
+                if !edited && self.product_picker.show(ui, bundle, &part) {
+                    self.dirty = true;
+                    self.parts.invalidate();
                 }
+                edited
             }
             RobotSelection::CadComponent(id) => {
                 let kind = bundle.constraints.component_kind(&id);
