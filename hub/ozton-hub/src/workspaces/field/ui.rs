@@ -81,7 +81,7 @@ impl App {
         .then_some(id)
     }
 
-    pub(crate) fn update_sim_input(&mut self, ctx: &crate::shell::Keys) {
+    pub(crate) fn update_sim_input(&mut self, ctx: &crate::shell::Input) {
         let active = self
             .controller_target()
             .filter(|_| !self.modal_open() && !self.v5.popover_open);

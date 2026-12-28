@@ -10,6 +10,7 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
     let state = &field.devices;
     let combined_ready = state.selected_cameras.len() >= 2 && !state.is_fusing();
     let mut items = [
+        ("Open input settings in Devices", D::ShowInputs, true),
         ("Refresh controllers", D::RefreshControllers, true),
         (
             "Start iPhone companion listener",
@@ -59,6 +60,18 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
     .into_iter()
     .map(|(label, command, enabled)| action(label, Command::Device(command)).enabled(enabled))
     .collect::<Vec<_>>();
+    items.extend(
+        hub.model
+            .gamepads
+            .navigation_choices()
+            .into_iter()
+            .map(|(id, name, _)| {
+                action(
+                    format!("Navigate Hub with {name}"),
+                    Command::Device(D::NavigateWith(id)),
+                )
+            }),
+    );
     for tab in &field.tabs {
         let Source::Simulation(sim) = &tab.source else {
             continue;

@@ -101,6 +101,10 @@ impl NewProject {
         });
     }
 
+    pub(super) fn needs_folder(&self) -> bool {
+        !self.github && !self.writing() && !self.name.trim().is_empty()
+    }
+
     pub(crate) fn choose_folder(&mut self, cx: &mut Context<Hub>) {
         if self.writing() || self.name.trim().is_empty() {
             return;
@@ -145,7 +149,7 @@ impl NewProject {
         .detach();
     }
 
-    fn create(&mut self, root: PathBuf, cx: &mut Context<Hub>) {
+    pub(super) fn create(&mut self, root: PathBuf, cx: &mut Context<Hub>) {
         self.state = Creation::Writing;
         let name = self.name.trim().to_owned();
         let drivetrain = self.drivetrain;

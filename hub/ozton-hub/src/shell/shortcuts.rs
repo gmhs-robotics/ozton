@@ -8,31 +8,10 @@ use crate::app::{
 };
 mod replay;
 
-#[derive(Default)]
-pub(crate) struct Keys {
-    pub active: bool,
-    pub typing: bool,
-    pub modifiers: Modifiers,
-    pub(crate) pressed: HashSet<String>,
-}
-impl Keys {
-    pub fn key_down(&self, key: &str) -> bool {
-        self.pressed.contains(key)
-    }
-}
-
-fn sim_field_key(
-    bindings: &Keybindings,
-    key: &Keystroke,
-    is_held: bool,
-) -> Option<crate::sim::field_actions::SimFieldKey> {
+pub(super) fn field_actions() -> [(ShortcutAction, crate::sim::field_actions::SimFieldKey); 6] {
     use ozton_sim_core::games::override_game::loaders::Loader;
 
     use crate::sim::field_actions::SimFieldKey;
-
-    if is_held {
-        return None;
-    }
     [
         (
             ShortcutAction::SelectNorthLoader,
@@ -47,8 +26,19 @@ fn sim_field_key(
         (ShortcutAction::DropLoaderPlan, SimFieldKey::DropPlan),
         (ShortcutAction::CancelLoaderDrop, SimFieldKey::CancelPending),
     ]
-    .into_iter()
-    .find_map(|(binding, action)| bindings.matches(binding, key).then_some(action))
+}
+
+fn sim_field_key(
+    bindings: &Keybindings,
+    key: &Keystroke,
+    is_held: bool,
+) -> Option<crate::sim::field_actions::SimFieldKey> {
+    if is_held {
+        return None;
+    }
+    field_actions()
+        .into_iter()
+        .find_map(|(binding, action)| bindings.matches(binding, key).then_some(action))
 }
 
 fn rotation_step(modifiers: Modifiers) -> f32 {
@@ -145,15 +135,17 @@ impl Hub {
             "down" => emath::vec2(0., 1.),
             _ => return,
         };
-        self.camera(id, |r, bounds, field| {
-            r.begin_navigation(bounds, field);
-            if key.modifiers.control && key.modifiers.shift {
+        if key.modifiers.control && key.modifiers.shift {
+            self.camera(id, |r, bounds, field| {
+                r.begin_navigation(bounds, field);
                 r.pan_by(-direction * 24., bounds);
-            } else {
-                let mut pivot = glam::Vec3::ZERO;
-                r.orbit(direction * rotation_step(key.modifiers), &mut pivot);
-            }
-        });
+            });
+        } else {
+            self.dispatch_camera(
+                id,
+                CameraCommand::Orbit(direction * rotation_step(key.modifiers)),
+            );
+        }
         cx.stop_propagation();
         cx.notify();
     }
@@ -170,10 +162,30 @@ impl Hub {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.model.palette_open
+            && self.picker.is_none()
+            && !event.keystroke.modifiers.modified()
+            && matches!(event.keystroke.key.as_str(), "left" | "right")
+            && self
+                .palette
+                .as_ref()
+                .is_some_and(|state| state.read(cx).query(cx).is_empty())
+        {
+            self.dispatch(
+                Command::BrowseActions(event.keystroke.key == "right"),
+                window,
+                cx,
+            );
+            cx.stop_propagation();
+            return;
+        }
         if self.model.modal_open()
             || self.appearance.dialog.is_some()
             || self.settings.capturing_shortcut.is_some()
         {
+            return;
+        }
+        if self.input.forwarding {
             return;
         }
         let bindings = &self.model.prefs.keybindings;
@@ -224,7 +236,7 @@ impl Hub {
                     || (k.key == "escape" && self.driver_id().is_some()))
             {
                 if !e.is_held {
-                    self.toggle_driver_view(window, cx);
+                    self.dispatch(Command::ToggleDriverView, window, cx);
                 }
                 cx.stop_propagation();
                 return;
@@ -322,8 +334,10 @@ impl Hub {
         if !workspace_focused || m.modal_open() {
             return;
         }
-        self.keys.pressed.insert(k.key.clone());
-        self.keys.modifiers = k.modifiers;
+        if !e.is_held {
+            self.input.pressed.insert(k.key.clone());
+        }
+        self.input.modifiers = k.modifiers;
         if m.page == Page::Field {
             if let Some(id) = m.field.active {
                 if self.handle_replay_key(id, e, window, cx)

@@ -44,10 +44,7 @@ pub(crate) fn popup_button(
         })
         .on_open_change(move |open, _, cx| {
             if *open {
-                _ = focus_owner.update(cx, |hub, _| {
-                    hub.keys.pressed.clear();
-                    hub.fields.held = None;
-                });
+                _ = focus_owner.update(cx, |hub, _| hub.release_held_input());
             }
         })
 }

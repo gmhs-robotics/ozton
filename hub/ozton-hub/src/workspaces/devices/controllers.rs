@@ -14,6 +14,8 @@ use crate::{
     workspaces::field::Source,
 };
 
+mod navigation;
+
 impl Hub {
     pub(super) fn devices_controllers_section(&self, p: Palette, cx: &Context<Self>) -> Div {
         let model = &self.model;
@@ -141,18 +143,11 @@ impl Hub {
                 panel.child(note(hint)).into_any_element(),
             ])
             .into_div();
-        let controls=SectionBlock::new("Controller navigation",p)
-            .description("Use Steam Input’s Gamepad layout or connect a V5 Game Pad over USB.")
-            .rows(vec![div().flex().flex_col().gap_2().px_4().py_3()
-                .child(note("Left stick moves the pointer. A clicks or drags. Right stick scrolls. B goes back."))
-                .child(note("X opens the keyboard. Y toggles fullscreen in a simulation. Menu switches between driving and navigation."))
-                .child(note("With a keyboard, use WASD and the arrow keys for the two sticks."))
-                .into_any_element()]).into_div();
         div()
             .flex()
             .flex_col()
             .gap_4()
+            .child(self.input_navigation(p, cx))
             .child(routing)
-            .child(controls)
     }
 }

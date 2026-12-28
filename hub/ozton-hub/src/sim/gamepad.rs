@@ -5,12 +5,15 @@ use ozton_sim_core::protocol::{btn, ControllerInput};
 // SDL's V5 Game Pad layout, with the Linux evdev GUID (2888:0503, HID 1.11).
 const V5_LINUX: &str = "03000000882800000305000011010000,V5 Game Pad,a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b8,leftshoulder:b4,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,righttrigger:b7,rightx:a2,righty:a3,x:b2,y:b3,platform:Linux,";
 
+mod navigation;
 mod routing;
 pub(crate) use routing::{Binding, Bindings};
 
 #[derive(Default)]
 pub(crate) struct Gamepads {
     pub menu_pressed: Option<GamepadId>,
+    preferred: Option<GamepadId>,
+    pressed: Vec<(GamepadId, Button)>,
     backend: Option<Result<Box<Gilrs>, Box<gilrs::Error>>>,
 }
 
@@ -31,9 +34,13 @@ impl Gamepads {
                 .map(Box::new)
                 .map_err(Box::new)
         });
+        self.pressed.clear();
+        self.menu_pressed = None;
         if let Ok(pads) = backend {
-            self.menu_pressed = None;
             while let Some(event) = pads.next_event() {
+                if let gilrs::EventType::ButtonPressed(button, _) = event.event {
+                    self.pressed.push((event.id, button));
+                }
                 // Menu is separate from the twelve V5 buttons forwarded to firmware.
                 if matches!(
                     event.event,
@@ -51,13 +58,6 @@ impl Gamepads {
 
     pub fn device(&self, id: GamepadId) -> Option<Gamepad<'_>> {
         self.backend.as_ref()?.as_ref().ok()?.connected_gamepad(id)
-    }
-
-    pub fn navigation(&self) -> Option<(GamepadId, ControllerInput)> {
-        let pads = self.backend.as_ref()?.as_ref().ok()?;
-        pads.gamepads()
-            .find(|(_, pad)| supported(pad))
-            .map(|(id, pad)| (id, read(pad)))
     }
 
     pub fn count(&self) -> usize {
@@ -97,7 +97,7 @@ fn axis(value: f32) -> i8 {
     (value.signum() * travel * 127.0).round() as i8
 }
 
-fn read(pad: Gamepad<'_>) -> ControllerInput {
+fn buttons(mut pressed: impl FnMut(Button) -> bool) -> u16 {
     let mut buttons = 0;
     for (key, mask) in [
         (Button::South, btn::A),
@@ -113,16 +113,20 @@ fn read(pad: Gamepad<'_>) -> ControllerInput {
         (Button::DPadLeft, btn::LEFT),
         (Button::DPadRight, btn::RIGHT),
     ] {
-        if pad.is_pressed(key) {
+        if pressed(key) {
             buttons |= mask;
         }
     }
+    buttons
+}
+
+fn read(pad: Gamepad<'_>) -> ControllerInput {
     ControllerInput {
         left_x: axis(pad.value(Axis::LeftStickX)),
         left_y: axis(pad.value(Axis::LeftStickY)),
         right_x: axis(pad.value(Axis::RightStickX)),
         right_y: axis(pad.value(Axis::RightStickY)),
-        buttons,
+        buttons: buttons(|key| pad.is_pressed(key)),
         ..ControllerInput::default()
     }
 }

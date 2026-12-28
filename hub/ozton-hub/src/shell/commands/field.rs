@@ -13,6 +13,7 @@ use crate::{replay::DriverSide, sim::field_actions::SimFieldKey, workspaces::fie
 #[derive(Clone, Copy)]
 pub(crate) enum CameraCommand {
     Fit,
+    Orbit(emath::Vec2),
     Reset,
     Overview,
     TopDown,
@@ -38,7 +39,7 @@ pub(crate) enum SimFieldCommand {
 }
 
 impl Hub {
-    pub(super) fn dispatch_camera(&mut self, id: u64, action: CameraCommand) {
+    pub(in crate::shell) fn dispatch_camera(&mut self, id: u64, action: CameraCommand) {
         if matches!(action, CameraCommand::FollowPhone) {
             if let Some(tab) = self.model.field.tab_mut(id) {
                 if let Source::Camera(view) = &mut tab.source {
@@ -62,6 +63,11 @@ impl Hub {
 
         self.camera(id, |replay, bounds, field| match action {
             CameraCommand::Fit => replay.fit_view(),
+            CameraCommand::Orbit(angle) => {
+                replay.begin_navigation(bounds, field);
+                let mut pivot = glam::Vec3::ZERO;
+                replay.orbit(angle, &mut pivot);
+            }
             CameraCommand::Reset => replay.reset_camera(),
             CameraCommand::Overview => replay.field_overview(),
             CameraCommand::TopDown => {

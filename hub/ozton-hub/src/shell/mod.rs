@@ -12,6 +12,7 @@ pub(crate) mod dialogs;
 mod driver;
 mod feedback_ui;
 pub(crate) mod header;
+mod input;
 mod jobs;
 pub(crate) mod launch;
 pub(crate) mod navigator;
@@ -34,9 +35,9 @@ use std::{
 
 use gpui::{prelude::*, *};
 use gpui_component::Root;
+pub(crate) use input::Input;
 pub(crate) use new_project::NewProject;
 pub(crate) use pages::Page;
-pub(crate) use shortcuts::Keys;
 
 use crate::{
     render3d::Scenes,
@@ -74,7 +75,7 @@ pub(crate) struct Hub {
     pub(crate) fields: Fields,
     pub(crate) focus: FocusHandle,
     pub(crate) overlay_focus: Option<(&'static str, FocusHandle)>,
-    pub(crate) keys: Keys,
+    input: Input,
     pub(crate) scenes: Scenes,
     pub(crate) views: HashMap<u64, viewport::Pane>,
     pub(crate) session_strip: sessions::SessionStrip,
@@ -85,6 +86,8 @@ pub(crate) struct Hub {
     pub(crate) appearance: AppearanceUi,
     pub(crate) settings: SettingsUi,
     palette: Option<Entity<gpui_component::command::CommandState>>,
+    action_group: Option<command_palette::Group>,
+    picker: Option<command_palette::files::Picker>,
     pub(crate) deploy_search: Option<Entity<gpui_component::input::InputState>>,
     pub(crate) runs_search: Option<Entity<gpui_component::input::InputState>>,
     pub(crate) runs_sort: RunSort,
@@ -190,7 +193,7 @@ impl Hub {
             fields: Fields::default(),
             focus,
             overlay_focus: None,
-            keys: Keys::default(),
+            input: Input::default(),
             scenes: Scenes::default(),
             views: HashMap::new(),
             session_strip: Default::default(),
@@ -201,6 +204,8 @@ impl Hub {
             appearance: AppearanceUi::default(),
             settings: SettingsUi::default(),
             palette: None,
+            action_group: None,
+            picker: None,
             deploy_search: None,
             runs_search: None,
             runs_sort: RunSort::Newest,
@@ -229,13 +234,6 @@ impl Render for Hub {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dt = self.last.elapsed().as_secs_f64();
         self.last = Instant::now();
-        self.keys.active = window.is_window_active();
-        self.keys.modifiers = window.modifiers();
-        self.keys.typing = !(self.focus.is_focused(window) || self.viewport_focused(window));
-        if !self.keys.active || self.keys.typing {
-            self.keys.pressed.clear();
-            self.fields.held = None;
-        }
         if let Some(section) = self.model.open_settings_requested.take() {
             self.open_settings(section, window, cx);
         }
@@ -249,20 +247,8 @@ impl Render for Hub {
                 .as_ref()
                 .map_or_else(Vec::new, |proj| proj.all_robot_tags()),
         );
-        if self.menu.is_some()
-            || self.context_menu.is_some()
-            || self.settings.open
-            || m.v5.popover_open
-            || m.modal_open()
-        {
-            self.keys.active = false;
-            self.keys.pressed.clear();
-            self.fields.held = None;
-        }
-        m.gamepads.poll();
-        self.navigate_with_controller(dt, window, cx);
+        self.route_input(dt, window, cx);
         let m = &mut self.model;
-        m.update_sim_input(&self.keys);
         if m.exit {
             cx.quit();
         }
@@ -317,11 +303,17 @@ impl Render for Hub {
                 }))
             })
             .track_focus(&self.focus)
-            .capture_key_down(cx.listener(Self::capture_palette_key))
+            .capture_key_down(cx.listener(|hub, event, w, cx| {
+                hub.desktop_input(input::InputSource::Keyboard);
+                hub.capture_palette_key(event, w, cx);
+            }))
+            .capture_any_mouse_down(cx.listener(|hub, _, _, _| {
+                hub.desktop_input(input::InputSource::Mouse);
+            }))
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(|hub, e: &KeyUpEvent, _, _| {
-                hub.keys.pressed.remove(&e.keystroke.key);
-                hub.keys.modifiers = e.keystroke.modifiers;
+                hub.input.pressed.remove(&e.keystroke.key);
+                hub.input.modifiers = e.keystroke.modifiers;
             }))
             .on_mouse_down(
                 MouseButton::Right,

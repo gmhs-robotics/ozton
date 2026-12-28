@@ -16,8 +16,16 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Navigate,
             glyph: "robot",
-            title: "Go to Robot".into(),
-            subtitle: Some("Geometry, hardware devices, sensor mounts".into()),
+            title: if m.project.is_some() {
+                "Go to Robot"
+            } else {
+                "Project launcher"
+            }
+            .into(),
+            subtitle: m
+                .project
+                .as_ref()
+                .map(|_| "Geometry, hardware devices, sensor mounts".into()),
             command: Command::Navigate(Page::Robot),
         },
         PaletteItem {

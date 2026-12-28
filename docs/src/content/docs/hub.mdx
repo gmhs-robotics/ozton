@@ -177,19 +177,25 @@ On NixOS with [the Ozton module enabled](#linux-with-nix-flakes), unlock the iPh
 
 ## Controller navigation
 
-Connect a USB or Bluetooth gamepad. The bottom bar shows the available controls. Open **Settings → Controls → Controller (UI)** to change button assignments, hide hints, or choose Xbox, PlayStation, VEX V5, Switch or Steam Deck prompts. Choose a layout manually if Steam Input or a controller adapter reports a different device. Changing the layout only changes the icons.
+Connect a USB or Bluetooth gamepad and move the D-pad or left stick. Follow the focus ring and the button hints at the bottom of the window. Use **Devices → Driving inputs → Hub navigation** to choose a gamepad or edit its controls. You can do this before opening a project. Automatic uses the active simulation’s Primary gamepad, then Partner, then the first available gamepad. A manual choice applies to this Hub session and leaves the robot’s slot assignments intact.
 
 | Action | Default control |
 | --- | --- |
-| Cycle workspaces, Field tabs or settings sections | Left and right bumpers |
-| Move between controls | D-pad or triggers |
+| Move through controls or a list | D-pad or left stick |
 | Select or go back | A or B on Xbox, Cross or Circle on PlayStation |
-| Click and drag | Move the left stick, then hold Select while moving |
-| Scroll at the pointer | Right stick |
-| Open Quick Actions | Y or Triangle |
-| Type in a focused field | X or Square |
-| Toggle simulation fullscreen or open a context menu | Press the left or right stick, respectively, where available |
+| Switch workspaces, Field tabs or settings sections | Left and right bumpers |
+| Move focus out of a text field or between controls | Left and right triggers |
+| Browse Quick Actions | Y or Triangle, then bumpers for groups and up or down for commands |
+| Type in a focused field | X or Square, then Select to type and Back to finish |
+| Orbit the Robot or Field view | Right stick |
+| Toggle simulation fullscreen | Press the left stick or choose the fullscreen command in Quick Actions |
 | Open Settings | Menu or Options outside driver control |
+
+**Quick Actions** opens on the current workspace’s command group when you use a gamepad. Search across groups with the on-screen keyboard. On a keyboard, press F1 and use left or right with an empty search box to browse groups. You can also click the group arrows.
+
+When opening a project or recording from a controller, select folders inside Hub. Choose **Parent folder** to go up, **Open this project** inside a Rust project, or a `.log` file to open a recording. Back cancels the chooser.
+
+Open **Settings → Controls → Controller (UI)** to change button assignments, hide hints, or choose Xbox, PlayStation, VEX V5, Switch or Steam Deck prompts. Choose a layout manually if Steam Input or an adapter reports a different device. Changing the layout only changes the icons.
 
 Choose an action in the list or a button on the controller diagram. Press a face button, bumper or trigger on your controller, or click a second assignment to swap the two. Choose the same button again to cancel. The hints update immediately. The D-pad, sticks and system buttons keep their fixed roles. Use **Reset buttons** to restore the default UI assignments.
 

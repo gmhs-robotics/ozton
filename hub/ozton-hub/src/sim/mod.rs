@@ -535,24 +535,21 @@ impl Sim {
     /// over IPC whenever state changes or at 30 Hz.
     pub fn poll_driver_input(
         &mut self,
-        ctx: &crate::shell::Keys,
+        ctx: &crate::shell::Input,
         active_sim_source: bool,
         pads: &gamepad::Gamepads,
     ) {
         if !self.running() {
             return;
         }
-        let keyboard = if ctx.typing {
-            ControllerInput::default()
-        } else {
-            poll_keyboard_controller(ctx)
-        };
-        let mut inputs = self
-            .pads
-            .inputs(pads, keyboard, std::mem::take(&mut self.ui_controller));
-        if !self.is_driver_active() || !active_sim_source || !ctx.active {
-            inputs = inputs.map(ControllerInput::released);
-        }
+        let keyboard = ctx.keyboard_controller();
+        let enabled = self.is_driver_active() && active_sim_source && ctx.active;
+        let inputs = self.pads.inputs(
+            pads,
+            keyboard,
+            std::mem::take(&mut self.ui_controller),
+            enabled,
+        );
         let refresh = self.last_controller_send.elapsed() >= CONTROLLER_SEND_INTERVAL;
         if refresh || inputs != self.last_sent_controllers {
             if let Some(bridge) = &self.bridge {
@@ -754,51 +751,5 @@ fn route_display_name(route: &str) -> String {
         "skills" => "Skills".into(),
         "default" => "Default".into(),
         other => other.replace('_', " "),
-    }
-}
-
-fn poll_keyboard_controller(ctx: &crate::shell::Keys) -> ControllerInput {
-    let axis = |pos: &str, neg: &str| -> i8 {
-        match (ctx.key_down(pos), ctx.key_down(neg)) {
-            (true, false) => 127,
-            (false, true) => -127,
-            _ => 0,
-        }
-    };
-
-    let mut buttons = 0u16;
-    if ctx.key_down("q") {
-        buttons |= btn::L1;
-    }
-    if ctx.key_down("e") {
-        buttons |= btn::L2;
-    }
-    if ctx.key_down("u") || ctx.modifiers.shift {
-        buttons |= btn::R1;
-    }
-    if ctx.key_down("o") || ctx.modifiers.control {
-        buttons |= btn::R2;
-    }
-    if ctx.key_down("space") || ctx.key_down("b") {
-        buttons |= btn::B;
-    }
-    if ctx.key_down("x") {
-        buttons |= btn::X;
-    }
-    if ctx.key_down("y") {
-        buttons |= btn::Y;
-    }
-    if ctx.key_down("z") {
-        buttons |= btn::A;
-    }
-
-    ControllerInput {
-        id: 0,
-        connected: true,
-        left_x: axis("d", "a"),
-        left_y: axis("w", "s"),
-        right_x: axis("right", "left"),
-        right_y: axis("up", "down"),
-        buttons,
     }
 }

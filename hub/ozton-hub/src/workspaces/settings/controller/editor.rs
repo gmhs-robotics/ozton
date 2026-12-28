@@ -5,13 +5,13 @@ fn description(action: PadButton) -> (&'static str, &'static str) {
     match action {
         South => (
             "Select",
-            "Activate a control or hold to drag with the pointer.",
+            "Activate the focused control or choose a command.",
         ),
         East => ("Back", "Dismiss a menu, dialog or keyboard."),
         West => ("Keyboard", "Open or close the keyboard for a text field."),
         North => (
             "Quick actions",
-            "Search Hub commands. Toggle Shift while typing.",
+            "Browse command groups. Toggle Shift while typing.",
         ),
         LeftBumper => (
             "Previous tab",

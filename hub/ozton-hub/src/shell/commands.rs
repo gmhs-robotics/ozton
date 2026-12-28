@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use gpui::{Context, Window};
 
-use super::{Hub, Page};
+use super::{command_palette::files::Purpose, Hub, Page};
 
 mod devices;
 mod sessions;
@@ -49,6 +49,8 @@ pub(crate) enum Command {
     ToggleSettings,
     Preference(PreferenceCommand),
     QuickActions,
+    BrowseActions(bool),
+    ToggleDriverView,
     CloseTabOrProject,
     FocusTab(u64),
     DuplicateTab(u64),
@@ -139,7 +141,12 @@ impl Command {
         match self {
             Self::Action(action) => action.enabled(app),
             Self::CloneGitHub => Action::New.enabled(app),
-            Self::Navigate(Page::Field) => true,
+            Self::Navigate(Page::Robot | Page::Field | Page::Devices) => true,
+            Self::CloseTabOrProject => {
+                app.project.is_some() || (app.page == Page::Field && app.field.active.is_some())
+            }
+            Self::OpenRecentProject(_) => Action::Open.enabled(app),
+            Self::ToggleDriverView => hub.driver_target().is_some(),
             Self::Navigate(_) => app.project.is_some(),
             Self::Preference(command) => command.enabled(hub),
             Self::Recordings(command) => command.enabled(hub),
@@ -202,6 +209,12 @@ impl Hub {
             return false;
         }
         match command {
+            Command::Action(Action::Open) if self.using_gamepad() => {
+                self.choose_path(Purpose::Project, cx)
+            }
+            Command::Action(Action::OpenRecording) if self.using_gamepad() => {
+                self.choose_path(Purpose::Recording, cx)
+            }
             Command::Action(action) => {
                 action.run(&mut self.model);
                 if matches!(action, Action::Save) {
@@ -215,6 +228,8 @@ impl Hub {
             Command::Preference(command) => self.dispatch_preference(command),
             Command::ToggleSettings => self.toggle_settings(window, cx),
             Command::QuickActions => self.model.open_quick_actions(),
+            Command::BrowseActions(forward) => self.browse_actions(forward, window, cx),
+            Command::ToggleDriverView => self.toggle_driver_view(window, cx),
             Command::CloseTabOrProject => match (self.model.page, self.model.field.active) {
                 (Page::Field, Some(id)) => self.model.field.close(id),
                 _ if self.model.project.is_some() => self.model.close_project(),
@@ -420,10 +435,15 @@ impl Hub {
             Command::OpenRecentProject(path) => self.model.open_project(path),
             Command::CloneGitHub => self.model.creation = Some(super::NewProject::github()),
             Command::ChooseNewProjectFolder => {
+                let gamepad = self.using_gamepad();
                 let Some(project) = &mut self.model.creation else {
                     return false;
                 };
-                project.choose_folder(cx);
+                if gamepad && project.needs_folder() {
+                    self.choose_path(Purpose::Create, cx);
+                } else {
+                    project.choose_folder(cx);
+                }
             }
             Command::CancelNewProject => {
                 if self

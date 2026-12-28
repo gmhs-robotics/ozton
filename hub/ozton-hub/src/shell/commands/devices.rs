@@ -23,6 +23,8 @@ pub(crate) enum DeviceCommand {
     StartCombinedRecording,
     StopCombinedRecording,
     RefreshControllers,
+    ShowInputs,
+    NavigateWith(Option<gilrs::GamepadId>),
     AddSimulation,
     SelectSimulation(u64),
     BindController {
@@ -104,6 +106,8 @@ impl Hub {
                     Err(error) => self.model.fail(error),
                 }
             }
+            DeviceCommand::ShowInputs => self.show_inputs(),
+            DeviceCommand::NavigateWith(id) => self.model.gamepads.prefer(id),
             DeviceCommand::RefreshControllers => {
                 self.model.gamepads.refresh();
                 self.model.v5.trigger_refresh();

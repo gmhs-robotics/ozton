@@ -196,12 +196,16 @@ impl Hub {
             false,
             ctrl_label,
             "Driving inputs",
-            "Driving inputs".to_owned(),
+            self.navigation_device_label(),
         )
         .on_click(cx.listener(|hub, _, window, cx| {
             hub.focus.focus(window, cx);
             hub.model.v5.popover_open = false;
-            hub.show_inputs();
+            hub.dispatch(
+                super::commands::Command::Device(super::commands::DeviceCommand::ShowInputs),
+                window,
+                cx,
+            );
             hub.menu = None;
             cx.notify();
         }));

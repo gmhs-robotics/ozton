@@ -17,11 +17,11 @@ impl Hub {
 
     pub(crate) fn navigation_prompts(&self, p: Palette) -> Option<Prompts> {
         let nav = &self.controller;
-        (nav.connected()
+        (self.using_gamepad()
             && !self.model.prefs.controller.hide_hints
             && nav.keyboard.is_none()
             && !nav.route.wait_neutral
-            && (nav.route.driving.is_none() || nav.route.browsing || !self.keys.active)
+            && (nav.route.driving.is_none() || nav.route.browsing || !self.input.active)
             && self.can_cycle())
         .then(|| self.controller_prompts(p))
     }
@@ -58,18 +58,8 @@ impl Hub {
                 .text_color(p.accent)
                 .child(label)
         };
-        if self.model.prefs.controller.hide_hints {
-            return (nav.route.browsing && !self.settings.open)
-                .then(|| bar.child(g.hint(g.menu(), "Resume driving")));
-        }
         if nav.route.wait_neutral {
             return Some(bar.child(status("Release sticks and buttons")));
-        }
-        if nav.route.driving.is_some() && self.keys.active {
-            return Some(
-                bar.child(status("Driving"))
-                    .child(g.hint(g.menu(), "Navigate Hub")),
-            );
         }
         if self.settings.editing_button.is_some() {
             return Some(
@@ -77,88 +67,78 @@ impl Hub {
                     .child(g.hint(g.menu(), "Cancel")),
             );
         }
+        if nav.route.driving.is_some() && self.input.active {
+            return Some(
+                bar.child(status("Driving"))
+                    .child(g.hint(g.menu(), "Navigate Hub")),
+            );
+        }
+        let resume = nav.route.browsing && self.can_cycle() && !self.settings.open;
+        if self.model.prefs.controller.hide_hints {
+            return resume.then(|| bar.child(g.hint(g.menu(), "Resume driving")));
+        }
+        if !self.using_gamepad() && !resume {
+            return (self.model.project.is_none()
+                && self.model.page == crate::shell::Page::Robot
+                && self.can_cycle()
+                && !self.settings.open)
+                .then(|| {
+                    bar.child(g.hint(g.dpad(), "Navigate"))
+                        .child(g.hint(g.glyph(North), "Quick actions"))
+                });
+        }
         if self.settings.capturing_shortcut.is_some() {
             return Some(bar.child(g.hint(g.glyph(East), "Cancel shortcut")));
         }
         let width = f32::from(w.viewport_size().width) / self.model.prefs.ui_scale();
-        let workspace = self.can_cycle() && !self.settings.open;
+        let palette = self.model.palette_open && self.picker.is_none();
+        let popup = keys::popup(w);
+        let cycle = self.can_cycle() && !popup;
+        let text = keys::text_entry(w);
         let mut bar = bar
-            .when(nav.route.browsing && workspace, |el| {
-                el.child(g.hint(g.menu(), "Resume driving"))
-            })
-            .child(g.hint(
-                g.glyph(South),
-                if nav.pointer.active() {
-                    "Click / drag"
-                } else {
-                    "Select"
-                },
-            ))
-            .child(g.hint(g.glyph(East), "Back"))
             .child(g.hint(g.dpad(), "Move"))
-            .when_some(self.tab_prompts(p), |el, tabs| {
-                el.child(g.hint(
-                    tabs,
-                    if self.settings.open {
-                        "Sections"
-                    } else {
-                        "Tabs"
-                    },
-                ))
+            .child(g.hint(g.glyph(South), "Select"))
+            .child(g.hint(g.glyph(East), "Back"))
+            .when(text, |el| el.child(g.hint(g.glyph(West), "Keyboard")))
+            .when(cycle || palette, |el| {
+                let label = if palette {
+                    "Groups"
+                } else if self.settings.open {
+                    "Sections"
+                } else {
+                    "Tabs"
+                };
+                el.child(g.hint(g.pair(LeftBumper, RightBumper), label))
             })
-            .when(self.focus.is_rendered(w) && keys::text_entry(w), |el| {
-                el.child(g.hint(g.glyph(West), "Keyboard"))
+            .when(cycle, |el| {
+                el.child(g.hint(g.glyph(North), "Quick actions"))
+            })
+            .when(!popup && !palette && (text || width >= 880.), |el| {
+                el.child(g.hint(g.pair(LeftTrigger, RightTrigger), "Focus"))
             });
-        if workspace {
-            bar = bar.child(g.hint(g.glyph(North), "Quick actions"));
-            if self.driver_target().is_some() && g.layout != Layout::Vex {
-                bar = bar.child(g.hint(
-                    g.stick_press(false),
-                    if self.driver_id().is_some() {
-                        "Exit fullscreen"
-                    } else {
-                        "Fullscreen"
-                    },
-                ));
-            }
-            if !nav.route.browsing {
-                bar = bar.child(g.hint(g.menu(), "Settings"));
-            }
+        if resume {
+            bar = bar.child(g.hint(g.menu(), "Resume driving"));
+        } else if cycle && !self.settings.open {
+            bar = bar.child(g.hint(g.menu(), "Settings"));
         }
-        if width >= 820. {
-            bar = bar
-                .child(g.hint(g.stick(false), "Pointer"))
-                .child(g.hint(g.stick(true), "Scroll"));
-        }
-        if workspace && nav.pointer.active() && g.layout != Layout::Vex {
-            bar = bar.child(g.hint(g.stick_press(true), "Context menu"));
-        }
-        if width >= 1050. {
-            bar = bar.child(g.hint(g.pair(LeftTrigger, RightTrigger), "Focus"));
+        if cycle && !self.settings.open && self.driver_target().is_some() && g.layout != Layout::Vex
+        {
+            bar = bar.child(g.hint(
+                g.stick_press(false),
+                if self.driver_id().is_some() {
+                    "Exit fullscreen"
+                } else {
+                    "Fullscreen"
+                },
+            ));
         }
         Some(bar)
     }
 
     pub(in crate::shell) fn controller_overlay(&self, p: Palette) -> Option<Div> {
-        let nav = &self.controller;
-        if let Some(keys) = &nav.keyboard {
-            return Some(keys.render(self.controller_prompts(p)));
-        }
-        let pos = nav.pointer.visible()?;
-        Some(
-            div()
-                .absolute()
-                .left(pos.x - px(8.))
-                .top(pos.y - px(8.))
-                .size(px(16.))
-                .rounded_full()
-                .border_2()
-                .border_color(p.on_action)
-                .bg(p.accent)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().rounded_full().size(px(5.)).bg(p.on_action)),
-        )
+        self.controller
+            .keyboard
+            .as_ref()
+            .map(|keys| keys.render(self.controller_prompts(p)))
     }
 }
