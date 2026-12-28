@@ -112,19 +112,14 @@ pub(super) fn chassis_3d(
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
     bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
+    centers: bool,
 ) -> Mat4 {
     let world = p.world_transform();
     if let Some(model) = robot_model {
         model.draw_sim(world, bodies);
-        outline_world(
-            p,
-            world,
-            cfg,
-            0.008,
-            Color::new(0.95, 0.96, 0.98, 0.95),
-            true,
-        );
-        center_markers_world(p, world, cfg);
+        if centers {
+            center_markers_world(p, world, cfg);
+        }
     }
     world
 }

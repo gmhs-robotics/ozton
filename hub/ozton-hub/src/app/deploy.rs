@@ -134,15 +134,6 @@ impl Deployment {
         std::mem::take(&mut self.run_completed)
     }
 
-    pub fn progress(&self) -> Option<&'static str> {
-        self.active.as_ref().map(|(job, _, _)| match job {
-            op if op.builds() && self.build.phase == Phase::Uploading => "Uploading firmware",
-            op if op.builds() && self.build.phase >= Phase::Finished => "Staging firmware",
-            op if op.builds() && self.build.phase == Phase::Compiling => "Compiling firmware",
-            _ => job.label(),
-        })
-    }
-
     pub fn fraction(&self) -> Option<f32> {
         let (job, _, _) = self.active.as_ref()?;
         if let Some(ev) = &self.upload_event {
@@ -171,9 +162,8 @@ impl Deployment {
                 UploadStage::Finalizing => "Finalizing slot",
             };
             return if ev.total_bytes > 0 {
-                let pct = (ev.bytes_sent as f64 / ev.total_bytes as f64) * 100.0;
                 format!(
-                    "{stage_name} ({}) · {pct:.0}% · {:.1} KiB/s · ETA {:.1}s",
+                    "{stage_name} ({}) · {:.1} KiB/s · ETA {:.1}s",
                     ev.file_name,
                     ev.speed_bps / 1024.0,
                     ev.eta_secs
@@ -190,7 +180,7 @@ impl Deployment {
         }
         match self.build.phase {
             Phase::Preparing => "Preparing toolchain".into(),
-            Phase::Compiling => format!("Compiling · {}", self.build.counts()),
+            Phase::Compiling => format!("Compiling firmware · {}", self.build.counts()),
             Phase::Finished => "Cargo finished · staging".into(),
             Phase::Staged => "Artifact written".into(),
             Phase::Uploading => "Transferring firmware to Brain".into(),

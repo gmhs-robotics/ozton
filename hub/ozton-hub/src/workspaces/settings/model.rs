@@ -246,42 +246,6 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         keywords: "robot preview floor perimeter walls",
     },
     SearchItem {
-        id: "viewport-quality",
-        section: SettingsSection::Viewport,
-        title: "High quality lighting",
-        keywords: "render quality soft shadows highlights studio materials gpu",
-    },
-    SearchItem {
-        id: "viewport-detail",
-        section: SettingsSection::Viewport,
-        title: "Surface detail",
-        keywords: "textures metal grain foam shader render quality",
-    },
-    SearchItem {
-        id: "viewport-reflections",
-        section: SettingsSection::Viewport,
-        title: "Reflections",
-        keywords: "specular reflections lighting render quality",
-    },
-    SearchItem {
-        id: "viewport-shadows",
-        section: SettingsSection::Viewport,
-        title: "Shadows",
-        keywords: "directional shadow map lighting grounding render quality",
-    },
-    SearchItem {
-        id: "viewport-full-cad",
-        section: SettingsSection::Viewport,
-        title: "Full CAD geometry",
-        keywords: "lod mesh high detail geometry performance",
-    },
-    SearchItem {
-        id: "viewport-stats",
-        section: SettingsSection::Viewport,
-        title: "Render statistics",
-        keywords: "fps frame time diagnostics hud overlay",
-    },
-    SearchItem {
         id: "controller-ui",
         section: SettingsSection::Controller,
         title: "Controller (UI)",

@@ -33,11 +33,7 @@ impl Hub {
         let error = sim.take_pending_error();
         let pad = sim.pads.label(&model.gamepads, 0);
         let width = f32::from(w.viewport_size().width) / model.prefs.ui_scale();
-        let status = if sim.building() {
-            sim.build_stage_label()
-        } else if sim.finishing() {
-            "Saving recording…".into()
-        } else if !sim.running() && blocked {
+        let status = if !sim.locked() && blocked {
             if model.project.is_none() {
                 "Open a project to drive".into()
             } else {
@@ -105,14 +101,7 @@ impl Hub {
                     );
                 }))
         };
-        if sim.building_host() {
-            bar = bar.child(action(
-                "Cancel build",
-                Button::Secondary,
-                true,
-                SimAction::CancelBuild,
-            ));
-        } else if sim.running() {
+        if sim.running() {
             if has_brain {
                 let kind = if self.brain.is_hidden(id) {
                     Button::Secondary

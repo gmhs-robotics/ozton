@@ -20,36 +20,46 @@ impl Source {
         cfg: &Config,
         trail: Trail,
         model: Option<&crate::models::RobotModel>,
+        gizmos: super::Gizmos,
     ) {
-        let mut previous = None;
-        for (at, row) in trail.rows(session, self.0.stream()) {
-            let Some(position) = self.0.pose(row).map(Pose::from) else {
-                previous = None;
-                continue;
-            };
-            let identity = (
-                row.value("lock_id"),
-                row.value("tag_id"),
-                row.value("segment"),
-            );
-            if let Some((prior_time, prior_identity, other)) = previous {
-                let other: Pose = other;
-                if at - prior_time <= MAX_AGE_S && identity == prior_identity {
-                    let is_future = at > trail.cursor;
-                    overlays::stroke(
-                        ground(other.x, other.y, 0.025),
-                        ground(position.x, position.y, 0.025),
-                        if is_future { 1.4 } else { 2.2 },
-                        trail.color(at, self.color()),
-                        !is_future,
-                    );
+        if gizmos.layers[0] {
+            let mut previous = None;
+            for (at, row) in trail.rows(session, self.0.stream()) {
+                let Some(position) = self.0.pose(row).map(Pose::from) else {
+                    previous = None;
+                    continue;
+                };
+                let identity = (
+                    row.value("lock_id"),
+                    row.value("tag_id"),
+                    row.value("segment"),
+                );
+                if let Some((prior_time, prior_identity, other)) = previous {
+                    let other: Pose = other;
+                    if at - prior_time <= MAX_AGE_S && identity == prior_identity {
+                        let is_future = at > trail.cursor;
+                        overlays::stroke(
+                            ground(other.x, other.y, 0.025),
+                            ground(position.x, position.y, 0.025),
+                            if is_future { 1.4 } else { 2.2 },
+                            trail.color(at, self.color()),
+                            !is_future,
+                        );
+                    }
                 }
+                previous = Some((at, identity, position));
             }
-            previous = Some((at, identity, position));
         }
         if let Some(position) = self.0.at(session, trail.cursor).map(Pose::from) {
-            super::chassis(position, cfg, model);
-            super::outline(position, cfg, 0.028, self.color(), false);
+            if let Some(model) = model {
+                model.draw(position.world_transform(cfg));
+            }
+            if gizmos.centers {
+                super::chassis::center_markers(position, cfg);
+            }
+            if gizmos.outline {
+                super::outline(position, cfg, 0.028, self.color(), false);
+            }
         }
     }
 }

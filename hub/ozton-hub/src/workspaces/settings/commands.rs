@@ -52,7 +52,16 @@ impl PreferenceCommand {
 
 impl Hub {
     pub(crate) fn dispatch_preference(&mut self, command: PreferenceCommand) {
+        self.dispatch_view_preference(command, self.model.page == crate::shell::Page::Field);
+    }
+
+    pub(crate) fn dispatch_view_preference(&mut self, command: PreferenceCommand, field: bool) {
         use PreferenceCommand as P;
+        let effects = if field {
+            self.model.field.effects
+        } else {
+            self.model.preview.effects
+        };
 
         let prefs = &mut self.model.prefs;
         match command {
@@ -72,16 +81,17 @@ impl Hub {
                     P::HighQuality => {
                         prefs.render_high_quality = Some(!prefs.render_high_quality())
                     }
-                    P::SurfaceDetail => prefs.render_detail = Some(!prefs.render_detail()),
-                    P::Reflections => prefs.render_reflections = Some(!prefs.render_reflections()),
-                    P::Shadows => prefs.render_shadows = Some(!prefs.render_shadows()),
+                    P::SurfaceDetail => prefs.render_detail = Some(!effects.detail),
+                    P::Reflections => prefs.render_reflections = Some(!effects.reflections),
+                    P::Shadows => prefs.render_shadows = Some(!effects.shadows),
                     P::FullCad => prefs.render_full_cad = Some(!prefs.render_full_cad()),
                     P::RenderStats => prefs.show_render_stats = Some(!prefs.show_render_stats()),
                     P::ReopenProject | P::ClearRecentProjects | P::ResetPanelSizes => {
                         unreachable!()
                     }
                 }
-                self.model.apply_viewport_prefs();
+                self.model
+                    .apply_viewport_prefs(matches!(viewport, P::Projection(_)));
                 self.mark_all_viewports_dirty();
             }
         }

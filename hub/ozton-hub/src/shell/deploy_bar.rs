@@ -11,51 +11,6 @@ impl Hub {
         let m = &self.model;
         let icon_px = ButtonSize::Sm.icon_px();
 
-        if let Some(build) = m.active_build() {
-            let sim_tab = build.sim_tab;
-            let cancel_tip = if sim_tab.is_some() {
-                "Cancel simulation build"
-            } else {
-                "Cancel firmware operation"
-            };
-            return div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .bg(p.panel)
-                .child(
-                    Button::Quiet
-                        .component_sized("deploy-progress", ButtonSize::Sm, true, p)
-                        .when(icon_only, |el| el.w(ui_px(30.)).px_0())
-                        .text_color(p.accent)
-                        .tooltip(shortcut_hint(
-                            "Show terminal output",
-                            m.prefs
-                                .keybindings
-                                .display_for(ShortcutAction::ToggleTerminal),
-                        ))
-                        .on_click(cx.listener(|hub, _, _, cx| {
-                            hub.model.terminal.reveal();
-                            cx.notify();
-                        }))
-                        .child(icon_sized("terminal", p.accent, icon_px))
-                        .when(!icon_only, |el| el.child(build.label)),
-                )
-                .child(
-                    Button::Quiet
-                        .component_sized("deploy-cancel", ButtonSize::Sm, true, p)
-                        .when(icon_only, |el| el.w(ui_px(30.)).px_0())
-                        .text_color(p.danger)
-                        .tooltip(cancel_tip)
-                        .on_click(cx.listener(move |hub, _, window, cx| {
-                            hub.dispatch(Command::CancelBuild(sim_tab), window, cx);
-                            cx.notify();
-                        }))
-                        .child(icon_sized("stop", p.red, icon_px))
-                        .when(!icon_only, |el| el.child("Cancel")),
-                );
-        }
-
         let build_blocked = m.build_blocked();
         let pipe_blocked = m.pipeline_blocked();
         let build_tip = build_blocked.map_or_else(|| m.build_tooltip(), str::to_owned);

@@ -4,7 +4,6 @@ use gpui_component::input::{Input, InputEvent, InputState};
 
 use crate::{
     shell::{
-        feedback_ui,
         resize::{self, PanelTarget},
         Hub,
     },
@@ -90,38 +89,6 @@ impl Hub {
         let floating = self.model.terminal.floating;
         let level = self.model.terminal.level;
         let size = resize::TerminalSize::resolve(&self.model, f32::from(w.viewport_size().height));
-        let progress = self.model.active_build().map(|build| {
-            let sim_tab = build.sim_tab;
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_1p5()
-                .bg(p.raised)
-                .border_b_1()
-                .border_color(p.border)
-                .text_size(ui_px(12.))
-                .child(div().text_color(p.accent).child(build.stage))
-                .child(div().flex_1().child(feedback_ui::progress_bar(
-                    build.fraction,
-                    p,
-                    p.border,
-                    5.,
-                )))
-                .child(
-                    Button::Quiet
-                        .component("term-cancel-deploy", true, p)
-                        .text_color(p.danger)
-                        .child("Cancel")
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            hub.model.cancel_active_build(sim_tab);
-                            cx.notify();
-                        })),
-                )
-        });
-
         let body = (!shell_active).then(|| {
             output.render(
                 p,
@@ -130,7 +97,8 @@ impl Hub {
         });
 
         let header = self.terminal_toolbar(p, w, shell_active, can_launch, cx);
-        let show_command = !shell_active && progress.is_none();
+        let show_command =
+            !shell_active && !self.model.deployment.busy() && !self.model.sim_building();
         let mut panel = div()
             .id("terminal")
             .flex()
@@ -179,7 +147,6 @@ impl Hub {
                 }),
             )
             .child(header)
-            .children(progress)
             .children(shell)
             .children(body)
             .when(show_command, |el| el.child(self.command_bar(p, cx)))

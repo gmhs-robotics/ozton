@@ -43,13 +43,9 @@ impl Hub {
         }
     }
 
-    pub(super) fn agent_status(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn agent_approval(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
         let agents = &self.model.ipc.as_ref()?.agents;
-        let working = agents.iter().filter(|agent| agent.working()).count();
-        let pending = agents.iter().find(|agent| agent.pending());
-        if working == 0 && pending.is_none() {
-            return None;
-        }
+        let agent = agents.iter().find(|agent| agent.pending())?;
         let mut row = div()
             .flex()
             .flex_none()
@@ -62,50 +58,39 @@ impl Hub {
             .bg(p.panel)
             .text_color(p.text)
             .text_size(ui_px(12.));
-        if working > 0 {
-            let noun = if working == 1 { "agent" } else { "agents" };
-            row = row.child(
-                div()
-                    .flex_none()
-                    .text_color(p.accent)
-                    .child(format!("{working} {noun} working")),
-            );
-        }
-        if let Some(agent) = pending {
-            let id = agent.id;
-            let access = if agent.read_only {
-                "read the workspace"
+        let id = agent.id;
+        let access = if agent.read_only {
+            "read the workspace"
+        } else {
+            "open and edit projects, control replay and run simulations"
+        };
+        row = row.child(div().flex_1().min_w_0().child(format!(
+            "Allow MCP client “{}” to {access} for this connection?",
+            agent.name
+        )));
+        for (allow, label) in [(false, "Deny"), (true, "Allow")] {
+            let style = if allow {
+                Button::Primary
             } else {
-                "open and edit projects, control replay and run simulations"
+                Button::Secondary
             };
-            row = row.child(div().flex_1().min_w_0().child(format!(
-                "Allow MCP client “{}” to {access} for this connection?",
-                agent.name
-            )));
-            for (allow, label) in [(false, "Deny"), (true, "Allow")] {
-                let style = if allow {
-                    Button::Primary
-                } else {
-                    Button::Secondary
-                };
-                row = row.child(
-                    style
-                        .component_sized((label, id), ButtonSize::Xs, true, p)
-                        .flex_none()
-                        .child(label)
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            if let Some(agent) = hub
-                                .model
-                                .ipc
-                                .as_mut()
-                                .and_then(|ipc| ipc.agents.iter_mut().find(|a| a.id == id))
-                            {
-                                agent.decide(allow);
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
+            row = row.child(
+                style
+                    .component_sized((label, id), ButtonSize::Xs, true, p)
+                    .flex_none()
+                    .child(label)
+                    .on_click(cx.listener(move |hub, _, _, cx| {
+                        if let Some(agent) = hub
+                            .model
+                            .ipc
+                            .as_mut()
+                            .and_then(|ipc| ipc.agents.iter_mut().find(|a| a.id == id))
+                        {
+                            agent.decide(allow);
+                        }
+                        cx.notify();
+                    })),
+            );
         }
         Some(row)
     }

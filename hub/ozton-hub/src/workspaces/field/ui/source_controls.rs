@@ -24,7 +24,14 @@ impl App {
         let has_route_history = tab.has_route_history();
         ui.scope(id, |ui| {
             if let Source::Simulation(sim) = &mut tab.source {
-                sim.toolbar(ui, id, root.as_deref(), sim_blocked, &mut self.behaviors);
+                sim.toolbar(
+                    ui,
+                    id,
+                    root.as_deref(),
+                    sim_blocked,
+                    &mut self.behaviors,
+                    tab.replay.gizmos(),
+                );
                 sim_error = sim.take_pending_error();
                 if self.behaviors.open_requested {
                     self.behaviors.open_requested = false;

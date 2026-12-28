@@ -358,7 +358,7 @@ impl Hub {
                         hub.settings.capturing_shortcut = None;
                         hub.settings.shortcut_conflict = None;
                         hub.model.prefs.restore_device_defaults();
-                        hub.model.apply_viewport_prefs();
+                        hub.model.apply_viewport_prefs(true);
                         hub.mark_all_viewports_dirty();
                         hub.model.persist_preferences();
                         hub.model.succeed("Device defaults restored");

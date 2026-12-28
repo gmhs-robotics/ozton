@@ -198,14 +198,6 @@ impl Sim {
         }
     }
 
-    pub fn build_progress(&self) -> Option<&'static str> {
-        self.build.as_ref().map(|build| match build.progress.phase {
-            Phase::Preparing => "Building simulator",
-            Phase::Compiling => "Compiling simulator",
-            _ => "Starting simulator",
-        })
-    }
-
     pub fn build_fraction(&self) -> Option<f32> {
         self.build.as_ref()?.progress.fraction()
     }
@@ -462,8 +454,13 @@ impl Sim {
             }
         }
         if let Some(result) = outcome {
-            self.build = None;
+            let cancelled = self
+                .build
+                .take()
+                .is_some_and(|build| build.cancel.token().is_cancelled());
             return Some(match result {
+                // A queued success can arrive after the user pressed Cancel.
+                Ok(_) if cancelled => Err("Operation cancelled".into()),
                 Ok(bin) => {
                     if let Some(root) = root {
                         match self.spawn_binary(root, &bin, draft) {
@@ -478,7 +475,10 @@ impl Sim {
                     }
                 }
                 Err(err) => {
-                    self.last_error = Some(err.to_string());
+                    let message = err.to_string();
+                    if message != "Operation cancelled" {
+                        self.last_error = Some(message);
+                    }
                     Err(err)
                 }
             });

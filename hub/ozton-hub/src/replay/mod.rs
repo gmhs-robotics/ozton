@@ -30,14 +30,10 @@ pub struct Replay {
     magnification: f32,
     lens_shift: Vec2,
     pub(crate) follow: bool,
-    future: bool,
-    full_trail: bool,
-    ranges: bool,
-    reference: bool,
-    layers: [bool; 5],
+    pub(crate) show_gizmos: bool,
+    pub(crate) gizmos: scene::Gizmos,
     layout: Option<scene::FieldLayout>,
     pub(crate) scoring: bool,
-    pub(crate) judgments: bool,
     pub(crate) scene_view: Option<SceneView>,
     az: f32,
     pitch: f32,
@@ -70,14 +66,10 @@ impl Default for Replay {
             magnification: 1.,
             lens_shift: Vec2::ZERO,
             follow: false,
-            future: false,
-            full_trail: false,
-            ranges: true,
-            reference: true,
-            layers: [true, true, true, false, false],
+            show_gizmos: true,
+            gizmos: scene::Gizmos::replay(),
             layout: None,
             scoring: true,
-            judgments: true,
             scene_view: None,
             az: DEFAULT_CAMERA_AZIMUTH,
             pitch: DEFAULT_CAMERA_PITCH,
@@ -108,11 +100,12 @@ impl Replay {
         self.play = false;
         self.follow_live = false;
     }
-    pub(crate) fn use_simulation_overlays(&mut self) {
-        self.layers.fill(false);
-        self.reference = false;
-        self.ranges = false;
-        self.judgments = false;
+    pub(crate) fn gizmos(&self) -> scene::Gizmos {
+        if self.show_gizmos {
+            self.gizmos
+        } else {
+            scene::Gizmos::default()
+        }
     }
 
     pub(crate) fn reset_simulation(&mut self) {
@@ -129,17 +122,21 @@ impl Replay {
     pub fn reset(&mut self) {
         *self = Self {
             effects: self.effects,
+            gizmos: self.gizmos,
+            show_gizmos: self.show_gizmos,
             show_statistics: self.show_statistics,
             ..Self::default()
         };
     }
     pub(crate) fn apply_render_prefs(
         &mut self,
-        orthographic: bool,
+        orthographic: Option<bool>,
         effects: Effects,
         show_stats: bool,
     ) {
-        self.orthographic = orthographic;
+        if let Some(orthographic) = orthographic {
+            self.orthographic = orthographic;
+        }
         self.effects = effects;
         self.show_statistics = show_stats;
     }
@@ -198,35 +195,6 @@ impl Replay {
                 self.scene_menu(ui, default_view);
             });
         }
-        let route_label = match (self.layers[0], self.reference) {
-            (true, true) => "Both",
-            (true, false) => "Traveled",
-            (false, true) => "Planned",
-            (false, false) => "Off",
-        };
-        crate::theme::inspector_control_row(ui, "Route", |ui| {
-            ui.menu(route_label, |ui| {
-                if ui.action(true, self.layers[0] && self.reference, "Both") {
-                    self.layers[0] = true;
-                    self.reference = true;
-                }
-                if ui.action(true, self.layers[0] && !self.reference, "Traveled") {
-                    self.layers[0] = true;
-                    self.reference = false;
-                }
-                if ui.action(true, !self.layers[0] && self.reference, "Planned") {
-                    self.layers[0] = false;
-                    self.reference = true;
-                }
-                if ui.action(true, !self.layers[0] && !self.reference, "Off") {
-                    self.layers[0] = false;
-                    self.reference = false;
-                }
-                ui.separator();
-                self.trail_controls(ui);
-                ui.toggle(&mut self.ranges, "Measured ranges");
-            });
-        });
         let view_label = if self.top { "Top" } else { "3D Orbit" };
         crate::theme::inspector_control_row(ui, "View", |ui| {
             ui.menu(view_label, |ui| {
@@ -274,18 +242,6 @@ impl Replay {
                 self.driver_view(side);
             }
         }
-    }
-    pub fn overlay_menu(&mut self, ui: &mut Form) {
-        ui.menu("Overlays", |ui| {
-            for (layer, name) in self.layers.iter_mut().zip(scene::NAMES).skip(1) {
-                ui.toggle(layer, name);
-            }
-        });
-    }
-
-    fn trail_controls(&mut self, ui: &mut Form) {
-        ui.toggle(&mut self.full_trail, "Full trail");
-        ui.toggle(&mut self.future, "Future trail");
     }
     pub(crate) fn fit_view(&mut self) {
         self.pan = Vec3::ZERO;

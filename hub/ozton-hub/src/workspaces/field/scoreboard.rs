@@ -33,43 +33,37 @@ impl Hub {
             .as_ref()
             .filter(|_| running)
             .and_then(|s| sim?.match_clock(s.time_s));
-        let (mode_label, mode_color, colliding) = if let Some((stage, _)) = clock {
+        let (mode_label, mode_color) = if let Some((stage, _)) = clock {
             match stage {
-                MatchStage::Ready => (Some("READY"), p.yellow, false),
-                MatchStage::Autonomous => (Some("AUTON"), p.green, false),
-                MatchStage::Intermission => (Some("BREAK"), p.yellow, false),
-                MatchStage::Driver => (Some("DRIVER"), p.blue, false),
-                MatchStage::Complete => (Some("FINAL"), p.muted, false),
+                MatchStage::Ready => (Some("READY"), p.yellow),
+                MatchStage::Autonomous => (Some("AUTON"), p.green),
+                MatchStage::Intermission => (Some("BREAK"), p.yellow),
+                MatchStage::Driver => (Some("DRIVER"), p.blue),
+                MatchStage::Complete => (Some("FINAL"), p.muted),
             }
         } else if let Some(s) = live_status.as_ref().filter(|_| running) {
-            if s.colliding {
-                (Some("CONTACT"), p.yellow, true)
-            } else if (s.comp_status & 0x01) != 0 {
-                (Some("DISABLED"), p.yellow, false)
+            if (s.comp_status & 0x01) != 0 {
+                (Some("DISABLED"), p.yellow)
             } else if (s.comp_status & 0x02) != 0 {
-                (Some("AUTON"), p.green, false)
+                (Some("AUTON"), p.green)
             } else {
-                (Some("DRIVER"), p.blue, false)
+                (Some("DRIVER"), p.blue)
             }
         } else if let Some(session) = &data.session {
             if let Some(status) = session.latest(session.competition_stream(), tab.replay.t) {
                 match status.text("mode") {
-                    "disabled" => (Some("DISABLED"), p.yellow, false),
-                    "autonomous" => (Some("AUTON"), p.green, false),
-                    "driver_control" => (Some("DRIVER"), p.blue, false),
-                    _ => (None, p.muted, false),
+                    "disabled" => (Some("DISABLED"), p.yellow),
+                    "autonomous" => (Some("AUTON"), p.green),
+                    "driver_control" => (Some("DRIVER"), p.blue),
+                    _ => (None, p.muted),
                 }
             } else if running {
-                (Some("READY"), p.dim, false)
+                (Some("READY"), p.dim)
             } else if data.simulator {
-                (None, p.muted, false)
+                (None, p.muted)
             } else {
                 return None;
             }
-        } else if sim.is_some_and(|s| s.building()) {
-            (Some("BUILDING"), p.yellow, false)
-        } else if running {
-            (Some("STARTING"), p.yellow, false)
         } else {
             return None;
         };
@@ -109,7 +103,7 @@ impl Hub {
                         div()
                             .text_size(px(caption))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(if colliding { p.yellow } else { mode_color })
+                            .text_color(mode_color)
                             .child(label),
                     ),
                 )

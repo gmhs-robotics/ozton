@@ -43,7 +43,7 @@ impl App {
                     tab.control_section(ui);
                 }
             }
-            // 1: Display & Overlays
+            // 1: Display
             1 => {
                 if let Some(tab) = self.field.tab_mut(id) {
                     tab.display_section(ui);

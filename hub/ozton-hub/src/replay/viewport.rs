@@ -22,12 +22,8 @@ impl Replay {
         scene::draw(
             s,
             cfg,
-            scene::Trail::new(self.t, self.full_trail, self.future),
-            scene::Overlays {
-                layers: &self.layers,
-                ranges: self.ranges,
-                reference: self.reference,
-            },
+            scene::Trail::new(self.t, self.gizmos.full_trail, self.gizmos.future),
+            self.gizmos(),
             assets,
             robot_model,
             self.field_layout(None),
@@ -58,7 +54,7 @@ impl Replay {
             scene::draw_field(cfg, assets, layout);
         }
         if let Some(position) = pose {
-            scene::draw_live_robot(position, cfg, robot_model);
+            scene::draw_live_robot(position, cfg, robot_model, self.gizmos());
         }
     }
 
@@ -81,6 +77,7 @@ impl Replay {
             &geometry.cfg,
             geometry.robot(),
             state,
+            self.gizmos(),
         );
     }
 
@@ -110,10 +107,8 @@ impl Replay {
         scene::draw_sim(
             session,
             cfg,
-            scene::Trail::new(self.t, self.full_trail, self.future),
-            &self.layers,
-            self.ranges,
-            self.reference,
+            scene::Trail::new(self.t, self.gizmos.full_trail, self.gizmos.future),
+            self.gizmos(),
             assets,
             robot_model,
             self.field_layout(field_layout),
@@ -122,7 +117,6 @@ impl Replay {
             estimate,
             bodies,
             score,
-            self.judgments,
             colliding,
         );
         if let Some(plane) = screen_plane {
@@ -184,7 +178,9 @@ impl Replay {
         let center = (min + max) * 0.5;
         let camera = self.build_camera(rect, center + self.pan * scale, scale, false);
         self.set_scene_camera(&camera);
-        draw_robot_grid();
+        if self.gizmos().grid {
+            draw_robot_grid();
+        }
         camera
     }
 

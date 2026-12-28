@@ -9,14 +9,14 @@ use crate::{
 
 const FIELD_RAIL_ITEMS: [rail::RailItem; 4] = [
     rail::RailItem::new("sim", "Control & Pose"),
-    rail::RailItem::new("layers", "Display & Overlays"),
+    rail::RailItem::new("layers", "Display"),
     rail::RailItem::new("pulse", "Telemetry & Motion"),
     rail::RailItem::new("list", "Events, Logs & Diagnostics"),
 ];
 
 pub(super) const FIELD_RAIL_TITLES: [&str; 4] = [
     "Control & Pose",
-    "Display & Overlays",
+    "Display",
     "Telemetry & Motion",
     "Events & Diagnostics",
 ];
@@ -32,9 +32,10 @@ impl Hub {
                 .relative()
                 .flex()
                 .flex_col()
-                .children(self.agent_status(p, cx))
+                .children(self.agent_approval(p, cx))
                 .child(self.pane(id, p, w, cx))
-                .child(self.driver_bar(id, p, w, cx));
+                .child(self.driver_bar(id, p, w, cx))
+                .children(self.job_bar(p, cx));
             return self.with_overlays(root, p, w, cx);
         }
         let m = &mut self.model;
@@ -58,15 +59,11 @@ impl Hub {
             .relative()
             .flex()
             .flex_col()
-            .children(self.agent_status(p, cx));
+            .children(self.agent_approval(p, cx));
         if launch {
-            root = root
-                .children(self.task_progress(p, cx))
-                .child(self.launch(p, w, cx));
+            root = root.child(self.launch(p, w, cx));
         } else {
-            root = root
-                .child(self.bar(p, !layout.workspace_tabs, w, cx))
-                .children(self.task_progress(p, cx));
+            root = root.child(self.bar(p, !layout.workspace_tabs, w, cx));
             let mut center = div().relative().flex().flex_1().min_h_0().min_w_0();
             if layout.workspace_tabs {
                 center = center.child(self.navigator(p, cx)).child(self.v_splitter(
@@ -273,6 +270,7 @@ impl Hub {
         } else {
             self.terminal_view.mark_closed(w, &self.focus, cx);
         }
+        root = root.children(self.job_bar(p, cx));
         self.with_overlays(root, p, w, cx)
     }
 

@@ -59,7 +59,7 @@ pub(super) fn show(ui: &mut Form, sidebar: &mut Sidebar) -> bool {
                     .child(format!("{:.0} mm", height.max(0.) * 1000.)),
             );
         });
-        let field_buttons = loader_buttons_enabled(sidebar.settings);
+        let field_buttons = sidebar.viewport_controls && loader_buttons_enabled(sidebar.settings);
         editor(ui, &mut plan, c, field_buttons, |request| {
             (sidebar.send)(serde_json::json!(request).to_string());
         });

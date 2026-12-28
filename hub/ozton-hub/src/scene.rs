@@ -168,17 +168,14 @@ fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
         Color::new(0.84, 0.42, 0.92, 0.90),
     );
 }
-pub(crate) struct Overlays<'a> {
-    pub layers: &'a [bool; 5],
-    pub ranges: bool,
-    pub reference: bool,
-}
+mod gizmos;
+pub(crate) use gizmos::Gizmos;
 
 pub(crate) fn draw(
     s: &Session,
     cfg: &Config,
     trail: Trail,
-    overlays: Overlays<'_>,
+    gizmos: Gizmos,
     assets: Option<&crate::models::Assets>,
     robot_model: Option<&crate::models::RobotModel>,
     layout: FieldLayout,
@@ -187,9 +184,7 @@ pub(crate) fn draw(
         s,
         cfg,
         trail,
-        overlays.layers,
-        overlays.ranges,
-        overlays.reference,
+        gizmos,
         assets,
         robot_model,
         layout,
@@ -234,9 +229,7 @@ fn draw_inner(
     s: &Session,
     cfg: &Config,
     trail: Trail,
-    layers: &[bool; 5],
-    ranges: bool,
-    reference: bool,
+    gizmos: Gizmos,
     assets: Option<&crate::models::Assets>,
     robot_model: Option<&crate::models::RobotModel>,
     layout: FieldLayout,
@@ -244,6 +237,7 @@ fn draw_inner(
     draw_estimate_chassis: bool,
     estimate: Option<Pose>,
 ) {
+    let layers = gizmos.layers;
     let t = trail.cursor;
     let reg = s.latest("LOCALIZATION_REGISTER", t);
     if let Some(assets) = assets {
@@ -251,18 +245,20 @@ fn draw_inner(
     }
     // An unregistered pose is local odometry, not a position on the field.
     let Some(reg) = reg else {
-        if layers[0] {
+        if layers[0] || draw_estimate_chassis {
             recorded_pose::Source(ozton_scene::poses::Source::Camera).draw(
                 s,
                 cfg,
                 trail,
                 robot_model,
+                gizmos,
             );
             recorded_pose::Source(ozton_scene::poses::Source::Fusion).draw(
                 s,
                 cfg,
                 trail,
                 robot_model,
+                gizmos,
             );
         }
         return;
@@ -291,7 +287,7 @@ fn draw_inner(
             k
         };
         trail.draw_registered(s, stream, i, reg, next_registration);
-        if i != 0 {
+        if i != 0 && gizmos.outline {
             if let Some(p) = field_latest(s, k, t, reg)
                 .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
                 .and_then(Pose::read)
@@ -300,7 +296,7 @@ fn draw_inner(
             }
         }
     }
-    if reference {
+    if gizmos.reference {
         intent::draw(s, t, reg);
         // Draw the firmware's reference, not a fit to the measured trace.
         if let Some(id) = s.active_path_id(t) {
@@ -318,7 +314,7 @@ fn draw_inner(
             }
         }
     }
-    let start = Pose::read_start(reg);
+    let start = Pose::read_start(reg).filter(|_| gizmos.start);
     if let Some(p) = start {
         let start_col = Color::new(0.31, 0.75, 0.38, 0.85);
         outline(p, cfg, 0.03, start_col, false);
@@ -331,24 +327,30 @@ fn draw_inner(
                     p.world_transform(cfg),
                     ozton_analysis::mechanism_playback::at(s, t),
                 );
-                chassis::center_markers(p, cfg);
+                if gizmos.centers {
+                    chassis::center_markers(p, cfg);
+                }
             }
-            outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
-        } else {
+            if gizmos.outline {
+                outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
+            }
+        } else if gizmos.estimate {
             outline(p, cfg, 0.018, Color::new(0.96, 0.77, 0.09, 0.90), false);
         }
-        if let Some(r) = field_latest(s, "VELOCITY_UNCERTAINTY", t, reg)
-            .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
-        {
+        let recent = |enabled: bool, stream: &str| {
+            if !enabled {
+                return None;
+            }
+            field_latest(s, stream, t, reg).filter(|r| r.time.is_some_and(|v| t - v < 0.5))
+        };
+        if let Some(r) = recent(gizmos.uncertainty, "VELOCITY_UNCERTAINTY") {
             if let (Some(xx), Some(xy), Some(yy)) =
                 (r.num("cov_xx_m2"), r.num("cov_xy_m2"), r.num("cov_yy_m2"))
             {
                 ellipse(p, xx, xy, yy);
             }
         }
-        if let Some(r) =
-            field_latest(s, "LOCALIZATION", t, reg).filter(|r| r.time.is_some_and(|v| t - v < 0.5))
-        {
+        if let Some(r) = recent(gizmos.velocity, "LOCALIZATION") {
             if let (Some(f), Some(v)) = (r.num("forward_mps"), r.num("lateral_mps")) {
                 overlays::arrow(
                     p.at(0.0, 0.0, 0.045, cfg),
@@ -359,7 +361,7 @@ fn draw_inner(
                 );
             }
         }
-        if ranges {
+        if gizmos.ranges {
             let mut indices: Vec<String> = (0..cfg.sensors.len()).map(|i| i.to_string()).collect();
             for k in cfg.sensors.keys() {
                 if !indices.contains(k) {
@@ -409,9 +411,7 @@ fn draw_inner(
                 }
             }
         }
-        if let Some(r) =
-            field_latest(s, "MCL", t, reg).filter(|r| r.time.is_some_and(|v| t - v < 0.5))
-        {
+        if let Some(r) = recent(gizmos.candidate, "MCL") {
             if let (Some(x), Some(y)) = (r.num("candidate_x_m"), r.num("candidate_y_m")) {
                 let mcl_col = Color::new(0.84, 0.42, 0.92, 0.92);
                 let a = ground(p.x, p.y, 0.035);
@@ -427,8 +427,9 @@ pub fn draw_live_robot(
     [x, y, h]: [f32; 3],
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
+    gizmos: Gizmos,
 ) {
-    chassis(Pose { x, y, h }, cfg, robot_model);
+    chassis(Pose { x, y, h }, cfg, robot_model, gizmos);
 }
 
 pub(crate) fn draw_setup(

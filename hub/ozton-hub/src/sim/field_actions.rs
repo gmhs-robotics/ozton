@@ -397,7 +397,7 @@ impl Sim {
         Some((outcome, loader_id_for(loader, west)))
     }
 
-    pub(super) fn field_actions(&mut self, ui: &mut Form) {
+    pub(super) fn field_actions(&mut self, ui: &mut Form, viewport_controls: bool) {
         let Some(view) = self.view() else { return };
         let session = view.live_scene.as_ref().unwrap_or(&view.session);
         let Some(score) = crate::sim_events::sim_score_at(session, session.duration) else {
@@ -411,6 +411,7 @@ impl Sim {
                     score: &score,
                     draft: &mut self.load_plan,
                     settings: &mut self.field_settings,
+                    viewport_controls,
                     send: &|payload| bridge.send(SimCommand::GameAction(payload)),
                 }
                 .show(ui)

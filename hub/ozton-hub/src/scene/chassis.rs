@@ -23,10 +23,19 @@ pub(super) fn center_markers(p: Pose, cfg: &Config) {
         (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4);
     overlays::center_markers(origin, center, show_offset);
 }
-pub(super) fn chassis(p: Pose, cfg: &Config, robot_model: Option<&crate::models::RobotModel>) {
+pub(super) fn chassis(
+    p: Pose,
+    cfg: &Config,
+    robot_model: Option<&crate::models::RobotModel>,
+    gizmos: Gizmos,
+) {
     if let Some(model) = robot_model {
         model.draw(p.world_transform(cfg));
-        outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
-        center_markers(p, cfg);
+        if gizmos.outline {
+            outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
+        }
+        if gizmos.centers {
+            center_markers(p, cfg);
+        }
     }
 }

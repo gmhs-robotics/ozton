@@ -440,12 +440,6 @@ impl Hub {
         let prefs = &self.model.prefs;
         let ortho = prefs.default_orthographic();
         let preview_field = prefs.show_preview_field();
-        let high_quality = prefs.render_high_quality();
-        let detail = prefs.render_detail();
-        let reflections = prefs.render_reflections();
-        let shadows = prefs.render_shadows();
-        let full_cad = prefs.render_full_cad();
-        let stats = prefs.show_render_stats();
 
         let camera_section = section_block(
             "Camera & Scene",
@@ -482,74 +476,6 @@ impl Hub {
             p,
         );
 
-        let rendering_section = section_block(
-            "Rendering",
-            None,
-            vec![
-                setting_row(
-                    "High quality lighting",
-                    "Use softer shadows and material-specific highlights. Requires more GPU time.",
-                    hi == Some("viewport-quality"),
-                    toggle_switch("vp-quality", high_quality, true, cx, |hub, w, cx| {
-                        hub.dispatch(Command::Preference(Pref::HighQuality), w, cx);
-                    }),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Surface detail",
-                    "Enable procedural foam tile, polycarbonate, and brushed metal textures in 3D viewports.",
-                    hi == Some("viewport-detail"),
-                    toggle_switch("vp-detail", detail, true, cx, |hub, w, cx| {
-                        hub.dispatch(Command::Preference(Pref::SurfaceDetail), w, cx);
-                    }),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Reflections",
-                    "Render specular environment reflections on metallic and glossy CAD surfaces.",
-                    hi == Some("viewport-reflections"),
-                    toggle_switch("vp-reflections", reflections, true, cx, |hub, w, cx| {
-                        hub.dispatch(Command::Preference(Pref::Reflections), w, cx);
-                    }),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Shadows",
-                    "Cast soft directional shadows from opaque robot and field geometry.",
-                    hi == Some("viewport-shadows"),
-                    toggle_switch("vp-shadows", shadows, true, cx, |hub, w, cx| {
-                        hub.dispatch(Command::Preference(Pref::Shadows), w, cx);
-                    }),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Full CAD geometry",
-                    "Bypass level-of-detail simplification to draw full imported robot meshes.",
-                    hi == Some("viewport-full-cad"),
-                    toggle_switch("vp-full-cad", full_cad, true, cx, |hub, w, cx| {
-                        hub.dispatch(Command::Preference(Pref::FullCad), w, cx);
-                    }),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Render statistics",
-                    "Overlay frame timing and draw statistics on active 3D viewports.",
-                    hi == Some("viewport-stats"),
-                    toggle_switch("vp-stats", stats, true, cx, |hub, w, cx| {
-                        hub.dispatch(Command::Preference(Pref::RenderStats), w, cx);
-                    }),
-                    p,
-                )
-                .into_any_element(),
-            ],
-            p,
-        );
-
         div()
             .flex()
             .flex_col()
@@ -557,7 +483,6 @@ impl Hub {
             .gap_7()
             .child(self.mouse_settings(p, cx))
             .child(camera_section)
-            .child(rendering_section)
     }
 
     pub(super) fn mark_all_viewports_dirty(&mut self) {

@@ -136,7 +136,10 @@ impl FieldPreview {
         let cfg = &geometry.cfg;
         let robot = geometry.robot();
         let trail = scene::Trail::new(time, true, false);
-        let layers = [!follow, false, false, false, false];
+        let gizmos = scene::Gizmos {
+            layers: [!follow, false, false, false, false],
+            ..scene::Gizmos::simulation()
+        };
         self.viewport.submit(
             scenes,
             target,
@@ -157,9 +160,7 @@ impl FieldPreview {
                         (!follow).then_some(session),
                         cfg,
                         trail,
-                        &layers,
-                        false,
-                        false,
+                        gizmos,
                         Some(assets),
                         robot,
                         layout,
@@ -168,23 +169,10 @@ impl FieldPreview {
                         scene::registered_estimate(session, time),
                         frame.bodies().as_ref(),
                         score.as_ref(),
-                        false,
                         truth.colliding,
                     );
                 } else {
-                    scene::draw(
-                        session,
-                        cfg,
-                        trail,
-                        scene::Overlays {
-                            layers: &layers,
-                            ranges: false,
-                            reference: false,
-                        },
-                        Some(assets),
-                        robot,
-                        layout,
-                    );
+                    scene::draw(session, cfg, trail, gizmos, Some(assets), robot, layout);
                 }
             },
         );
