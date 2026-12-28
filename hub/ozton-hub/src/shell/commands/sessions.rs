@@ -15,6 +15,7 @@ impl Hub {
             SessionCommand::Simulation(
                 SimulationCommand::Start
                     | SimulationCommand::StartDriver
+                    | SimulationCommand::DriveDemo
                     | SimulationCommand::RunBehaviorBatch
             )
         ) {

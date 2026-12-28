@@ -12,7 +12,11 @@ def check_linux_binaries(binaries, control):
     if not baseline:
         raise SystemExit("Missing minimum glibc version in the Debian control file")
     maximum = tuple(map(int, baseline[1].split(".")))
-    binary = binaries / "ozton"
+    for binary in sorted(binaries.iterdir()):
+        check_linux_binary(binary, baseline[1], maximum)
+
+
+def check_linux_binary(binary, baseline, maximum):
     elf = subprocess.check_output(
         ["readelf", "-W", "--program-headers", "--dynamic", "--version-info", binary],
         env={**os.environ, "LC_ALL": "C"},
@@ -26,7 +30,7 @@ def check_linux_binaries(binaries, control):
         problems.append(f"unexpected loader {loader[1] if loader else 'missing'}")
     if not required or required > maximum:
         found = ".".join(map(str, required)) if required else "unknown"
-        problems.append(f"requires glibc {found}, package declares {baseline[1]}")
+        problems.append(f"requires glibc {found}, package declares {baseline}")
     for search in re.findall(r"\(R(?:UN)?PATH\).*?\[([^\]]*)\]", elf):
         if any(
             path != "$ORIGIN" and not path.startswith("$ORIGIN/")
