@@ -43,7 +43,7 @@ fn recovers_rollers_in_any_triangle_order_and_builds_outward_faces() {
     let mut pins = pins();
     pins.reverse();
     pins.swap(0, 13);
-    let mesh = link_mesh(-MAX, MAX, triangles(&pins)).unwrap();
+    let mesh = recover(-MAX, MAX, triangles(&pins)).unwrap().mesh();
     for pin in pins {
         let center = pin + Vec3::Y * HALF_SPAN;
         assert!(mesh.vertices.iter().any(|(p, _)| {
@@ -78,12 +78,12 @@ fn closes_odd_length_run_and_rejects_two_separate_cycles() {
 #[test]
 fn falls_back_on_open_ambiguous_or_non_roller_geometry() {
     let mut pins = pins();
-    assert!(link_mesh(-MAX, MAX, triangles(&pins[1..])).is_none());
+    assert!(recover(-MAX, MAX, triangles(&pins[1..])).is_none());
     pins.push(pins[0] + Vec3::Z * 0.00974);
-    assert!(link_mesh(-MAX, MAX, triangles(&pins)).is_none());
+    assert!(recover(-MAX, MAX, triangles(&pins)).is_none());
     pins.pop();
     let slab = [(Vec3::Y, Vec3::X), (-Vec3::Y, Vec3::X), (Vec3::Z, Vec3::X)];
-    assert!(link_mesh(-MAX, MAX, triangles(&pins).chain([slab])).is_none());
+    assert!(recover(-MAX, MAX, triangles(&pins).chain([slab])).is_none());
 }
 
 #[test]
@@ -109,5 +109,34 @@ fn duplicate_chain_instances_share_geometry_but_retain_occurrences_and_poses() {
         let instance = assembly.instances.iter().find(|i| i.path == [id]).unwrap();
         assert_eq!(instance.mesh, 0);
         assert_eq!(instance.transform.transform_point3(Vec3::ZERO), Vec3::X * x);
+    }
+}
+
+#[test]
+fn advance_one_link_per_tooth_and_keep_pins_connected_in_reverse() {
+    let route = recover(-MAX, MAX, triangles(&pins())).unwrap();
+    let end = Vec3::X * 5.5 * route.pitch();
+    assert!(route.wraps(-end, -Vec3::Y, 12));
+    assert!(!route.wraps(end, Vec3::Z, 12));
+    assert!(!route.wraps(end + Vec3::Y * 0.005, Vec3::Y, 12));
+    let drive = route.drive([-end, end], 12).unwrap();
+    let links = |angle| drive.transforms(angle, Vec3::NEG_Z).collect::<Vec<_>>();
+    let rest = links(0.);
+    for teeth in [-1., -0.5, 1.] {
+        let moving = links(teeth * TAU / 12.);
+        for (i, link) in moving.iter().enumerate() {
+            let next = moving[(i + 1) % moving.len()].w_axis.truncate();
+            assert!(
+                link.transform_point3(Vec3::X * route.pitch())
+                    .distance(next)
+                    < 1e-6
+            );
+            if teeth != -0.5 {
+                let j = (i as isize + teeth as isize).rem_euclid(rest.len() as isize);
+                assert!(link.w_axis.distance(rest[j as usize].w_axis) < 1e-6);
+            } else {
+                assert!(link.w_axis.distance(rest[i].w_axis) > 0.004);
+            }
+        }
     }
 }

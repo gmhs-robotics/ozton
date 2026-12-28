@@ -2,8 +2,35 @@
 //! Work in mesh space so all occurrences still share one buffer and their original pose.
 use glam::Vec3;
 
+mod catenary;
 mod geometry;
+mod motion;
 pub use geometry::LinkMesh;
+pub use motion::Drive;
+
+pub struct Route {
+    pins: Vec<Vec3>,
+    axis: Vec3,
+}
+
+impl Route {
+    pub fn mesh(&self) -> LinkMesh {
+        LinkMesh::build(&self.pins, self.axis)
+    }
+
+    /// Use the median pin spacing, so stretched facets wrapping the sprockets
+    /// don't dominate the free-span pitch.
+    pub fn pitch(&self) -> f32 {
+        let mut spacings: Vec<_> = self
+            .pins
+            .iter()
+            .zip(self.pins.iter().cycle().skip(1))
+            .map(|(a, b)| a.distance(*b))
+            .collect();
+        spacings.sort_unstable_by(f32::total_cmp);
+        spacings[spacings.len() / 2]
+    }
+}
 
 #[cfg(test)]
 mod tests;
@@ -17,11 +44,11 @@ const FIT_TOLERANCE: f32 = 0.00005;
 /// Recover the closed chain from triangles crossing the mid-plane. The input
 /// pairs each position with its CAD normal. Keep the ordinary CAD renderer for
 /// open runs, differently modelled parts, or ambiguous routing.
-pub fn link_mesh(
+pub fn recover(
     min: Vec3,
     max: Vec3,
     triangles: impl Iterator<Item = [(Vec3, Vec3); 3]>,
-) -> Option<LinkMesh> {
+) -> Option<Route> {
     let extent = max - min;
     let axis = (0..3).min_by(|&a, &b| extent[a].total_cmp(&extent[b]))?;
     // 14.2 mm across the outer plates, up to 14.6 mm including pin heads.
@@ -56,7 +83,10 @@ pub fn link_mesh(
         }
     }
     let route = closed_route(&centers, axial)?;
-    Some(LinkMesh::build(&route, axial))
+    Some(Route {
+        pins: route,
+        axis: axial,
+    })
 }
 
 fn closed_route(centers: &[Vec3], axial: Vec3) -> Option<Vec<Vec3>> {

@@ -22,8 +22,17 @@ impl LinkMesh {
     pub const ERROR_M: f32 = BEARING - HALF_WAIST;
 
     pub(super) fn build(route: &[Vec3], axial: Vec3) -> Self {
+        Self::links(route, axial, route.len())
+    }
+
+    /// The local X axis runs from one pin to the next and Z follows the axle.
+    pub fn single(pitch: f32) -> Self {
+        Self::links(&[Vec3::ZERO, Vec3::X * pitch], Vec3::Z, 1)
+    }
+
+    fn links(route: &[Vec3], axial: Vec3, count: usize) -> Self {
         let mut mesh = Self::default();
-        for (&start, &end) in route.iter().zip(route.iter().cycle().skip(1)) {
+        for (&start, &end) in route.iter().zip(route.iter().cycle().skip(1)).take(count) {
             let span = end - start;
             let along = span.normalize();
             let up = axial.cross(along);

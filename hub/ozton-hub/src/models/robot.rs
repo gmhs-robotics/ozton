@@ -1,6 +1,7 @@
 //! GPU-resident CAD robot with Onshape occurrence bindings to Rapier rigid bodies.
 use ozton_scene::articulation::Articulation;
 mod band_nets;
+mod chains;
 mod glb;
 #[cfg(test)]
 mod inventory_tests;
@@ -45,6 +46,7 @@ pub struct RobotModel {
     rebase: Mat4,
     bounds: (Vec3, Vec3),
     bindings: Vec<Option<Binding>>,
+    chains: HashMap<usize, chains::Run>,
     label_kinds: Vec<&'static str>,
     articulation: Articulation,
     band_nets: Vec<band_nets::Net>,
@@ -196,6 +198,7 @@ impl RobotModel {
                 })
                 .collect(),
             bounds: assembly.bounds(root),
+            chains: chains::bind(&assembly, &bindings),
             assembly,
             root,
             rebase,
@@ -400,14 +403,28 @@ impl RobotModel {
         let body_to_view = world_to_view * z_up_to_view();
         let rest_to_view = chassis_in_view * self.root;
         for (i, instance) in self.assembly.instances.iter().enumerate() {
-            let mesh = &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu;
+            let part = self.assembly.meshes[instance.mesh].as_ref().unwrap();
+            let mesh = &part.gpu;
             let bound = self
                 .bindings
                 .get(i)
                 .and_then(Option::as_ref)
                 .and_then(|binding| Some((binding, body_poses?.get(&binding.body_id)?)));
             if let Some((binding, body)) = bound {
-                let body_view = body_to_view * rigid_transform(body.position_m, body.rotation_xyzw);
+                let pose = rigid_transform(body.position_m, body.rotation_xyzw);
+                if let Some(chain) = &part.chain {
+                    let carrier = pose * binding.local_mesh;
+                    if let Some(links) = self
+                        .chains
+                        .get(&i)
+                        .and_then(|run| run.links(carrier, body_poses?))
+                    {
+                        let view = body_to_view * carrier;
+                        GpuMesh::draw_tinted(links.map(|link| (&chain.link, view * link)), tint);
+                        continue;
+                    }
+                }
+                let body_view = body_to_view * pose;
                 let mut patches = body
                     .tread_patches
                     .iter()

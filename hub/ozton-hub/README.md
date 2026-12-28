@@ -14,6 +14,12 @@ Under **Settings → Controls**, use **Controller (UI)** for [gamepad navigation
 
 See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls and private companion setup. See the [verification notes](companion/verification.md) for a loopback camera smoke test.
 
+## Simulation performance
+
+Open **Physics quality** in a Field simulation. Adjust it during practice or before starting a timed run. **Fast auton** selects Low and turns off omni roller inertia, motor heat and battery simulation. **Realistic** restores Standard and all seven effects. You can also toggle wheel slip, friction and drag, sensor noise and current limits individually. Turning off heat cools the motors and turning off battery simulation restores charge.
+
+The five slider positions run 4, 6, 8, 12 or 16 solver passes per millisecond. Lower values reduce contact and drivetrain work and can change the robot's motion. Collision detection and sensor updates keep their usual cadence. Recheck routes at Standard before relying on the results.
+
 ## Agent access
 
 Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by default. Use `ozton --mcp` for headless hosting. See [Connect an agent](../../docs/src/content/docs/hub.mdx#connect-an-agent) for access, standalone mode and read-only settings.

@@ -15,7 +15,9 @@ Keep the full-resolution GLB in the project CAD bundle. Each instance references
 
 Hub recognizes passive hardware from the part number, name and assembly context. For example, a shaft collar exported as `Cut-Extrude2` identifies other copies of its mesh within the same GLB. The same feature name on an unrelated mesh stays independent. Flex wheel hubs remain individually selectable.
 
-For closed 276-2172 chains, Hub locates the roller axes in the source mesh and follows the pitch between neighboring pins. Distant views use individual rollers, pins and side plates. Close views and picking retain the original triangles. When the route is ambiguous or open, Hub keeps its standard CAD renderer. Rendering does not add mechanical constraints.
+For closed 276-2172 chains, Hub locates the roller axes in the source mesh and follows the pitch between neighboring pins. In setup, distant views show rollers, pins and side plates. Close views and picking retain the original triangles.
+
+In simulation and body-pose replay, a chain wrapping two equal sprockets advances one link per tooth. The renderer measures shaft rotation relative to the chain carrier, so scrubbing the recording also restores the chain phase. It splits excess length between the spans and fits a hanging curve to each in the direction of gravity. This visual approximation adds no link collisions or tension forces. The existing joint constraints still transmit torque. Open or ambiguous routes and recordings without the required body poses retain the CAD geometry.
 
 Select a clear sheet to see its measured gauge. **Use polycarbonate** applies the material to the selected occurrence. For previously saved sheets, select the part in the viewport and choose **Use CAD thickness** to restore both gauge and developed area. The gauge comes from opposing faces, so bending a sheet does not turn the depth of the bend into its thickness.
 
