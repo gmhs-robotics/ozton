@@ -305,7 +305,7 @@ impl Hub {
         // Reserve room for the match clock and both alliance scores. Center
         // the scoreboard only when the full toolbar fits on either side.
         let available = pane_width / self.model.prefs.ui_scale();
-        let scoreboard = (id != 0).then(|| self.scoreboard(id, p, cx)).flatten();
+        let scoreboard = (id != 0).then(|| self.scoreboard(id, p, w, cx)).flatten();
         let scoreboard_width = if scoreboard.is_some() { 300. } else { 0. };
         // Measured at the base UI scale, including edge insets and menu arrows.
         let compact = available < scoreboard_width + 410.;

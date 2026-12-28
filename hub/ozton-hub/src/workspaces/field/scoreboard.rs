@@ -14,7 +14,13 @@ fn format_clock(secs: f64) -> String {
 }
 
 impl Hub {
-    pub(crate) fn scoreboard(&self, id: u64, p: Palette, cx: &Context<Self>) -> Option<Div> {
+    pub(crate) fn scoreboard(
+        &self,
+        id: u64,
+        p: Palette,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
         let driver = self.driver_id() == Some(id);
         let caption = if driver { 14. } else { 10. };
         let value_size = if driver { 22. } else { 18. };
@@ -109,11 +115,15 @@ impl Hub {
                 )
             });
 
+        let radius = window.rem_size() * 0.5;
+        let border_width = px(1.);
+        // GPUI's overflow mask is rectangular, so round the fills inside the frame.
+        let fill_radius = (radius - border_width).max(px(0.));
         let mut bar = div()
             .flex()
             .items_stretch()
-            .rounded_lg()
-            .border_1()
+            .rounded(radius)
+            .border(border_width)
             .border_color(p.border)
             .bg(p.panel)
             .overflow_hidden()
@@ -142,6 +152,7 @@ impl Hub {
                         .px_4()
                         .py_1()
                         .bg(p.accent)
+                        .rounded_r(fill_radius)
                         .text_color(p.on_action)
                         .child(
                             div()
@@ -192,21 +203,21 @@ impl Hub {
                         )
                 };
                 bar = bar
-                    .child(side(
-                        "RED",
-                        sc.red_score,
-                        p.red,
-                        sc.red_auton_bonus,
-                        sc.red_awp,
-                    ))
+                    .child(
+                        side("RED", sc.red_score, p.red, sc.red_auton_bonus, sc.red_awp)
+                            .rounded_l(fill_radius),
+                    )
                     .child(center)
-                    .child(side(
-                        "BLUE",
-                        sc.blue_score,
-                        p.blue,
-                        sc.blue_auton_bonus,
-                        sc.blue_awp,
-                    ));
+                    .child(
+                        side(
+                            "BLUE",
+                            sc.blue_score,
+                            p.blue,
+                            sc.blue_auton_bonus,
+                            sc.blue_awp,
+                        )
+                        .rounded_r(fill_radius),
+                    );
             }
         } else {
             bar = bar.child(center);
