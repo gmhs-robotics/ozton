@@ -48,7 +48,15 @@ impl Hub {
                     (selected.is_none() || enabled).then_some((rank, enabled, item, shortcut))
                 })
                 .collect();
-            matches.sort_by_key(|(rank, enabled, _, _)| (!enabled, *rank));
+            // Keep controls for the current session above library and setup actions.
+            matches.sort_by_key(|(rank, enabled, item, _)| {
+                let session = selected.is_some()
+                    && matches!(
+                        item.command,
+                        Command::Replay(..) | Command::Session(..) | Command::SimField(..)
+                    );
+                (!enabled, !session, *rank)
+            });
             for (_, enabled, item, shortcut) in matches {
                 let title = item.title.clone();
                 let subtitle = item.subtitle.clone();

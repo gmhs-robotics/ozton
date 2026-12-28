@@ -145,7 +145,7 @@ impl Sim {
             }
             SimulationCommand::MountSd if !self.locked() => {
                 if let Some(directory) = rfd::FileDialog::new().pick_folder() {
-                    self.sd_directory = Some(directory);
+                    self.mount_sd(directory);
                 }
             }
             SimulationCommand::EjectSd if !self.locked() => self.sd_directory = None,
@@ -190,6 +190,12 @@ impl Sim {
             _ => return false,
         }
         true
+    }
+
+    pub(crate) fn mount_sd(&mut self, directory: std::path::PathBuf) {
+        if !self.locked() {
+            self.sd_directory = Some(directory);
+        }
     }
 
     fn run_controls(&mut self, ui: &mut Form, id: u64) {

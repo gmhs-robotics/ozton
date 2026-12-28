@@ -208,13 +208,13 @@ impl Hub {
         if !command.enabled(self) {
             return false;
         }
+        if self.using_gamepad() {
+            if let Some(purpose) = Purpose::for_command(self, &command) {
+                self.choose_path(purpose, cx);
+                return true;
+            }
+        }
         match command {
-            Command::Action(Action::Open) if self.using_gamepad() => {
-                self.choose_path(Purpose::Project, cx)
-            }
-            Command::Action(Action::OpenRecording) if self.using_gamepad() => {
-                self.choose_path(Purpose::Recording, cx)
-            }
             Command::Action(action) => {
                 action.run(&mut self.model);
                 if matches!(action, Action::Save) {
@@ -435,15 +435,10 @@ impl Hub {
             Command::OpenRecentProject(path) => self.model.open_project(path),
             Command::CloneGitHub => self.model.creation = Some(super::NewProject::github()),
             Command::ChooseNewProjectFolder => {
-                let gamepad = self.using_gamepad();
                 let Some(project) = &mut self.model.creation else {
                     return false;
                 };
-                if gamepad && project.needs_folder() {
-                    self.choose_path(Purpose::Create, cx);
-                } else {
-                    project.choose_folder(cx);
-                }
+                project.choose_folder(cx);
             }
             Command::CancelNewProject => {
                 if self

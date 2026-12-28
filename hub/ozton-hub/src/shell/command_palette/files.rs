@@ -4,26 +4,10 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
+mod purpose;
+pub(in crate::shell) use purpose::Purpose;
 #[cfg(test)]
 mod tests;
-use crate::app::commands::Action;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::shell) enum Purpose {
-    Project,
-    Recording,
-    Create,
-}
-
-impl Purpose {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Project => "Open project",
-            Self::Recording => "Open recording",
-            Self::Create => "Choose project folder",
-        }
-    }
-}
 
 struct Entry {
     name: String,
@@ -39,19 +23,13 @@ pub(in crate::shell) struct Picker {
     _loading: Task<()>,
 }
 
-fn list(path: &Path, purpose: Purpose) -> std::io::Result<Vec<Entry>> {
+fn list(path: &Path, purpose: &Purpose) -> std::io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in path.read_dir()? {
         let entry = entry?;
         let path = entry.path();
         let folder = path.is_dir();
-        if folder
-            || (purpose == Purpose::Recording
-                && path.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("log")))
-        {
+        if folder || (purpose.accepts_file(&path) && path.is_file()) {
             entries.push(Entry {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 path,
@@ -66,16 +44,16 @@ fn list(path: &Path, purpose: Purpose) -> std::io::Result<Vec<Entry>> {
             entry.name.to_lowercase(),
         )
     });
-    if purpose == Purpose::Create
-        || (purpose == Purpose::Project && path.join("Cargo.toml").is_file())
+    if matches!(purpose, Purpose::Create | Purpose::MountSd(_))
+        || (*purpose == Purpose::Project && path.join("Cargo.toml").is_file())
     {
         entries.insert(
             0,
             Entry {
-                name: if purpose == Purpose::Create {
-                    "Use this folder"
-                } else {
+                name: if *purpose == Purpose::Project {
                     "Open this project"
+                } else {
+                    "Use this folder"
                 }
                 .into(),
                 path: path.to_owned(),
@@ -107,9 +85,10 @@ impl Hub {
             });
         }
         let dir = path.clone();
+        let filter = purpose.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { list(&dir, purpose) });
+            .spawn(async move { list(&dir, &filter) });
         let loading = cx.spawn(async move |hub, cx| {
             let result = task.await;
             _ = hub.update(cx, |hub, cx| {
@@ -168,28 +147,13 @@ impl Picker {
                 else {
                     return;
                 };
-                let purpose = picker.purpose;
+                let purpose = picker.purpose.clone();
                 let path = row.path.clone();
                 if row.folder {
                     hub.browse_folder(path, purpose, cx);
                     return;
                 }
-                hub.close_palette(w, cx);
-                match purpose {
-                    Purpose::Project => {
-                        hub.dispatch(Command::OpenRecentProject(path), w, cx);
-                    }
-                    Purpose::Recording if Action::OpenRecording.enabled(&hub.model) => {
-                        hub.model.field.pending_recordings.push_back(path);
-                    }
-                    Purpose::Create => {
-                        if let Some(dialog) = hub.model.creation.as_mut() {
-                            dialog.create(path, cx);
-                        }
-                    }
-                    _ => {}
-                }
-                cx.notify();
+                purpose.select(path, hub, w, cx);
             });
         })
     }
