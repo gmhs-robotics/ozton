@@ -14,7 +14,11 @@ use ozton_sim_core::{
 };
 
 use crate::{
-    MassPropertiesBody, geometry::TriangleMesh, math::*, traversal::Part, vex_catalog::Component,
+    MassPropertiesBody,
+    geometry::TriangleMesh,
+    math::*,
+    traversal::Part,
+    vex_catalog::{Component, passive_kind},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,27 +86,11 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     if has(&["aluminum", "aluminium", "6061", "7075"]) {
         return (MaterialKind::ALUMINUM6061, MassCategory::Aluminum);
     }
-    if has(&["standoff"]) && !has(&["nylon", "plastic", "delrin"]) {
-        return (MaterialKind::ALUMINUM6061, MassCategory::Aluminum);
-    }
     if matches!(p.component, Component::Channel) {
         return (bulk::CHANNEL, MassCategory::Aluminum);
     }
     if matches!(p.component, Component::Shaft) {
         return (bulk::SHAFT, MassCategory::Steel);
-    }
-    if has(&[
-        "screw",
-        "bolt",
-        "nylock",
-        "hex nut",
-        "keps",
-        "washer",
-        "shaft collar",
-        "connector pin",
-        "retainer",
-    ]) {
-        return (MaterialKind::STEEL, MassCategory::Steel);
     }
     if has(&["nylon"]) {
         return (MaterialKind::NYLON, MassCategory::PlasticsAndGears);
@@ -121,26 +109,37 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
         };
         return (material, category);
     }
-    if has(&[
-        "acetal",
-        "delrin",
-        "pom",
-        "bearing",
-        "gear insert",
-        "shaft insert",
-        "shaft adapter",
-        "sprocket",
-    ]) {
+    if has(&["acetal", "delrin", "pom"]) {
         return (MaterialKind::ACETAL_DELRIN, MassCategory::PlasticsAndGears);
-    }
-    if has(&["spacer"]) {
-        return (MaterialKind::NYLON, MassCategory::PlasticsAndGears);
     }
     if has(&["polycarb", "lexan", "acrylic", "plexiglas", "pmma"]) {
         return (MaterialKind::POLYCARBONATE, MassCategory::CustomOnshape);
     }
     if has(&["petg"]) {
         return (MaterialKind::PETG, MassCategory::CustomOnshape);
+    }
+    // An unnamed instance can have a definition name but no leaf in the path.
+    // Never infer its material from an unrelated parent assembly.
+    let label = if p.path_label.rsplit(" / ").next() == Some(p.raw_name.as_str()) {
+        &p.path_label
+    } else {
+        &p.raw_name
+    };
+    let passive = passive_kind(label);
+    match passive {
+        Some("Standoff") if !has(&["plastic"]) => {
+            return (MaterialKind::ALUMINUM6061, MassCategory::Aluminum);
+        }
+        Some(
+            "Screw" | "Bolt" | "Nut" | "Washer" | "Shaft collar" | "Connector pin" | "Retainer",
+        ) => {
+            return (MaterialKind::STEEL, MassCategory::Steel);
+        }
+        Some("Bearing" | "Gear insert" | "Shaft insert" | "Shaft adapter" | "Sprocket") => {
+            return (MaterialKind::ACETAL_DELRIN, MassCategory::PlasticsAndGears);
+        }
+        Some("Spacer") => return (MaterialKind::NYLON, MassCategory::PlasticsAndGears),
+        _ => {}
     }
     if has(&["pla"]) {
         return (MaterialKind::PLA, MassCategory::CustomOnshape);
@@ -154,7 +153,8 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
             MassCategory::PlasticsAndGears,
         );
     }
-    if has(&["rubber", "tpu", "silicone", "flex"]) {
+    // "Flex wheel" can also describe the product a hub or insert fits.
+    if has(&["rubber", "tpu", "silicone"]) || (passive.is_none() && has(&["flex"])) {
         return (MaterialKind::RUBBER_TPU, MassCategory::PlasticsAndGears);
     }
 

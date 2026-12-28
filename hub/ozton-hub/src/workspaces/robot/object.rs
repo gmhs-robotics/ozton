@@ -1,6 +1,8 @@
 //! Object identity shared by viewport highlighting, selection, and properties.
-use ozton_sim_core::{CadWheelSpec, RobotCadBundle};
-use ozton_sim_onshape::vex_catalog::{component_from_label, is_catalog_wheel, Component};
+use ozton_sim_core::{CadSensorKind, CadWheelSpec, RobotCadBundle};
+use ozton_sim_onshape::vex_catalog::{
+    component_from_label, is_catalog_wheel, passive_kind, Component,
+};
 
 pub(crate) fn wheel_at<'a>(
     bundle: &'a RobotCadBundle,
@@ -79,6 +81,7 @@ pub(crate) fn kind_with_fallback(
 pub(crate) fn label_kind(label: &str) -> &'static str {
     match component_from_label(label) {
         Component::Motor(_) => "Motor",
+        Component::Sensor(CadSensorKind::Radio) => "Radio",
         Component::Sensor(_) => "Sensor",
         Component::Wheel(..) => "Wheel",
         Component::Gear(..) => "Gear",
@@ -86,41 +89,7 @@ pub(crate) fn label_kind(label: &str) -> &'static str {
         Component::Battery => "Battery",
         Component::Shaft => "Shaft",
         Component::Channel => "Channel",
-        Component::Unknown => {
-            let label = label.to_ascii_lowercase();
-            let words: Vec<_> = label
-                .split(|c: char| !c.is_ascii_alphanumeric())
-                .filter(|word| !word.is_empty())
-                .collect();
-            for (name, kind) in [
-                ("sprocket", "Sprocket"),
-                ("spacer", "Spacer"),
-                ("washer", "Washer"),
-                ("screw", "Screw"),
-                ("standoff", "Standoff"),
-                ("bearing", "Bearing"),
-                ("hex nut", "Nut"),
-                ("nylock", "Nut"),
-                ("shaft collar", "Shaft collar"),
-                ("angle bracket", "Angle bracket"),
-                ("aluminum angle", "Angle"),
-                ("steel angle", "Angle"),
-                ("gusset", "Gusset"),
-                ("rivet", "Rivet"),
-                ("flat bar", "Flat bar"),
-                ("lock nut", "Nut"),
-                ("keps nut", "Nut"),
-            ] {
-                let count = name.split_whitespace().count();
-                if words
-                    .windows(count)
-                    .any(|words| words.iter().copied().eq(name.split_whitespace()))
-                {
-                    return kind;
-                }
-            }
-            "Unidentified"
-        }
+        Component::Unknown => passive_kind(label).unwrap_or("Unidentified"),
     }
 }
 
@@ -129,4 +98,20 @@ pub(crate) struct SetupAppearance<'a> {
     pub occurrence: Option<Vec<String>>,
     pub band: Option<(&'a str, bool)>,
     pub show_origins: bool,
+}
+
+#[test]
+fn label_kind_distinguishes_devices_from_their_accessories() {
+    assert_eq!(label_kind("V5 Robot Radio (276-4831)"), "Radio");
+    assert_eq!(label_kind("V5 Robot Radio Mount"), "Mount");
+    assert_eq!(label_kind("Rotation Sensor (276-6050)"), "Sensor");
+    assert_eq!(
+        label_kind("#8-32 Standoff with Shaft Collars <2> / Cut-Extrude2 <1>"),
+        "Shaft collar"
+    );
+    assert_eq!(label_kind("11W Motor / Cut-Extrude2"), "Unidentified");
+    assert_eq!(
+        label_kind("Flex Wheel w/ Inserts / VersaHex 217-8004 modified"),
+        "VersaHex hub"
+    );
 }
