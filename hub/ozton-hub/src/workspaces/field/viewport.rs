@@ -30,6 +30,7 @@ pub(crate) struct Pane {
     pub focus: Option<FocusHandle>,
     image_bounds: Rc<Cell<Bounds<Pixels>>>,
     gpu: Viewport,
+    pacer: ozton_graphics::FramePacer,
     pub(crate) matrix: Option<glam::Mat4>,
     pending_matrix: Option<glam::Mat4>,
     cloud: Option<Arc<super::particles::Cloud>>,
@@ -344,6 +345,7 @@ impl Hub {
             && m.field.active == Some(id)
             && m.field.inspector_tab == 0
             && !m.field.comparing_poses();
+        let fps = m.prefs.graphics.fps;
         let mut scene_key = None;
         let (geometry, time, continuous) = if id == 0 {
             (&m.preview_geometry, 0., false)
@@ -367,8 +369,11 @@ impl Hub {
                     }
                 }
                 (_, Some(Data::Telemetry(data))) => {
-                    if tab.replay.is_playing()
-                        || (data.streaming && tab.replay.follow_live && data.viewport.is_some())
+                    if (fps == 0 || fps > 60)
+                        && (tab.replay.is_playing()
+                            || (data.streaming
+                                && tab.replay.follow_live
+                                && data.viewport.is_some()))
                     {
                         w.request_animation_frame();
                     }
@@ -420,7 +425,11 @@ impl Hub {
         if pane.gpu.error.is_some() {
             pane.dirty = false;
         }
-        if pane.dirty && !pane.gpu.pending() && pixels.iter().all(|&v| v > 1) {
+        if pane.dirty
+            && !pane.gpu.pending()
+            && pixels.iter().all(|&v| v > 1)
+            && pane.pacer.admit(std::time::Instant::now(), fps)
+        {
             pane.last_size = pixels;
             pane.time = time;
             pane.last_scene = scene_key;
@@ -671,11 +680,20 @@ impl Hub {
                         )
                     },
                 );
+                let peak = pane
+                    .gpu
+                    .cadence
+                    .peak()
+                    .map_or_else(String::new, |interval| {
+                        format!(" · {:.1} ms peak", interval.as_secs_f64() * 1000.)
+                    });
                 let [width, height] = frame.size;
                 let worker_ms = frame.worker_time.as_secs_f64() * 1000.0;
                 let draws = &frame.draws;
                 stats = stats
-                    .child(div().child(format!("{cadence} · {worker_ms:.1} ms render worker")))
+                    .child(
+                        div().child(format!("{cadence}{peak} · {worker_ms:.1} ms render worker")),
+                    )
                     .child(div().child(format!(
                         "{width} × {height} px · {} triangles · {} draw calls",
                         draws.triangles, draws.calls

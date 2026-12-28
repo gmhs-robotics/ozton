@@ -181,7 +181,7 @@ impl Hub {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Hub {
+        let mut hub = Hub {
             model,
             menu: None,
             context_menu: None,
@@ -217,7 +217,9 @@ impl Hub {
             last: Instant::now(),
             last_palette: None,
             system_light: is_system_light(window),
-        }
+        };
+        hub.restore_panorama(cx);
+        hub
     }
 
     fn request_window_close(&mut self, cx: &mut Context<Self>) -> bool {

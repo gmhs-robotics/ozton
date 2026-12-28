@@ -24,7 +24,7 @@ impl Hub {
         if self.model.replay(id).is_none() {
             return div();
         }
-        let display = |label: &'static str, glyph, rendering| {
+        let display = |label: &'static str, glyph| {
             let menu = DisplayMenu {
                 id,
                 p,
@@ -48,7 +48,7 @@ impl Hub {
                         hub.release_held_input();
                     }
                 }))
-                .content(move |_, w, cx| menu.panel(rendering, w, cx))
+                .content(move |_, w, cx| menu.panel(w, cx))
         };
         div()
             .flex()
@@ -80,8 +80,25 @@ impl Hub {
                     )
                 },
             )
-            .when(id != 0, |el| el.child(display("Gizmos", "layers", false)))
-            .child(display("Rendering", "sun", true))
+            .when(id != 0, |el| el.child(display("Gizmos", "layers")))
+            .child(
+                Button::new(("graphics-mode", id))
+                    .ghost()
+                    .h(crate::theme::ui_px(32.))
+                    .label(if self.model.prefs.render_high_quality() {
+                        "High"
+                    } else {
+                        "Low"
+                    })
+                    .tooltip("Switch graphics mode")
+                    .accessibility_label("Switch graphics mode")
+                    .on_click(cx.listener(|hub, _, _, cx| {
+                        hub.dispatch_preference(
+                            crate::workspaces::settings::PreferenceCommand::HighQuality,
+                        );
+                        cx.notify();
+                    })),
+            )
             .child(popup_menus::popup_button(
                 Button::new(("field-view", id))
                     .label("View")

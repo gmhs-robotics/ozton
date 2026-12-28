@@ -32,7 +32,7 @@ fn studio_lighting(n: vec3<f32>, v: vec3<f32>, linear: vec3<f32>, metal: f32,
                        vec3(0.28, 0.34, 0.42), 0.32, rough, f0, diffuse);
     let rim = softbox(n, v, normalize(vec3(-0.35, 0.44, -0.88)),
                       vec3(0.17, 0.20, 0.24), 0.12, rough, f0, diffuse);
-    let bounce = mix(vec3(0.16, 0.14, 0.13), vec3(0.34, 0.38, 0.43), 0.5 + 0.5 * n.y);
+    let bounce = world_light(n,mix(vec3(0.16, 0.14, 0.13), vec3(0.34, 0.38, 0.43), 0.5 + 0.5 * n.y));
     var ambient = bounce * linear;
     if reflections {
         let grazing = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
@@ -40,7 +40,7 @@ fn studio_lighting(n: vec3<f32>, v: vec3<f32>, linear: vec3<f32>, metal: f32,
         ambient = bounce * diffuse * (vec3(1.0) - f)
             + studio(reflect(-v, n), rough) * f * mix(0.48, 0.75, shadow);
     }
-    return Lighting(ambient + key.body + fill.body + rim.body, key.gloss + fill.gloss + rim.gloss);
+    return Lighting(frame.world.y * (ambient + key.body + fill.body + rim.body), frame.world.y * (key.gloss + fill.gloss + rim.gloss));
 }
 
 // Compress only the shoulder and scale RGB together to retain the CAD finish hue.

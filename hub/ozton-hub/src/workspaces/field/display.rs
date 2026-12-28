@@ -8,7 +8,6 @@ use crate::{
     scene::{self, Gizmos},
     shell::{commands::Command, Hub},
     theme::{ui_px, Palette},
-    workspaces::settings::PreferenceCommand as Pref,
 };
 
 pub(super) struct DisplayMenu {
@@ -53,7 +52,7 @@ impl DisplayMenu {
         )
     }
 
-    pub fn panel(&self, rendering: bool, w: &Window, cx: &App) -> AnyElement {
+    pub fn panel(&self, w: &Window, cx: &App) -> AnyElement {
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
@@ -75,36 +74,6 @@ impl DisplayMenu {
             .shadow_md()
             .p_1()
             .overflow_y_scrollbar();
-        if rendering {
-            let effects = replay.effects;
-            let field = self.id != 0;
-            let rows = [
-                (
-                    "High quality lighting",
-                    effects.high_quality,
-                    Pref::HighQuality,
-                ),
-                ("Surface detail", effects.detail, Pref::SurfaceDetail),
-                ("Reflections", effects.reflections, Pref::Reflections),
-                ("Shadows", effects.shadows, Pref::Shadows),
-                ("Full CAD geometry", effects.full_cad, Pref::FullCad),
-                (
-                    "Render statistics",
-                    replay.show_statistics,
-                    Pref::RenderStats,
-                ),
-            ];
-            return panel
-                .child(
-                    self.section("Rendering")
-                        .children(rows.map(|(label, checked, pref)| {
-                            self.row(label, checked, move |hub, _, _| {
-                                hub.dispatch_view_preference(pref, field)
-                            })
-                        })),
-                )
-                .into_any_element();
-        }
         let Some(tab) = tab else {
             return div().into_any_element();
         };

@@ -104,7 +104,7 @@ impl Sim {
             self.test_panel(ui, id, editor);
         }
         ui.card_section("Simulation settings", false, |ui| {
-            self.quality_settings(ui, replay);
+            self.quality_settings(ui);
             self.settings(ui, id);
         });
         if self.running() {

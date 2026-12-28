@@ -1,0 +1,16 @@
+[package]
+name = "ozton-graphics"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+wgpu = "31"
+serde = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["hdr"] }
+half = "2"
+bytemuck = "1"
+
+[lints]
+workspace = true

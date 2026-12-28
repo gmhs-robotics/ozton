@@ -1107,6 +1107,13 @@ impl WgpuRenderer {
             return false;
         };
 
+        if let Some(mode) = crate::shared_texture::present_mode()
+            && self.surface_config.present_mode != mode
+        {
+            self.surface_config.present_mode = mode;
+            surface.configure(&core.resources.device, &self.surface_config);
+        }
+
         if let Some(error) = self.last_surface_error.take().or_else(|| {
             self.device_errors
                 .observe_error(&mut self.observed_error_generation)

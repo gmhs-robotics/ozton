@@ -4,6 +4,8 @@ struct FrameUniforms {
     viewport: vec4<f32>,
     light_view_proj: mat4x4<f32>,
     shadow_params: vec4<f32>,
+    inverse_vp: mat4x4f,
+    world: vec4f,
 };
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 
@@ -100,12 +102,18 @@ fn sample_shadow(world_pos: vec3<f32>, n: vec3<f32>, key_dir: vec3<f32>) -> f32 
     let ref_depth = ndc.z - frame.shadow_params.w;
     var sum = 0.0;
     if (u32(frame.camera_pos.w) & 4u) != 0u {
-        // Separable [1, 2, 3, 2, 1] tent over hardware PCF.
-        for (var y = -2; y <= 2; y++) {
-            for (var x = -2; x <= 2; x++) {
-                let weight = f32((3 - abs(x)) * (3 - abs(y)));
-                let offset = vec2<f32>(f32(x), f32(y)) * step;
-                sum += weight * textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, ref_depth);
+        // Group the six contributing texels per axis into three bilinear
+        // pairs. This evaluates a [1,2,3,2,1] tent in nine hardware PCF taps.
+        let size = vec2f(textureDimensions(shadow_map));
+        let at = uv * size - 0.5;
+        let base = floor(at) + 0.5;
+        let t = fract(at);
+        let weights = array<vec2f,3>(3.0-2.0*t, vec2f(5), 1.0+2.0*t);
+        let offsets = array<vec2f,3>(-2.0+(2.0-t)/weights[0], (2.0+t)/5.0, 2.0+t/weights[2]);
+        for (var y = 0; y < 3; y++) {
+            for (var x = 0; x < 3; x++) {
+                let coord = (base + vec2f(offsets[x].x,offsets[y].y)) / size;
+                sum += weights[x].x * weights[y].y * textureSampleCompareLevel(shadow_map, shadow_sampler, coord, ref_depth);
             }
         }
         return sum / 81.0;
@@ -130,6 +138,9 @@ fn project(p: vec3<f32>, axis: u32, face: vec3<f32>) -> vec2<f32> {
 // Analytic softboxes. Widen the lobes and conserve their integrated brightness
 // as the finish gets rougher. No screen-space or secondary scene pass.
 fn studio(r: vec3<f32>, rough: f32) -> vec3<f32> {
+    if has_panorama() || frame.world.x == 2.0 || frame.world.x == 3.0 {
+        return environment(r,rough);
+    }
     let blur = rough*rough;
     let sky = mix(vec3(0.16,0.15,0.14),vec3(0.67,0.72,0.80),smoothstep(-0.25-blur,0.35+blur,r.y));
     let spread = 0.045+blur*blur;

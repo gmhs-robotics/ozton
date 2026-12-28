@@ -12,29 +12,13 @@ impl Frame {
         use wgpu::util::DeviceExt;
         let mut encoder = device.create_command_encoder(&Default::default());
         let [width, height] = self.size;
-        renderer.ensure_target(device, self.target_key, width, height);
+        renderer.ensure_target(device, queue, self);
+        let pipes = &renderer.pipelines[usize::from(self.pass.effects.msaa)];
 
         renderer.meshes.retain(|_, m| m.source.strong_count() != 0);
         // Upload any new static meshes once into immutable VRAM buffers.
         for (mesh, ..) in &self.pass.static_draws {
-            renderer.meshes.entry(mesh.id).or_insert_with(|| {
-                let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("ozton-static-vbuf"),
-                    contents: bytemuck::cast_slice(&mesh.vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-                let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("ozton-static-ibuf"),
-                    contents: bytemuck::cast_slice(&mesh.indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
-                CachedMesh {
-                    source: std::sync::Arc::downgrade(mesh),
-                    vbuf,
-                    ibuf,
-                    index_count: mesh.indices.len() as u32,
-                }
-            });
+            CachedMesh::ensure(device, &mut renderer.meshes, mesh);
         }
 
         // Upload any updated textures (e.g., V5 Brain LCD).
@@ -114,25 +98,16 @@ impl Frame {
             let map_size = renderer
                 .targets
                 .get(&self.target_key)
-                .map_or(shadow::SHADOW_MAP_SIZE, |t| t.shadow.size);
+                .map_or(self.pass.effects.shadow_size.pixels(), |t| t.shadow.size);
             PreparedShadow::prepare(
                 draws,
                 &self.pass.triangles,
                 self.pass.effects.full_cad,
                 map_size,
+                device,
+                &mut renderer.meshes,
             )
         });
-        if let (Some(draws), Some(prepared)) = (shadow_draws, prepared_shadow.as_ref()) {
-            if prepared.enabled() {
-                PreparedShadow::upload_missing_meshes(
-                    device,
-                    draws,
-                    self.pass.effects.full_cad,
-                    prepared.fit.params[1],
-                    &mut renderer.meshes,
-                );
-            }
-        }
         let (light_view_proj, shadow_params) = prepared_shadow
             .as_ref()
             .filter(|p| p.enabled())
@@ -161,6 +136,13 @@ impl Frame {
             ],
             light_view_proj: light_view_proj.to_cols_array_2d(),
             shadow_params,
+            inverse_vp: vp_wgpu.inverse().to_cols_array_2d(),
+            world: [
+                self.pass.effects.world as u8 as f32,
+                2f32.powi(self.pass.effects.exposure.into()),
+                f32::from(self.panorama.is_some()),
+                0.,
+            ],
         };
 
         // Partition static meshes into:
@@ -299,8 +281,14 @@ impl Frame {
             multiview_mask: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 depth_slice: None,
-                view: &target.msaa_color_view,
-                resolve_target: Some(&target.resolve_view),
+                view: target
+                    .msaa_color_view
+                    .as_ref()
+                    .unwrap_or(&target.resolve_view),
+                resolve_target: target
+                    .msaa_color_view
+                    .as_ref()
+                    .map(|_| &target.resolve_view),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
                         r: self.bg[0],
@@ -308,7 +296,11 @@ impl Frame {
                         b: self.bg[2],
                         a: self.bg[3],
                     }),
-                    store: wgpu::StoreOp::Discard,
+                    store: if target.msaa_color_view.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
+                    },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -326,6 +318,11 @@ impl Frame {
         let mut stats = DrawStats::default();
         rpass.set_bind_group(0, &target.frame_bg, &[]);
 
+        if self.pass.effects.world != crate::render3d::World::Flat {
+            rpass.set_pipeline(&pipes.sky);
+            rpass.draw(0..3, 0..1);
+            stats.record(3, 1);
+        }
         if let Some(inst_buf) = target.instance_buf.buffer() {
             let mut active_cull: Option<bool> = None;
             rpass.set_vertex_buffer(1, inst_buf.slice(..));
@@ -335,9 +332,9 @@ impl Frame {
                 };
                 if active_cull != Some(batch.cull_back) {
                     rpass.set_pipeline(if batch.cull_back {
-                        &renderer.tri_inst_cull
+                        &pipes.tri_inst_cull
                     } else {
-                        &renderer.tri_inst_double
+                        &pipes.tri_inst_double
                     });
                     active_cull = Some(batch.cull_back);
                 }
@@ -350,7 +347,7 @@ impl Frame {
 
         if !self.pass.triangles.is_empty() {
             if let Some(vb) = target.dyn_tri_buf.buffer() {
-                rpass.set_pipeline(&renderer.dyn_tri_pipe);
+                rpass.set_pipeline(&pipes.dyn_tri_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..self.pass.triangles.len() as u32, 0..1);
                 stats.record(self.pass.triangles.len() as u32, 1);
@@ -362,7 +359,7 @@ impl Frame {
             let Some(cached_tex) = renderer.textures.get(tex_id) else {
                 continue;
             };
-            rpass.set_pipeline(&renderer.textured_pipe);
+            rpass.set_pipeline(&pipes.textured_pipe);
             rpass.set_bind_group(1, &cached_tex.bind_group, &[]);
             rpass.set_vertex_buffer(0, vb.slice(..));
             rpass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
@@ -372,7 +369,7 @@ impl Frame {
 
         if self.pass.grid.is_some() {
             if let Some(vb) = target.grid_buf.buffer() {
-                rpass.set_pipeline(&renderer.grid_pipe);
+                rpass.set_pipeline(&pipes.grid_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..6, 0..1);
                 stats.record(6, 1);
@@ -381,7 +378,7 @@ impl Frame {
 
         if !self.pass.underlay_lines.is_empty() {
             if let Some(vb) = target.underlay_line_buf.buffer() {
-                rpass.set_pipeline(&renderer.lines_pipe);
+                rpass.set_pipeline(&pipes.lines_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..6, 0..self.pass.underlay_lines.len() as u32);
                 stats.record(6, self.pass.underlay_lines.len() as u32);
@@ -398,9 +395,9 @@ impl Frame {
                     };
                     if active_cull != Some(batch.cull_back) {
                         rpass.set_pipeline(if batch.cull_back {
-                            &renderer.tri_inst_trans_cull
+                            &pipes.tri_inst_trans_cull
                         } else {
-                            &renderer.tri_inst_trans_double
+                            &pipes.tri_inst_trans_double
                         });
                         active_cull = Some(batch.cull_back);
                     }
@@ -414,7 +411,7 @@ impl Frame {
 
         if !self.pass.overlay_tris.is_empty() {
             if let Some(vb) = target.overlay_tri_buf.buffer() {
-                rpass.set_pipeline(&renderer.overlay_tri_pipe);
+                rpass.set_pipeline(&pipes.overlay_tri_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..self.pass.overlay_tris.len() as u32, 0..1);
                 stats.record(self.pass.overlay_tris.len() as u32, 1);
@@ -423,7 +420,7 @@ impl Frame {
 
         if !self.pass.lines.is_empty() {
             if let Some(vb) = target.dyn_line_buf.buffer() {
-                rpass.set_pipeline(&renderer.lines_pipe);
+                rpass.set_pipeline(&pipes.lines_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..6, 0..self.pass.lines.len() as u32);
                 stats.record(6, self.pass.lines.len() as u32);
@@ -431,6 +428,9 @@ impl Frame {
         }
 
         drop(rpass);
+        if let (Some(upscaler), Some(bindings)) = (&renderer.upscaler, &target.upscale) {
+            upscaler.encode(&mut encoder, bindings);
+        }
         let image = target.presentation.present(device, queue, encoder)?;
         Ok((image, stats))
     }

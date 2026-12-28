@@ -62,3 +62,17 @@ pub(crate) fn take(device: &wgpu::Device) -> anyhow::Result<Option<wgpu::Texture
     anyhow::ensure!(&owner == device, "GPUI graphics device changed");
     Ok(Some(texture))
 }
+
+// Window surfaces belong to the GPUI event thread. Apply the preference
+// before the next acquisition, including after a device or window rebuild.
+thread_local! {
+    static PRESENT: std::cell::Cell<Option<wgpu::PresentMode>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn set_present_mode(mode: wgpu::PresentMode) {
+    PRESENT.set(Some(mode));
+}
+
+pub(crate) fn present_mode() -> Option<wgpu::PresentMode> {
+    PRESENT.get()
+}

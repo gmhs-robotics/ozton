@@ -18,7 +18,7 @@ See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls 
 
 In Field control, add behavior profiles to the selected route and drag them into update order. Use **Save Project** to keep the order. Profiles share the simulation clock.
 
-Open **Simulation settings** for five physics and graphics presets, independent solver passes, individual effects, speed and the SD card. Adjust physics during practice or before starting a timed run. **Custom** indicates an override. Low minimizes solver work. Standard enables chain tension. High and Ultra also enable individual link collisions. Impact bars are qualitative estimates.
+Open **Simulation settings** for five physics presets, independent solver passes, speed and the SD card. Adjust physics during practice or before starting a timed run. **Custom** indicates an override. Low minimizes solver work. Standard enables chain tension. High and Ultra also enable individual link collisions. The CPU impact bar is a qualitative estimate.
 
 Hub creates a persistent `sd/` folder in the project on simulation launch. Eject or change cards before starting. See the [simulation guide](../../docs/src/content/docs/simulator.mdx) for details.
 
@@ -99,7 +99,9 @@ The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340
 
 The shared scene library loads field geometry and layout from `common/ozton-game/fields/override/` and assigns CAD finishes from `hub/ozton-scene/catalog/vex.toml` and `common/ozton-game/catalog/finishes.toml`. Robot geometry stays in the project CAD bundle. See [ozton-scene](../ozton-scene/README.md) for the asset format.
 
-Click a cube face, edge, or corner to align the view. Drag the cube to orbit. Double-click it or press Home over the viewport to frame the scene. Shift-drag to pan and scroll to zoom. The top-right toolbar toggles surface detail, reflections, full CAD geometry and render statistics. All four start off. Automatic mesh detail adapts to projected size until you enable full CAD.
+Click a cube face, edge, or corner to align the view. Drag the cube to orbit. Double-click it or press Home over the viewport to frame the scene. Shift-drag to pan and scroll to zoom. The top-right toolbar switches between Low and High independently of physics. Automatic mesh detail adapts to projected size until you enable full CAD in High.
+
+Use **Settings → Graphics** for the scene frame limit (60 FPS by default), FSR 1 spatial upscaling, render statistics and High options including 4× MSAA, shadows, material detail and reflections. Linux and FreeBSD expose On, Adaptive and Off VSync via GPUI’s wgpu surface. Use **Settings → Theme → World lighting** for environments, HDRI and exposure. The portable pacing, upscaling and Radiance panorama code lives in [ozton-graphics](../ozton-graphics/).
 
 In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. The **Simulation** tab imports the Onshape model into `cad/robot.ozcad/` and assigns Smart Ports directly to recognized CAD components. Hub saves wiring, geometry, and simulation settings in the same `bundle.json`. Projects without CAD can use `robot.yaml`. Use **Model & field** to bind replay joints to Onshape occurrences.
 

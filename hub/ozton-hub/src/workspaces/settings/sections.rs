@@ -78,7 +78,7 @@ impl Hub {
             vec![
                 setting_row(
                     "Color scheme",
-                    "Follow your operating system appearance or lock light or dark mode. Open Appearance for themes and accents.",
+                    "Follow your operating system appearance or lock light or dark mode. Open Theme for colors and accents.",
                     hi == Some("quick-color-scheme"),
                     segmented_choices(
                         "gen-scheme",

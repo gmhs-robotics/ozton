@@ -265,14 +265,9 @@ thread_local! {
     static ACTIVE_PASS: RefCell<Option<ScenePass>> = const { RefCell::new(None) };
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub struct Effects {
-    pub high_quality: bool,
-    pub detail: bool,
-    pub reflections: bool,
-    pub shadows: bool,
-    pub full_cad: bool,
-}
+mod settings;
+pub use settings::Effects;
+pub(crate) use settings::{Graphics, World};
 
 /// Encode the grain direction in the high bits of the texture layer.
 pub fn surface_params(f: ozton_scene::materials::Finish, axis: usize) -> [f32; 4] {

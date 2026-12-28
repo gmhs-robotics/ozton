@@ -2,14 +2,13 @@ use gpui::{prelude::*, *};
 use ozton_sim_core::{spec::SolverQuality, SimFidelity};
 
 use super::{Form, Sim};
-use crate::{render3d::Effects, replay::Replay, theme::ui_px};
+use crate::theme::ui_px;
 
 const NAMES: [&str; 5] = ["Low", "Medium", "Standard", "High", "Ultra"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Quality {
     physics: SimFidelity,
-    graphics: Effects,
 }
 
 impl Quality {
@@ -24,17 +23,7 @@ impl Quality {
         f.link_collisions = i >= 3;
         f.extra_contact_pass = i == 4;
         f.extra_stabilization = i == 4;
-        let graphics = Effects {
-            high_quality: i >= 3,
-            detail: i >= 3,
-            shadows: i >= 3,
-            reflections: i == 4,
-            full_cad: i == 4,
-        };
-        Self {
-            physics: f,
-            graphics,
-        }
+        Self { physics: f }
     }
 
     fn matching(self) -> Option<usize> {
@@ -43,17 +32,16 @@ impl Quality {
 }
 
 impl Sim {
-    pub(super) fn quality_settings(&mut self, ui: &mut Form, replay: &mut Replay) {
+    pub(super) fn quality_settings(&mut self, ui: &mut Form) {
         let mut settings = Quality {
             physics: self.practice.fidelity,
-            graphics: replay.effects,
         };
         let current = settings.matching();
         let mut selected = current.or(self.practice.preset).unwrap_or(2);
         let editable = self.can_edit_physics();
         ui.enabled(editable, |ui| {
             let custom = current.is_none().then_some("Custom");
-            let moved = ui.named_slider("Quality preset", &mut selected, &NAMES, custom);
+            let moved = ui.named_slider("Physics preset", &mut selected, &NAMES, custom);
             let restore =
                 ui.enabled_action(custom.is_some(), format!("Restore {}", NAMES[selected]));
             if moved || restore {
@@ -99,28 +87,12 @@ impl Sim {
             }
         });
         self.apply_fidelity(*f);
-        ui.separator();
-        ui.heading("Graphics");
-        let g = &mut settings.graphics;
-        ui.toggle(&mut g.high_quality, "Studio lighting");
-        ui.toggle(&mut g.detail, "Surface detail");
-        ui.toggle(&mut g.shadows, "Shadows");
-        ui.toggle(&mut g.reflections, "Reflections");
-        ui.toggle(&mut g.full_cad, "Full CAD geometry");
-        ui.toggle(&mut replay.show_statistics, "Render statistics");
-        replay.effects = *g;
     }
 }
 
 // Relative cost classes describe the work enabled, never sampled utilization.
-fn impact(
-    ui: &mut Form,
-    Quality {
-        physics: f,
-        graphics: g,
-    }: Quality,
-) {
-    let cpu = if f.extra_contact_pass
+fn impact(ui: &mut Form, Quality { physics: f }: Quality) {
+    let level = if f.extra_contact_pass
         || f.extra_stabilization
         || f.link_collisions
         || f.solver_quality.iterations() > 8
@@ -136,45 +108,32 @@ fn impact(
     } else {
         0
     };
-    let gpu = if g.full_cad || g.shadows {
-        2
-    } else if g.high_quality || g.reflections || g.detail {
-        1
-    } else {
-        0
-    };
     let p = ui.p;
     ui.weak("Estimated impact");
     ui.push(
         div()
             .flex()
-            .gap_2()
-            .w_full()
-            .children([("CPU", cpu), ("GPU", gpu)].map(|(name, level)| {
+            .flex_col()
+            .flex_1()
+            .gap_1()
+            .bg(p.raised)
+            .rounded_md()
+            .p_2()
+            .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_1()
-                    .gap_1()
-                    .bg(p.raised)
-                    .rounded_md()
-                    .p_2()
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .text_size(ui_px(11.))
-                            .child(name)
-                            .child(["Low", "Medium", "High"][level]),
-                    )
-                    .child(div().flex().gap_1().children((0..3).map(|i| {
-                        div().flex_1().h(ui_px(4.)).rounded_sm().bg(if i <= level {
-                            p.accent
-                        } else {
-                            p.border
-                        })
-                    })))
-            })),
+                    .justify_between()
+                    .text_size(ui_px(11.))
+                    .child("CPU")
+                    .child(["Low", "Medium", "High"][level]),
+            )
+            .child(div().flex().gap_1().children((0..3).map(|i| {
+                div().flex_1().h(ui_px(4.)).rounded_sm().bg(if i <= level {
+                    p.accent
+                } else {
+                    p.border
+                })
+            }))),
     );
 }
 
@@ -182,13 +141,10 @@ fn impact(
 mod tests {
     use super::{Quality, SolverQuality};
     #[test]
-    fn custom_includes_physics_and_graphics() {
+    fn physics_presets_round_trip() {
         for i in 0..5 {
             let mut q = Quality::preset(i);
             assert_eq!(q.matching(), Some(i));
-            q.graphics.shadows ^= true;
-            assert_eq!(q.matching(), None);
-            q = Quality::preset(i);
             q.physics.solver_quality = SolverQuality::from_passes(7).unwrap();
             assert_eq!(q.matching(), None);
         }

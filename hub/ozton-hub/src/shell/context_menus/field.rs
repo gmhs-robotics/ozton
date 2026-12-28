@@ -152,10 +152,10 @@ pub(super) fn build_view_dropdown_items(
     ));
     items.push(UiMenuItem::Separator);
     items.push(command(
-        "Rendering settings…",
+        "Graphics settings…",
         Some("gear"),
         None,
-        Command::OpenSettings(SettingsSection::Viewport),
+        Command::OpenSettings(SettingsSection::Graphics),
     ));
     items
 }

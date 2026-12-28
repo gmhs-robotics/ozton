@@ -166,7 +166,15 @@ Use **View** in the upper-right corner of a Field pane to switch between **Field
 
 Open **Gizmos** (layers icon) beside **View** to choose which guides appear in that Field pane. Turn off **Show gizmos** to hide the guides while keeping your selections. **Robot outline** and **Collision highlight** work independently. A replay can also show traveled and planned paths, sensor readings, and localization estimates when the recording contains those channels.
 
-Open **Rendering** (sun icon) in Robot or Field to adjust lighting, surface detail, reflections, shadows, CAD detail, and render statistics. These choices apply across viewports and are saved for future sessions.
+Click **Low** or **High** beside **View** to switch graphics modes across viewports. Low uses single-sample rasterization and automatic mesh detail. High adds studio shading and uses your saved quality options. You can switch during a match without changing the physics preset.
+
+In **Settings → Graphics**, start with **Native**, **60 FPS** and **VSync On**. For a handheld, try Low at 40 FPS on an 80 Hz display or 30 FPS at 60 Hz. For detailed driver views, choose High with 4× MSAA and 2048 shadows. Use 4096 shadows and full CAD when the extra detail is worth the cost.
+
+- **Frame limit** caps new scene submissions per viewport. **Off** lets Hub follow available refreshes. Linux and FreeBSD also offer **VSync**. Adaptive and Off fall back to a supported presentation mode. A compositor may still synchronize the window.
+- **AMD FSR 1** reconstructs the viewport at display resolution. Quality, Balanced and Performance render at about 67%, 59% and 50% of each dimension. Try Quality first for a large window. Native can be faster in a small pane. Hub controls stay at full resolution.
+- **Render statistics** shows the cadence of fresh scene images, the previous one-second window’s longest interval, worker time, internal resolution, triangles and draw calls. Worker time includes submission and any platform readback. It does not measure GPU completion. Compare cadence with simulation speed in the driver bar.
+
+In **Settings → Theme → World lighting**, select Flat, Studio, Daylight or Sunset, or load a local 2:1 Radiance `.hdr` panorama up to 4096 × 2048. High uses the environment for ambient light and glossy reflections. Exposure adjusts the backdrop and High shading in stops. Keep the selected file in place for future sessions.
 
 Choose a mouse preset in **Settings → Viewport & 3D → Mouse navigation**. Each entry below is a drag. Start an orbit on a surface to pivot around that point, or start in empty space to orbit around the scene center.
 
@@ -248,7 +256,7 @@ Open **Settings → Controls → Controller (UI)** to change button assignments,
 
 Choose an action in the list or a button on the controller diagram. Press a face button, bumper or trigger on your controller, or click a second assignment to swap the two. Choose the same button again to cancel. The hints update immediately. The D-pad, sticks and system buttons keep their fixed roles. Use **Reset buttons** to restore the default UI assignments.
 
-In the Appearance theme editor, the **Pad** colors control Xbox and PlayStation symbols. Custom theme files can set `pad_a`, `pad_b` (also Circle), `pad_x` (also Cross), `pad_y`, `pad_square` and `pad_triangle` for each variant. Older themes inherit the default colors.
+In the Theme editor, the **Pad** colors control Xbox and PlayStation symbols. Custom theme files can set `pad_a`, `pad_b` (also Circle), `pad_x` (also Cross), `pad_y`, `pad_square` and `pad_triangle` for each variant. Older themes inherit the default colors.
 
 During [driver control](/docs/simulator/), the robot defines its own controls. Press **Menu** to navigate Hub, then press it again to resume driving. Release all controls when switching.
 

@@ -5273,6 +5273,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozton-graphics"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "half",
+ "image",
+ "serde",
+ "wgpu",
+]
+
+[[package]]
 name = "ozton-hub"
 version = "1.0.0"
 dependencies = [
@@ -5302,6 +5313,7 @@ dependencies = [
  "once_cell",
  "ozton-analysis",
  "ozton-diagnostics",
+ "ozton-graphics",
  "ozton-log",
  "ozton-mcp",
  "ozton-robot",

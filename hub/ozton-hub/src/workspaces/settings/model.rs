@@ -8,6 +8,7 @@ pub(crate) enum SettingsSection {
     Appearance,
     Workspace,
     Viewport,
+    Graphics,
     Keybindings,
     Controller,
     Firmware,
@@ -22,9 +23,10 @@ impl SettingsSection {
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::General => "General",
-            Self::Appearance => "Appearance",
+            Self::Appearance => "Theme",
             Self::Workspace => "Workspace",
             Self::Viewport => "Viewport & 3D",
+            Self::Graphics => "Graphics",
             Self::Keybindings => "Keyboard",
             Self::Controller => "Controller (UI)",
             Self::Firmware => "Firmware Defaults",
@@ -42,6 +44,7 @@ impl SettingsSection {
             Self::Appearance => "palette",
             Self::Workspace => "layout",
             Self::Viewport => "cad",
+            Self::Graphics => "sun",
             Self::Keybindings => "keyboard",
             Self::Controller => "controller",
             Self::Firmware => "chip",
@@ -60,6 +63,7 @@ impl SettingsSection {
                 | Self::Appearance
                 | Self::Workspace
                 | Self::Viewport
+                | Self::Graphics
                 | Self::Keybindings
                 | Self::Firmware
         )
@@ -79,6 +83,7 @@ pub(crate) const NAV_GROUPS: &[NavGroup] = &[
             SettingsSection::Appearance,
             SettingsSection::Workspace,
             SettingsSection::Viewport,
+            SettingsSection::Graphics,
         ],
     },
     NavGroup {
@@ -221,6 +226,24 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         keywords: "project root directory path storage",
     },
     // Viewport & 3D
+    SearchItem {
+        id: "graphics",
+        section: SettingsSection::Graphics,
+        title: "Graphics mode and frame rate",
+        keywords: "low high fps cap limit vsync adaptive render statistics FSR upscaling",
+    },
+    SearchItem {
+        id: "graphics-detail",
+        section: SettingsSection::Graphics,
+        title: "High quality graphics",
+        keywords: "msaa antialiasing shadows reflections surface geometry cad",
+    },
+    SearchItem {
+        id: "world",
+        section: SettingsSection::Appearance,
+        title: "World lighting",
+        keywords: "environment sky studio sunset daylight HDRI panorama background exposure theme",
+    },
     SearchItem {
         id: "viewport-mouse",
         section: SettingsSection::Viewport,
