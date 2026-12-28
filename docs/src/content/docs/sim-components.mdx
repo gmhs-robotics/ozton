@@ -68,7 +68,7 @@ To customize backlash, rolling resistance, motor resistance, or sensor limits wi
 
 ## Modify a CAD part in Robot
 
-Click geometry in **Robot** to open its properties. A wheel assembly selects as one object. **Robot Properties** contains the chassis and origins, including the **Show origin guides** toggle. **Object Properties** shows the selected object's type. Use the part-specific tab to edit settings such as a motor's **Smart Port**, a wheel's tread, or a part's contact surface. Choose **From CAD** to reset a contact override.
+Click geometry in **Robot** to open its properties. Shift-click to add or remove parts and bands. Press **Esc** or click empty space to clear the selection. The inspector shows the part name and any supplied product number. A wheel’s tread and rollers select together. Named inserts, adapters and collars can be selected separately. **Robot Properties** contains the chassis and origins, including the **Show origin guides** toggle. **Object Properties** shows the selected object's type. Use the part-specific tab to edit settings such as a motor's **Smart Port**, a wheel's tread, or a part's contact surface. Choose **From CAD** to reset a contact override.
 
 Unidentified geometry appears red. To identify a custom polycarbonate plate, choose **Set object type → Polycarbonate** in **Object Properties**. Use **Custom CAD part** for other geometry you have identified manually. Recognized objects have a fixed type. Use **Polycarbonate Properties** to set thickness, finish, density, and restitution. Clear or tinted sheets can transmit the simulated V5 Distance Sensor’s infrared rays at near-normal incidence. Sheet thickness and density also affect simulated mass. Click **Save** to keep your changes in the CAD bundle.
 
@@ -76,7 +76,7 @@ Unidentified geometry appears red. To identify a custom polycarbonate plate, cho
 
 1. Add two named **Mate connectors** in Onshape (one on the chassis, one on the moving pod).
 2. Reimport the assembly in Hub.
-3. Open **Robot → Modifications → Rubber bands**. Enable **Pick mate connectors in the viewport** or add a band from the inspector and choose both connectors.
+3. Open **Robot → Modifications → Rubber bands**. Enable **Pick mate connectors in the viewport**. Click one connector, Shift-click the other, then press **Shift+A → Rubber Band**. Two ordinary clicks still connect the pair directly.
 4. Measure the unstretched spacing (mm) and pulling force (N) at a few points across the pod’s travel.
 5. For an existing band, click the band in the viewport to open **Rubber Band Properties** and see its rest force. Click **Apply band** after making edits, then **Save** and run a new simulation.
 
@@ -92,9 +92,11 @@ of a fixed turn. Colliders that overlap that turn are excluded from contact with
 ## Generate evenly spaced rubber-band loops
 
 1. Fasten two equal-sized sprockets with aligned grooves to the same rotor in Onshape. Use an even tooth count so each loop can use diametrically opposite grooves.
-2. At the assembly level, place two part-owned mate connectors on each sprocket’s outside face at the bottoms of opposite grooves. For a 30-tooth pair, name them `OZTON_SPROCKET_LEFT_30_A`, `OZTON_SPROCKET_LEFT_30_B`, `OZTON_SPROCKET_RIGHT_30_A`, and `OZTON_SPROCKET_RIGHT_30_B`. Reimport the assembly.
-3. In **Robot → Modifications → Generate rubber-band loops**, choose the two groove pairs, a catalog band, and the number of loops. Set the shaft clearance radius to the maximum distance from the axle center to the protruding shaft or hub.
+2. In **Robot**, click one sprocket and Shift-click the other. Press **Shift+A → Roller**. Check the tooth counts. Hub uses the named groove pairs when present and otherwise measures regular teeth from the CAD mesh.
+3. Choose a catalog band and the number of loops. Set the shaft clearance radius to the maximum distance from the axle center to the protruding shaft or hub.
 4. Click **Add rubber bands**. Each loop appears in **Rubber bands** and can be removed individually. Save and start a new simulation.
+
+If Hub cannot measure the grooves, place two part-owned mate connectors at the bottoms of opposite grooves on each outside face in the Onshape assembly. For a 30-tooth pair, name them `OZTON_SPROCKET_LEFT_30_A`, `OZTON_SPROCKET_LEFT_30_B`, `OZTON_SPROCKET_RIGHT_30_A`, and `OZTON_SPROCKET_RIGHT_30_B`. Reimport and select the sprockets again, or choose the pairs under **Modifications → Generate rubber-band loops**.
 
 Each closed loop runs along two opposite grooves and returns across both outside faces. Ozton spaces loops as evenly as the available grooves permit. For example, five loops occupy ten grooves per sprocket. The visible bands use the catalog width and thickness and share their geometry with rubber contact surfaces. Grip uses the simulator’s traction-rubber profile. The model treats each supported loop as part of the rotor and approximates the path around the shaft with straight sections. Band deflection, slippage out of grooves, and hardware-specific grip require physical validation.
 

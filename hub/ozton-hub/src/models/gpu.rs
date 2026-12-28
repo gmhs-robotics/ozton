@@ -93,7 +93,7 @@ impl GpuMesh {
     pub fn triangles(&self) -> usize {
         self.data.indices.len() / 3
     }
-    pub(super) fn source_triangles(&self) -> impl Iterator<Item = [[f64; 3]; 3]> + '_ {
+    pub(super) fn source_triangles(&self) -> impl Iterator<Item = [[f64; 3]; 3]> + Clone + '_ {
         self.data
             .indices
             .as_chunks::<3>()

@@ -127,7 +127,7 @@ fn cad_lab_inventory() {
         &std::env::var_os("OZTON_CAD_LAB_BUNDLE").unwrap(),
     ));
     assert_eq!(counts["Shaft collar"], 17);
-    assert_eq!(counts["VersaHex hub"], 14);
+    assert_eq!(counts["VersaHex adapter"], 14);
     assert_eq!(counts["Clear sheet"], 3);
     assert_eq!(counts["Chain"], 2);
     assert_eq!(counts["Sprocket"], 6);

@@ -5,7 +5,7 @@ fn passive_parts_do_not_acquire_dynamics_from_products_they_fit() {
     for (label, expected) in [
         (
             "Flex Wheel w/ Inserts / VersaHex 217-8004 modified - 1/4 in square - 0.0625 in lip <2>",
-            "VersaHex hub",
+            "VersaHex adapter",
         ),
         ("2\" Flex Wheel Hub", "Wheel hub"),
         (
@@ -38,7 +38,7 @@ fn passive_parts_do_not_acquire_dynamics_from_products_they_fit() {
         ("V5 Robot Radio Mount", "Mount"),
         ("V5 Battery Clip", "Battery clip"),
         ("276-8235", "Shaft adapter"),
-        ("217-8004", "VersaHex hub"),
+        ("217-8004", "VersaHex adapter"),
     ] {
         assert_eq!(passive_kind(label), Some(expected), "{label}");
         assert_eq!(component_from_label(label), Component::Unknown, "{label}");

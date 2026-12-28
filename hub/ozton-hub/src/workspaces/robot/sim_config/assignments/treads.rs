@@ -1,8 +1,9 @@
 use ozton_sim_core::{
     components::wheel::FlexWheel, RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind,
 };
+use ozton_sim_onshape::vex_catalog::part_label;
 
-use super::{compact_cad_label, Form};
+use super::Form;
 
 pub(in crate::workspaces::robot::sim_config) fn wheel_friction_ui(
     ui: &mut Form,
@@ -30,7 +31,7 @@ pub(in crate::workspaces::robot::sim_config) fn wheel_friction_ui(
                     continue;
                 }
                 if wheel.is_flex_wheel() {
-                    ui.label(format!("{} · {}", index+1, wheel.name));
+                    ui.label(format!("{} · {}", index + 1, part_label(&wheel.name)));
                     let key = FlexWheel::key(&wheel.occurrence);
                     let profiles = &mut bundle.overrides.components.flex_wheels;
                     if let Some(mut flex) = profiles.get(&key).copied().or_else(|| wheel.flex_wheel()) {
@@ -63,7 +64,7 @@ pub(in crate::workspaces::robot::sim_config) fn wheel_friction_ui(
                     .unwrap_or(wheel.default_kind);
                 ui.label(format!(
                     "{} ({:.2}\")",
-                    compact_cad_label(&wheel.name),
+                    part_label(&wheel.name),
                     wheel.radius_m * 2.0 / 0.0254
                 ));
                 let prev_kind = kind;

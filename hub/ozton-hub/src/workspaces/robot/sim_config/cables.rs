@@ -73,7 +73,7 @@ impl Editor {
 
     fn list(&mut self, ui: &mut Form, bundle: &RobotCadBundle) {
         let profiles = &bundle.overrides.components;
-        let n = bundle.constraints.connectors.len();
+        let n = super::mate_connectors(&bundle.constraints.connectors).count();
         if n < 2 {
             ui.weak("Add named mate connectors on the supports and moving stages in Onshape, then reimport.");
         }
@@ -180,7 +180,7 @@ fn pick(ui: &mut Form, points: &[CadConnector], label: &str, id: &mut String) {
     );
     ui.scope(label, |ui| {
         ui.menu(format!("{label} · {current}"), |ui| {
-            for c in points {
+            for c in super::mate_connectors(points) {
                 ui.choice(id, c.id.clone(), format!("{} · {}", c.name, c.owner));
             }
         })

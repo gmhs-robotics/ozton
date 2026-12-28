@@ -86,6 +86,8 @@ impl PickedCadPart {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum RobotSelection {
+    Multiple(Vec<RobotSelection>),
+    Roller(Vec<RobotSelection>),
     /// Recognized CAD motor or sensor by component ID.
     CadComponent(String),
     /// Any clicked custom/structural CAD occurrence (e.g. polycarbonate sheet).
@@ -104,8 +106,7 @@ pub(crate) enum RobotSelection {
 pub(crate) struct RobotInteraction {
     pub section: RobotSection,
     pub selection: Option<RobotSelection>,
-    /// When linking a rubber band in the 3D viewport, holds the first mate connector ID.
-    pub connecting_from: Option<String>,
+    pub connectors: Vec<String>,
     /// Currently hovered mate connector ID while connecting.
     pub hovered_connector: Option<String>,
     /// When false and the CAD bundle has `OZTON_*` connectors, hide non-Ozton alignment connectors.
@@ -123,8 +124,49 @@ pub(crate) struct RobotInteraction {
 }
 
 impl RobotInteraction {
+    pub(crate) fn connecting_from(&self) -> Option<&str> {
+        match &self.connectors[..] {
+            [only] => Some(only),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn selected(&self) -> &[RobotSelection] {
+        match &self.selection {
+            Some(RobotSelection::Multiple(items) | RobotSelection::Roller(items)) => items,
+            _ => self.selection.as_slice(),
+        }
+    }
+
+    pub(crate) fn toggle(&mut self, target: RobotSelection) -> Option<RobotSelection> {
+        let mut items = match self.selection.take() {
+            Some(RobotSelection::Multiple(items) | RobotSelection::Roller(items)) => items,
+            Some(
+                item @ (RobotSelection::CadPart(_)
+                | RobotSelection::RubberBand(_)
+                | RobotSelection::RubberBandNet(_)),
+            ) => vec![item],
+            _ => vec![],
+        };
+        if let Some(i) = items.iter().position(|item| match (item, &target) {
+            (RobotSelection::CadPart(a), RobotSelection::CadPart(b)) => {
+                a.occurrence == b.occurrence
+            }
+            _ => *item == target,
+        }) {
+            items.remove(i);
+        } else {
+            items.push(target);
+        }
+        if items.len() > 1 {
+            Some(RobotSelection::Multiple(items))
+        } else {
+            items.pop()
+        }
+    }
+
     pub(crate) fn clear_modes(&mut self) {
-        self.connecting_from = None;
+        self.connectors.clear();
         self.hovered_connector = None;
         self.placing_tag = false;
         self.show_band_connectors = false;
@@ -133,6 +175,7 @@ impl RobotInteraction {
 
     pub(crate) fn clear_selection(&mut self) {
         self.selection = None;
+        self.connectors.clear();
         if matches!(self.section, RobotSection::Object | RobotSection::Part) {
             self.set_section(RobotSection::Chassis);
         }
@@ -144,4 +187,20 @@ impl RobotInteraction {
             self.clear_modes();
         }
     }
+}
+
+#[test]
+fn shift_picking_toggles_without_duplicating_or_nesting_selections() {
+    let mut ui = RobotInteraction::default();
+    let a = RobotSelection::RubberBand("A".into());
+    let b = RobotSelection::RubberBand("B".into());
+    let c = RobotSelection::RubberBandNet("A".into());
+    for item in [a.clone(), b.clone(), c.clone(), b] {
+        ui.selection = ui.toggle(item);
+    }
+    assert_eq!(ui.selected(), &[a.clone(), c.clone()]);
+    ui.selection = ui.toggle(c);
+    assert_eq!(ui.selection, Some(a.clone()));
+    ui.selection = ui.toggle(a);
+    assert!(ui.selection.is_none());
 }

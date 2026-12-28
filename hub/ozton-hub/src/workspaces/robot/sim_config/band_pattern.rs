@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use ozton_sim_core::{
     components::mechanical::rubber_band::{
         net::{RubberBandNet, SprocketGrooves},
@@ -7,18 +5,21 @@ use ozton_sim_core::{
     },
     CadConnector, RobotCadBundle,
 };
+use ozton_sim_onshape::sprocket::named_pairs;
 
 use crate::Form;
 
 pub(super) struct Editor {
     selected: Option<String>,
     draft: RubberBandNet,
+    measured: Vec<CadConnector>,
 }
 
 impl Default for Editor {
     fn default() -> Self {
         Self {
             selected: None,
+            measured: Vec::new(),
             draft: RubberBandNet {
                 sprockets: Default::default(),
                 model: RubberBandModel::OfficeDepot64Crepe,
@@ -30,6 +31,27 @@ impl Default for Editor {
 }
 
 impl Editor {
+    pub(super) fn roller(sprockets: [SprocketGrooves; 2], measured: Vec<CadConnector>) -> Self {
+        let mut editor = Self::default();
+        editor.draft.sprockets = sprockets;
+        editor.measured = measured;
+        editor
+    }
+
+    pub(super) fn show_roller(&mut self, ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
+        ui.heading("Rubber-band roller");
+        for (index, guide) in self.draft.sprockets.iter().enumerate() {
+            ui.label(format!("End {} · {} teeth", index + 1, guide.teeth));
+        }
+        let mut anchors = bundle.constraints.connectors.clone();
+        anchors.extend_from_slice(&self.measured);
+        if !self.install(ui, &anchors, &mut bundle.overrides.components) {
+            return false;
+        }
+        bundle.constraints.connectors.append(&mut self.measured);
+        true
+    }
+
     pub(super) fn show_legacy(
         &mut self,
         ui: &mut Form,
@@ -57,7 +79,7 @@ impl Editor {
         choose_pattern: bool,
     ) -> bool {
         let anchors = &bundle.constraints.connectors;
-        let options = sprocket_options(anchors);
+        let options = named_pairs(anchors);
         let profiles = &mut bundle.overrides.components;
         if choose_pattern && !profiles.rubber_band_nets.is_empty() {
             ui.menu(
@@ -91,6 +113,15 @@ impl Editor {
                 }
             });
         }
+        self.install(ui, anchors, profiles)
+    }
+
+    fn install(
+        &mut self,
+        ui: &mut Form,
+        anchors: &[CadConnector],
+        profiles: &mut ozton_sim_core::components::ComponentProfiles,
+    ) -> bool {
         ui.menu(self.draft.model.label(), |ui| {
             for model in RubberBandModel::ALL {
                 ui.choice(&mut self.draft.model, model, model.label());
@@ -158,41 +189,4 @@ impl Editor {
         }
         true
     }
-}
-
-fn sprocket_options(connectors: &[CadConnector]) -> Vec<(String, SprocketGrooves)> {
-    let mut groups = BTreeMap::<_, Vec<_>>::new();
-    for connector in connectors {
-        let name = connector.name.trim().to_ascii_uppercase();
-        let Some(((id, teeth), end)) = name
-            .strip_prefix("OZTON_SPROCKET_")
-            .and_then(|name| name.rsplit_once('_'))
-            .and_then(|(name, end)| Some((name.rsplit_once('_')?, end)))
-            .and_then(|((id, teeth), end)| Some(((id, teeth.parse::<u16>().ok()?), end)))
-        else {
-            continue;
-        };
-        if !id.is_empty() && matches!(end, "A" | "B") {
-            groups
-                .entry((connector.owner.as_str(), id.to_owned(), teeth))
-                .or_default()
-                .push((end == "B", &connector.id));
-        }
-    }
-    groups
-        .into_iter()
-        .filter_map(|((owner, id, teeth), mut grooves)| {
-            grooves.sort_unstable();
-            let [(false, a), (true, b)] = grooves.as_slice() else {
-                return None;
-            };
-            Some((
-                format!("{id} · {teeth} teeth · {owner}"),
-                SprocketGrooves {
-                    grooves: [(*a).clone(), (*b).clone()],
-                    teeth,
-                },
-            ))
-        })
-        .collect()
 }

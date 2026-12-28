@@ -34,7 +34,7 @@ pub(crate) fn kind_with_fallback(
 ) -> &'static str {
     if let Some(bundle) = bundle {
         let c = &bundle.constraints;
-        if wheel_at(bundle, path).is_some() {
+        if matches!(fallback, "Wheel" | "Unidentified") && wheel_at(bundle, path).is_some() {
             return "Wheel";
         }
         if c.motors.iter().any(|motor| motor.occurrence == path) {
@@ -95,8 +95,8 @@ pub(crate) fn label_kind(label: &str) -> &'static str {
 
 pub(crate) struct SetupAppearance<'a> {
     pub bundle: Option<&'a RobotCadBundle>,
-    pub occurrence: Option<Vec<String>>,
-    pub band: Option<(&'a str, bool)>,
+    pub occurrences: Vec<&'a [String]>,
+    pub bands: Vec<(&'a str, bool)>,
     pub show_origins: bool,
 }
 
@@ -112,6 +112,6 @@ fn label_kind_distinguishes_devices_from_their_accessories() {
     assert_eq!(label_kind("11W Motor / Cut-Extrude2"), "Unidentified");
     assert_eq!(
         label_kind("Flex Wheel w/ Inserts / VersaHex 217-8004 modified"),
-        "VersaHex hub"
+        "VersaHex adapter"
     );
 }

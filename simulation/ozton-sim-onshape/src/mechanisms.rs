@@ -34,6 +34,7 @@ pub(crate) fn extract_constraints(
     mut built: BuiltBodies,
     robot_name: &str,
     meshes: &[crate::geometry::TriangleMesh],
+    previous: Option<&ozton_sim_core::RobotCadBundle>,
 ) -> (CadConstraints, ImportReport) {
     // 1. Pre-index every raw revolute mate's Onshape-world `(anchor, axis)` so mirrored mates
     //    can derive exact reflected geometry from their seed mate.
@@ -371,7 +372,10 @@ pub(crate) fn extract_constraints(
         .filter(|m| m.auto_revolute_joint_id.is_some())
         .count();
 
-    let connectors = crate::connectors::extract(scene, &built);
+    let mut connectors = crate::connectors::extract(scene, &built);
+    if let Some(old) = previous {
+        crate::sprocket::restore(&mut connectors, old, scene, &built, meshes);
+    }
     let report = ImportReport {
         robot_name: robot_name.to_owned(),
         total_occurrences: scene.parts.len(),

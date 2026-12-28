@@ -321,6 +321,14 @@ impl Hub {
                 cx.notify();
                 return;
             }
+            if m.page == Page::Robot
+                && workspace_focused
+                && self.context_menu.is_none()
+                && !m.palette_open
+            {
+                m.robot_ui.clear_selection();
+                m.robot_ui.clear_modes();
+            }
             m.behaviors.view.cancel();
             self.menu = None;
             self.context_menu = None;
@@ -328,7 +336,6 @@ impl Hub {
             m.palette_open = false;
             self.palette = None;
             m.creation = None;
-            m.robot_ui.clear_modes();
             self.focus.focus(window, cx);
         }
         if !workspace_focused || m.modal_open() {
@@ -368,6 +375,9 @@ impl Hub {
                 self.dispatch(Command::RunFirmware, window, cx);
             } else if kb.matches(ShortcutAction::RunRecording, k) {
                 self.dispatch(Command::Action(Action::Run), window, cx);
+            } else if self.model.page == Page::Robot && kb.matches(ShortcutAction::AddNode, k) {
+                self.open_robot_add_menu(window, cx);
+                cx.stop_propagation();
             } else if self.model.page == Page::Behaviors {
                 if kb.matches(ShortcutAction::Undo, k) {
                     self.dispatch(Command::Behavior(BehaviorCommand::Undo), window, cx);

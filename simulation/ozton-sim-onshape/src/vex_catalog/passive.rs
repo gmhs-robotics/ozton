@@ -33,8 +33,8 @@ fn words(label: &str) -> Vec<&str> {
 // bore options share a number, so identify the family without inferring dimensions.
 fn by_sku(sku: &str) -> Option<&'static str> {
     Some(match sku {
-        "217-8004" => "VersaHex hub",
-        "276-6101" => "Shaft collar",
+        "217-8004" => "VersaHex adapter",
+        "276-6101" | "276-6103" | "228-3510" => "Shaft collar",
         "276-3877" | "276-3880" => "Sprocket",
         "276-2172" => "Chain",
         "276-8034" | "276-8235" => "Shaft adapter",
@@ -68,8 +68,16 @@ pub(super) fn classify(label: &str) -> Option<&'static str> {
 
     // Match the accessory before the product it fits (e.g. a sprocket insert,
     // shaft spacer, radio bracket or chain sprocket).
-    if has("versahex") || pair("versa", "hex") {
-        return Some("VersaHex hub");
+    if has("versahex")
+        || pair("versa", "hex")
+        || words.iter().any(|w| {
+            matches!(
+                *w,
+                "versahexadapter" | "versahexadaptor" | "versahexhub" | "versahexinsert"
+            )
+        })
+    {
+        return Some("VersaHex adapter");
     }
     if let Some(kind) = aliases(&[
         ("screw", "Screw"),

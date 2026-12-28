@@ -8,7 +8,8 @@ use crate::{
     CadConnector, ColliderShape, ColliderSpec, ColliderSurface, SimRobotSpec, engineering::bands,
 };
 
-const CAD_TOLERANCE_M: f64 = 0.0001;
+/// Allowed length mismatch for measuring and installing CAD groove pairs.
+pub const CAD_TOLERANCE_M: f64 = 0.0001;
 
 /// A pair of reference grooves on the outside face of one sprocket.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -38,6 +39,12 @@ pub struct RoutedLoop {
 }
 
 impl RoutedLoop {
+    pub fn uses_connector(&self, id: &str) -> bool {
+        self.guides
+            .iter()
+            .any(|guide| guide.grooves.iter().any(|groove| groove == id))
+    }
+
     pub fn overlaps(&self, other: &Self) -> bool {
         if self.guides == other.guides {
             return self.groove_index == other.groove_index;

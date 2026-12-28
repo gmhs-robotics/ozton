@@ -21,15 +21,15 @@ impl Hub {
         let tags = self.model.projected_tags(matrix, rect);
 
         let show_connectors = self.model.robot_ui.show_band_connectors
-            || self.model.robot_ui.connecting_from.is_some();
+            || self.model.robot_ui.connecting_from().is_some();
         let connectors = if show_connectors {
             self.model.connector_overlays(matrix, rect)
         } else {
             Vec::new()
         };
         let show_tag_direction = self.model.robot_ui.section == RobotSection::AprilTags;
-        let connecting_from = self.model.robot_ui.connecting_from.clone();
-        let connecting_body = connecting_from.as_deref().and_then(|from| {
+        let connecting_from = self.model.robot_ui.connecting_from();
+        let connecting_body = connecting_from.and_then(|from| {
             connectors
                 .iter()
                 .find(|c| c.id == from)
@@ -162,7 +162,7 @@ impl Hub {
         // Interactive mate connector pins (click connector A -> click connector B to create rubber band!)
         if show_connectors {
             for (i, conn) in connectors.iter().enumerate() {
-                let is_source = connecting_from.as_deref() == Some(conn.id.as_str());
+                let is_source = self.model.robot_ui.connectors.contains(&conn.id);
                 let same_body = connecting_body
                     .as_ref()
                     .is_some_and(|(from_body, _)| from_body == &conn.body_id && !is_source);
@@ -185,7 +185,7 @@ impl Hub {
                     .map_or_else(String::new, |t| format!("[{t}] "));
                 let tip = if is_source {
                     format!(
-                        "{label_prefix}{} · {} (click another connector to link)",
+                        "{label_prefix}{} · {} (selected)",
                         conn.display_name, conn.owner
                     )
                 } else if same_body {
@@ -254,31 +254,9 @@ impl Hub {
                             cx.notify();
                         }))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            hub.model.robot_ui.notice = None;
-                            if let Some(from) = hub.model.robot_ui.connecting_from.clone() {
-                                if from == cid {
-                                    hub.model.robot_ui.connecting_from = None;
-                                } else {
-                                    match hub.model.sim_config.connect_rubber_band(&from, &cid) {
-                                        Ok(band_id) => {
-                                            hub.inspect_robot_modification(
-                                                RobotSelection::RubberBand(band_id.clone()),
-                                            );
-                                            hub.model.robot_ui.notice =
-                                                Some((true, format!("Connected {band_id}")));
-                                        }
-                                        Err(msg) => {
-                                            hub.model.robot_ui.notice =
-                                                Some((false, msg.to_string()));
-                                        }
-                                    }
-                                }
-                            } else {
-                                hub.model.robot_ui.set_section(RobotSection::Modifications);
-                                hub.model.robot_ui.connecting_from = Some(cid.clone());
-                                hub.model.field.inspector_open = Some(true);
-                            }
+                        .on_click(cx.listener(move |hub, event: &ClickEvent, window, cx| {
+                            hub.focus.focus(window, cx);
+                            hub.pick_connector(&cid, event.modifiers().shift);
                             cx.notify();
                         })),
                 );
@@ -287,9 +265,27 @@ impl Hub {
 
         // Mode indicator banner at the top-left of the Robot viewport when placing a tag or linking a band
         let mode_banner = if self.model.robot_ui.placing_tag {
-            Some("Place AprilTag: click any surface on the robot · Esc to cancel")
-        } else if self.model.robot_ui.connecting_from.is_some() {
-            Some("Connect Rubber Band: click a mate connector on another body · Esc to cancel")
+            Some("Place AprilTag: click any surface on the robot · Esc to cancel".to_owned())
+        } else if self.model.robot_ui.connecting_from().is_some() {
+            Some("Click to connect · Shift-click to select · Esc to cancel".to_owned())
+        } else if self.model.robot_ui.connectors.len() > 1
+            || matches!(
+                self.model.robot_ui.selection,
+                Some(RobotSelection::Multiple(_))
+            )
+        {
+            let count = self
+                .model
+                .robot_ui
+                .connectors
+                .len()
+                .max(self.model.robot_ui.selected().len());
+            let shortcut = self
+                .model
+                .prefs
+                .keybindings
+                .display_for(crate::app::keybindings::ShortcutAction::AddNode);
+            Some(format!("{count} selected · {shortcut} Add · Esc to clear"))
         } else {
             None
         };

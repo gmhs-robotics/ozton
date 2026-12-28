@@ -16,6 +16,26 @@ impl SimConfigPanel {
             ui.colored_label(if *ok { ui.p.green } else { ui.p.yellow }, message);
         }
         let edited = match selection {
+            RobotSelection::Multiple(items) => {
+                ui.heading(format!("{} selected", items.len()));
+                for item in items {
+                    match item {
+                        RobotSelection::CadPart(part) => ui.label(part.label),
+                        RobotSelection::RubberBand(id) | RobotSelection::RubberBandNet(id) => {
+                            ui.label(id)
+                        }
+                        _ => {}
+                    }
+                }
+                false
+            }
+            RobotSelection::Roller(_) => {
+                let added = self.roller.show_roller(ui, bundle);
+                if added || ui.button("Cancel roller") {
+                    interaction.clear_selection();
+                }
+                added
+            }
             RobotSelection::CadPart(part) => {
                 ui.heading(&part.label);
                 let kind = part.kind(Some(bundle));
@@ -55,7 +75,9 @@ impl SimConfigPanel {
                     }
                 } else if let Some(id) = cad_device_for_occurrence(bundle, &part.occurrence) {
                     device_bindings::show_port(ui, bundle, &id)
-                } else if let Some(wheel) = object::wheel_at(bundle, &part.occurrence) {
+                } else if let Some(wheel) =
+                    object::wheel_at(bundle, &part.occurrence).filter(|_| kind == "Wheel")
+                {
                     let occurrence = wheel.occurrence.clone();
                     assignments::treads::wheel_friction_ui(ui, bundle, Some(&occurrence))
                 } else if kind == "Polycarbonate" {

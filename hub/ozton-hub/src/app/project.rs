@@ -82,6 +82,7 @@ impl App {
         self.behaviors = Default::default();
         self.editor = Default::default();
         self.sim_config = Default::default();
+        self.robot_ui = Default::default();
         self.description = Default::default();
         self.preview_geometry = Default::default();
         self.page = Page::Robot;

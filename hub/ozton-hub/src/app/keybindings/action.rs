@@ -232,8 +232,8 @@ pub(crate) enum ShortcutAction {
     )]
     Redo,
     #[strum(
-        message = "Add behavior node",
-        detailed_message = "Open the add-node menu in Behaviors."
+        message = "Add to selection or graph",
+        detailed_message = "Open the Add menu in Robot or Behaviors."
     )]
     AddNode,
     #[strum(
@@ -263,7 +263,8 @@ impl ShortcutAction {
             | Self::InspectRobot
             | Self::UiZoomIn
             | Self::UiZoomOut
-            | Self::UiZoomReset => ShortcutGroup::Workspace,
+            | Self::UiZoomReset
+            | Self::AddNode => ShortcutGroup::Workspace,
             Self::BuildFirmware | Self::UploadFirmware | Self::RunFirmware | Self::RunRecording => {
                 ShortcutGroup::Deploy
             }
@@ -285,7 +286,7 @@ impl ShortcutAction {
             | Self::AutoLoaderLift
             | Self::DropLoaderPlan
             | Self::CancelLoaderDrop => ShortcutGroup::FieldSimulation,
-            Self::Undo | Self::Redo | Self::AddNode | Self::DuplicateNode | Self::DeleteNode => {
+            Self::Undo | Self::Redo | Self::DuplicateNode | Self::DeleteNode => {
                 ShortcutGroup::Behaviors
             }
         }

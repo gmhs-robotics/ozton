@@ -447,12 +447,12 @@ impl Hub {
                         let g = &m.preview_geometry;
                         let appearance = SetupAppearance {
                             bundle: m.sim_config.bundle(),
-                            occurrence: m.selected_cad_occurrence(),
-                            band: match m.robot_ui.selection.as_ref() {
-                                Some(RobotSelection::RubberBand(id)) => Some((id.as_str(), false)),
-                                Some(RobotSelection::RubberBandNet(id)) => Some((id.as_str(), true)),
+                            occurrences: m.selected_cad_occurrences(),
+                            bands: m.robot_ui.selected().iter().filter_map(|item| match item {
+                                RobotSelection::RubberBand(id) => Some((id.as_str(), false)),
+                                RobotSelection::RubberBandNet(id) => Some((id.as_str(), true)),
                                 _ => None,
-                            },
+                            }).collect(),
                             show_origins,
                         };
                         pane.pending_matrix = m
