@@ -118,9 +118,8 @@ def build(folder, cache):
                 area.spaces.active.region_3d.view_perspective = "CAMERA"
                 area.spaces.active.overlay.show_overlays = False
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / "scene.blend"), compress=True)
-    if render["cycles"]:
-        detail = tuning.tune(scene, folder, cache)
-        (folder / "cycles.txt").write_text(detail, encoding="utf-8")
+    detail = tuning.tune(scene, folder, cache)
+    (folder / "cycles.txt").write_text(detail, encoding="utf-8")
 
 
 if __name__ == "__main__":

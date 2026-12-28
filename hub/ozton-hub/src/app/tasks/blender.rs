@@ -5,7 +5,7 @@ mod finish;
 mod mesh;
 mod motion;
 mod sample;
-pub(crate) mod settings;
+mod settings;
 mod timeline;
 mod tracks;
 
@@ -28,8 +28,9 @@ use crate::{
 };
 
 pub(crate) struct Export {
-    pub settings: Settings,
+    settings: Settings,
     sessions: Vec<Arc<Session>>,
+    duration: f64,
     cfg: scene::Config,
     assets: Arc<crate::models::Assets>,
     layout: scene::FieldLayout,
@@ -38,7 +39,7 @@ pub(crate) struct Export {
 }
 
 impl Export {
-    pub fn snapshot(tab: &Tab) -> Result<Self, crate::HubError> {
+    pub fn snapshot(tab: &Tab, world: crate::render3d::World) -> Result<Self, crate::HubError> {
         let data = tab
             .telemetry()
             .ok_or("Open a recording or simulation first")?;
@@ -47,7 +48,13 @@ impl Export {
             crate::workspaces::field::Source::Replay { run, .. } => run.sessions.clone(),
             _ => vec![data.session.ok_or("No recording available yet")?],
         };
-        let duration = sessions.iter().map(|session| session.duration).sum();
+        let duration: f64 = sessions.iter().map(|session| session.duration).sum();
+        if !duration.is_finite() || duration <= 0. {
+            return Err("The recording has no duration".into());
+        }
+        if (duration * settings::FPS as f64).ceil() >= 1_048_574. {
+            return Err("This recording exceeds Blender’s frame limit at 60 fps".into());
+        }
         let geometry = &tab.geometry;
         if geometry.robot_loading() {
             return Err("Wait for the scene geometry to finish loading".into());
@@ -67,8 +74,9 @@ impl Export {
             scene::draw_obstacles(cfg);
         });
         Ok(Self {
-            settings: Settings::new(&tab.replay, target, duration, sessions.len()),
+            settings: Settings::new(&tab.replay, target, world),
             sessions,
+            duration,
             cfg: cfg.clone(),
             field,
             assets,
@@ -78,18 +86,24 @@ impl Export {
     }
 
     pub(super) fn save(self, path: &Path) -> Result<String, crate::HubError> {
-        let profile = self.write_scene(path)?;
+        let movie = cli::movie_path(path)?;
+        let profile = self.write_scene(
+            path,
+            movie
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or("Choose a UTF-8 filename")?,
+        )?;
+        cli::render(&self.settings.blender, path)
+            .map_err(|err| format!("Saved {} but could not open Blender ({err}). Open the file and choose Render Animation.", path.display()))?;
         Ok(format!(
-            "Exported Blender scene to {}{profile}",
-            path.display()
+            "Launching Blender to render {} · {profile}",
+            movie.display()
         ))
     }
 
-    fn write_scene(&self, path: &Path) -> Result<String, crate::HubError> {
-        if path.exists() {
-            return Err("Choose a new filename to keep the existing file".into());
-        }
-        let range = self.settings.range()?;
+    fn write_scene(&self, path: &Path, movie: &str) -> Result<String, crate::HubError> {
+        let range = [0., self.duration];
         let motion = motion::Motion::recording(&self.sessions, self.cfg.clockwise_heading, range)?;
         let staging = tempdir()?;
         let folder = staging.path();
@@ -117,8 +131,8 @@ impl Export {
             "field_size": [self.cfg.width_m,self.cfg.length_m],
             "robot_name": if self.robot.is_some() { "Robot CAD" } else { "Robot footprint" },
             "motion": motion,
-            "duration": range[1] - range[0],
-            "render": self.settings.render(),
+            "duration": self.duration,
+            "render": self.settings.render(movie),
             "camera": self.settings.camera(),
         });
         let data = File::create(folder.join("scene.json"))?;
@@ -126,12 +140,7 @@ impl Export {
         serde_json::to_writer(&mut data, &manifest)?;
         data.flush()?;
         cli::build(&self.settings.blender, folder)?;
-        let profile = if self.settings.cycles {
-            let detail = std::fs::read_to_string(folder.join("cycles.txt"))?;
-            format!(" · Cycles {detail}")
-        } else {
-            String::new()
-        };
+        let profile = std::fs::read_to_string(folder.join("cycles.txt"))?;
         let generated = folder.join("scene.blend");
         let mut blend =
             File::open(generated).map_err(|e| format!("Blender produced no scene file ({e})"))?;

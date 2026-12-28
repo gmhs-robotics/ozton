@@ -97,14 +97,14 @@ def plays(times, path, events, objects):
     return focus
 
 
-def tracking(group, name, path, offset, frames, boundaries, settings, aspect):
+def tracking(group, name, path, offset, frames, boundaries, aspect):
     back = Vector(offset).normalized()
     lens = 48
-    height = settings["framing"] * max(1.05, 1.22 / aspect)
+    height = max(1.05, 1.22 / aspect)
     distance = height * lens / 24
     cam = camera(group, name, back * distance, (0, 0, 0))
     cam.data.lens = lens
-    cam.data.dof.use_dof = settings["focus"]
+    cam.data.dof.use_dof = True
     cam.data.dof.focus_distance = distance
     cam.data.dof.aperture_fstop = 5.6
     bag = action(cam)
@@ -123,12 +123,8 @@ def setup(scene, group, data, motion, cuts, moving):
     path, boundaries = follow_path(motion, times, cuts, fps)
     events = data["tracks"]["scores"]
     focus = plays(times, path, events, moving)
-    cams["Follow"] = tracking(group, "Robot follow", path, (1, -1.6, 1.25), frames, boundaries, settings, aspect)
-    cams["Scoring"] = tracking(group, "Scoring", focus, (-1, -1.4, 1.85), frames, boundaries, settings, aspect)
-    mode = settings["mode"]
-    if mode != "Director":
-        scene.camera = cams[mode]
-        return
+    cams["Follow"] = tracking(group, "Robot follow", path, (1, -1.6, 1.25), frames, boundaries, aspect)
+    cams["Scoring"] = tracking(group, "Scoring", focus, (-1, -1.4, 1.85), frames, boundaries, aspect)
     scene.camera = cams["Overview"]
     # Give plays priority, including a lead-in before the score arrives.
     # Remove brief inserts between adjacent plays.

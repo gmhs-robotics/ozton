@@ -1,6 +1,6 @@
 //! Background recording jobs and their progress in the desktop workspace.
 mod blender;
-pub(crate) mod export;
+mod export;
 pub(crate) mod stream;
 
 use std::{

@@ -1,4 +1,8 @@
-use std::{fs, io, path::Path, process::Command};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 pub(super) fn build(executable: &Path, folder: &Path) -> Result<(), crate::HubError> {
     let script = folder.join("build_scene.py");
@@ -27,7 +31,8 @@ pub(super) fn build(executable: &Path, folder: &Path) -> Result<(), crate::HubEr
         .output()
         .map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
-                "Install Blender 4.5 or later and choose its executable in Export".to_owned()
+                "Install Blender 4.5 or later on PATH or set OZTON_BLENDER to its executable"
+                    .to_owned()
             } else {
                 format!("Could not start Blender ({error})")
             }
@@ -54,4 +59,60 @@ pub(super) fn build(executable: &Path, folder: &Path) -> Result<(), crate::HubEr
         .into());
     }
     Ok(())
+}
+
+pub(super) fn movie_path(scene: &Path) -> Result<PathBuf, crate::HubError> {
+    if !scene
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("blend"))
+    {
+        return Err("Choose a filename ending in .blend".into());
+    }
+    let movie = scene.with_extension("mp4");
+    for path in [scene, &movie] {
+        match path.symlink_metadata() {
+            Ok(_) => {
+                return Err(
+                    format!("{} already exists. Choose a new filename.", path.display()).into(),
+                )
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(movie)
+}
+
+pub(super) fn render(executable: &Path, scene: &Path) -> io::Result<()> {
+    // Keep the render command outside the .blend so reopening it never starts a job.
+    let mut child = Command::new(executable)
+        .arg("--disable-autoexec")
+        .arg(scene)
+        .arg("--python-expr")
+        .arg(include_str!("render.py"))
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn protects_both_export_files() -> Result<(), crate::HubError> {
+        let folder = tempfile::tempdir()?;
+        let scene = folder.path().join("Final run.v2.blend");
+        let movie = folder.path().join("Final run.v2.mp4");
+        assert_eq!(movie_path(&scene)?, movie);
+        assert!(movie_path(&movie).is_err());
+        fs::write(&movie, [])?;
+        assert!(movie_path(&scene).is_err());
+        let existing = folder.path().join("Other.blend");
+        fs::write(&existing, [])?;
+        assert!(movie_path(&existing).is_err());
+        Ok(())
+    }
 }

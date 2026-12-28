@@ -96,7 +96,7 @@ impl Hub {
                         Anchor::TopRight,
                         move |hub| {
                             let mut items = vec![command(
-                                "Blender scene…",
+                                "Render MP4 in Blender…",
                                 Some("export"),
                                 None,
                                 Command::ExportBlender(Some(id)),

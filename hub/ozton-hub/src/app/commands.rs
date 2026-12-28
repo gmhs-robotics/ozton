@@ -77,7 +77,6 @@ impl App {
             || self.creation.is_some()
             || self.transition.is_some()
             || self.palette_open
-            || self.export.is_some()
             || self.feedback.showing_details()
     }
 
@@ -90,8 +89,6 @@ impl App {
             self.transition_dialog(target, ui);
         } else if let Some(dialog) = &mut self.creation {
             dialog.dialog(ui);
-        } else if self.export.is_some() {
-            self.export_dialog(ui);
         } else {
             self.feedback.details(ui);
         }

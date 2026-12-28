@@ -65,7 +65,7 @@ pub(super) fn build_tab_menu(id: u64, can_dup: bool, has_route_history: bool) ->
     ];
     if has_route_history {
         items.push(command(
-            "Export to Blender…",
+            "Render MP4 in Blender…",
             Some("export"),
             None,
             Command::ExportBlender(Some(id)),
