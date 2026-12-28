@@ -1,4 +1,5 @@
 use super::*;
+use crate::render3d::stats::DrawStats;
 
 impl Frame {
     pub fn draw(
@@ -7,7 +8,7 @@ impl Frame {
         queue: &wgpu::Queue,
         renderer: &mut SceneRenderer,
         shadow_draws: Option<&[MeshDraw]>,
-    ) -> Result<crate::render3d::presentation::Image, crate::HubError> {
+    ) -> Result<(crate::render3d::presentation::Image, DrawStats), crate::HubError> {
         use wgpu::util::DeviceExt;
         let mut encoder = device.create_command_encoder(&Default::default());
         let [width, height] = self.size;
@@ -322,6 +323,7 @@ impl Frame {
             timestamp_writes: None,
         });
 
+        let mut stats = DrawStats::default();
         rpass.set_bind_group(0, &target.frame_bg, &[]);
 
         if let Some(inst_buf) = target.instance_buf.buffer() {
@@ -342,6 +344,7 @@ impl Frame {
                 rpass.set_vertex_buffer(0, cached.vbuf.slice(..));
                 rpass.set_index_buffer(cached.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                 rpass.draw_indexed(0..cached.index_count, 0, batch.start..batch.end);
+                stats.record(cached.index_count, batch.end - batch.start);
             }
         }
 
@@ -350,6 +353,7 @@ impl Frame {
                 rpass.set_pipeline(&renderer.dyn_tri_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..self.pass.triangles.len() as u32, 0..1);
+                stats.record(self.pass.triangles.len() as u32, 1);
             }
         }
 
@@ -363,6 +367,7 @@ impl Frame {
             rpass.set_vertex_buffer(0, vb.slice(..));
             rpass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
             rpass.draw_indexed(0..*count, 0, 0..1);
+            stats.record(*count, 1);
         }
 
         if self.pass.grid.is_some() {
@@ -370,6 +375,7 @@ impl Frame {
                 rpass.set_pipeline(&renderer.grid_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..6, 0..1);
+                stats.record(6, 1);
             }
         }
 
@@ -378,6 +384,7 @@ impl Frame {
                 rpass.set_pipeline(&renderer.lines_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..6, 0..self.pass.underlay_lines.len() as u32);
+                stats.record(6, self.pass.underlay_lines.len() as u32);
             }
         }
 
@@ -400,6 +407,7 @@ impl Frame {
                     rpass.set_vertex_buffer(0, cached.vbuf.slice(..));
                     rpass.set_index_buffer(cached.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                     rpass.draw_indexed(0..cached.index_count, 0, batch.start..batch.end);
+                    stats.record(cached.index_count, batch.end - batch.start);
                 }
             }
         }
@@ -409,6 +417,7 @@ impl Frame {
                 rpass.set_pipeline(&renderer.overlay_tri_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..self.pass.overlay_tris.len() as u32, 0..1);
+                stats.record(self.pass.overlay_tris.len() as u32, 1);
             }
         }
 
@@ -417,10 +426,12 @@ impl Frame {
                 rpass.set_pipeline(&renderer.lines_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..6, 0..self.pass.lines.len() as u32);
+                stats.record(6, self.pass.lines.len() as u32);
             }
         }
 
         drop(rpass);
-        target.presentation.present(device, queue, encoder)
+        let image = target.presentation.present(device, queue, encoder)?;
+        Ok((image, stats))
     }
 }

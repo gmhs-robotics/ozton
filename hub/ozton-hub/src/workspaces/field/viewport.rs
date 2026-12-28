@@ -651,16 +651,39 @@ impl Hub {
         let cube_hover = pane.cube_hover;
         let replay = m.replay(id).unwrap();
         if replay.show_statistics {
-            let (triangles, batches) = pane.gpu.stats;
-            scene = scene.child(
-                div()
-                    .absolute()
-                    .left_3()
-                    .bottom_3()
-                    .bg(p.panel)
-                    .p_1()
-                    .child(format!("{triangles} triangles · {batches} batches")),
-            );
+            let mut stats = div()
+                .absolute()
+                .left_3()
+                .bottom_3()
+                .bg(p.panel)
+                .px_2()
+                .py_1()
+                .text_sm()
+                .text_color(p.text);
+            if let Some(frame) = &pane.gpu.stats {
+                let cadence = pane.gpu.cadence.frame_seconds().map_or_else(
+                    || "Idle".to_owned(),
+                    |seconds| {
+                        format!(
+                            "{:.0} FPS · {:.1} ms/frame",
+                            1.0 / seconds,
+                            seconds * 1000.0
+                        )
+                    },
+                );
+                let [width, height] = frame.size;
+                let worker_ms = frame.worker_time.as_secs_f64() * 1000.0;
+                let draws = &frame.draws;
+                stats = stats
+                    .child(div().child(format!("{cadence} · {worker_ms:.1} ms render worker")))
+                    .child(div().child(format!(
+                        "{width} × {height} px · {} triangles · {} draw calls",
+                        draws.triangles, draws.calls
+                    )));
+            } else {
+                stats = stats.child("Awaiting scene frame");
+            }
+            scene = scene.child(stats);
         }
         let cube = gizmos.cube.then(|| replay.cube(p, cube_hover));
         let matrix = pane.matrix;
