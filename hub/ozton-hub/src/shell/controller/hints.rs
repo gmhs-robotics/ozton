@@ -3,13 +3,9 @@ use crate::{app::controller::PadButton::*, theme::ui_px};
 
 impl Hub {
     pub(crate) fn controller_prompts(&self, p: Palette) -> Prompts {
-        let settings = self.model.prefs.controller;
-        let layout = match settings.layout {
-            Layout::Auto => self.controller.detected,
-            selected => selected,
-        };
+        let settings = &self.model.prefs.controller;
         Prompts {
-            layout,
+            layout: settings.prompt_layout(self.navigation_layout()),
             bindings: settings.bindings,
             p,
         }

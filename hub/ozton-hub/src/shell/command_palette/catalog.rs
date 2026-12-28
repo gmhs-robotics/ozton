@@ -128,7 +128,21 @@ pub(super) fn catalog(hub: &Hub) -> Vec<Entry> {
         .collect(),
     );
     add_menu(Group::Project, hub.project_menu_items());
-    add_menu(Group::Project, hub.source_menu_items());
+    add_menu(
+        Group::Project,
+        hub.source_menu_items()
+            .into_iter()
+            .filter(|item| {
+                !matches!(
+                    item,
+                    MenuItem::Action {
+                        command: Command::SetupSimulation,
+                        ..
+                    }
+                )
+            })
+            .collect(),
+    );
     add_menu(
         Group::Viewport,
         vec![
