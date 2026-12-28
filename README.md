@@ -57,7 +57,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 ### Highlights
 
-- **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion, autonomous route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
+- **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion and route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
 - **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
 - **[Calibration](docs/src/content/docs/hub.mdx#calibrate-a-robot)** pairs simulator and physical OZLOG runs with optional iPhone robot-tag observations. Review the fitted models, save them with the project and rebuild firmware with `Hardware::calibration()`.
 - **CAD-driven 3D simulator (`simulation/ozton-sim*`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, [cable-driven lifts and rubber bands](docs/src/content/docs/sim-components.mdx#route-a-cable-through-a-cascading-lift), and battery sag.

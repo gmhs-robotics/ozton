@@ -23,7 +23,7 @@ When your `Cargo.toml` defines a `logging` feature, Ozton Hub automatically show
 Every Hub build saves to `.ozton/builds/<id>/` inside your robot folder:
 
 - `firmware.bin` — the exact compiled binary
-- `artifact.json` — SHA-256 checksum, size, profile (`Competition` or `Logging`), and git revisions
+- `artifact.json` — SHA-256 checksum, size, build profile, and git revisions
 
 Because building and uploading are separate steps, Hub always verifies the checksum of the exact artifact you selected before flashing.
 

@@ -27,7 +27,7 @@ Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by defau
 
 ## Robot projects
 
-The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and CAD references. The Robot workspace opens on the configured chassis and sensor directions. Use **Field** to show the event field around the robot. The Field workspace uses the same match summary as MCP.
+The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and CAD references. The Robot workspace opens on the configured chassis and sensor directions. Use **Field** to show the simulated field around the robot. The Field workspace uses the same match summary as MCP.
 
 ## Recording analysis
 
