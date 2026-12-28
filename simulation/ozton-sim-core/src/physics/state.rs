@@ -16,6 +16,7 @@ fn touching(pair: &rapier3d_f64::geometry::ContactPair) -> bool {
 
 impl PhysicsWorld {
     pub(super) fn initialize_state(&mut self) {
+        self.apply_solver_settings();
         self.pieces = self
             .field_spec
             .pieces

@@ -67,7 +67,7 @@ mod geometry;
 pub(crate) use geometry::identity_quat;
 pub use geometry::{DrivetrainOrigin, FootprintSpec, quat_from_z_to, quat_mul};
 mod physics;
-pub use physics::{PhysicsParams, SimFidelity};
+pub use physics::{PhysicsParams, SimFidelity, SolverQuality};
 mod mechanics;
 pub use mechanics::{
     BodySpec, ColliderShape, ColliderSpec, ColliderSurface, ConnectionKind, JointKind, JointSpec,

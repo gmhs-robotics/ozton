@@ -352,9 +352,10 @@ impl Sim {
         s.received.then_some(s)
     }
 
-    pub fn load_params(&self, params: PhysicsParams) {
+    pub fn load_params(&self, mut params: PhysicsParams) {
         if self.running() {
             if let Some(bridge) = &self.bridge {
+                params.fidelity = self.practice.fidelity;
                 bridge.send(ipc::SimCommand::LoadParams(Box::new(params)));
             }
         }

@@ -1,0 +1,94 @@
+use super::PhysicsWorld;
+use crate::components::wheel::omni::RollerBank;
+
+impl PhysicsWorld {
+    pub(super) fn apply_solver_settings(&mut self) {
+        let fidelity = self.robot.physics.fidelity;
+        self.engine.sim.integration_parameters.num_solver_iterations =
+            fidelity.solver_quality.iterations();
+        for entry in &mut self.robot_physics.wheel_colliders {
+            // With no bank the contact solver uses its zero-inertia model, retaining
+            // lateral rolling resistance. Never revive stale roller momentum.
+            if !fidelity.roller_inertia {
+                entry.rollers = None;
+            } else if entry.rollers.is_none() {
+                entry.rollers = entry.wheel.rollers.map(RollerBank::new);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RobotCadBundle, SimFidelity, spec::SolverQuality};
+
+    #[test]
+    fn old_fidelity_settings_keep_standard_solver() {
+        let legacy: SimFidelity = serde_json::from_str(r#"{"sensor_noise":false}"#).unwrap();
+        assert_eq!(legacy.solver_quality.iterations(), 8);
+        assert!(legacy.roller_inertia);
+        assert!(!legacy.sensor_noise);
+        assert!(serde_json::from_str::<SimFidelity>(r#"{"solver_quality":0}"#).is_err());
+    }
+
+    #[test]
+    fn solver_quality_applies_live_and_survives_reset() {
+        let bundle = RobotCadBundle::load_from_dir(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/drivetrain-28002a/cad/robot.ozcad"),
+            None,
+        )
+        .unwrap();
+        let pose = (0., 0., 0.);
+        let mut world =
+            PhysicsWorld::new(bundle.compile().unwrap(), "override_match", pose, 42).unwrap();
+        for quality in SolverQuality::ALL {
+            let mut next = SimFidelity::fast_auton();
+            next.solver_quality = quality;
+            world.set_fidelity(next);
+            world.step(0.005, true);
+            assert_eq!(
+                world
+                    .engine
+                    .sim
+                    .integration_parameters
+                    .num_solver_iterations,
+                quality.iterations()
+            );
+            assert!(
+                world
+                    .robot_physics
+                    .wheel_colliders
+                    .iter()
+                    .all(|wheel| wheel.rollers.is_none())
+            );
+            world.reset_world(pose);
+            assert_eq!(
+                world
+                    .engine
+                    .sim
+                    .integration_parameters
+                    .num_solver_iterations,
+                quality.iterations()
+            );
+            assert!(world.chassis.z_m.is_finite());
+        }
+        world.set_fidelity(SimFidelity::realistic());
+        assert_eq!(
+            world
+                .engine
+                .sim
+                .integration_parameters
+                .num_solver_iterations,
+            8
+        );
+        assert!(
+            world
+                .robot_physics
+                .wheel_colliders
+                .iter()
+                .all(|wheel| wheel.rollers.is_some() == wheel.wheel.rollers.is_some())
+        );
+    }
+}

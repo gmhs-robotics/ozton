@@ -1,12 +1,48 @@
 use super::*;
 use crate::engineering::chassis;
 
+/// Rapier solver substeps per SDK tick, also used for shaft impulse sweeps.
+/// The collision and device update cadence stays fixed across settings.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SolverQuality {
+    Low,
+    Medium,
+    #[default]
+    Standard,
+    High,
+    Ultra,
+}
+
+impl SolverQuality {
+    pub const ALL: [Self; 5] = [
+        Self::Low,
+        Self::Medium,
+        Self::Standard,
+        Self::High,
+        Self::Ultra,
+    ];
+
+    pub const fn iterations(self) -> usize {
+        match self {
+            Self::Low => 4,
+            Self::Medium => 6,
+            Self::Standard => 8,
+            Self::High => 12,
+            Self::Ultra => 16,
+        }
+    }
+}
+
 /// Toggleable physical limitations for trading simulation fidelity against speed or
 /// isolating control algorithms from hardware degradation (e.g., disabling thermal
 /// simulation during short autonomous runs).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SimFidelity {
+    pub solver_quality: SolverQuality,
+    /// Track individual roller speeds on omniwheels with roller geometry.
+    pub roller_inertia: bool,
     /// Model V5 motor Joule heating, convective cooling, and 55/60/65/70°C thermal throttling.
     pub thermal_simulation: bool,
     /// Model V5 4S LiFePO4 voltage sag, depletion, self-heating, and undervoltage cutoff.
@@ -30,6 +66,8 @@ impl Default for SimFidelity {
 impl SimFidelity {
     pub const fn realistic() -> Self {
         Self {
+            solver_quality: SolverQuality::Standard,
+            roller_inertia: true,
             thermal_simulation: true,
             battery_simulation: true,
             wheel_slip: true,
@@ -41,6 +79,8 @@ impl SimFidelity {
 
     pub const fn fast_auton() -> Self {
         Self {
+            solver_quality: SolverQuality::Low,
+            roller_inertia: false,
             thermal_simulation: false,
             battery_simulation: false,
             wheel_slip: true,
