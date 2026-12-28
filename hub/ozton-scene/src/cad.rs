@@ -7,6 +7,8 @@ use std::{
 use glam::Mat4;
 use serde::Deserialize;
 
+mod identity;
+
 #[derive(Debug)]
 pub struct Instance {
     pub mesh: usize,
@@ -14,6 +16,8 @@ pub struct Instance {
     pub path: Vec<String>,
     pub nodes: Vec<usize>,
     pub label: String,
+    /// Source transparency before user or catalog finishes are applied.
+    pub clear: bool,
 }
 pub struct Variant {
     pub source_mesh: usize,
@@ -57,6 +61,7 @@ fn resolve(
     component_materials: &BTreeMap<Vec<String>, String>,
 ) -> Result<Assembly, crate::SceneError> {
     let lib = crate::materials::library()?;
+    let collars = identity::collar_meshes(doc);
     let scene = doc
         .default_scene()
         .or_else(|| doc.scenes().next())
@@ -86,7 +91,7 @@ fn resolve(
             } else {
                 name
             };
-            let clean_label = ozton_sim_onshape::clean_display_name(label);
+            let clean_label = identity::label(label, &names, collars.contains(&mesh.index()));
             let colors: Vec<_> = mesh
                 .primitives()
                 .map(|p| {
@@ -95,6 +100,7 @@ fn resolve(
                 })
                 .collect();
             let count = colors.len();
+            let clear = is_clear(&mesh);
             let slots = if let Some(rule) = overrides
                 .iter()
                 .find(|r| !path.is_empty() && r.occurrence == path)
@@ -113,8 +119,10 @@ fn resolve(
             {
                 lib.get(material_id)?;
                 vec![material_id.clone(); count]
-            } else if let Some(ids) = lib.slots(label, &names, &colors) {
+            } else if let Some(ids) = lib.slots(&clean_label, &names, &colors) {
                 ids
+            } else if clear {
+                vec!["clear".into(); count]
             } else {
                 unmatched.push(format!("{label} ({count} surfaces)"));
                 vec![]
@@ -135,6 +143,7 @@ fn resolve(
                 path: path.clone(),
                 nodes: nodes.clone(),
                 label: clean_label,
+                clear,
             });
         }
         names.push(name.to_owned());
@@ -154,3 +163,19 @@ fn resolve(
         unmatched,
     })
 }
+
+/// A neutral, transparent CAD finish. This alone says nothing about the part's physics.
+fn is_clear(mesh: &gltf::Mesh<'_>) -> bool {
+    mesh.primitives().len() == 1
+        && mesh.primitives().all(|p| {
+            let material = p.material();
+            let [r, g, b, a] = material.pbr_metallic_roughness().base_color_factor();
+            material.alpha_mode() == gltf::material::AlphaMode::Blend
+                && [r, g, b] == [1.; 3]
+                && a > 0.
+                && a < 1.
+        })
+}
+
+#[cfg(test)]
+mod tests;

@@ -60,7 +60,9 @@ impl Library {
         parents: &[String],
         colors: &[u32],
     ) -> Option<Vec<String>> {
-        let ids = self.resolve(name, parents)?;
+        let Some(ids) = self.resolve(name, parents) else {
+            return self.wheel_slots(name, colors);
+        };
         if ids.len() != colors.len() {
             return None;
         }
@@ -68,6 +70,12 @@ impl Library {
             return Some(ids.iter().map(|id| (*id).to_owned()).collect());
         }
         let mut remaining = ids.to_vec();
+        // The same V5 motor SKU is exported with different cartridge colors.
+        if let Some(slot) = remaining.iter_mut().find(|id| **id == "cartridge")
+            && self.has_swatch("cartridge_blue", colors)
+        {
+            *slot = "cartridge_blue";
+        }
         colors
             .iter()
             .map(|rgb| {
@@ -79,6 +87,33 @@ impl Library {
                     return None;
                 }
                 Some(remaining.swap_remove(i).to_owned())
+            })
+            .collect()
+    }
+    fn has_swatch(&self, id: &str, colors: &[u32]) -> bool {
+        lookup(self.rules.swatches, id)
+            .is_some_and(|swatches| colors.iter().any(|rgb| swatches.contains(rgb)))
+    }
+
+    fn wheel_slots(&self, name: &str, colors: &[u32]) -> Option<Vec<String>> {
+        use ozton_sim_onshape::vex_catalog::{Component, component_from_label, is_catalog_wheel};
+        if !matches!(component_from_label(name), Component::Wheel(..)) {
+            return None;
+        }
+        if ozton_sim_core::components::wheel::FlexWheel::is_family(name) && colors.len() == 1 {
+            return Some(vec!["roller".into()]);
+        }
+        // Composite wheels can export one mesh per roller or several hub surfaces.
+        if !is_catalog_wheel(name) {
+            return None;
+        }
+        colors
+            .iter()
+            .map(|rgb| {
+                ["hub", "roller"]
+                    .into_iter()
+                    .find(|id| self.has_swatch(id, &[*rgb]))
+                    .map(String::from)
             })
             .collect()
     }

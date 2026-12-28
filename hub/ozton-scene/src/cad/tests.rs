@@ -1,0 +1,60 @@
+use super::*;
+
+#[test]
+fn drivetrain_finishes_and_nested_collars() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/drivetrain-28002a/cad/robot.ozcad/meshes.glb");
+    let gltf = gltf::Gltf::open(&path).unwrap();
+    let assembly = load(&gltf, &path).unwrap();
+    assert!(assembly.unmatched.is_empty(), "{:?}", assembly.unmatched);
+    let collars: Vec<_> = assembly
+        .instances
+        .iter()
+        .filter(|part| part.label == "Shaft collar")
+        .collect();
+    assert_eq!(collars.len(), 14);
+    assert!(
+        collars
+            .iter()
+            .all(|part| assembly.variants[part.mesh].slots == ["steel"])
+    );
+    assert_ne!(collars[0].path, collars[1].path);
+    assert_eq!(identity::label("Cut-Extrude2", &[], false), "Cut-Extrude2");
+}
+
+#[test]
+fn reordered_surfaces_preserve_hardware_finishes() {
+    let library = crate::materials::library().unwrap();
+    let slots = |name, colors: &[u32]| library.slots(name, &[], colors);
+    assert_eq!(
+        slots("276-6101", &[0x4d4d4d, 0xcccccc]).unwrap(),
+        ["hub", "steel"]
+    );
+    assert_eq!(slots("276-6101", &[0xcccccc, 0xcccccc]), None);
+    assert_eq!(
+        slots("VersaHex 217-8004 modified", &[0x404040]).unwrap(),
+        ["hub"]
+    );
+    assert_eq!(
+        slots("2” Omni-Directional Wheel (276-9044)", &[0x343434; 2]).unwrap(),
+        ["hub", "hub"]
+    );
+    assert_eq!(
+        slots("35 Link High Strength Chain (276-2172)", &[0x707980]).unwrap(),
+        ["black_nylon"]
+    );
+    assert_eq!(
+        slots("2\" 30A Straight Flex Wheel (217-6353)", &[0xcccccc]).unwrap(),
+        ["roller"]
+    );
+    let motor = slots(
+        "276-4840",
+        &[
+            0x25282a, 0x795a00, 0xcccccc, 0xff0000, 0x0203ff, 0x027ee2, 0xa58400, 0xf93636,
+            0xfacb43,
+        ],
+    )
+    .unwrap();
+    assert_eq!(motor[5], "cartridge_blue");
+}
+
