@@ -9,6 +9,7 @@ use crate::{models::RobotModel, workspaces::robot::object};
 
 #[derive(Default)]
 pub(crate) struct Inventory {
+    pub(super) order: super::cost::Order,
     pub(super) extras: super::extras::Extras,
     pub total: usize,
     pub vex: usize,
@@ -74,6 +75,7 @@ impl Inventory {
         }
         inventory.extras = super::extras::Extras::build(bundle);
         inventory.rows = groups.into_values().collect();
+        inventory.order = super::cost::Order::build(&inventory);
         inventory
     }
 }

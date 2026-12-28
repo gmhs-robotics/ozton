@@ -1,6 +1,7 @@
 //! Searchable purchasing identities for existing VEX hardware and CAD accessories.
 //! Selecting a product never creates a new physics component.
 mod hardware;
+pub mod prices;
 mod stock;
 use std::sync::OnceLock;
 

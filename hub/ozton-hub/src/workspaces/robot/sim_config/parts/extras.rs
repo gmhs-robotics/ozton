@@ -11,7 +11,15 @@ use crate::Form;
 
 #[derive(Default)]
 pub(super) struct Extras {
-    items: BTreeMap<&'static str, (usize, Option<&'static Product>)>,
+    pub(super) items: BTreeMap<&'static str, (usize, Option<&'static Product>)>,
+}
+
+fn cartridge(gearset: MotorKind) -> Option<&'static str> {
+    match gearset {
+        MotorKind::Blue => Some("cartridge/blue"),
+        MotorKind::Red => Some("cartridge/red"),
+        MotorKind::Exp | MotorKind::Green => None,
+    }
 }
 
 impl Extras {
@@ -35,6 +43,11 @@ impl Extras {
             .values()
             .filter(|p| p.attachment != Attachment::Cad)
         {
+            if part.kind == DeviceKind::Motor {
+                if let Some(key) = part.gearset.and_then(cartridge) {
+                    device(key);
+                }
+            }
             device(match part.kind {
                 DeviceKind::Motor if part.gearset == Some(MotorKind::Exp) => "motor/exp",
                 DeviceKind::Motor => "motor/v5",
@@ -43,6 +56,19 @@ impl Extras {
                 DeviceKind::Distance => "device/distance",
                 DeviceKind::Inertial => "device/imu",
             });
+        }
+        // V5 11W motors ship with green cartridges. Include replacement ratios
+        // for both CAD and separately configured motors, even before port wiring.
+        for motor in &bundle.constraints.motors {
+            let gearset = bundle
+                .hardware
+                .components
+                .get(&motor.id)
+                .and_then(|d| d.gearset)
+                .unwrap_or_else(|| motor.default_gearset.robot_kind());
+            if let Some(key) = cartridge(gearset) {
+                device(key);
+            }
         }
         let components = &ov.components;
         let bands = components
