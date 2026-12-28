@@ -17,7 +17,7 @@ pub struct Firmware {
 
 pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
     let raw = fs::read_to_string(root.join("Cargo.toml"))?;
-    let t: toml::Value = toml::from_str(&raw)?;
+    let t: toml::Table = toml::from_str(&raw)?;
     let p = t
         .get("package")
         .ok_or("Select the actual Rust application folder, not a virtual workspace")?;
@@ -70,7 +70,7 @@ pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
             };
             let Some(sdk) = fs::read_to_string(root.join(path).join("Cargo.toml"))
                 .ok()
-                .and_then(|s| s.parse::<toml::Value>().ok())
+                .and_then(|s| toml::from_str::<toml::Table>(&s).ok())
             else {
                 continue;
             };
