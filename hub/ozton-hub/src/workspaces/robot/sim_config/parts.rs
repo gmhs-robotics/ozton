@@ -1,4 +1,6 @@
 //! Robot parts and mass accounting, shared with the viewport's object inspector.
+mod cost;
+mod cost_ui;
 mod extras;
 mod inventory;
 use gpui::{div, prelude::*};
@@ -11,6 +13,7 @@ use crate::{models::RobotModel, shell::commands::Command, workspaces::robot::Pic
 #[derive(Default)]
 pub(super) struct Parts {
     cache: Option<(u64, Inventory)>,
+    cost_editor: cost_ui::CostEditor,
     query: String,
     page: usize,
 }
@@ -95,10 +98,15 @@ fn mass(ui: &mut Form, bundle: &RobotCadBundle, simulation: Option<f64>) {
 }
 
 impl SimConfigPanel {
-    pub(crate) fn parts_ui(&mut self, ui: &mut Form, model: Option<&RobotModel>) {
+    pub(crate) fn parts_ui(
+        &mut self,
+        ui: &mut Form,
+        model: Option<&RobotModel>,
+        prices: &mut cost::Prices,
+    ) -> bool {
         let (Some(bundle), Some(model)) = (&self.bundle, model) else {
             ui.weak("Load a CAD assembly to view its parts.");
-            return;
+            return false;
         };
         let parts = &mut self.parts;
         if parts
@@ -123,6 +131,7 @@ impl SimConfigPanel {
                 inventory.total - inventory.vex - inventory.sheets,
             );
         });
+        let changed = parts.cost_editor.show(ui, &inventory.order, prices);
         mass(
             ui,
             bundle,
@@ -178,5 +187,6 @@ impl SimConfigPanel {
                 }
             });
         }
+        changed
     }
 }

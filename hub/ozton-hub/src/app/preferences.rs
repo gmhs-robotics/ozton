@@ -9,6 +9,9 @@ use crate::{app::keybindings::Keybindings, theme, write_json, App};
 #[serde(default)]
 pub(crate) struct Preferences {
     pub(crate) mcp: ozton_mcp::mcp::Settings,
+    /// USD cents per retail package or per unmatched item, shared by all projects.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) part_prices_usd_cents: BTreeMap<String, u32>,
     pub(crate) recent: Vec<PathBuf>,
     pub(crate) light: bool,
     pub(crate) color_scheme: Option<theme::ColorScheme>,
