@@ -43,5 +43,5 @@ ozton-analysis = { path = "../ozton-analysis", optional = true }
 warnings = "deny"
 
 [build-dependencies]
-toml = { version = "0.8", optional = true }
+toml = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
