@@ -167,10 +167,13 @@ impl Assets {
         match layout {
             FieldLayout::Empty => self.base.draw(),
             FieldLayout::Match | FieldLayout::Skills => {
-                self.draw_field_dynamic(&self.initial[usize::from(layout == FieldLayout::Skills)]);
+                self.draw_field_dynamic(self.initial_pieces(layout));
                 self.draw_moving(None);
             }
         }
+    }
+    pub fn initial_pieces(&self, layout: FieldLayout) -> &[Piece] {
+        &self.initial[usize::from(layout == FieldLayout::Skills)]
     }
     pub fn draw_moving(&self, score: Option<&ozton_sim_core::ScoreRecord>) {
         if self.parts.is_empty() {
@@ -188,13 +191,19 @@ impl Assets {
     pub fn draw_field_dynamic(&self, pieces: &[Piece]) {
         self.base.draw();
         self.fixtures.draw();
+        self.draw_pieces(pieces);
+    }
+
+    pub fn piece_meshes(&self, piece: &Piece) -> &[GpuMesh] {
+        self.variants
+            .get(&(piece.kind_code, piece.variant))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn draw_pieces(&self, pieces: &[Piece]) {
         GpuMesh::draw_instances(pieces.iter().flat_map(|p| {
             let xform = p.transform();
-            self.variants
-                .get(&(p.kind_code, p.variant))
-                .into_iter()
-                .flatten()
-                .map(move |mesh| (mesh, xform))
+            self.piece_meshes(p).iter().map(move |mesh| (mesh, xform))
         }));
     }
 }

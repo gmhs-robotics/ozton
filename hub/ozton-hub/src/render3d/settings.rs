@@ -1,4 +1,4 @@
-use ozton_graphics::{Scaling, SyncMode};
+use ozton_graphics::{Scaling, ShadowSize, SyncMode};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -6,76 +6,75 @@ use serde::{Deserialize, Serialize};
 pub(crate) enum World {
     Flat,
     #[default]
+    #[serde(alias = "Panorama")]
     Studio,
     Daylight,
     Sunset,
-    Panorama,
+}
+
+impl World {
+    /// One direction drives the sky disk, direct lighting and shadow projection.
+    pub fn key_light(self) -> glam::Vec3 {
+        match self {
+            Self::Sunset => glam::vec3(-0.86, 0.38, -0.34),
+            Self::Daylight => glam::vec3(0.44, 0.86, 0.26),
+            Self::Studio | Self::Flat => glam::vec3(-0.52, 0.78, 0.36),
+        }
+        .normalize()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Graphics {
     pub prefer_discrete: bool,
+    pub occlusion: bool,
     pub fps: u16,
     pub sync: SyncMode,
     pub scaling: Scaling,
-    pub paths: u32,
-    pub bounces: u32,
-    pub samples: u32,
+    pub msaa: bool,
+    pub shadow_size: ShadowSize,
 }
 
 impl Default for Graphics {
     fn default() -> Self {
         Self {
             prefer_discrete: true,
+            occlusion: true,
             fps: 60,
             sync: SyncMode::On,
             scaling: Scaling::Native,
-            paths: 1,
-            bounces: 2,
-            samples: 64,
+            msaa: true,
+            shadow_size: ShadowSize::High,
         }
     }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Effects {
-    pub high_quality: bool,
     pub detail: bool,
+    pub occlusion: bool,
     pub reflections: bool,
     pub shadows: bool,
     pub full_cad: bool,
-    pub paths: u32,
-    pub bounces: u32,
+    pub msaa: bool,
     pub scaling: Scaling,
-    pub samples: u32,
+    pub shadow_size: ShadowSize,
     pub(crate) world: World,
     pub exposure: i8,
 }
 
-impl Effects {
-    pub(super) fn use_raster(&mut self) {
-        self.high_quality = false;
-        self.detail = false;
-        self.reflections = false;
-        self.shadows = false;
-        self.full_cad = false;
-    }
-}
-
 impl crate::app::preferences::Preferences {
     pub(crate) fn effects(&self) -> Effects {
-        let high = self.render_high_quality();
         Effects {
-            high_quality: high,
-            detail: high && self.render_detail(),
-            reflections: high && self.render_reflections(),
-            shadows: high && self.render_shadows(),
-            full_cad: high && self.render_full_cad(),
-            paths: self.graphics.paths.clamp(1, 4),
-            bounces: self.graphics.bounces.clamp(1, 4),
+            detail: self.render_detail(),
+            occlusion: self.graphics.occlusion,
+            reflections: self.render_reflections(),
+            shadows: self.render_shadows(),
+            full_cad: self.render_full_cad(),
+            msaa: self.graphics.msaa,
             scaling: self.graphics.scaling,
-            samples: self.graphics.samples.clamp(4, 256),
+            shadow_size: self.graphics.shadow_size,
             world: self.world,
             exposure: self.exposure.clamp(-4, 4),
         }
@@ -84,35 +83,20 @@ impl crate::app::preferences::Preferences {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::app::preferences::Preferences;
-    #[test]
-    fn migrate_raster_preferences() -> Result<(), serde_json::Error> {
-        let p: Preferences = serde_json::from_str(
-            r#"{"graphics":{"msaa":false,"shadow_size":"Ultra","fps":40},"render_high_quality":true}"#,
-        )?;
-        let fx = p.effects();
-        assert!(fx.high_quality && p.graphics.prefer_discrete);
-        assert_eq!(
-            (p.graphics.fps, fx.paths, fx.bounces, fx.samples),
-            (40, 1, 2, 64)
-        );
-        Ok(())
-    }
 
     #[test]
-    fn low_preserves_high_settings() -> Result<(), serde_json::Error> {
-        let mut p: Preferences = serde_json::from_str(
-            r#"{"render_high_quality":true,"render_detail":false,"render_full_cad":true}"#,
+    fn migrate_graphics_without_resetting_device_preferences() -> Result<(), serde_json::Error> {
+        let prefs: Preferences = serde_json::from_str(
+            r#"{"world":"Panorama","graphics":{"fps":90,"scaling":"Quality","samples":128,"prefer_discrete":false}}"#,
         )?;
-        let high = p.effects();
-        assert!(high.shadows && high.high_quality && high.full_cad && !high.detail);
-        p.render_high_quality = Some(false);
-        let low = p.effects();
-        assert!(
-            !low.high_quality && !low.detail && !low.shadows && !low.full_cad && !low.reflections
-        );
-        p.render_high_quality = Some(true);
-        assert!(high == p.effects());
+        let fx = prefs.effects();
+        assert_eq!(fx.world, World::Studio);
+        assert!(fx.shadows && fx.detail && fx.reflections && fx.msaa && fx.occlusion);
+        assert_eq!(fx.scaling, Scaling::Quality);
+        assert_eq!(prefs.graphics.fps, 90);
+        assert!(!prefs.graphics.prefer_discrete);
         Ok(())
     }
 }

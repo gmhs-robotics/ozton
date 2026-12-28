@@ -33,11 +33,8 @@ pub(crate) fn select(pass: &mut ScenePass, size: emath::Vec2) {
         let Some(detail) = mesh.detail.as_ref() else {
             return true;
         };
-        // Objects outside the camera still cast shadows and appear in reflections.
-        let scale = match pixels_per_unit(detail, pass.view_proj * *world, size) {
-            Some(scale) => scale,
-            None if pass.effects.high_quality => 0.,
-            None => return false,
+        let Some(scale) = pixels_per_unit(detail, pass.view_proj * *world, size) else {
+            return false;
         };
         if !pass.effects.full_cad {
             if let Some((_, level)) = detail

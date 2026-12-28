@@ -2,6 +2,10 @@ use super::*;
 
 pub fn draw_field(cfg: &Config, assets: &crate::models::Assets, layout: FieldLayout) {
     assets.draw_field(layout);
+    draw_obstacles(cfg);
+}
+
+pub(crate) fn draw_obstacles(cfg: &Config) {
     for obstacle in &cfg.obstacles {
         draw_cube(
             ground(obstacle.x_m, obstacle.y_m, obstacle.height_m / 2.0),
@@ -19,14 +23,7 @@ pub(super) fn draw_field_maybe_dynamic(
 ) {
     if let Some(pieces) = dynamic_pieces.filter(|_| layout != FieldLayout::Empty) {
         assets.draw_field_dynamic(pieces);
-        for obstacle in &cfg.obstacles {
-            draw_cube(
-                ground(obstacle.x_m, obstacle.y_m, obstacle.height_m / 2.0),
-                vec3(obstacle.width_m, obstacle.height_m, obstacle.length_m),
-                None,
-                BROWN,
-            );
-        }
+        draw_obstacles(cfg);
     } else {
         draw_field(cfg, assets, layout);
     }

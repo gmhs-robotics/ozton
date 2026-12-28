@@ -77,10 +77,8 @@ pub(crate) fn present_mode() -> Option<wgpu::PresentMode> {
     PRESENT.get()
 }
 
-/// Optional shared-device extensions, installed before application startup.
-/// Keep the standard descriptor as a fallback for driver creation failures.
+/// GPU selection preference installed before application startup.
 pub struct DeviceOptions {
-    pub configure: fn(&wgpu::Adapter, &mut wgpu::DeviceDescriptor<'_>),
     pub prefer_discrete: bool,
 }
 

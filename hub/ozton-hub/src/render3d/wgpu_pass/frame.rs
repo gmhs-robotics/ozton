@@ -3,15 +3,24 @@ use crate::render3d::stats::DrawStats;
 
 impl Frame {
     pub fn draw(
-        &mut self,
+        &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         renderer: &mut SceneRenderer,
+        shadow_draws: Option<&[MeshDraw]>,
     ) -> Result<(crate::render3d::presentation::Image, DrawStats), crate::HubError> {
         use wgpu::util::DeviceExt;
         let mut encoder = device.create_command_encoder(&Default::default());
         let [width, height] = self.size;
-        renderer.ensure_target(device, queue, self);
+        renderer.ensure_target(device, self);
+        let pipes = &renderer.pipelines[usize::from(self.pass.effects.msaa)];
+
+        renderer.meshes.retain(|_, m| m.source.strong_count() != 0);
+        // Upload any new static meshes once into immutable VRAM buffers.
+        for (mesh, ..) in &self.pass.static_draws {
+            CachedMesh::ensure(device, &mut renderer.meshes, mesh);
+        }
+
         // Upload any updated textures (e.g., V5 Brain LCD).
         for draw in &self.pass.textured {
             let ver = draw.texture.inner.version.load(Ordering::Acquire);
@@ -85,6 +94,27 @@ impl Frame {
             }
         }
 
+        let prepared_shadow = shadow_draws.map(|draws| {
+            let map_size = renderer
+                .targets
+                .get(&self.target_key)
+                .map_or(self.pass.effects.shadow_size.pixels(), |t| t.shadow.size);
+            PreparedShadow::prepare(
+                draws,
+                &self.pass.triangles,
+                self.pass.effects,
+                map_size,
+                device,
+                &mut renderer.meshes,
+            )
+        });
+        let (light_view_proj, shadow_params) = prepared_shadow
+            .as_ref()
+            .filter(|p| p.enabled())
+            .map_or((Mat4::IDENTITY, [0.0; 4]), |p| {
+                (p.fit.light_view_proj, p.fit.params)
+            });
+
         let vp_wgpu = GL_TO_WGPU * self.pass.view_proj;
         let eye = self.pass.camera_pos;
         let luma = 0.2126 * self.bg[0] + 0.7152 * self.bg[1] + 0.0722 * self.bg[2];
@@ -95,8 +125,7 @@ impl Frame {
                 eye.y,
                 eye.z,
                 f32::from(self.pass.effects.detail)
-                    + 2.0 * f32::from(self.pass.effects.reflections)
-                    + 4.0 * f32::from(self.pass.effects.high_quality),
+                    + 2.0 * f32::from(self.pass.effects.reflections),
             ],
             viewport: [
                 width as f32,
@@ -104,37 +133,18 @@ impl Frame {
                 self.scale_factor,
                 if luma < 0.5 { 1.0 } else { 0.0 },
             ],
-            background: self.bg.map(|x| x as f32),
-            tracing: [
-                0,
-                self.pass.effects.bounces,
-                u32::from(self.pass.effects.shadows),
-                self.pass.effects.paths,
-            ],
+            light_view_proj: light_view_proj.to_cols_array_2d(),
+            shadow_params,
             inverse_vp: vp_wgpu.inverse().to_cols_array_2d(),
+            light: self.pass.effects.world.key_light().extend(0.).to_array(),
             world: [
                 self.pass.effects.world as u8 as f32,
                 2f32.powi(self.pass.effects.exposure.into()),
-                f32::from(self.panorama.is_some()),
-                0.,
+                f32::from(self.pass.effects.occlusion),
+                f32::from(self.pass.effects.reflections),
             ],
         };
 
-        let mut stats = DrawStats::default();
-        let traced = match self.trace(device, queue, &mut encoder, renderer, frame_uniforms) {
-            Ok(image) => image,
-            Err(reason) => {
-                self.pass.effects.use_raster();
-                let (image, mut draws) = self.draw(device, queue, renderer)?;
-                draws.fallback = Some(reason);
-                return Ok((image, draws));
-            }
-        };
-        let pipes = &renderer.pipelines;
-        let triangles = traced
-            .as_ref()
-            .map_or(self.pass.triangles.as_slice(), |t| t.overlays.as_slice());
-        renderer.meshes.retain(|_, m| m.source.strong_count() != 0);
         // Partition static meshes into:
         // 1. Opaque batches (depth-writing, hardware-instanced by `(cull_back, mesh_id)`), drawn
         //    before the floor grid and underlay lines.
@@ -149,12 +159,8 @@ impl Frame {
         }
         let mut opaque_grouped: HashMap<(bool, u64), Vec<InstanceRaw>> = HashMap::new();
         let mut translucent_items: Vec<(f32, bool, u64, InstanceRaw)> = Vec::new();
-        for draw @ (mesh, world, tint) in &self.pass.static_draws {
-            let is_translucent = paths::translucent(draw);
-            if traced.is_some() && !is_translucent {
-                continue;
-            }
-            CachedMesh::ensure(device, &mut renderer.meshes, mesh);
+        for (mesh, world, tint) in &self.pass.static_draws {
+            let is_translucent = mesh.has_transparency || tint.is_some_and(|color| color.a < 0.99);
             let raw = InstanceRaw::from_model(*world, *tint);
             if is_translucent {
                 let center_local = (mesh.bounds.0 + mesh.bounds.1) * 0.5;
@@ -239,7 +245,7 @@ impl Frame {
             .write(device, queue, bytemuck::cast_slice(&instances));
         target
             .dyn_tri_buf
-            .write(device, queue, bytemuck::cast_slice(triangles));
+            .write(device, queue, bytemuck::cast_slice(&self.pass.triangles));
         target
             .overlay_tri_buf
             .write(device, queue, bytemuck::cast_slice(&self.pass.overlay_tris));
@@ -257,28 +263,54 @@ impl Frame {
             .dyn_line_buf
             .write(device, queue, bytemuck::cast_slice(&self.pass.lines));
 
+        if let Some(prepared) = prepared_shadow.as_ref() {
+            prepared.render(
+                device,
+                queue,
+                &mut encoder,
+                &mut target.shadow,
+                &target.dyn_tri_buf,
+                self.pass.triangles.len() as u32,
+                &renderer.shadow,
+                &renderer.meshes,
+            );
+        }
+
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ozton-3d-offscreen-pass"),
             multiview_mask: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                depth_slice: None,
-                view: &target.resolve_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: self.bg[0],
-                        g: self.bg[1],
-                        b: self.bg[2],
-                        a: self.bg[3],
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
+                    view: target
+                        .msaa_color_view
+                        .as_ref()
+                        .unwrap_or(&target.screen.color),
+                    resolve_target: target
+                        .msaa_color_view
+                        .as_ref()
+                        .map(|_| &target.screen.color),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: self.bg[0],
+                            g: self.bg[1],
+                            b: self.bg[2],
+                            a: self.bg[3],
+                        }),
+                        store: if target.msaa_color_view.is_some() {
+                            wgpu::StoreOp::Discard
+                        } else {
+                            wgpu::StoreOp::Store
+                        },
+                    },
+                }),
+                Some(target.screen.material()),
+            ],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &target.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -286,20 +318,10 @@ impl Frame {
             timestamp_writes: None,
         });
 
-        if let Some(t) = &traced {
-            renderer
-                .tracer
-                .as_ref()
-                .ok_or("Missing path tracer")?
-                .resolve(&mut rpass, &t.image);
-            stats.calls += 1 + usize::from(t.image.integrated);
-            stats.triangles += t.triangles;
-            stats.samples = t.image.samples;
-            stats.refining = t.image.refining;
-        }
+        let mut stats = DrawStats::default();
         rpass.set_bind_group(0, &target.frame_bg, &[]);
 
-        if traced.is_none() && self.pass.effects.world != crate::render3d::World::Flat {
+        if self.pass.effects.world != crate::render3d::World::Flat {
             rpass.set_pipeline(&pipes.sky);
             rpass.draw(0..3, 0..1);
             stats.record(3, 1);
@@ -326,14 +348,20 @@ impl Frame {
             }
         }
 
-        if !triangles.is_empty() {
+        if !self.pass.triangles.is_empty() {
             if let Some(vb) = target.dyn_tri_buf.buffer() {
                 rpass.set_pipeline(&pipes.dyn_tri_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
-                rpass.draw(0..triangles.len() as u32, 0..1);
-                stats.record(triangles.len() as u32, 1);
+                rpass.draw(0..self.pass.triangles.len() as u32, 0..1);
+                stats.record(self.pass.triangles.len() as u32, 1);
             }
         }
+
+        drop(rpass);
+        target.composite(&mut encoder, &pipes.composite);
+        stats.record(3, 1);
+        let mut rpass = target.overlay(&mut encoder);
+        rpass.set_bind_group(0, &target.frame_bg, &[]);
 
         // The opaque LCD writes scene depth before translucent meshes blend over it.
         for (tex_id, vb, ib, count) in &tex_bufs {

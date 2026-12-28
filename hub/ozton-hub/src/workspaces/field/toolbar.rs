@@ -8,7 +8,7 @@ use gpui_component::{
 
 use super::display::DisplayMenu;
 use crate::{
-    shell::{popup_menus, Hub},
+    shell::{commands::Command, context_menus::command, popup_menus, Hub},
     theme::Palette,
     ui::icons::icon,
 };
@@ -80,25 +80,43 @@ impl Hub {
                     )
                 },
             )
-            .when(id != 0, |el| el.child(display("Gizmos", "layers")))
-            .child(
-                Button::new(("graphics-mode", id))
-                    .ghost()
-                    .h(crate::theme::ui_px(32.))
-                    .label(if self.model.prefs.render_high_quality() {
-                        "High"
-                    } else {
-                        "Low"
-                    })
-                    .tooltip("Switch graphics mode")
-                    .accessibility_label("Switch graphics mode")
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        hub.dispatch_preference(
-                            crate::workspaces::settings::PreferenceCommand::HighQuality,
-                        );
-                        cx.notify();
-                    })),
+            .when(
+                Command::ExportBlender(Some(id)).enabled(self) && self.driver_id().is_none(),
+                |el| {
+                    el.child(popup_menus::popup_button(
+                        Button::new(("field-export", id))
+                            .accessibility_label("Export")
+                            .tooltip("Export recording")
+                            .when_else(
+                                compact,
+                                |el| el.child(icon("export", p.text)),
+                                |el| el.label("Export"),
+                            )
+                            .child(icon("down", p.dim)),
+                        Anchor::TopRight,
+                        move |hub| {
+                            let mut items = vec![command(
+                                "Blender scene…",
+                                Some("export"),
+                                None,
+                                Command::ExportBlender(Some(id)),
+                            )];
+                            if Command::ExportRecordingReport(id).enabled(hub) {
+                                items.push(command(
+                                    "Run report…",
+                                    Some("export"),
+                                    None,
+                                    Command::ExportRecordingReport(id),
+                                ));
+                            }
+                            items
+                        },
+                        p,
+                        cx,
+                    ))
+                },
             )
+            .when(id != 0, |el| el.child(display("Gizmos", "layers")))
             .child(popup_menus::popup_button(
                 Button::new(("field-view", id))
                     .label("View")

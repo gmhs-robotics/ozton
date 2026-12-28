@@ -2,8 +2,40 @@ struct FrameUniforms {
     view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
     viewport: vec4<f32>,
+    light_view_proj: mat4x4<f32>,
+    shadow_params: vec4<f32>,
+    inverse_vp: mat4x4f,
+    world: vec4f,
+    light: vec4f,
 };
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
+@group(0) @binding(3) var shadow_map: texture_depth_2d;
+@group(0) @binding(4) var shadow_sampler: sampler_comparison;
+
+fn sample_ground_shadow(world_pos: vec3<f32>) -> f32 {
+    if frame.shadow_params.x < 0.5 {
+        return 1.0;
+    }
+    let key_dir = frame.light.xyz;
+    let normal_offset = frame.shadow_params.y * (0.6 + 1.4 * (1.0 - max(key_dir.y, 0.0)));
+    let clip = frame.light_view_proj * vec4<f32>(world_pos + vec3<f32>(0.0, normal_offset, 0.0), 1.0);
+    let ndc = clip.xyz / max(clip.w, 1e-6);
+    let uv = ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
+    if uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || ndc.z <= 0.0 || ndc.z >= 1.0 {
+        return 1.0;
+    }
+    let step = frame.shadow_params.z;
+    let ref_depth = ndc.z - frame.shadow_params.w;
+    var sum = 0.0;
+    for (var y = -1; y <= 1; y = y + 1) {
+        for (var x = -1; x <= 1; x = x + 1) {
+            let offset = vec2<f32>(f32(x), f32(y)) * step;
+            sum += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, ref_depth);
+        }
+    }
+    return sum / 9.0;
+}
+
 struct GridVsOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) world_xz: vec2<f32>,
@@ -89,10 +121,12 @@ fn fs_grid(in: GridVsOut) -> @location(0) vec4<f32> {
         a = z_a;
     }
 
-    let out_a = a * radial;
+    let shadow = sample_ground_shadow(vec3<f32>(in.world_xz.x, in.params.w, in.world_xz.y));
+    let shadow_a = (1.0 - shadow) * select(0.20, 0.34, dark);
+    let out_a = (a + shadow_a * (1.0 - a)) * radial;
     if (out_a <= 0.002) {
         discard;
     }
-    let denom = max(a, 1e-4);
+    let denom = max(a + shadow_a * (1.0 - a), 1e-4);
     return vec4<f32>(rgb * (a / denom), out_a);
 }

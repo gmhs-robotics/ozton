@@ -1,108 +1,14 @@
+mod form;
 use std::path::PathBuf;
 
-use super::{
-    blender::{settings::View, Export},
-    Job,
-};
-use crate::{shell::commands::Command, ui::Button, App, Form};
+use super::{blender::Export, Job};
+use crate::{App, Form};
 
 pub(crate) struct Dialog {
     title: String,
+    page: usize,
     blend: Export,
     error: Option<String>,
-}
-
-impl Dialog {
-    fn form(&mut self, ui: &mut Form) {
-        let settings = &mut self.blend.settings;
-        ui.heading("Export");
-        ui.weak(&self.title);
-        ui.row(|ui| {
-            ui.strong("Format");
-            ui.label("Blender Scene (.blend)");
-        });
-        ui.separator();
-        ui.strong("Recording");
-        let duration = settings.duration;
-        let sessions = settings.sessions;
-        ui.weak(if sessions > 1 {
-            format!("{duration:.3} s across {sessions} sessions")
-        } else {
-            format!("{duration:.3} s")
-        });
-        ui.segmented(|ui| {
-            ui.seg(&mut settings.trimmed, false, "Full recording");
-            ui.seg(&mut settings.trimmed, true, "Custom range");
-        });
-        if settings.trimmed {
-            ui.row(|ui| {
-                ui.label("Start (s)");
-                ui.text(&mut settings.start, "Start in seconds");
-                ui.label("End (s)");
-                ui.text(&mut settings.end, "End in seconds");
-            });
-        }
-        ui.separator();
-        ui.strong("Camera");
-        ui.segmented(|ui| {
-            ui.seg(&mut settings.view, View::Overview, "Overview");
-            ui.seg(&mut settings.view, View::Top, "Top down");
-            ui.seg(&mut settings.view, View::Viewport, "Current view");
-        });
-        ui.toggle(&mut settings.follow, "Follow robot");
-
-        ui.separator();
-        ui.strong("Render");
-        ui.segmented(|ui| {
-            ui.seg(&mut settings.cycles, true, "Cycles");
-            ui.seg(&mut settings.cycles, false, "EEVEE");
-        });
-        ui.segmented(|ui| {
-            ui.seg(&mut settings.size, 0, "1080p");
-            ui.seg(&mut settings.size, 1, "4K");
-            ui.seg(&mut settings.size, 2, "Vertical");
-        });
-        ui.segmented(|ui| {
-            for fps in [24, 30, 60] {
-                ui.seg(&mut settings.fps, fps, format!("{fps} fps"));
-            }
-        });
-        ui.separator();
-        ui.strong("Blender executable");
-        ui.row(|ui| {
-            ui.weak(settings.blender.display());
-            ui.command_button(
-                true,
-                false,
-                "Browse…",
-                Command::ExportDialog(ExportCommand::Browse),
-            );
-        });
-
-        let range = settings.range();
-        if let Some(error) = range
-            .as_ref()
-            .err()
-            .map(ToString::to_string)
-            .or_else(|| self.error.clone())
-        {
-            ui.label(error);
-        }
-        ui.dialog_actions(|ui| {
-            ui.command_button(
-                true,
-                false,
-                "Cancel",
-                Command::ExportDialog(ExportCommand::Cancel),
-            );
-            ui.command_button_kind(
-                range.is_ok(),
-                Button::Primary,
-                "Save .blend…",
-                Command::ExportDialog(ExportCommand::Save),
-            );
-        });
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -127,6 +33,7 @@ impl App {
             Ok(blend) => {
                 self.export = Some(Dialog {
                     title: tab.title(),
+                    page: 0,
                     blend,
                     error: None,
                 })

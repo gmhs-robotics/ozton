@@ -112,7 +112,6 @@ pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>
     {
         use gpui_renderer_wgpu::shared_texture::{DeviceOptions, DEVICE_OPTIONS};
         let _ = DEVICE_OPTIONS.set(DeviceOptions {
-            configure: ozton_graphics::trace::enable,
             prefer_discrete: prefs.graphics.prefer_discrete,
         });
     }
@@ -190,7 +189,7 @@ impl Hub {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut hub = Hub {
+        Hub {
             model,
             menu: None,
             context_menu: None,
@@ -226,9 +225,7 @@ impl Hub {
             last: Instant::now(),
             last_palette: None,
             system_light: is_system_light(window),
-        };
-        hub.restore_panorama(cx);
-        hub
+        }
     }
 
     fn request_window_close(&mut self, cx: &mut Context<Self>) -> bool {

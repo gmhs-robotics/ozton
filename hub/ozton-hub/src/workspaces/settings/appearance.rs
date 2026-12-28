@@ -19,7 +19,6 @@ use crate::{
 
 #[derive(Default)]
 pub(crate) struct AppearanceUi {
-    pub(super) loading_world: Option<std::path::PathBuf>,
     pub(crate) dialog: Option<AppearanceDialog>,
 }
 

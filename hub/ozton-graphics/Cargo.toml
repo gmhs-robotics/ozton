@@ -8,14 +8,6 @@ publish = false
 [dependencies]
 wgpu = "31"
 serde = { version = "1", features = ["derive"] }
-image = { version = "0.25", default-features = false, features = ["hdr"] }
-half = "2"
-bytemuck = { version = "1", features = ["derive"] }
-glam = "0.29"
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-pollster = "0.4"
-naga = { version = "31", features = ["wgsl-in"] }

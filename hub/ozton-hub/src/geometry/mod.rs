@@ -4,7 +4,8 @@ mod robot;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    rc::{Rc, Weak},
+    rc::Rc,
+    sync::{Arc, Weak},
 };
 
 use ozton_analysis::project::{Config, Project};
@@ -18,7 +19,7 @@ pub(crate) struct Geometry {
     key: String,
     pub cfg: Config,
     pub game: ProjectGame,
-    pub assets: Option<Rc<models::Assets>>,
+    pub assets: Option<Arc<models::Assets>>,
     robot: Option<Rc<RobotAsset>>,
 }
 
@@ -28,6 +29,10 @@ impl Geometry {
     }
     pub fn robot(&self) -> Option<&models::RobotModel> {
         self.robot.as_deref()?.model()
+    }
+
+    pub fn shared_robot(&self) -> Option<Arc<models::RobotModel>> {
+        self.robot.as_deref()?.shared()
     }
 
     pub fn robot_loading(&self) -> bool {
@@ -76,7 +81,7 @@ impl Cache {
         cfg: &Config,
         directory: Option<&Path>,
         feedback: &mut Feedback,
-    ) -> Option<Rc<models::Assets>> {
+    ) -> Option<Arc<models::Assets>> {
         let key = format!(
             "{}|{directory:?}|{}|{}|{}|{}",
             game.id(),
@@ -159,12 +164,12 @@ fn cached<T>(
     items: &mut HashMap<String, Weak<T>>,
     key: String,
     load: impl FnOnce() -> Option<T>,
-) -> Option<Rc<T>> {
+) -> Option<Arc<T>> {
     if let Some(value) = items.get(&key).and_then(Weak::upgrade) {
         return Some(value);
     }
-    let value = Rc::new(load()?);
-    items.insert(key, Rc::downgrade(&value));
+    let value = Arc::new(load()?);
+    items.insert(key, Arc::downgrade(&value));
     Some(value)
 }
 

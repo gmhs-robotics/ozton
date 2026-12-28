@@ -1,47 +1,46 @@
 use super::*;
 
-pub(super) fn placeholder(device: &wgpu::Device) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("Empty panorama"),
-            size: wgpu::Extent3d::default(),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-        .create_view(&Default::default())
-}
-
 impl SceneRenderer {
-    pub(super) fn ensure_target(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        frame: &Frame,
-    ) {
+    pub(super) fn ensure_target(&mut self, device: &wgpu::Device, frame: &Frame) {
         let key = frame.target_key;
         let [width, height] = frame.size;
-        if self.panorama.as_ref().map(std::sync::Arc::as_ptr)
-            != frame.panorama.as_ref().map(std::sync::Arc::as_ptr)
-        {
-            self.panorama = frame.panorama.clone();
-            self.radiance = self
-                .panorama
-                .as_ref()
-                .map_or_else(|| placeholder(device), |map| map.upload(device, queue));
-            self.targets.clear();
-        }
-        if self
-            .targets
-            .get(&key)
-            .is_some_and(|t| t.width == width && t.height == height && t.output == frame.output)
-        {
+        let effects = frame.pass.effects;
+        let samples = if effects.msaa { 4 } else { 1 };
+        let shadow_size = if effects.shadows {
+            effects
+                .shadow_size
+                .pixels()
+                .min(device.limits().max_texture_dimension_2d)
+        } else {
+            1
+        };
+        if self.targets.get(&key).is_some_and(|t| {
+            t.width == width
+                && t.height == height
+                && t.output == frame.output
+                && t.msaa_color_view.is_some() == effects.msaa
+                && t.shadow.size == shadow_size
+        }) {
             return;
         }
+        let msaa_color_view = effects.msaa.then(|| {
+            let msaa_color_tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("ozton-3d-msaa-color-target"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.offscreen_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            msaa_color_tex.create_view(&Default::default())
+        });
         let resolve_tex_descriptor = wgpu::TextureDescriptor {
             label: Some("ozton-3d-color-target"),
             size: wgpu::Extent3d {
@@ -69,18 +68,19 @@ impl SceneRenderer {
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
         let depth_view = depth_tex.create_view(&Default::default());
+        let shadow = ShadowTarget::new(device, &self.shadow, shadow_size);
         let (presentation_tex, upscale) = if frame.output == frame.size {
             (resolve_tex, None)
         } else {
-            let mut desc = resolve_tex_descriptor;
+            let mut desc = resolve_tex_descriptor.clone();
             desc.size.width = frame.output[0];
             desc.size.height = frame.output[1];
             let output = device.create_texture(&desc);
@@ -113,12 +113,12 @@ impl SceneRenderer {
                     resource: wgpu::BindingResource::Sampler(&self.grain_sampler),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&self.radiance),
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&shadow.view),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::Sampler(&self.environment_sampler),
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.shadow.sampler),
                 },
             ],
         });
@@ -129,9 +129,18 @@ impl SceneRenderer {
                 height,
                 output: frame.output,
                 upscale,
-                history: None,
+                msaa_color_view,
                 resolve_view,
+                screen: screen::Buffers::new(
+                    device,
+                    &self.pipelines[usize::from(effects.msaa)].composite,
+                    &frame_uniform_buf,
+                    &resolve_tex_descriptor,
+                    &depth_view,
+                    samples,
+                ),
                 depth_view,
+                shadow,
                 presentation: crate::render3d::presentation::Target::new(device, presentation_tex),
                 frame_uniform_buf,
                 frame_bg,

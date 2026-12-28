@@ -386,27 +386,30 @@ impl RobotModel {
         world: Mat4,
         observations: impl Iterator<Item = JointPosition<'a>>,
     ) {
+        self.visit_recorded(world, observations, |_, mesh, transform, local| {
+            mesh.draw(transform * local);
+        });
+    }
+
+    pub(crate) fn visit_recorded<'a, 'b>(
+        &'a self,
+        world: Mat4,
+        observations: impl Iterator<Item = JointPosition<'b>>,
+        mut rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
+    ) {
         let pose = self.articulation.pose(observations);
         if pose.is_empty() {
-            self.draw(world);
+            self.visit_sim(world, None, Mat4::IDENTITY, None, rigid);
             return;
         }
-        GpuMesh::draw_instances(
-            self.assembly
-                .instances
-                .iter()
-                .enumerate()
-                .map(|(i, instance)| {
-                    let transform = world
-                        * self.articulation.transform_instance(i, &pose)
-                        * self.root
-                        * instance.transform;
-                    (
-                        &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu,
-                        transform,
-                    )
-                }),
-        );
+        for (i, instance) in self.assembly.instances.iter().enumerate() {
+            rigid(
+                RigidGroup::Occurrence(i),
+                &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu,
+                world * self.articulation.transform_instance(i, &pose),
+                self.root * instance.transform,
+            );
+        }
     }
 
     pub fn draw_sim(&self, world: Mat4, body_poses: Option<&BTreeMap<String, BodyPose>>) {
@@ -420,8 +423,26 @@ impl RobotModel {
         world_to_view: Mat4,
         tint: Option<crate::render3d::Color>,
     ) {
+        self.visit_sim(
+            chassis_in_view,
+            body_poses,
+            world_to_view,
+            tint,
+            |_, mesh, pose, local| mesh.draw_tinted_single(pose * local, tint),
+        );
+    }
+
+    /// Rigid occurrences share one transform per body. Flexible surfaces go
+    /// through the triangle recorder in both the viewport and scene export.
+    pub(crate) fn visit_sim<'a>(
+        &'a self,
+        chassis_in_view: Mat4,
+        body_poses: Option<&BTreeMap<String, BodyPose>>,
+        world_to_view: Mat4,
+        tint: Option<Color>,
+        mut rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
+    ) {
         let body_to_view = world_to_view * z_up_to_view();
-        let rest_to_view = chassis_in_view * self.root;
         for (i, instance) in self.assembly.instances.iter().enumerate() {
             let part = self.assembly.meshes[instance.mesh].as_ref().unwrap();
             let mesh = &part.gpu;
@@ -440,7 +461,14 @@ impl RobotModel {
                         .and_then(|run| run.links(carrier, body_poses?))
                     {
                         let view = body_to_view * carrier;
-                        GpuMesh::draw_tinted(links.map(|link| (&chain.link, view * link)), tint);
+                        for (index, link) in links.enumerate() {
+                            rigid(
+                                RigidGroup::Link(i, index),
+                                &chain.link,
+                                view * link,
+                                Mat4::IDENTITY,
+                            );
+                        }
                         continue;
                     }
                 }
@@ -453,10 +481,20 @@ impl RobotModel {
                 if patches.peek().is_some() {
                     mesh.draw_compressed(body_view, binding.local_mesh, tint, patches);
                 } else {
-                    mesh.draw_tinted_single(body_view * binding.local_mesh, tint);
+                    rigid(
+                        RigidGroup::Body(&binding.body_id),
+                        mesh,
+                        body_view,
+                        binding.local_mesh,
+                    );
                 }
             } else {
-                mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
+                rigid(
+                    RigidGroup::Rest,
+                    mesh,
+                    chassis_in_view,
+                    self.root * instance.transform,
+                );
             }
         }
         for net in &self.band_nets {
@@ -472,4 +510,12 @@ impl RobotModel {
             band.draw(chassis_in_view, body_to_view, body_poses, loops, tint);
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum RigidGroup<'a> {
+    Rest,
+    Occurrence(usize),
+    Body(&'a str),
+    Link(usize, usize),
 }

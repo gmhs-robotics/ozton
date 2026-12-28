@@ -30,6 +30,23 @@ pub(super) struct Geometry {
 }
 
 impl Geometry {
+    pub fn positions(
+        &mut self,
+        vertices: &[crate::models::gpu::GpuVertex],
+        out: &mut impl Write,
+    ) -> Result<usize, crate::HubError> {
+        let start = self.offset;
+        for vertex in vertices {
+            if !Vec3::from_array(vertex.pos).is_finite() {
+                return Err("Invalid animated vertex".into());
+            }
+            for x in vertex.pos {
+                out.write_all(&x.to_le_bytes())?;
+            }
+        }
+        self.offset += vertices.len() * 12;
+        Ok(start)
+    }
     pub fn group(
         &mut self,
         draws: &[MeshDraw],
