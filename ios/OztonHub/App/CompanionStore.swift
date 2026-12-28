@@ -46,6 +46,11 @@ enum SendPoseState: Equatable, Sendable {
 @Observable
 final class CompanionStore {
     private static let savedHubURLKey = "ozton.companion.hubURL"
+    private static let themeKey = "ozton.hub.theme"
+    private static let variantKey = "ozton.hub.catppuccinDark"
+    private static let boundaryKey = "ozton.scanner.boundary"
+    private static let telemetryKey = "ozton.scanner.telemetry"
+    private static let tagsKey = "ozton.scanner.tags"
     private static let savedAccentKey = "ozton.hub.accent"
     private static let savedUnitsKey = "ozton.hub.units"
     private static let savedAppearanceKey = "ozton.hub.appearance"
@@ -100,10 +105,21 @@ final class CompanionStore {
     private let diagnosticsRecorder = ScannerDiagnosticsRecorder()
     private let companionDiagnostics: CompanionDiagnostics
 
-    var showFieldBoundary = true
-    var showTelemetryHUD = false
-    var detectRobotTags = false {
+    var selectedTheme: OztonTheme {
+        didSet { defaults.set(selectedTheme.rawValue, forKey: Self.themeKey) }
+    }
+    var darkVariant: CatppuccinDark {
+        didSet { defaults.set(darkVariant.rawValue, forKey: Self.variantKey) }
+    }
+    var showFieldBoundary: Bool {
+        didSet { defaults.set(showFieldBoundary, forKey: Self.boundaryKey) }
+    }
+    var showTelemetryHUD: Bool {
+        didSet { defaults.set(showTelemetryHUD, forKey: Self.telemetryKey) }
+    }
+    var detectRobotTags: Bool {
         didSet {
+            defaults.set(detectRobotTags, forKey: Self.tagsKey)
             captureService.setDetectRobotTags(detectRobotTags)
             if !detectRobotTags {
                 referenceGate.reset()
@@ -165,6 +181,11 @@ final class CompanionStore {
         self.companionDiagnostics = CompanionDiagnostics(client: client)
         self.robotTagMount = RobotTagMountStorage.load(from: defaults)
         self.hubURLInput = defaults.string(forKey: Self.savedHubURLKey) ?? ""
+        self.selectedTheme = defaults.string(forKey: Self.themeKey).flatMap(OztonTheme.init(rawValue:)) ?? .ozton
+        self.darkVariant = defaults.string(forKey: Self.variantKey).flatMap(CatppuccinDark.init(rawValue:)) ?? .mocha
+        self.showFieldBoundary = defaults.object(forKey: Self.boundaryKey) as? Bool ?? true
+        self.showTelemetryHUD = defaults.bool(forKey: Self.telemetryKey)
+        self.detectRobotTags = defaults.bool(forKey: Self.tagsKey)
         self.selectedAccent = defaults.string(forKey: Self.savedAccentKey)
             .flatMap(OztonAccent.init(rawValue:)) ?? .gold
         self.selectedUnits = defaults.string(forKey: Self.savedUnitsKey)

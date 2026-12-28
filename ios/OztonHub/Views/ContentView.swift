@@ -5,7 +5,7 @@ struct ContentView: View {
     @Bindable var store: CompanionStore
 
     private var palette: OztonPalette {
-        OztonPalette(colorScheme: colorScheme, accent: store.selectedAccent)
+        store.selectedTheme.palette(for: colorScheme, accent: store.selectedAccent, dark: store.darkVariant)
     }
 
     var body: some View {
@@ -39,17 +39,14 @@ struct ContentView: View {
                 }
             }
         }
-        .tint(palette.accent)
         .sheet(isPresented: $store.isHubSheetPresented, onDismiss: { store.pendingRemoteDestination = nil }) {
             NavigationStack {
-                Form {
+                OztonList {
                     ConnectionSectionView(store: store)
                     if store.isConnected {
                         SessionListSectionView(store: store)
                     }
                 }
-                .scrollContentBackground(.hidden)
-                .background(palette.bg)
                 .navigationTitle("Connect to Hub")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -62,5 +59,8 @@ struct ContentView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .environment(\.oztonPalette, palette)
+        .environment(\.oztonUnits, store.selectedUnits)
+        .tint(palette.accent)
     }
 }

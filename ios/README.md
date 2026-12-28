@@ -2,6 +2,12 @@
 
 Ozton is a SwiftUI companion for the desktop Hub. [Scan the field offline](../docs/src/content/docs/ios.mdx#scan-the-field) with Metal, or [pair with Hub](../docs/src/content/docs/hub.mdx#pair-an-iphone) to watch sessions, inspect simulation results, print project tags, and share poses. See the [companion protocol](../hub/ozton-hub/companion/v1/) for wire formats.
 
+## Appearance and settings
+
+**Settings → Appearance** previews the desktop Ozton and Catppuccin palettes offline. System follows iOS, with separate choices for Ozton accents and Catppuccin dark variants. Length units apply to camera and robot position readouts. Capture mode, inferred boundary, telemetry overlay, and AprilTag detection persist. Reset preferences retains the local mount and Hub pairing.
+
+Run `cargo xtask themes` after editing either built-in desktop theme in `hub/ozton-hub/themes/`. CI checks the generated Swift colors with `cargo xtask themes --check`.
+
 ## Features
 
 - **Private Hub connection**
@@ -14,7 +20,7 @@ Ozton is a SwiftUI companion for the desktop Hub. [Scan the field offline](../do
 - **Offline field scan**. Open **Tools → Field scan** and grant camera access. Solid lines mark observed GPS sections. With a valid camera pose, dashed lines show the full mapped outline of each identified strip and the optional field boundary. Optional robot AprilTag outlines are mint.
 - **Diagnostics**. The paired app sends scanner lifecycle and capture rate summaries automatically to the Hub journal. Developer builds can collect bounded local per-frame data. See [DIAGNOSTICS.md](DIAGNOSTICS.md).
 - **Separated Metal vision pipelines**. Portable VEX GPS perimeter dimensions and Manchester LFSR sequence use typed Swift constants generated from the [shared field map](../common/ozton-game/catalog/vision.md) (`Vision/FieldMap.generated.swift`, protocol identity `ozton-vex-gps` revision 1). Shared upright luminance preparation (`Vision/Shared/`) stores `.r8Unorm` luma and reads upright full-range `420f` camera planes directly without copying. GPS detection, local contrast-adaptive strip verification, and pose fitting run in `Vision/GPS/`. AprilTag (`tag36h11`, IDs 200–255 from AprilRobotics v3.4.5 with bundled upstream license) lives independently in `Vision/AprilTag/` and stays unloaded in standby until enabled.
-- **Camera capture**. **Settings → Camera Capture** selects the highest supported calibrated format by default, preferring 3840×2160 at 120 fps when the camera supports it. Choose a specific mode to keep that preference across launches. The scanner keeps its selected resolution during a scan and reports capture limits or interruptions. Delivered and analyzed frame rates are shown separately. If a frame is still being analyzed, the scanner skips the incoming frame to keep latency bounded. The solver rotates native camera luminance and its per-frame intrinsics together.
+- **Camera capture**. **Settings → Camera** selects the highest supported calibrated format by default, preferring 3840×2160 at 120 fps when the camera supports it. Choose a specific mode to keep that preference across launches. The scanner keeps its selected resolution during a scan and reports capture limits or interruptions. Delivered and analyzed frame rates are shown separately. If a frame is still being analyzed, the scanner skips the incoming frame to keep latency bounded. The solver rotates native camera luminance and its per-frame intrinsics together.
 
 ## Pose acceptance
 
@@ -27,7 +33,7 @@ Ozton is a SwiftUI companion for the desktop Hub. [Scan the field offline](../do
 
 1. AprilTag scanning is **off (standby)** by default so GPS-only scanning skips AprilTag shader compilation, buffers, and GPU dispatch.
 2. In desktop **Robot → AprilTags**, configure an up-facing tag and save the project. On the paired iPhone, open **Tools → Print tags** and tap its ID to print with AirPrint. Verify the black edge length and leave the white margin intact.
-3. Enable **Robot tag pose** in **Tools → Field scan** or **Detect Robot AprilTags (200–255)** in **Settings**. Valid Hub mounts take precedence while connected. For offline use, choose **Local tag setup** and enter the ID, black edge length, height above the floor, right and forward offsets in metres, and printed top yaw in degrees (positive left).
+3. Enable **Robot tag pose** in **Tools → Field scan** or **Scan AprilTags** in **Settings**. Valid Hub mounts take precedence while connected. For offline use, choose **Local tag setup** and enter the ID, black edge length, height above the floor, right and forward offsets in metres, and printed top yaw in degrees (positive left).
 
 The phone composes robot position, heading, and reprojection RMS from a valid GPS camera pose and a unique matching tag detection in the same exposure, using the active tag mount. GPS and AprilTag use independent detectors. The scanner uses its own built-in field geometry and works without a Hub connection. **Send pose** and **Share live pose** transmit the robot reference alongside the camera pose over Wi-Fi or USB. A surveyed field and measured tag mount are needed to validate live accuracy.
 

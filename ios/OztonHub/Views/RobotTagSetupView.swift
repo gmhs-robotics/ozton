@@ -22,7 +22,7 @@ struct RobotTagSetupView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            OztonList {
                 Section {
                     LabeledContent("Tag ID (200–255)") {
                         TextField("200–255", value: $id, format: .number)
