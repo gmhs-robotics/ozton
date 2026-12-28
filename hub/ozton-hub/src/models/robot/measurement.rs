@@ -28,9 +28,10 @@ mod tests {
     use super::{super::glb::Assembly, in_frame};
 
     #[test]
-    #[ignore = "set OZTON_MATCH_LOADER_GLB to the local robot.ozcad/meshes.glb"]
+    #[ignore = "set OZTON_CAD_LAB_BUNDLE to the local robot.ozcad directory"]
     fn match_loader_floaty() {
-        let path = PathBuf::from(std::env::var_os("OZTON_MATCH_LOADER_GLB").unwrap());
+        let path =
+            PathBuf::from(std::env::var_os("OZTON_CAD_LAB_BUNDLE").unwrap()).join("meshes.glb");
         let assembly = Assembly::load_with_materials(&path, &BTreeMap::new()).unwrap();
         let part = assembly
             .instances

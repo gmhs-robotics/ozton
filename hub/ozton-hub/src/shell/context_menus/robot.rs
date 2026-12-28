@@ -152,6 +152,7 @@ impl Hub {
                 .unwrap_or_else(|| "chassis".into())
         });
         let part = PickedCadPart {
+            detected_kind: picked.detected_kind,
             occurrence: wheel.map_or(picked.occurrence, |wheel| wheel.occurrence.clone()),
             label: wheel.map_or(picked.label, |wheel| wheel.name.clone()),
             body_id,

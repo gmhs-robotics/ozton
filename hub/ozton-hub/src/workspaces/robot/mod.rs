@@ -22,16 +22,16 @@ pub(crate) use state::{PickedCadPart, RobotInteraction, RobotSection, RobotSelec
 impl App {
     pub(crate) fn robot_property_tab(&self) -> Option<(&'static str, &'static str)> {
         match self.robot_ui.selection.as_ref()? {
-            RobotSelection::CadPart(part) => Some(
-                match object::kind(self.sim_config.bundle(), &part.occurrence, &part.label) {
-                    "Wheel" => ("circle", "Wheel Properties"),
-                    "Motor" => ("tune", "Motor Properties"),
-                    "Sensor" => ("tune", "Sensor Properties"),
-                    "Sprocket" => ("tune", "Sprocket Properties"),
-                    "Polycarbonate" => ("layers", "Polycarbonate Properties"),
-                    _ => ("tune", "Part Properties"),
-                },
-            ),
+            RobotSelection::CadPart(part) => Some(match part.kind(self.sim_config.bundle()) {
+                "Wheel" => ("circle", "Wheel Properties"),
+                "Motor" => ("tune", "Motor Properties"),
+                "Sensor" => ("tune", "Sensor Properties"),
+                "Radio" => ("tune", "Radio Properties"),
+                "Sprocket" => ("tune", "Sprocket Properties"),
+                "Polycarbonate" => ("layers", "Polycarbonate Properties"),
+                "Clear sheet" => ("layers", "Sheet Properties"),
+                _ => ("tune", "Part Properties"),
+            }),
             RobotSelection::RubberBand(_) | RobotSelection::RubberBandNet(_) => {
                 Some(("link", "Rubber Band Properties"))
             }

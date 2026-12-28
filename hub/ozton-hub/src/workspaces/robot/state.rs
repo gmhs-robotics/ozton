@@ -70,11 +70,18 @@ impl RobotSection {
 pub(crate) struct PickedCadPart {
     pub occurrence: Vec<String>,
     pub label: String,
+    pub detected_kind: &'static str,
     pub body_id: String,
     pub center_drivetrain_m: [f64; 3],
     pub volume_m3: f64,
     pub min_thickness_m: f64,
     pub planar_area_m2: f64,
+}
+
+impl PickedCadPart {
+    pub fn kind(&self, bundle: Option<&ozton_sim_core::RobotCadBundle>) -> &'static str {
+        super::object::kind_with_fallback(bundle, &self.occurrence, self.detected_kind)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

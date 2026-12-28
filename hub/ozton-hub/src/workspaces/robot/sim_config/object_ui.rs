@@ -18,8 +18,19 @@ impl SimConfigPanel {
         let edited = match selection {
             RobotSelection::CadPart(part) => {
                 ui.heading(&part.label);
-                let kind = object::kind(Some(bundle), &part.occurrence, &part.label);
-                if !properties {
+                let kind = part.kind(Some(bundle));
+                if kind == "Clear sheet" {
+                    ui.label(format!(
+                        "Clear sheet · {:.3}\" thick",
+                        part.min_thickness_m / ozton_sim_core::spec::INCH_M
+                    ));
+                    if ui.button("Use polycarbonate") {
+                        materials::create_sheet(bundle, &part);
+                        true
+                    } else {
+                        properties && materials::show_contact(ui, bundle, &part.occurrence)
+                    }
+                } else if !properties {
                     if kind == "Unidentified" {
                         ui.colored_label(ui.p.red, "Unidentified object");
                         let mut edited = false;
@@ -55,7 +66,14 @@ impl SimConfigPanel {
                         .iter()
                         .find(|(_, sheet)| sheet.occurrence == part.occurrence)
                         .map(|(id, _)| id.clone());
-                    id.is_some_and(|id| materials::show_saved(ui, bundle, &id))
+                    id.is_some_and(|id| {
+                        let mut edited = materials::show_saved(ui, bundle, &id);
+                        if let Some(sheet) = bundle.overrides.components.polycarbonates.get_mut(&id)
+                        {
+                            edited |= materials::remeasure(ui, sheet, &part);
+                        }
+                        edited
+                    })
                 } else {
                     materials::show_contact(ui, bundle, &part.occurrence)
                 }
