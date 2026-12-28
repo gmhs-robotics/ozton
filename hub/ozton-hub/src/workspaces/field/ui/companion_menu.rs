@@ -52,7 +52,7 @@ impl Workspace {
             ui.command_button(
                 true,
                 false,
-                "Stop listener",
+                "Stop and forget",
                 Command::Device(DeviceCommand::StopListener),
             );
         } else if self.companion_project.is_some() {
@@ -108,7 +108,7 @@ impl Workspace {
             .size(px(280.)),
         );
         ui.monospace(listener.url());
-        ui.weak("This code gives access until the listener stops.");
+        ui.weak("Keep this code private. Stop and forget revokes access for all phones.");
         ui.command_button(
             true,
             false,

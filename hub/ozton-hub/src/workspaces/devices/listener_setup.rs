@@ -164,6 +164,13 @@ impl Hub {
                             })),
                     ),
             )
+            .when(!self.model.field.listener_error().is_empty(), |el| {
+                el.child(Button::Quiet.component("devices-forget-pairing", true, p)
+                    .label("Stop and forget")
+                    .on_click(cx.listener(|hub, _, window, cx| {
+                        hub.dispatch(Command::Device(DeviceCommand::StopListener), window, cx);
+                    })))
+            })
             .child(
                 div()
                     .text_size(ui_px(12.))
@@ -173,7 +180,7 @@ impl Hub {
                     } else if !address_val.is_empty() && address.is_err() {
                         "Enter an IP address and port, such as 192.168.1.20:8710."
                     } else {
-                        "Connect the iPhone and Hub to the same network, or use USB tethering."
+                        "Choose Wi-Fi, USB tether or Tailscale. Hub reopens this address on launch."
                     }),
             )
     }

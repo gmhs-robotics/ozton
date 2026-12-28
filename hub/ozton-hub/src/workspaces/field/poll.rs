@@ -25,7 +25,9 @@ impl Workspace {
             self.stop_listener();
             self.pairing_code = None;
             self.companion_project = root.map(Path::to_path_buf);
+            self.checked_pairing = false;
         }
+        self.restore_pairing();
         let mut completed = Vec::new();
         let mut failed_replays = Vec::new();
         let mut expired_cameras = Vec::new();
@@ -191,6 +193,31 @@ impl Workspace {
         notices
     }
 
+    fn restore_pairing(&mut self) {
+        use std::time::{Duration, Instant};
+        if self.listener.is_some()
+            || (self.checked_pairing
+                && self
+                    .retry_pairing
+                    .is_none_or(|retry| Instant::now() < retry))
+        {
+            return;
+        }
+        self.checked_pairing = true;
+        self.retry_pairing = None;
+        match crate::companion::saved_address() {
+            Ok(Some(address)) => {
+                self.listen_address = address.to_string();
+                if let Err(error) = self.start_companion_listener() {
+                    self.listener_error = format!("Waiting for {address} · {error}");
+                    self.retry_pairing = Some(Instant::now() + Duration::from_secs(10));
+                }
+            }
+            Ok(None) => {}
+            Err(error) => self.listener_error = error.to_string(),
+        }
+    }
+
     pub(super) fn stop_listener(&mut self) {
         let cameras: Vec<_> = self
             .tabs
@@ -208,9 +235,18 @@ impl Workspace {
         self.devices.reset_capture();
     }
 
-    pub fn publish(&self, robot_tags: Vec<ozton_analysis::project::RobotTag>) {
+    pub fn publish(&mut self, robot_tags: Vec<ozton_analysis::project::RobotTag>) {
         if let Some(listener) = &self.listener {
-            listener.publish(self.statuses(), robot_tags);
+            // The phone samples at 5 Hz. Avoid requesting live viewport data
+            // at the desktop render rate or while nobody is connected.
+            let now = std::time::Instant::now();
+            if self.last_snapshot.is_some_and(|last| {
+                now.duration_since(last) < std::time::Duration::from_millis(100)
+            }) {
+                return;
+            }
+            self.last_snapshot = Some(now);
+            listener.publish(self.statuses(listener.has_recent_status_poll()), robot_tags);
         }
     }
 

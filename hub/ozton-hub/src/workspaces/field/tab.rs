@@ -233,3 +233,43 @@ impl Source {
         }
     }
 }
+
+impl Tab {
+    pub(super) fn companion_frame(&self, sample_live: bool) -> Option<companion::FieldSnapshot> {
+        let Data::Telemetry(data) = self.data.as_ref()? else {
+            return None;
+        };
+        let session = data.scene_session(self.replay.follow_live);
+        let seconds = self.replay.t;
+        let frame = session.map(|s| ozton_scene::replay::Frame::at(s, seconds));
+        let live = if sample_live {
+            data.sample_viewport(&self.replay)
+        } else {
+            None
+        };
+        let sample = if let Some(live) = live {
+            let p = &live.truth;
+            Some((
+                [p.x_m as f32, p.y_m as f32, p.heading_rad as f32],
+                "Simulation",
+            ))
+        } else if let Some(truth) = frame.filter(|_| data.simulator).and_then(|f| f.truth()) {
+            let p = truth.pose;
+            Some(([p.x, p.y, p.heading], "Simulation"))
+        } else if let Some(p) = frame.and_then(|f| f.estimate()) {
+            Some(([p.x, p.y, p.h], "Estimate"))
+        } else if session.is_none() {
+            data.fallback_pose
+                .map(|pose| (pose, if data.simulator { "Start" } else { "USB" }))
+        } else {
+            None
+        };
+        let (pose, source) = sample.unzip();
+        Some(companion::FieldSnapshot {
+            seconds,
+            duration: session.map_or(0., |s| s.duration),
+            pose,
+            source,
+        })
+    }
+}

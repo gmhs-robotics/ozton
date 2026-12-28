@@ -63,6 +63,9 @@ pub(crate) struct Workspace {
     companion_project: Option<std::path::PathBuf>,
     listen_address: String,
     listener_error: String,
+    checked_pairing: bool,
+    last_snapshot: Option<std::time::Instant>,
+    retry_pairing: Option<std::time::Instant>,
     publishers: std::collections::BTreeMap<String, companion::Camera>,
     pub(crate) devices: crate::workspaces::devices::DevicesState,
     pub pending_recordings: std::collections::VecDeque<std::path::PathBuf>,
@@ -102,6 +105,8 @@ impl Workspace {
         };
         match listener {
             Ok(listener) => {
+                self.retry_pairing = None;
+                self.last_snapshot = None;
                 self.listener = Some(listener);
                 self.listener_error.clear();
                 Ok(if self.companion_project.is_some() {
@@ -117,11 +122,13 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn stop_companion_listener(&mut self) {
+    pub(crate) fn stop_companion_listener(&mut self) -> Result<(), crate::HubError> {
+        self.retry_pairing = None;
         self.stop_listener();
         self.pairing_code = None;
         self.devices.show_qr = false;
         self.listener_error.clear();
+        companion::forget()
     }
 
     pub(crate) fn hide_pairing_code(&mut self) {
@@ -492,13 +499,14 @@ impl Workspace {
             })
     }
 
-    fn statuses(&self) -> Vec<SessionStatus> {
+    fn statuses(&self, sample_live: bool) -> Vec<SessionStatus> {
         self.tabs
             .iter()
             .map(|tab| SessionStatus {
                 id: tab.id,
                 title: tab.title(),
                 kind: tab.source.kind(),
+                frame: tab.companion_frame(sample_live),
             })
             .collect()
     }

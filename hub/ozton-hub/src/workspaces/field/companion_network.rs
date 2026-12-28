@@ -16,6 +16,7 @@ pub(in crate::workspaces) fn available_interfaces() -> Vec<(String, Ipv4Addr)> {
         for (name, ip) in ifaces {
             let label = match name.as_str() {
                 "oztoniphone" => "iPhone USB tether".to_owned(),
+                _ if crate::companion::tailscale_range(ip) => "Tailscale".to_owned(),
                 _ => name,
             };
             out.push((label, ip));
@@ -37,7 +38,8 @@ fn private_interfaces() -> nix::Result<Vec<(String, Ipv4Addr)>> {
                 return None;
             }
             let ip = interface.address?.as_sockaddr_in()?.ip();
-            ip.is_private().then_some((interface.interface_name, ip))
+            (ip.is_private() || crate::companion::tailscale_range(ip))
+                .then_some((interface.interface_name, ip))
         })
         .collect();
     interfaces.sort_unstable_by(|a, b| (a.0 != "oztoniphone", a).cmp(&(b.0 != "oztoniphone", b)));
