@@ -126,10 +126,19 @@ The Robot and Field viewports use the same controls in docked, split, and detach
 
 Use **View** in the upper-right corner of a Field pane to switch between **Field overview**, **Top-down view**, **Follow robot**, and standing-height driver views from the field edges. Each pane has its own camera. In **Follow robot**, the camera centers on the robot as live telemetry or replay playback advances.
 
+Choose a mouse preset in **Settings → Viewport & 3D → Mouse navigation**. Each entry below is a drag. Start an orbit on a surface to pivot around that point, or start in empty space to orbit around the scene center.
+
+| Preset | Orbit | Pan | Drag to zoom |
+| --- | --- | --- | --- |
+| Onshape (default) | Right | Middle or Ctrl + right | — |
+| Blender | Middle | Shift + middle | Ctrl + middle |
+| Fusion | Shift + middle | Middle | — |
+| SOLIDWORKS | Middle | Ctrl + middle | Shift + middle |
+
+Scroll up to zoom in, or enable **Reverse wheel zoom** to zoom in by scrolling down. This setting is independent of the drag preset and leaves pinch gestures unchanged. For drag zoom, move up to zoom in around the starting point.
+
 | Input | Action |
 | --- | --- |
-| Right-drag | Orbit around the surface under the pointer when the drag begins. Drag from empty space to orbit around the scene center. |
-| Middle-drag or Ctrl-right-drag | Pan |
 | Scroll or pinch | Zoom around the pointer |
 | Middle double-click or F | Fit the scene at the current angle |
 | Arrow keys | Rotate 15°. Hold Shift for 90° or Ctrl for 5°. |

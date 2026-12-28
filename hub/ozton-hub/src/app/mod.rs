@@ -7,6 +7,7 @@ pub(crate) mod feedback;
 pub(crate) mod journal;
 pub(crate) mod keybindings;
 pub(crate) mod live;
+pub(crate) mod mouse;
 pub(crate) mod preferences;
 pub(crate) mod project;
 pub(crate) mod storage;

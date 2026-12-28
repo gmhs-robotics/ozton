@@ -555,6 +555,7 @@ impl Hub {
             .flex_col()
             .w_full()
             .gap_7()
+            .child(self.mouse_settings(p, cx))
             .child(camera_section)
             .child(rendering_section)
     }
