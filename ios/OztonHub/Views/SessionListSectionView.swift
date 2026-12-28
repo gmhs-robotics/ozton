@@ -5,77 +5,120 @@ struct SessionListSectionView: View {
 
     var body: some View {
         Section {
-            if !store.isConnected && store.sessions.isEmpty {
+            if !store.isConnected || store.sessions.isEmpty {
                 ContentUnavailableView(
-                    "Not Connected",
-                    systemImage: "network.slash",
-                    description: Text("Connect to an Ozton Hub to view active source sessions.")
-                )
-            } else if store.sessions.isEmpty {
-                ContentUnavailableView(
-                    "No Active Sessions",
-                    systemImage: "tray",
-                    description: Text("The Hub currently reports zero active source sessions.")
+                    "No sessions", systemImage: "tray",
+                    description: Text("Connect to Hub and open a simulation or replay in Field.")
                 )
             } else {
                 ForEach(store.sessions) { session in
-                    HStack(spacing: 12) {
-                        Image(systemName: iconName(for: session.kind))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 22)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(session.title)
-                                .font(.body)
-                            Text("Session #\(session.id)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    if session.kind == .simulation || session.kind == .replay || session.kind == .usb {
+                        NavigationLink {
+                            WatchSession(store: store, session: session)
+                        } label: {
+                            Label(session.title, systemImage: session.kind == .replay ? "play.rectangle" : "scope")
                         }
-
-                        Spacer()
-
-                        Text(session.kind.displayLabel)
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.secondary.opacity(0.14), in: Capsule())
+                    } else {
+                        LabeledContent(session.title, value: session.kind.displayLabel)
                     }
-                }
-            }
-
-            if store.isConnected {
-                HStack {
-                    if let updatedAt = store.lastStatusUpdatedAt {
-                        Text("Updated \(updatedAt, style: .time)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let schemaVersion = store.schemaVersion {
-                        Text("v\(schemaVersion)")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                    Spacer()
-                    Button("Refresh") {
-                        Task { await store.manualRefresh() }
-                    }
-                    .font(.footnote)
                 }
             }
         } header: {
-            Text("Hub Sessions")
+            Text("Hub sessions")
         } footer: {
-            Text("Read-only session list polled at most once per second while active.")
+            Text("The field view follows playback on the desktop.")
         }
     }
+}
 
-    private func iconName(for kind: SessionKind) -> String {
-        switch kind {
-        case .usb: "cable.connector"
-        case .replay: "arrow.counterclockwise.circle"
-        case .simulation: "cube"
-        case .camera: "video"
-        case .unknown: "questionmark.circle"
+private struct WatchSession: View {
+    let store: CompanionStore
+    let session: HubSession
+    @Environment(\.scenePhase) private var phase
+    @State private var frame: FieldSnapshot?
+    @State private var failed = false
+
+    private var watching: Bool {
+        phase == .active && store.isConnected && store.sessions.contains(session)
+    }
+
+    var body: some View {
+        List {
+            if !watching || failed {
+                ContentUnavailableView("Session unavailable", systemImage: "network.slash")
+            } else if let frame {
+                if let pose = frame.pose {
+                    RobotPosition(pose: pose)
+                } else {
+                    ContentUnavailableView("Waiting for a pose", systemImage: "scope")
+                }
+                if let source = frame.source { LabeledContent("Source", value: source) }
+                LabeledContent("Time") {
+                    Text("\(frame.seconds, format: .number.precision(.fractionLength(1))) s")
+                        .monospacedDigit()
+                }
+                if session.kind == .replay, frame.duration > 0 {
+                    ProgressView(value: min(max(frame.seconds, 0), frame.duration), total: frame.duration)
+                        .accessibilityLabel("Replay progress")
+                }
+            } else {
+                ProgressView("Loading field")
+            }
+        }
+        .navigationTitle(session.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: watching) {
+            frame = nil
+            while watching && !Task.isCancelled {
+                do {
+                    let sample: FieldSnapshot = try await store.monitor("sessions/\(session.id)")
+                    try Task.checkCancellation()
+                    frame = sample
+                    failed = false
+                } catch {
+                    if Task.isCancelled { return }
+                    failed = true
+                }
+                try? await Task.sleep(for: failed ? .seconds(2) : .milliseconds(200))
+            }
+        }
+    }
+}
+
+struct RobotPosition: View {
+    let pose: [Double]
+
+    var body: some View {
+        if pose.count == 3 {
+            Canvas { context, size in
+                let side = min(size.width, size.height)
+                let scale = side / (2 * CGFloat(GPSField.portable.innerWallM))
+                let field = CGRect(x: 0, y: 0, width: side, height: side)
+                context.stroke(Path(field), with: .color(.secondary), lineWidth: 2)
+                var grid = Path()
+                for tile in 1..<6 {
+                    let offset = side * CGFloat(tile) / 6
+                    grid.move(to: CGPoint(x: offset, y: 0))
+                    grid.addLine(to: CGPoint(x: offset, y: side))
+                    grid.move(to: CGPoint(x: 0, y: offset))
+                    grid.addLine(to: CGPoint(x: side, y: offset))
+                }
+                context.stroke(grid, with: .color(.secondary.opacity(0.3)))
+                context.translateBy(x: field.midX + CGFloat(pose[0]) * scale, y: field.midY - CGFloat(pose[1]) * scale)
+                context.rotate(by: .radians(-pose[2]))
+                let arrow = Path { path in
+                    path.addLines([CGPoint(x: 0, y: -15), CGPoint(x: 11, y: 11),
+                                   CGPoint(x: 0, y: 6), CGPoint(x: -11, y: 11)])
+                    path.closeSubpath()
+                }
+                context.fill(arrow, with: .color(.accentColor))
+                context.stroke(arrow, with: .color(.primary))
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .accessibilityHidden(true)
+            LabeledContent("X", value: "\(pose[0].formatted(.number.precision(.fractionLength(3)))) m")
+            LabeledContent("Y", value: "\(pose[1].formatted(.number.precision(.fractionLength(3)))) m")
+            LabeledContent("Heading", value: "\((pose[2] * 180 / .pi).formatted(.number.precision(.fractionLength(1))))°")
         }
     }
 }

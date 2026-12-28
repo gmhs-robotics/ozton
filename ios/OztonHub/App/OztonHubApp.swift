@@ -10,7 +10,7 @@ struct OztonHubApp: App {
             ContentView(store: store)
                 .preferredColorScheme(store.selectedAppearance.colorScheme)
         }
-        .onChange(of: scenePhase) { _, newPhase in
+        .onChange(of: scenePhase, initial: true) { _, newPhase in
             store.handleScenePhaseChange(isActive: newPhase == .active)
         }
     }

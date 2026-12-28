@@ -40,7 +40,7 @@ struct ContentView: View {
             }
         }
         .tint(palette.accent)
-        .sheet(isPresented: $store.isHubSheetPresented) {
+        .sheet(isPresented: $store.isHubSheetPresented, onDismiss: { store.pendingRemoteDestination = nil }) {
             NavigationStack {
                 Form {
                     ConnectionSectionView(store: store)

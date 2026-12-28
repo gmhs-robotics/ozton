@@ -6,7 +6,7 @@ struct ToolsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var store: CompanionStore
-    @State private var openLiveSessions = false
+    @State private var destination: RemoteToolDestination?
 
     private var palette: OztonPalette {
         OztonPalette(colorScheme: colorScheme, accent: store.selectedAccent)
@@ -65,32 +65,14 @@ struct ToolsView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(palette.muted)
 
-                        Button {
-                            if store.isConnected {
-                                openLiveSessions = true
-                            } else {
-                                store.pendingRemoteDestination = .liveSessions
-                                store.isHubSheetPresented = true
-                            }
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text("Live sessions")
-                                    .font(.body)
-                                    .foregroundStyle(palette.text)
-                                Spacer()
-                                Text(store.isConnected ? "\(store.sessions.count) open" : "Connect")
-                                    .font(.subheadline)
-                                    .foregroundStyle(palette.muted)
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(palette.muted)
-                            }
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 52)
-                            .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
+                        VStack(spacing: 0) {
+                            remoteTool(.batches, "Simulation batches", "square.stack.3d.up", "\(store.batches.count)")
+                            Divider().padding(.leading, 16)
+                            remoteTool(.liveSessions, "Watch sessions", "play.rectangle", "\(store.sessions.count)")
+                            Divider().padding(.leading, 16)
+                            remoteTool(.tags, "Print tags", "printer", "\(store.syncedHubRobotTags.count)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(store.isConnected ? "Live sessions, \(store.sessions.count) open" : "Live sessions, requires Hub connection")
+                        .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -103,23 +85,53 @@ struct ToolsView: View {
             .navigationDestination(isPresented: $store.isFieldScanPresented) {
                 FieldScannerView(store: store)
             }
-            .navigationDestination(isPresented: $openLiveSessions) {
-                Form {
-                    SessionListSectionView(store: store)
+            .navigationDestination(item: $destination) { tool in
+                Group {
+                    switch tool {
+                    case .liveSessions:
+                        Form { SessionListSectionView(store: store) }
+                            .navigationTitle("Watch sessions")
+                    case .batches:
+                        BatchListView(store: store)
+                    case .tags:
+                        TagPrintView(store: store)
+                    }
                 }
-                .scrollContentBackground(.hidden)
-                .background(palette.bg)
-                .navigationTitle("Live sessions")
+                .toolbar(.visible, for: .navigationBar)
             }
             .task(id: scenePhase) {
                 store.presentPendingFieldScan(isSceneActive: scenePhase == .active)
             }
             .onChange(of: store.isConnected) { _, connected in
-                if connected && store.pendingRemoteDestination == .liveSessions {
+                if connected, let tool = store.pendingRemoteDestination {
                     store.pendingRemoteDestination = nil
-                    openLiveSessions = true
+                    store.isHubSheetPresented = false
+                    destination = tool
                 }
             }
         }
+    }
+
+    private func remoteTool(_ tool: RemoteToolDestination, _ name: String, _ symbol: String, _ count: String) -> some View {
+        Button {
+            if store.isConnected {
+                destination = tool
+            } else {
+                store.pendingRemoteDestination = tool
+                store.isHubSheetPresented = true
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Label(name, systemImage: symbol).foregroundStyle(palette.text)
+                Spacer()
+                Text(store.isConnected ? count : "Connect")
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(palette.muted)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

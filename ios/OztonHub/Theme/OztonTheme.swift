@@ -237,7 +237,7 @@ struct OztonBrandBar: View {
                 .fill(palette.text)
                 .frame(width: 24, height: 24)
                 .accessibilityHidden(true)
-            Text("Ozton Hub")
+            Text("Ozton")
                 .font(.headline)
                 .foregroundStyle(palette.text)
             Spacer()

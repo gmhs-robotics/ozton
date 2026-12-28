@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "T10000000000000000000001"
-               BuildableName = "Ozton Hub.app"
+               BuildableName = "Ozton.app"
                BlueprintName = "Ozton Hub"
                ReferencedContainer = "container:Ozton Hub.xcodeproj">
             </BuildableReference>
@@ -38,7 +38,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "T10000000000000000000001"
-            BuildableName = "Ozton Hub.app"
+            BuildableName = "Ozton.app"
             BlueprintName = "Ozton Hub"
             ReferencedContainer = "container:Ozton Hub.xcodeproj">
          </BuildableReference>
@@ -55,7 +55,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "T10000000000000000000001"
-            BuildableName = "Ozton Hub.app"
+            BuildableName = "Ozton.app"
             BlueprintName = "Ozton Hub"
             ReferencedContainer = "container:Ozton Hub.xcodeproj">
          </BuildableReference>

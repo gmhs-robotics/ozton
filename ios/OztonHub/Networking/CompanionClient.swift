@@ -73,19 +73,21 @@ actor CompanionClient: CompanionTransport {
         }
         lastStatusRequest = (configuration.baseURL, configuration.tlsPin, currentDate)
 
+        return try await monitor(configuration, path: "status")
+    }
+
+    func monitor<T: Decodable & Sendable>(_ configuration: CompanionConfiguration, path: String) async throws -> T {
         var request = makeAuthorizedRequest(
-            url: CompanionProtocol.statusURL(baseURL: configuration.baseURL),
-            method: "GET",
-            token: configuration.token,
-            timeout: CompanionProtocol.statusRequestTimeout
+            url: configuration.baseURL.appending(path: "v1/\(path)"),
+            method: "GET", token: configuration.token, timeout: CompanionProtocol.statusRequestTimeout
         )
-        request.setValue(OZLOG.contentType, forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let (data, response) = try await perform(request: request, configuration: configuration)
         try validateHTTPStatus(response: response, expected: 200)
 
         do {
-            return try JSONDecoder().decode(HubStatus.self, from: data)
+            return try JSONDecoder().decode(T.self, from: data)
         } catch {
             throw CompanionError.decodingFailure(sanitizedMessage(from: error))
         }

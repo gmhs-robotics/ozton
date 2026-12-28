@@ -310,7 +310,7 @@ struct FieldScannerView: View {
             Text("Camera access required")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(palette.text)
-            Text("Ozton Hub uses the rear camera in Field scan to read stock VEX GPS wall strips locally on this iPhone. Nothing is sent unless you connect to a Hub and choose to send.")
+            Text("Ozton uses the rear camera in Field scan to read stock VEX GPS wall strips locally on this iPhone. Nothing is sent unless you connect to a Hub and choose to send.")
                 .font(.body)
                 .foregroundStyle(palette.muted)
             HStack(spacing: 8) {

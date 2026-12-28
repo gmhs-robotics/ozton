@@ -138,7 +138,7 @@ enum CompanionProtocol {
         return false
     }
 
-    private static func isNumericTailscaleHost(_ rawHost: String) -> Bool {
+    static func isNumericTailscaleHost(_ rawHost: String) -> Bool {
         let host = unbracketedHost(rawHost)
         if let ipv4 = parseIPv4(host) {
             // Tailscale CGNAT range: 100.64.0.0/10 (100.64.0.0 – 100.127.255.255).
