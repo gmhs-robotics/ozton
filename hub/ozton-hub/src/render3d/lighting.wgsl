@@ -23,17 +23,34 @@ fn softbox(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, color: vec3<f32>,
     return Lighting(incident * diffuse * (vec3(1.0) - f), incident * f * distribution * visibility);
 }
 
+fn bounce_light(n: vec3f) -> vec3f {
+    return world_light(n,frame.ambient.rgb * (1.0 + 0.25 * n.y));
+}
+
+fn diffuse_lighting(n: vec3f, albedo: vec3f, shadow: f32) -> vec3f {
+    var irradiance = bounce_light(n);
+    for (var i = 0u; i < u32(frame.ambient.w); i++) {
+        let panel = frame.panels[i];
+        let cosine = max(0.0, dot(n, panel.direction.xyz));
+        irradiance += panel.color.rgb * panel.color.w * cosine * select(1.0, shadow, i == 0u);
+    }
+    return frame.world.y * albedo * irradiance;
+}
+
 fn studio_lighting(n: vec3<f32>, v: vec3<f32>, linear: vec3<f32>, metal: f32,
                    rough: f32, f0: vec3<f32>, shadow: f32, reflections: bool) -> Lighting {
     let diffuse = linear * (1.0 - metal);
-    let sunlight = select(vec3(0.80, 0.76, 0.70), vec3(1.25, 0.57, 0.24), frame.world.x == 3.0);
-    let key = softbox(n, v, frame.light.xyz,
-                      shadow * sunlight, 0.18, rough, f0, diffuse);
-    let fill = softbox(n, v, normalize(vec3(0.77, 0.34, -0.54)),
-                       vec3(0.28, 0.34, 0.42), 0.32, rough, f0, diffuse);
-    let rim = softbox(n, v, normalize(vec3(-0.35, 0.44, -0.88)),
-                      vec3(0.17, 0.20, 0.24), 0.12, rough, f0, diffuse);
-    let bounce = world_light(n,mix(vec3(0.16, 0.14, 0.13), vec3(0.34, 0.38, 0.43), 0.5 + 0.5 * n.y));
+    var direct = vec3f(0);
+    var gloss = vec3f(0);
+    for (var i = 0u; i < u32(frame.ambient.w); i++) {
+        let panel = frame.panels[i];
+        let visibility = select(1.0,shadow,i == 0u);
+        let source = softbox(n,v,panel.direction.xyz,
+            panel.color.rgb * panel.color.w * visibility, panel.direction.w, rough, f0, diffuse);
+        direct += source.body;
+        gloss += source.gloss;
+    }
+    let bounce = bounce_light(n);
     var ambient = bounce * linear;
     if reflections {
         let grazing = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
@@ -41,7 +58,7 @@ fn studio_lighting(n: vec3<f32>, v: vec3<f32>, linear: vec3<f32>, metal: f32,
         ambient = bounce * diffuse * (vec3(1.0) - f)
             + studio(reflect(-v, n), rough) * f * mix(0.48, 0.75, shadow);
     }
-    return Lighting(frame.world.y * (ambient + key.body + fill.body + rim.body), frame.world.y * (key.gloss + fill.gloss + rim.gloss));
+    return Lighting(frame.world.y * (ambient + direct), frame.world.y * gloss);
 }
 
 // Compress only the shoulder and scale RGB together to retain the CAD finish hue.

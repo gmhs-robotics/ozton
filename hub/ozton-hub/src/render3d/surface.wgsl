@@ -1,3 +1,4 @@
+struct Panel { direction: vec4f, color: vec4f, };
 struct FrameUniforms {
     view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
@@ -7,6 +8,8 @@ struct FrameUniforms {
     inverse_vp: mat4x4f,
     world: vec4f,
     light: vec4f,
+    ambient: vec4f,
+    panels: array<Panel, 4>,
 };
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 
@@ -77,6 +80,7 @@ fn vs_dynamic(
     return out;
 }
 
+@group(0) @binding(5) var wear: texture_2d<f32>;
 @group(0) @binding(1) var tiles: texture_2d_array<f32>;
 @group(0) @binding(2) var tile_sampler: sampler;
 @group(0) @binding(3) var shadow_map: texture_depth_2d;
@@ -126,18 +130,14 @@ fn project(p: vec3<f32>, axis: u32, face: vec3<f32>) -> vec2<f32> {
     return select(p.xy,p.yx,axis==1u);
 }
 
-// Analytic softboxes. Widen the lobes and conserve their integrated brightness
-// as the finish gets rougher.
+// Hemispheric environment reflection. Direct panel highlights are evaluated separately.
 fn studio(r: vec3<f32>, rough: f32) -> vec3<f32> {
-    if frame.world.x == 2.0 || frame.world.x == 3.0 {
+    if frame.world.x == 2.0 || frame.world.x == 3.0 || frame.world.x == 5.0 {
         return environment(r,rough);
     }
     let blur = rough*rough;
-    let sky = mix(vec3(0.16,0.15,0.14),vec3(0.67,0.72,0.80),smoothstep(-0.25-blur,0.35+blur,r.y));
-    let spread = 0.045+blur*blur;
-    let key = exp((dot(r,frame.light.xyz)-1.0)/spread);
-    let strip = exp(-(r.x-0.68)*(r.x-0.68)/(0.006+spread*0.18))*max(r.y,0.0);
-    return sky + vec3(0.19*key/spread + 0.12*strip/spread);
+    let up = smoothstep(-0.25-blur,0.35+blur,r.y);
+    return frame.ambient.rgb * mix(0.6,2.8,up);
 }
 
 struct Surface {
@@ -148,14 +148,12 @@ struct Surface {
 @fragment fn fs_main(in: VsOut) -> @location(0) vec4f { return shade(in).color; }
 @fragment fn fs_opaque(in: VsOut) -> Surface { return shade(in); }
 
-fn shade(in: VsOut) -> Surface {
-    let flags = u32(frame.camera_pos.w);
-    if dot(in.world_normal, in.world_normal) < 0.01 {
-        return Surface(in.color,vec4f(0));
-    }
+const FOAM = 6u; // ozton_scene::texture::Surface::Foam
+struct Finish { albedo: vec3f, rough: f32, normal: vec3f, };
+
+fn detail(in: VsOut, v: vec3f, flags: u32) -> Finish {
     var albedo = in.color.rgb;
     var rough = in.material.y;
-    let v = normalize(frame.camera_pos.xyz - in.world_pos);
     var n = normalize(in.world_normal);
     if dot(n, v) < 0.0 {
         n = -n;
@@ -163,13 +161,20 @@ fn shade(in: VsOut) -> Surface {
     if (flags & 1u) != 0u {
         let layer = u32(round(in.material.z));
         let face = abs(cross(dpdx(in.local), dpdy(in.local)));
-        let uv = project(in.local, layer >> 3u, face) * in.material.w;
+        let uv = project(in.local, (layer >> 3u) & 3u, face) * in.material.w;
         let du = dpdx(uv);
         let dv = dpdy(uv);
         let dx = dpdx(in.world_pos);
         let dy = dpdy(in.world_pos);
         if (layer & 7u) != 0u {
-            let tile = textureSampleGrad(tiles, tile_sampler, uv, i32(layer & 7u), du, dv) - vec4(0.5);
+            var tile = textureSampleGrad(tiles, tile_sampler, uv, i32(layer & 7u), du, dv) - vec4(0.5);
+            if (layer & 7u) == FOAM {
+                // Field-space wheel marks cross seams without repeating on each tile.
+                let k = frame.light.w;
+                let track = textureSampleGrad(wear, tile_sampler, in.world_pos.xz * k + 0.5,
+                    dx.xz * k, dy.xz * k).r - 0.5;
+                tile.a += 0.90 * track;
+            }
             let t = cross(dy, n) * du.x + cross(n, dx) * dv.x;
             let b = cross(dy, n) * du.y + cross(n, dx) * dv.y;
             let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-18));
@@ -178,9 +183,27 @@ fn shade(in: VsOut) -> Surface {
             albedo *= 1.0 + tile.a;
         }
     }
+    return Finish(albedo, rough, n);
+}
+
+fn shade(in: VsOut) -> Surface {
+    let flags = u32(frame.camera_pos.w);
+    if dot(in.world_normal, in.world_normal) < 0.01 {
+        return Surface(in.color,vec4f(0));
+    }
+    let v = normalize(frame.camera_pos.xyz - in.world_pos);
+    let finish = detail(in, v, flags);
+    let albedo = finish.albedo;
+    let rough = finish.rough;
+    let n = finish.normal;
     let key_dir = frame.light.xyz;
     let shadow = sample_shadow(in.world_pos, n, key_dir);
     let base = pow(max(albedo, vec3(0.0)), vec3(2.2));
+    if (u32(round(in.material.z)) & 7u) == FOAM {
+        // Lambertian only. Retain the normal for AO with zero SSR weight.
+        let color = display_studio(diffuse_lighting(n, base, shadow));
+        return Surface(vec4f(color,in.color.a), vec4f(n*0.5+0.5,0.0));
+    }
     let lighting = studio_lighting(n, v, base, in.material.x, rough,
         mix(vec3(0.04), base, in.material.x), shadow, (flags & 2u) != 0u);
     let color = vec4(display_studio(lighting.body + lighting.gloss), in.color.a);
@@ -197,31 +220,11 @@ fn fs_translucent(in: VsOut) -> @location(0) vec4<f32> {
     if dot(in.world_normal, in.world_normal) < 0.01 {
         return vec4(in.color.rgb * in.color.a, in.color.a);
     }
-    var albedo = in.color.rgb;
-    var rough = in.material.y;
     let v = normalize(frame.camera_pos.xyz - in.world_pos);
-    var n = normalize(in.world_normal);
-    if dot(n, v) < 0.0 {
-        n = -n;
-    }
-    if (flags & 1u) != 0u {
-        let layer = u32(round(in.material.z));
-        let face = abs(cross(dpdx(in.local), dpdy(in.local)));
-        let uv = project(in.local, layer >> 3u, face) * in.material.w;
-        let du = dpdx(uv);
-        let dv = dpdy(uv);
-        let dx = dpdx(in.world_pos);
-        let dy = dpdy(in.world_pos);
-        if (layer & 7u) != 0u {
-            let tile = textureSampleGrad(tiles, tile_sampler, uv, i32(layer & 7u), du, dv) - vec4(0.5);
-            let t = cross(dy, n) * du.x + cross(n, dx) * dv.x;
-            let b = cross(dy, n) * du.y + cross(n, dx) * dv.y;
-            let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-18));
-            n = normalize(n + scale * (t * tile.r + b * tile.g));
-            rough = clamp(rough + tile.b, 0.08, 1.0);
-            albedo *= 1.0 + tile.a;
-        }
-    }
+    let finish = detail(in, v, flags);
+    let albedo = finish.albedo;
+    let rough = finish.rough;
+    let n = finish.normal;
     let ndotv = clamp(dot(n, v), 0.0, 1.0);
     let key_dir = frame.light.xyz;
     let shadow = sample_shadow(in.world_pos, n, key_dir);

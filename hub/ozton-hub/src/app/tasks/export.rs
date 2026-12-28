@@ -30,7 +30,11 @@ impl App {
             return self.fail("Wait for the recording to finish loading");
         }
         match Export::snapshot(tab) {
-            Ok(blend) => {
+            Ok(mut blend) => {
+                blend.settings.lighting = match self.prefs.world {
+                    crate::render3d::World::Flat => crate::render3d::World::Studio,
+                    world => world,
+                };
                 self.export = Some(Dialog {
                     title: tab.title(),
                     page: 0,

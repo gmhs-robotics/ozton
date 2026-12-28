@@ -118,7 +118,12 @@ impl Frame {
         let vp_wgpu = GL_TO_WGPU * self.pass.view_proj;
         let eye = self.pass.camera_pos;
         let luma = 0.2126 * self.bg[0] + 0.7152 * self.bg[1] + 0.0722 * self.bg[2];
+        let rig = self.pass.effects.world.rig();
         let frame_uniforms = FrameUniforms {
+            ambient: glam::Vec3::from_array(rig.ambient)
+                .extend(rig.panels.len() as f32)
+                .to_array(),
+            panels: rig.uniforms(),
             view_proj: vp_wgpu.to_cols_array_2d(),
             camera_pos: [
                 eye.x,
@@ -136,7 +141,13 @@ impl Frame {
             light_view_proj: light_view_proj.to_cols_array_2d(),
             shadow_params,
             inverse_vp: vp_wgpu.inverse().to_cols_array_2d(),
-            light: self.pass.effects.world.key_light().extend(0.).to_array(),
+            light: self
+                .pass
+                .effects
+                .world
+                .key_light()
+                .extend(ozton_scene::texture::WEAR_SPAN_M.recip())
+                .to_array(),
             world: [
                 self.pass.effects.world as u8 as f32,
                 2f32.powi(self.pass.effects.exposure.into()),

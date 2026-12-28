@@ -5,9 +5,11 @@ A Rust library for field placement, CAD materials and playback. Hub owns GPU buf
 ## Assets
 
 - [Override field exports](../../common/ozton-game/fields/override) contains the base geometry, game fixtures and layout. GLB root names identify reusable parts. The layout binds their surfaces to catalog IDs. Match and skills placements come from the simulation field specification.
-- [Shared finishes](../../common/ozton-game/catalog/finishes.toml) defines sRGB swatches, linear roughness and metallic factors, optional opacity, transmission, index of refraction and surface type. These values approximate the visible finishes. They have no effect on physics.
+- [Shared finishes](../../common/ozton-game/catalog/finishes.toml) defines sRGB swatches, linear roughness and metallic factors, optional opacity, transmission, index of refraction and surface type. Hub and Blender share the catalog. The vertex buffer carries a build-local finish index, which the exporter resolves to a named material with its optical properties, grain axis, scale and variation before invoking Blender. These values approximate the visible finishes. They have no effect on physics.
 - [VEX part finish rules](catalog/vex.toml) maps VEX numbers, cleaned Onshape labels and assembly-specific feature names. Multi-surface parts use the source GLB color factors as identifiers within that part. Unrecognized assignments keep the source appearance and appear in the Hub journal.
 - `texture::Surface::tile` produces repeatable 512 × 512 linear RGBA8 tiles. Subtract 0.5 from each channel to read tangent slopes in RG, roughness offset in B and relative albedo variation in A. Use `repeat_m()` for the physical repeat distance. Hub embeds filtered mip levels starting at 256 × 256.
+
+The build also bakes a field-wide wear map in [wear.rs](build/wear.rs). Its overlapping tyre paths and scuffs represent prior use. The viewport samples its mip levels in field coordinates. Blender packs the same map and uses it to vary the colour of the diffuse tile nodes. The torn foam and compressed seams are visual geometry. They do not change contacts or simulation timing.
 
 ## Robot geometry
 

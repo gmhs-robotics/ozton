@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, path::Path};
 use crate::render3d::*;
 
 mod field;
+mod foam;
 pub(crate) mod gpu;
 mod markers;
 pub use field::Assets;
@@ -57,24 +58,19 @@ impl Model {
             .ok_or_else(|| format!("Missing {root} in field geometry"))?;
         for part in parts {
             let finish = layout.finish(&part.material, tint)?;
-            let [r, g, b, a] = finish.srgb();
-            let color = Color::new(r, g, b, a);
             let mut vertices = part.mesh.vertices.clone();
             for (vertex, &normal) in vertices.iter_mut().zip(&part.normals) {
-                *vertex = if finish.unlit {
-                    Vertex::new2(vertex.position, Vec2::ZERO, color)
-                } else {
-                    let mut v =
-                        Vertex::lit(vertex.position, normal, color, finish.metal, finish.rough);
-                    v.material = surface_params(finish, part.axis);
-                    v
-                };
+                *vertex = Vertex::finished(vertex.position, normal, finish, part.axis);
             }
-            meshes.push(Mesh {
+            let mut mesh = Mesh {
                 vertices,
                 indices: part.mesh.indices.clone(),
                 texture: None,
-            });
+            };
+            if finish.surface == ozton_scene::texture::Surface::Foam {
+                foam::bevel(&mut mesh);
+            }
+            meshes.push(mesh);
         }
         Ok(meshes)
     }
@@ -181,13 +177,4 @@ fn walk(
         walk(child, transform, bytes, output)?;
     }
     Ok(())
-}
-
-fn rgb(hex: u32) -> Color {
-    Color::new(
-        ((hex >> 16) & 255) as f32 / 255.0,
-        ((hex >> 8) & 255) as f32 / 255.0,
-        (hex & 255) as f32 / 255.0,
-        1.0,
-    )
 }

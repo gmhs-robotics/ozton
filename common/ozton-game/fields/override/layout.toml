@@ -14,4 +14,6 @@ mount = "graphite"
 goal = "graphite"
 alliance = "graphite"
 toggle = "yellow"
-perimeter = "aluminum"
+perimeter = "wall"
+# Opaque field inserts. Robot sheets still use the CAD finish catalog.
+polycarbonate = "wall"

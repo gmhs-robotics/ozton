@@ -23,9 +23,9 @@ pub(super) struct Mesh {
 #[derive(Default)]
 pub(super) struct Geometry {
     pub meshes: Vec<Mesh>,
-    pub finishes: Vec<[f32; 6]>,
+    pub finishes: Vec<super::finish::Material>,
     mesh_ids: HashMap<u64, usize>,
-    finish_ids: HashMap<[u32; 6], u32>,
+    finish_ids: HashMap<[u32; 7], u32>,
     offset: usize,
 }
 
@@ -116,18 +116,19 @@ impl Geometry {
             }
             let v = vertices[face[0] as usize];
             let [r, g, b, a] = v.color;
-            let finish = [r, g, b, a, v.material[0], v.material[1]];
+            let finish = [r, g, b, a, v.material[0], v.material[1], v.material[2]];
             if !finish.iter().all(|v| v.is_finite()) {
                 return Err("Invalid scene material".into());
             }
-            let id = *self
-                .finish_ids
-                .entry(finish.map(f32::to_bits))
-                .or_insert_with(|| {
+            let id = match self.finish_ids.entry(finish.map(f32::to_bits)) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
                     let id = self.finishes.len() as u32;
-                    self.finishes.push(finish.map(|v| v.clamp(0., 1.)));
-                    id
-                });
+                    self.finishes
+                        .push(super::finish::Material::resolve(finish)?);
+                    *entry.insert(id)
+                }
+            };
             bytes.extend(face.iter().copied().chain([id]).flat_map(u32::to_le_bytes));
         }
         output.write_all(&bytes)?;

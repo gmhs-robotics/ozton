@@ -61,6 +61,21 @@ pub struct Vertex {
 }
 
 impl Vertex {
+    pub(crate) fn finished(
+        position: Vec3,
+        normal: Vec3,
+        finish: ozton_scene::materials::Finish,
+        axis: usize,
+    ) -> Self {
+        let [r, g, b, a] = finish.srgb();
+        let mut vertex = Self::new2(position, Vec2::ZERO, Color::new(r, g, b, a));
+        if !finish.unlit {
+            vertex.normal = normal.to_array();
+        }
+        vertex.material = surface_params(finish, axis);
+        vertex
+    }
+
     pub fn new2(position: Vec3, uv: Vec2, color: Color) -> Self {
         Self {
             position,
@@ -68,16 +83,6 @@ impl Vertex {
             uv,
             color: color.to_rgba8(),
             material: [0.0, 1.0, 0., 1.],
-        }
-    }
-
-    pub fn lit(position: Vec3, normal: Vec3, color: Color, metallic: f32, roughness: f32) -> Self {
-        Self {
-            position,
-            normal: normal.to_array(),
-            uv: Vec2::ZERO,
-            color: color.to_rgba8(),
-            material: [metallic, roughness, 0., 1.],
         }
     }
 }
@@ -117,6 +122,7 @@ impl Texture2D {
     }
 }
 
+#[derive(Clone)]
 pub struct Mesh {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u16>,
@@ -265,16 +271,18 @@ thread_local! {
     static ACTIVE_PASS: RefCell<Option<ScenePass>> = const { RefCell::new(None) };
 }
 
+mod rig;
 mod settings;
 pub use settings::Effects;
 pub(crate) use settings::{Graphics, World};
 
-/// Encode the grain direction in the high bits of the texture layer.
+/// Bits 0..3 select a texture layer, 3..5 the grain axis. Carry the catalog
+/// slot above them without growing every GPU vertex. Slot zero means raw CAD.
 pub fn surface_params(f: ozton_scene::materials::Finish, axis: usize) -> [f32; 4] {
     [
         f.metal,
         f.rough,
-        (f.surface as usize + 8 * axis) as f32,
+        (f.surface as usize + 8 * axis + 32 * (usize::from(f.index()) + 1)) as f32,
         f.surface.repeat_m().recip(),
     ]
 }

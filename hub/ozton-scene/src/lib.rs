@@ -12,6 +12,8 @@ pub mod materials;
 #[cfg(feature = "rendering")]
 pub mod texture;
 #[cfg(feature = "rendering")]
+pub const FIELD_WEAR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/wear.r8"));
+#[cfg(feature = "rendering")]
 pub const PREVIEW_ATLAS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/surfaces.rgba"));
 #[cfg(feature = "rendering")]
 pub mod articulation;

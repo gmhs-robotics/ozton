@@ -120,6 +120,10 @@ impl SceneRenderer {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&self.shadow.sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&self.wear),
+                },
             ],
         });
         self.targets.insert(

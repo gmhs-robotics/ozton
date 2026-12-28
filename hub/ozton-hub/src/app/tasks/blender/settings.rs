@@ -4,7 +4,7 @@ use emath::{pos2, vec2, Rect};
 use serde_json::{json, Value};
 
 use crate::{
-    render3d::{Camera3D, Projection, Vec3},
+    render3d::{Camera3D, Projection, Vec3, World},
     replay::Replay,
 };
 
@@ -28,7 +28,7 @@ pub(crate) struct Settings {
     pub(in crate::app::tasks) size: usize,
     pub(in crate::app::tasks) cycles: bool,
     pub(in crate::app::tasks) samples: usize,
-    pub(in crate::app::tasks) lighting: usize,
+    pub(in crate::app::tasks) lighting: World,
     pub(in crate::app::tasks) output: usize,
     pub(in crate::app::tasks) motion_blur: bool,
     pub(in crate::app::tasks) focus: bool,
@@ -56,7 +56,7 @@ impl Settings {
             size: 0,
             cycles: true,
             samples: 192,
-            lighting: 0,
+            lighting: World::default(),
             output: 0,
             motion_blur: true,
             focus: true,
@@ -94,7 +94,7 @@ impl Settings {
         json!({
             "width": width, "height": height, "fps": self.fps,
             "cycles": self.cycles, "samples": self.samples,
-            "lighting": (["Studio", "Arena", "Dusk"][self.lighting]),
+            "lighting": self.lighting, "rig": self.lighting.rig(),
             "output": (["PNG", "OPEN_EXR", "FFMPEG"][self.output]),
             "motion_blur": self.motion_blur, "exposure": self.exposure,
         })

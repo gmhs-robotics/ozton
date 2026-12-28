@@ -1,13 +1,20 @@
 //! Optical references mounted on the native CAD geometry.
 
-use super::{rgb, Model};
+use ozton_scene::materials::Finish;
+
+use super::Model;
 use crate::render3d::*;
 
 const INK_OFFSET: f32 = 0.00035;
-const DARK: u32 = 0x141719;
-const LIGHT: u32 = 0xeceef0;
+pub(super) type Ink = [Finish; 2];
 
-pub(super) fn goal_tags(model: &Model, root: &str, origin: Vec3, cells: [u16; 9]) -> Option<Mesh> {
+pub(super) fn goal_tags(
+    [dark, light]: Ink,
+    model: &Model,
+    root: &str,
+    origin: Vec3,
+    cells: [u16; 9],
+) -> Option<Mesh> {
     let parts = model.parts.get(root)?;
     let dark_positions = parts
         .iter()
@@ -35,9 +42,9 @@ pub(super) fn goal_tags(model: &Model, root: &str, origin: Vec3, cells: [u16; 9]
             for column in 0..9 {
                 let corner = top_left + (right * column as f32 - up * row as f32) * cell;
                 let color = if mask & (1 << column) != 0 {
-                    DARK
+                    dark
                 } else {
-                    LIGHT
+                    light
                 };
                 mesh.quad(corner, right * cell, -up * cell, color);
             }
@@ -49,7 +56,7 @@ pub(super) fn goal_tags(model: &Model, root: &str, origin: Vec3, cells: [u16; 9]
 /// Repeating top-row code from the VEX GPS field strips. The bottom row is
 /// complementary. Appendix A and assembly views 135, 142, 158, and
 /// 165 establish the mount height, sequence, and ordering of the four faces.
-pub(super) fn gps_strips(transform: Mat4) -> [Mesh; 4] {
+pub(super) fn gps_strips([dark, light]: Ink, transform: Mat4) -> [Mesh; 4] {
     let gps = &crate::field_map::field_map().gps;
     let code = gps.top_row();
     let column_width = (2.0 * gps.inner_wall_m) / gps.columns_per_strip as f32;
@@ -64,9 +71,9 @@ pub(super) fn gps_strips(transform: Mat4) -> [Mesh; 4] {
             let top = transform.transform_point3(start + right * (column_width * column as f32));
             let dark_top = code[(strip.phase + column) % code.len()];
             let colors = if dark_top {
-                [DARK, LIGHT]
+                [dark, light]
             } else {
-                [LIGHT, DARK]
+                [light, dark]
             };
             mesh.quad(top, across, down, colors[0]);
             mesh.quad(top + down, across, down, colors[1]);
@@ -93,7 +100,7 @@ struct MarkerMesh {
 }
 
 impl MarkerMesh {
-    fn quad(&mut self, corner: Vec3, across: Vec3, down: Vec3, color: u32) {
+    fn quad(&mut self, corner: Vec3, across: Vec3, down: Vec3, ink: Finish) {
         let first = self.vertices.len() as u16;
         self.vertices.extend(
             [
@@ -102,7 +109,7 @@ impl MarkerMesh {
                 corner + down + across,
                 corner + across,
             ]
-            .map(|p| Vertex::new2(p, Vec2::ZERO, rgb(color))),
+            .map(|p| Vertex::finished(p, down.cross(across).normalize(), ink, 0)),
         );
         self.indices
             .extend([0, 1, 2, 0, 2, 3].map(|offset| first + offset));

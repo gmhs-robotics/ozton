@@ -52,7 +52,7 @@ pub fn compile(out: &Path) {
     let finishes: BTreeMap<String, Finish> = read("../../common/ozton-game/catalog/finishes.toml");
     let rules: Ruleset = read("catalog/vex.toml");
     let mut generated = String::from("static LIBRARY: Library = Library { finishes: &[\n");
-    for (name, f) in &finishes {
+    for (index, (name, f)) in finishes.iter().enumerate() {
         assert!(
             f.rgb <= 0xffffff && (1.0..=3.0).contains(&f.ior),
             "invalid finish {name}"
@@ -64,7 +64,7 @@ pub fn compile(out: &Path) {
             "invalid finish {name}"
         );
         writeln!(generated,
-            "({name:?}, Finish {{ rgb: {}, rough: {:?}, metal: {:?}, alpha: {:?}, surface: Surface::{:?}, unlit: {}, transmission: {:?}, ior: {:?} }}),",
+            "({name:?}, Finish {{ index: {index}, rgb: {}, rough: {:?}, metal: {:?}, alpha: {:?}, surface: Surface::{:?}, unlit: {}, transmission: {:?}, ior: {:?} }}),",
             f.rgb, f.rough, f.metal, f.alpha, f.surface, f.unlit, f.transmission, f.ior,
         ).unwrap();
     }

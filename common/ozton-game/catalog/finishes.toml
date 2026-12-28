@@ -1,16 +1,16 @@
 # Display swatches are sRGB. Roughness and metalness are linear glTF factors.
 # Representative finishes, not measured BRDFs. Geometry and markings come from CAD.
-aluminum = { rgb = 0xd2d4d7, metal = 0.35, rough = 0.52, surface = "brushed" }
+aluminum = { rgb = 0xd7d8d7, metal = 0.91, rough = 0.34, surface = "brushed" }
 steel = { rgb = 0xb5bac0, metal = 1.0, rough = 0.29, surface = "machined" }
 zinc = { rgb = 0xb9babe, metal = 1.0, rough = 0.39, surface = "machined" }
 brass = { rgb = 0xe0b457, metal = 1.0, rough = 0.32, surface = "machined" }
 contact = { rgb = 0xf2c768, metal = 1.0, rough = 0.21 }
 nylon = { rgb = 0xeeeae0, rough = 0.43, surface = "satin" }
-black_nylon = { rgb = 0x393b3e, rough = 0.46, surface = "satin" }
-housing = { rgb = 0x383b3e, rough = 0.53, surface = "molded" }
+black_nylon = { rgb = 0x252729, rough = 0.46, surface = "satin" }
+housing = { rgb = 0x242528, rough = 0.53, surface = "molded" }
 roller = { rgb = 0xaaadb0, rough = 0.78, surface = "rubber" }
-hub = { rgb = 0x303236, rough = 0.46, surface = "molded" }
-gear = { rgb = 0xd52d33, rough = 0.37, surface = "satin" }
+hub = { rgb = 0x16171a, rough = 0.46, surface = "molded" }
+gear = { rgb = 0xbd0918, rough = 0.30, surface = "satin" }
 cartridge = { rgb = 0x65952f, rough = 0.44, surface = "satin" }
 cartridge_blue = { rgb = 0x027ee2, rough = 0.44, surface = "satin" }
 display = { rgb = 0x191919, rough = 0.16 }
@@ -18,20 +18,22 @@ screen = { rgb = 0xcad1ee, rough = 0.12 }
 red_ink = { rgb = 0xe52632, rough = 0.46 }
 blue_ink = { rgb = 0x2360c9, rough = 0.46 }
 white_ink = { rgb = 0xf2f3ee, rough = 0.46 }
-clear = { rgb = 0xd4e5f0, rough = 0.10, alpha = 0.24, transmission = 0.92, ior = 1.585 }
+clear = { rgb = 0xf3f5f5, rough = 0.155, alpha = 0.17, transmission = 0.93, ior = 1.585 }
 polycarbonate = { rgb = 0xd6e6f0, rough = 0.09, alpha = 0.22, transmission = 0.89, ior = 1.585 }
 polycarbonate_tinted = { rgb = 0x4b5b67, rough = 0.10, alpha = 0.44, transmission = 0.56, ior = 1.585 }
 polycarbonate_frosted = { rgb = 0xd4dfe6, rough = 0.48, alpha = 0.58, transmission = 0.42, ior = 1.585, surface = "satin" }
 polycarbonate_black = { rgb = 0x22252a, rough = 0.22, alpha = 1.0, ior = 1.585, surface = "satin" }
-tile = { rgb = 0x4c4d51, rough = 0.89, surface = "foam" }
-tile_alt = { rgb = 0x47484c, rough = 0.89, surface = "foam" }
-graphite = { rgb = 0x33373d, rough = 0.54, surface = "molded" }
-grey = { rgb = 0x595d61, rough = 0.45, surface = "satin" }
-red = { rgb = 0xd12536, rough = 0.39, surface = "satin" }
-blue = { rgb = 0x2555c5, rough = 0.39, surface = "satin" }
-yellow = { rgb = 0xf1c42a, rough = 0.39, surface = "satin" }
-tape = { rgb = 0xf1f0eb, rough = 0.53 }
-tapeRed = { rgb = 0xd12536, rough = 0.53 }
-tapeBlue = { rgb = 0x2555c5, rough = 0.53 }
-tagDark = { rgb = 0x141719, rough = 1.0, unlit = true }
-tagLight = { rgb = 0xeceef0, rough = 1.0, unlit = true }
+tile = { rgb = 0x666564, rough = 1.0, ior = 1.0, surface = "foam" }
+tile_alt = { rgb = 0x646261, rough = 1.0, ior = 1.0, surface = "foam" }
+graphite = { rgb = 0x212225, rough = 0.54, surface = "molded" }
+grey = { rgb = 0x353636, rough = 0.36, surface = "satin" }
+red = { rgb = 0xdc0927, rough = 0.235, surface = "satin" }
+blue = { rgb = 0x008edc, rough = 0.235, surface = "satin" }
+yellow = { rgb = 0xffdc00, rough = 0.235, surface = "satin" }
+wall = { rgb = 0xe5e4de, rough = 0.38, surface = "satin" }
+stage = { rgb = 0x434347, rough = 0.86, surface = "rubber" }
+tape = { rgb = 0xf1f0eb, rough = 0.53, surface = "satin" }
+tapeRed = { rgb = 0xd12536, rough = 0.53, surface = "satin" }
+tapeBlue = { rgb = 0x2555c5, rough = 0.53, surface = "satin" }
+tagDark = { rgb = 0x141719, rough = 0.64 }
+tagLight = { rgb = 0xeceef0, rough = 0.64 }

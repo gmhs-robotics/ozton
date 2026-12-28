@@ -6,6 +6,9 @@ mod catalog;
 #[path = "src/texture.rs"]
 mod texture;
 #[cfg(feature = "rendering")]
+#[path = "build/wear.rs"]
+mod wear;
+#[cfg(feature = "rendering")]
 fn main() {
     println!("cargo:rerun-if-changed=src/texture.rs");
     let mut atlas = vec![];
@@ -36,6 +39,8 @@ fn main() {
     }
     let dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     catalog::compile(&dir);
+    println!("cargo:rerun-if-changed=build/wear.rs");
+    std::fs::write(dir.join("wear.r8"), wear::bake()).unwrap();
     std::fs::write(dir.join("surfaces.rgba"), atlas).unwrap();
 }
 

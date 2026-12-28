@@ -18,9 +18,12 @@ impl Hub {
                         "world",
                         &[
                             (World::Flat, "Flat"),
+                            (World::Gym, "Gym"),
                             (World::Studio, "Studio"),
+                            (World::Arena, "Arena"),
                             (World::Daylight, "Daylight"),
                             (World::Sunset, "Sunset"),
+                            (World::Violet, "Violet"),
                         ],
                         prefs.world,
                         p,
