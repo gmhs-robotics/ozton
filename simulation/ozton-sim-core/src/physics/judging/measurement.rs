@@ -65,40 +65,14 @@ impl PhysicsWorld {
         );
         let mut lo = Vector::splat(f64::INFINITY);
         let mut hi = -lo;
-        for &b in self.robot_physics.links.values() {
-            for &ch in sim.bodies[b].colliders() {
-                let c = &sim.colliders[ch];
-                if c.is_sensor() || !c.is_enabled() {
-                    continue;
-                }
-                let bounds = c.shape().compute_aabb(&(level * *c.position()));
-                lo = lo.min(bounds.mins);
-                hi = hi.max(bounds.maxs);
-                let aabb = c.compute_aabb();
-                let at = Pose::from_translation(Vector::Z * aabb.center().z);
-                for (name, prism, area) in &self.judging.zones {
-                    if area.maxs.x <= aabb.mins.x
-                        || area.mins.x >= aabb.maxs.x
-                        || area.maxs.y <= aabb.mins.y
-                        || area.mins.y >= aabb.maxs.y
-                        || r.in_zone(name)
-                    {
-                        continue;
-                    }
-                    if let Ok(Some(p)) =
-                        query::contact(&at, prism.as_ref(), c.position(), c.shape(), 0.)
-                        && p.dist < -1e-9
-                    {
-                        r.projections.push(Projection {
-                            id: name.clone(),
-                            point_m: p.point2.to_array(),
-                            pose: *c.position(),
-                            shape: c.shared_shape().clone(),
-                        });
-                    }
-                }
-                self.collider_contacts(ch, |who, point| r.contacts.push((who, point)));
+        for prepared in &self.judging.colliders {
+            let collider = &sim.colliders[prepared.handle];
+            if collider.is_sensor() || !collider.is_enabled() {
+                continue;
             }
+            prepared.extend_envelope(collider, &level, &mut lo, &mut hi);
+            prepared.observe_zones(collider, &self.judging.zones, r);
+            self.collider_contacts(prepared.handle, |who, point| r.contacts.push((who, point)));
         }
         r.size_m = lo.is_finite().then(|| (hi - lo).to_array());
         r.bounds = r.size_m.map(|span_m| Envelope {
