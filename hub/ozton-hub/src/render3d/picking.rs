@@ -3,6 +3,7 @@ use super::{Mat4, MeshDraw, ScenePass, TexturedDraw, Vec2, Vec3};
 use crate::models::gpu::GpuVertex;
 
 pub(crate) struct Picking {
+    pub view_proj: Mat4,
     inverse_projection: Mat4,
     meshes: Vec<MeshDraw>,
     triangles: Vec<GpuVertex>,
@@ -14,6 +15,7 @@ pub(crate) struct Picking {
 impl Picking {
     pub(super) fn from_pass(pass: ScenePass) -> Self {
         Self {
+            view_proj: pass.view_proj,
             inverse_projection: pass.view_proj.inverse(),
             meshes: pass.static_draws,
             triangles: pass.triangles,

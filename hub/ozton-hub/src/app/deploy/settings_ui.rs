@@ -37,11 +37,11 @@ impl Hub {
             .py_3()
             .child(
                 Checkbox::new("firmware-enable-logging")
-                    .label("Diagnostic logging")
+                    .label("Project logging preset")
                     .checked(deployment.logging)
                     .disabled(busy || !logging_available)
                     .tooltip(if logging_available {
-                        "Enable the logging Cargo feature"
+                        "Adds the project’s logging feature to the channels selected below"
                     } else {
                         "This package does not declare a logging feature"
                     })
@@ -63,7 +63,15 @@ impl Hub {
             )
             .into_any_element()];
 
-        if !features.is_empty() {
+        for (is_channel, title) in [(false, "Cargo features"), (true, "Logging channels")] {
+            let features = features
+                .iter()
+                .copied()
+                .filter(|f| f.contains("/log-") == is_channel)
+                .collect::<Vec<_>>();
+            if features.is_empty() {
+                continue;
+            }
             rows.push(
                 div()
                     .px_4()
@@ -71,11 +79,7 @@ impl Hub {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child("Cargo features"),
-                    )
+                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
                     .child(
                         div()
                             .flex()
@@ -89,6 +93,7 @@ impl Hub {
                                     .is_some_and(|firmware| firmware.features.contains(feature));
                                 let label = match (feature.as_str(), available) {
                                     ("default", true) => "Default features".into(),
+                                    (_, true) if is_channel => channel_label(feature),
                                     (_, true) => feature.clone(),
                                     (_, false) => format!("{feature} (removed from Cargo.toml)"),
                                 };
@@ -164,5 +169,23 @@ impl Hub {
             .description("Save these choices in ozton.json. Cargo.toml controls the binary, release profile, dependencies, and V5 package metadata.")
             .rows(rows)
             .into_div()
+    }
+}
+
+fn channel_label(feature: &str) -> String {
+    let name = feature
+        .split_once("/log-")
+        .map_or(feature, |(_, name)| name);
+    match name {
+        "mcl" => "MCL decisions".into(),
+        "mcl-particles" => "MCL particles".into(),
+        "custom" => "Custom records".into(),
+        _ => {
+            let mut label = name.replace('-', " ");
+            if let Some(first) = label.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            label
+        }
     }
 }

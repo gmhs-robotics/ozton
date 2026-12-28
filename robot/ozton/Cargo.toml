@@ -31,22 +31,21 @@ ozton-motion = { workspace = true }
 ozton-tracking = { workspace = true, features = ["vex"] }
 
 [features]
-# Shared recording infrastructure. Each log-* feature adds a payload group.
-logging-core = ["ozton-runtime/logging", "ozton-localization/logging", "ozton-motion/logging"]
-log-robot-pose = ["logging-core", "ozton-diagnostics/log-robot-pose"]
-log-mcl = ["logging-core", "ozton-diagnostics/log-mcl"]
-log-ranges = ["logging-core", "ozton-diagnostics/log-ranges"]
-log-localization = ["logging-core", "ozton-diagnostics/log-localization"]
-log-tracking = ["logging-core", "ozton-diagnostics/log-tracking"]
-log-motors = ["logging-core", "ozton-diagnostics/log-motors"]
-log-joints = ["logging-core", "ozton-diagnostics/log-joints"]
-log-motion = ["logging-core", "ozton-diagnostics/log-motion"]
-log-path = ["logging-core", "ozton-diagnostics/log-path"]
-log-hardware = ["logging-core", "ozton-diagnostics/log-hardware"]
-log-profile = ["logging-core", "ozton-diagnostics/log-profile"]
-log-events = ["logging-core", "ozton-diagnostics/log-events"]
-log-custom = ["logging-core", "ozton-diagnostics/log-custom"]
-log-mcl-particles = ["logging-core", "ozton-diagnostics/log-mcl-particles"]
+# Each channel brings in its runtime and recording support.
+log-robot-pose = ["ozton-runtime/logging", "ozton-diagnostics/log-robot-pose"]
+log-mcl = ["ozton-runtime/logging", "ozton-diagnostics/log-mcl"]
+log-ranges = ["ozton-runtime/logging", "ozton-diagnostics/log-ranges"]
+log-localization = ["ozton-runtime/logging", "ozton-diagnostics/log-localization"]
+log-tracking = ["ozton-runtime/logging", "ozton-diagnostics/log-tracking"]
+log-motors = ["ozton-runtime/logging", "ozton-diagnostics/log-motors"]
+log-joints = ["ozton-runtime/logging", "ozton-diagnostics/log-joints"]
+log-motion = ["ozton-runtime/logging", "ozton-diagnostics/log-motion"]
+log-path = ["ozton-runtime/logging", "ozton-diagnostics/log-path"]
+log-hardware = ["ozton-runtime/logging", "ozton-diagnostics/log-hardware"]
+log-profile = ["ozton-runtime/logging", "ozton-diagnostics/log-profile"]
+log-events = ["ozton-runtime/logging", "ozton-diagnostics/log-events"]
+log-custom = ["ozton-runtime/logging", "ozton-diagnostics/log-custom"]
+log-mcl-particles = ["ozton-runtime/logging", "ozton-diagnostics/log-mcl-particles"]
 # Preserve the existing firmware preset without the high-volume particle stream.
 logging = [
     "log-robot-pose", "log-mcl", "log-ranges", "log-localization",
@@ -54,5 +53,5 @@ logging = [
     "log-path", "log-hardware", "log-profile", "log-events",
     "log-custom",
 ]
-logging-all = ["logging", "log-mcl-particles", "ozton-diagnostics/logging-all"]
+logging-all = ["logging", "log-mcl-particles"]
 override = ["ozton-game/override", "ozton-runtime/override"]

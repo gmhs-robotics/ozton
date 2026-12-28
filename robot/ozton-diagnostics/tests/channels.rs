@@ -15,6 +15,13 @@ fn groups_are_independent_and_const_evaluable() {
         channel_enabled("ROBOT_POSE"),
         cfg!(feature = "log-robot-pose")
     );
+    assert_eq!(
+        channel_enabled("LOCALIZATION_REGISTER"),
+        cfg!(any(
+            feature = "log-robot-pose",
+            feature = "log-localization"
+        ))
+    );
     assert_eq!(channel_enabled("MCL"), cfg!(feature = "log-mcl"));
     assert_eq!(channel_enabled("MCL_OTHER"), cfg!(feature = "log-custom"));
     assert_eq!(channel_enabled("PROFILE"), cfg!(feature = "log-profile"));

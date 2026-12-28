@@ -9,6 +9,7 @@ pub(crate) mod field_controls;
 pub(crate) mod field_preview;
 pub(crate) mod gestures;
 mod ipc;
+mod particles;
 mod poll;
 mod render;
 pub(crate) mod rulebook;

@@ -90,7 +90,7 @@ pub fn build_host_sim_binary_streaming(
                     .unwrap_or(false)
             {
                 uses_ozton = true;
-                cmd.args(["--features", &format!("{key}/sim")]);
+                cmd.args(["--features", &format!("{key}/logging-all")]);
             }
         }
     }

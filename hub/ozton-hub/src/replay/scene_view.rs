@@ -16,7 +16,11 @@ impl SceneView {
         if !simulation_bodies && !mechanism_playback::has_joints(session) {
             return None;
         }
-        if streaming || simulation || session.streams.contains_key("LOCALIZATION_REGISTER") {
+        if streaming
+            || simulation
+            || session.streams.contains_key("LOCALIZATION_REGISTER")
+            || session.streams.contains_key(ozton_log::mcl::KIND)
+        {
             Some(Self::Field)
         } else {
             Some(Self::Robot)

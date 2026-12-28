@@ -180,6 +180,9 @@ impl DisplayMenu {
                         .child(toggle("Measured ranges", |g| &mut g.ranges))
                         .child(toggle("Velocity", |g| &mut g.velocity))
                         .child(toggle("Uncertainty", |g| &mut g.uncertainty))
+                        .child(toggle("MCL particles", |g| &mut g.particles).tooltip(
+                            "Show weighted locations from an active MCL estimator. Firmware needs log-mcl-particles."
+                        ))
                         .child(toggle("MCL correction", |g| &mut g.candidate))
                         .child(toggle(scene::NAMES[1], |g| &mut g.layers[1]))
                         .child(toggle(scene::NAMES[2], |g| &mut g.layers[2]))

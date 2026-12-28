@@ -89,6 +89,11 @@ impl LiveScene {
                     insert_latest(&mut self.poses, role, row);
                 }
             }
+            ozton_log::mcl::KIND => insert_latest(
+                &mut self.poses,
+                ozton_log::mcl::KIND,
+                Row::from_packet(packet, line),
+            ),
             "MOTION_STEP" => insert_latest(
                 &mut self.poses,
                 "MOTION_STEP",
@@ -138,5 +143,47 @@ fn insert_latest(poses: &mut BTreeMap<&'static str, Row>, key: &'static str, row
         .is_none_or(|old| old.timestamp_us <= row.timestamp_us)
     {
         poses.insert(key, row);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use ozton_log::{mcl, Decoder, Value};
+
+    use super::LiveScene;
+
+    #[test]
+    fn live_scene_retains_newest_cloud_across_unrelated_packets() {
+        let mut scene = LiveScene::default();
+        for (line, (kind, ms)) in [
+            ("BUILD", 0),
+            (mcl::KIND, 400),
+            (mcl::KIND, 200),
+            ("PROFILE", 500),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut bytes = Vec::new();
+            ozton_log::encode(
+                &mut bytes,
+                kind,
+                Some(Duration::from_millis(ms)),
+                [("particles", Value::Bytes(&ms.to_le_bytes()))],
+            )
+            .unwrap();
+            let mut decoder = Decoder::default();
+            decoder.push(&bytes);
+            scene.push(&decoder.next().unwrap(), line);
+        }
+        let session = scene.session();
+        let latest = session.latest(mcl::KIND, session.duration).unwrap();
+        assert_eq!(
+            latest.bytes("particles"),
+            Some(400_u64.to_le_bytes().as_slice())
+        );
+        assert_eq!(session.streams[mcl::KIND].len(), 1);
     }
 }
