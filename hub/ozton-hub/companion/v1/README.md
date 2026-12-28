@@ -8,7 +8,10 @@ testing with manual credentials.
 The [pairing QR payload](pairing-qr.json) is UTF-8 JSON with `kind` set to
 `ozton-hub-pairing` and `version` set to 1. The URL includes the port. The token
 has 48 lowercase hex characters and the fingerprint has 64. Treat the QR as a
-credential. Hub can reuse the saved identity when reopening the same address.
+credential. Hub reuses the saved identity when reopening the same address.
+The certificate lifetime is at most 825 days, including the clock skew allowance.
+On reopening, Hub replaces expired or overlong certificates together with their
+keys and tokens. Scan the new code once on each phone after replacement.
 **Stop and forget** revokes it for all clients. **Forget Hub** on an iPhone
 removes only its local copy.
 

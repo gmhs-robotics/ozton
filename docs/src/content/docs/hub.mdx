@@ -206,6 +206,8 @@ On NixOS with [the Ozton module enabled](#linux-with-nix-flakes), unlock the iPh
 
 Keep the QR code and token private. Hub builds with **Stop and forget** reopen the saved network address on launch. On older builds, scan the new code after restarting the listener. After a successful connection, Ozton saves one HTTPS pairing with a certificate fingerprint in this iPhone’s Keychain. If the phone reports a session-only connection, unlock it and scan the current HTTPS code again.
 
+If Hub replaces an expired certificate or a ten-year certificate from an older build, scan the new QR code once on each phone. The previous code no longer works. Normal restarts keep the same pairing.
+
 - **Disconnect** pauses the connection. Use **Reconnect saved Hub** to resume it.
 - **Forget Hub** removes the saved pairing from this phone.
 - **Stop and forget** on the desktop revokes access for all phones. Use it if the code was exposed or you need to change the listener address. Start a new listener and scan its code on each phone.
