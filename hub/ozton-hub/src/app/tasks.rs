@@ -237,7 +237,7 @@ impl App {
         self.start_streaming_run(path, false);
     }
 
-    fn start_streaming_run(&mut self, path: PathBuf, autoplay: bool) {
+    pub(crate) fn start_streaming_run(&mut self, path: PathBuf, autoplay: bool) {
         let placeholder = Arc::new(Loaded::placeholder(path.clone()));
         let loader = StreamingRun::start(path, autoplay);
         let id = self.field.add(Source::Replay {
@@ -293,11 +293,15 @@ impl App {
             .add_filter("Ozton logs", &["log"])
             .pick_files()
         {
-            if paths.len() < 2 {
-                self.fail("Select at least two recordings for comparison");
-            } else {
-                self.recordings.start(Job::Compare(paths));
-            }
+            self.compare_recordings(paths);
+        }
+    }
+
+    pub(crate) fn compare_recordings(&mut self, paths: Vec<PathBuf>) {
+        if paths.len() < 2 {
+            self.fail("Select at least two recordings for comparison");
+        } else if !self.recordings.busy() {
+            self.recordings.start(Job::Compare(paths));
         }
     }
 
@@ -305,17 +309,26 @@ impl App {
         if self.recordings.busy() {
             return;
         }
-        if let Some(root) = self.root().map(Path::to_path_buf) {
+        if self.root().is_some() {
             if let Some(paths) = rfd::FileDialog::new()
                 .add_filter("Ozton logs", &["log"])
                 .pick_files()
             {
-                self.recordings.start(Job::Import(root, paths));
-                self.open_settings_requested =
-                    Some(crate::workspaces::settings::SettingsSection::Recordings);
+                self.import_recordings(paths);
             }
         } else {
             self.open_recording();
+        }
+    }
+
+    pub(crate) fn import_recordings(&mut self, paths: Vec<PathBuf>) {
+        if self.recordings.busy() {
+            return;
+        }
+        if let Some(root) = self.root().map(Path::to_path_buf) {
+            self.recordings.start(Job::Import(root, paths));
+            self.open_settings_requested =
+                Some(crate::workspaces::settings::SettingsSection::Recordings);
         }
     }
 

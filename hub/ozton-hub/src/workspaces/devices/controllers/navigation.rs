@@ -69,8 +69,12 @@ impl Hub {
             .child("Use the D-pad or left stick to move. Bumpers switch tabs or action groups. Triggers move between controls.")
             .child(div().flex().flex_wrap().items_center().gap_2()
                 .child(format!("Active input · {}", self.active_input_label()))
-                .child("  ·  Tab to move, Enter to select, Esc to go back")
-                .when(!shortcut.is_empty(), |el| el.child(crate::ui::KbdGroup::from_shortcut(&shortcut, p).compact()).child("Quick actions")));
+                .child("Tab to move, Enter to select, Esc to go back")
+                .when(!shortcut.is_empty(), |el| el.child(
+                    div().flex().items_center().gap_1()
+                        .child(crate::ui::KbdGroup::from_shortcut(&shortcut, p).compact())
+                        .child("Quick actions")
+                )));
         SectionBlock::new("Hub navigation", p)
             .description("Automatic follows the current simulation’s primary or partner gamepad, then the first available gamepad.")
             .rows(vec![row.into_any_element(), guide.into_any_element()]).into_div()

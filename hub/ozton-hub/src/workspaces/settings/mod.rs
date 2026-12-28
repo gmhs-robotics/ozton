@@ -400,7 +400,11 @@ impl Hub {
             .items_center()
             .gap_3()
             .child(breadcrumb)
-            .when(!compact, |el| el.children(self.tab_prompts(p)))
+            // The footer already shows the section buttons. Keep the close
+            // control visible when the header also has a restore action.
+            .when(!compact && !show_restore, |el| {
+                el.children(self.tab_prompts(p))
+            })
             .child(div().flex_1())
             .children(restore_btn)
             .child(close_btn);

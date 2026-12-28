@@ -25,8 +25,21 @@ impl Hub {
         }
         match self.model.page {
             Page::Robot if self.model.project.is_none() => Group::Navigate,
-            Page::Field if self.model.field.active.is_none() => Group::Navigate,
-            Page::Field => Group::Viewport,
+            Page::Field => {
+                use crate::workspaces::field::Source;
+                let field = &self.model.field;
+                match field
+                    .tabs
+                    .iter()
+                    .find(|tab| Some(tab.id) == field.active)
+                    .map(|tab| &tab.source)
+                {
+                    Some(Source::Replay { .. } | Source::Usb(_)) => Group::Recordings,
+                    Some(Source::Simulation(_)) => Group::Viewport,
+                    Some(Source::Camera(_)) => Group::Devices,
+                    None => Group::Navigate,
+                }
+            }
             Page::Robot => Group::Robot,
             Page::Devices => Group::Devices,
             Page::Deploy => Group::Firmware,
