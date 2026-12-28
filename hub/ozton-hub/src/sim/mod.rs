@@ -2,6 +2,7 @@
 
 pub(crate) mod behaviors;
 mod dashboard;
+mod demo;
 pub(crate) mod field_actions;
 mod field_control;
 pub(crate) use field_control::SimulationCommand;
@@ -389,7 +390,7 @@ impl Sim {
         self.ui_controller = ControllerInput::default();
     }
 
-    fn start(&mut self, root: &Path) {
+    fn start(&mut self, root: &Path, demo: Option<PathBuf>) {
         self.refresh_routes(Some(root));
         if let Err(error) = SimRobotSpec::discover(root) {
             let msg = error.to_string();
@@ -408,6 +409,10 @@ impl Sim {
             rx,
             progress: BuildProgress::default(),
         });
+        if let Some(binary) = demo {
+            let _ = tx.send(SimBuildMessage::Done(Ok(binary)));
+            return;
+        }
         thread::spawn(move || {
             crate::app::journal::event(
                 "INFO",
@@ -536,7 +541,7 @@ impl Sim {
                 return Some(Err(format!(
                     "Simulator is using the last valid profile draft. {error}"
                 )
-                .into()))
+                .into()));
             }
         }
         None

@@ -1,6 +1,7 @@
 """Package a native Hub build and verify the staged files."""
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -20,7 +21,7 @@ RESOURCES = Path(__file__).resolve().parent / "packaging"
 DOCUMENTS = ("LICENSE-APACHE.md", "LICENSE-MIT.md", "README.md")
 
 
-def stage(package, build_dir):
+def stage(package, build_dir, target):
     binaries = package / "bin"
     binaries.mkdir(parents=True)
     extension = ".exe" if sys.platform == "win32" else ""
@@ -36,6 +37,29 @@ def stage(package, build_dir):
     shutil.copytree(ROOT / "hub/ozton-hub/themes", data / "themes")
     subprocess.run(
         ["cargo", "xtask", "stage-sdk", data / "sdk"], cwd=ROOT, check=True
+    )
+    sdk = data / "sdk"
+    example = sdk / "examples/drivetrain-28002a"
+    demo_target = build_dir.resolve().parents[1] / "drive-demo"
+    # Resolve config from the SDK root to avoid the robot's V5 build-std settings.
+    # Use the release target's baseline CPU so the demo runs on other machines.
+    subprocess.run(
+        [
+            "cargo", "build", "--release", "--locked", "--target", target,
+            "--manifest-path", example / "Cargo.toml",
+            "--target-dir", demo_target,
+            "--features", "logging",
+            "--config",
+            "patch.crates-io.vex-sdk-mock.path="
+            + json.dumps((sdk / "simulation/ozton-sim").as_posix(), ensure_ascii=False),
+        ],
+        cwd=sdk,
+        env={**os.environ, "CARGO_RESOLVER_LOCKFILE_PATH": str(example / ".cargo/sim/Cargo.lock")},
+        check=True,
+    )
+    shutil.copy2(
+        demo_target / target / "release" / f"drivetrain-28002a{extension}",
+        binaries / f"ozton-drive-demo{extension}",
     )
     hub = binaries / f"ozton{extension}"
     if not os.access(hub, os.X_OK) or not hub.stat().st_size:
@@ -67,7 +91,7 @@ def main():
     with TemporaryDirectory() as directory:
         work = Path(directory).resolve()
         package = work / name
-        stage(package, args.build_dir)
+        stage(package, args.build_dir, args.target)
         if sys.platform == "linux":
             check_linux_binaries(package / "bin", RESOURCES / "control")
         elif sys.platform == "win32":

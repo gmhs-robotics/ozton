@@ -11,6 +11,7 @@ use crate::{
 pub(crate) enum SimulationCommand {
     Start,
     StartDriver,
+    DriveDemo,
     RunBehaviorBatch,
     CancelBuild,
     Stop { setup_again: bool },
@@ -77,7 +78,15 @@ impl Sim {
             } else {
                 "Start skills"
             };
-            if root.is_some() {
+            if let Some(root) = root {
+                if super::demo::available(root) {
+                    ui.command_button_kind(
+                        !build_blocked,
+                        Button::Primary,
+                        "Drive bundled demo",
+                        session(id, SimulationCommand::DriveDemo),
+                    );
+                }
                 ui.command_button_kind(
                     valid && !build_blocked,
                     Button::Primary,
@@ -137,7 +146,19 @@ impl Sim {
                 if self.mode == SimMode::Match && timing.driver_s == 0 && timing.autonomous_s == 0 {
                     return false;
                 }
-                self.start(root);
+                self.start(root, None);
+            }
+            SimulationCommand::DriveDemo if !self.locked() && !build_blocked => {
+                let Some(root) = root else {
+                    return false;
+                };
+                match super::demo::binary(root) {
+                    Ok(binary) => {
+                        self.select_event(ozton_sim_core::MatchMode::Practice);
+                        self.start(root, Some(binary));
+                    }
+                    Err(error) => self.last_error = Some(error.to_string()),
+                }
             }
             SimulationCommand::CancelBuild if self.building_host() => self.cancel_build(),
             SimulationCommand::Stop { setup_again } if self.running() => {

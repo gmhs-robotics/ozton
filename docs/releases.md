@@ -21,6 +21,8 @@ Quit Hub and stop any MCP clients first. Find downloads in **Settings → About 
 - **Portable** — Extract to a fresh directory and keep `bin/` and `share/` together. Launch `bin/ozton` or `bin\ozton.exe`. Linux archives require an Ubuntu 24.04-compatible runtime with graphics drivers and Wayland/X11, XKB, fontconfig, FreeType and udev libraries.
 - **Linux with Nix flakes** — Run `nix run github:gmhs-robotics/ozton/v1.0.0` with the desired tag to launch Hub.
 
+Desktop packages include a prebuilt drivetrain demo. Clone the matching release tag, open `examples/drivetrain-28002a/Cargo.toml` in Hub and choose **Field → + Source → Simulation → Drive bundled demo**.
+
 The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. Use **Settings → About → Install Rust** for the rustup installer. On Windows include the C++ desktop build tools, on macOS install Xcode Command Line Tools, and on Ubuntu install `build-essential`. Allow the first build to download the pinned toolchain and Cargo dependencies.
 
 Choose **New** and keep the drivetrain option checked to create a project with a working simulator model. Hub copies the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing copies in place. Use **Settings → Firmware → Project SDK** to apply a compatible upgrade when ready. Hub keeps the old SDK, refreshes an existing Cargo lockfile and updates the unmodified starter toolchain if needed. Review the changes and rebuild before uploading.
@@ -32,7 +34,7 @@ Each release also includes a static documentation archive and a V5 example ELF b
 1. In a release PR, set `[workspace.package].version` in the root `Cargo.toml`. Update the root lockfile with `cargo update --workspace` and review the diff. Hub, MCP and the Nix package share this version. Firmware and protocol versions have independent compatibility requirements.
 2. Use `X.Y.Z` for stable releases or `X.Y.Z-rc.N` with a positive candidate number. Increment the patch for compatible fixes, the minor for compatible features, and the major for breaking changes. For example, a fix after `1.0.0` can go through `1.0.1-rc.1` to `1.0.1`. Debian packages use `1.0.1~rc.1` so the final release sorts higher.
 3. Run **Actions → Release → Run workflow** on the release branch. Choose `all` for the full rehearsal. It checks the locked versions, builds the packages and compares the SDK and theme files in both Mac archives with the Linux archive. The default `macos` option builds just the Mac downloads. Neither manual option publishes a release.
-4. Download the artifacts. On each supported platform, check first launch, project creation, opening an existing project, and upgrading from the previous release. Verify icons, shortcuts, and removal. Separately exercise any affected hardware paths.
+4. Download the artifacts. On each supported platform, check first launch, project creation, opening an existing project, and upgrading from the previous release. In a clean environment without Cargo, open the matching drivetrain example, choose **Drive bundled demo**, drive with the keyboard and stop the run. Verify icons, shortcuts, and removal. Separately exercise any affected hardware paths.
 5. Merge the PR. Tag the exact commit on `main` and push the matching annotated tag. For example, for the first patch run
 
    ```sh

@@ -79,6 +79,10 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
 | [`docs/`](docs/) | Public documentation website (Astro), [branding](docs/src/content/docs/branding.md), |
 
+## Try the simulator
+
+Download Ozton Hub, clone the matching release tag and drive the six-motor 28002A drivetrain with your keyboard. The desktop download includes the demo executable. See the [driving quickstart](examples/drivetrain-28002a/README.md).
+
 ## Getting Started
 
 1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [Your first robot](docs/src/content/docs/getting-started.mdx). Agents can use the [Markdown index](https://ozton.eli.best/llms.txt) to fetch individual guides.

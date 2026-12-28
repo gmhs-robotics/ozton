@@ -61,6 +61,9 @@ def disk_image(package, version, output, icon):
     if identity != "-":
         sign.extend(["--options", "runtime", "--timestamp"])
     run("lipo", binaries / "ozton", "-verify_arch", arch)
+    demo = binaries / "ozton-drive-demo"
+    run("lipo", demo, "-verify_arch", arch)
+    run(*sign, demo)
     run(*sign, app)
     run("codesign", "--verify", "--deep", "--strict", app)
     run(
