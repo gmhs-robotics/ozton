@@ -1,4 +1,5 @@
 //! Controller bindings only affect the Hub interface.
+mod callouts;
 mod diagram;
 mod editor;
 
