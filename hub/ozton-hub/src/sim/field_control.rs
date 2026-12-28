@@ -92,6 +92,7 @@ impl Sim {
                 ui.weak("Open a robot project to start.");
             }
         }
+        ui.collapsing("Physics quality", |ui| self.physics_settings(ui));
         ui.collapsing("Advanced", |ui| {
             self.settings(ui, id);
             if let Some(root) = root {
@@ -183,11 +184,8 @@ impl Sim {
                     });
                 }
             }
-            SimulationCommand::SetFidelity(fidelity) if !self.locked() => {
-                self.practice.fidelity = fidelity;
-                if let Some(bridge) = &self.bridge {
-                    bridge.send(ipc::SimCommand::Fidelity(fidelity));
-                }
+            SimulationCommand::SetFidelity(fidelity) if self.can_edit_physics() => {
+                self.apply_fidelity(fidelity);
             }
             _ => return false,
         }
@@ -275,11 +273,5 @@ impl Sim {
                 bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
             }
         }
-        ui.separator();
-        ui.weak("Physics");
-        let locked = self.locked();
-        ui.enabled(!locked, |ui| {
-            self.physics_settings(ui, id);
-        });
     }
 }

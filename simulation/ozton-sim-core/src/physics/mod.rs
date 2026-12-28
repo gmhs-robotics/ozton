@@ -6,6 +6,7 @@
 
 mod contact_materials;
 mod contacts;
+mod fidelity;
 mod flex;
 mod judging;
 mod mechanics;
@@ -280,6 +281,7 @@ impl PhysicsWorld {
 
     pub fn set_physics_params(&mut self, params: PhysicsParams) {
         self.robot.physics = params;
+        self.apply_solver_settings();
         self.robot_physics
             .update_mass(&mut self.engine.sim, &self.robot);
         for m in &mut self.motors {
@@ -295,6 +297,7 @@ impl PhysicsWorld {
 
     pub fn set_fidelity(&mut self, fidelity: SimFidelity) {
         self.robot.physics.fidelity = fidelity;
+        self.apply_solver_settings();
         if !fidelity.thermal_simulation {
             self.cool_motors();
         }

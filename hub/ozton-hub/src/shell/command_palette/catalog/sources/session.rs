@@ -159,12 +159,12 @@ fn simulation(hub: &Hub, id: u64, sim: &Sim) -> Vec<MenuItem> {
         (
             "Set simulation fidelity to realistic",
             S::SetFidelity(SimFidelity::realistic()),
-            !locked,
+            manual,
         ),
         (
             "Set simulation fidelity to fast auton",
             S::SetFidelity(SimFidelity::fast_auton()),
-            !locked,
+            manual,
         ),
     ]
     .into_iter()
