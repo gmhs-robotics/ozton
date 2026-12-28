@@ -5334,6 +5334,7 @@ dependencies = [
  "ureq",
  "vex-v5-serial",
  "wgpu",
+ "x509-parser",
 ]
 
 [[package]]

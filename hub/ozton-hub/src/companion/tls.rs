@@ -25,6 +25,9 @@ use tokio_rustls::TlsAcceptor;
 const MAX_CONNECTIONS: usize = 32;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
+// Apple SSL policy counts the entire interval, including our clock skew allowance.
+// https://support.apple.com/en-us/103769
+const MAX_LEAF_LIFETIME: time::Duration = time::Duration::days(825);
 
 pub(super) fn bind(address: SocketAddr) -> io::Result<std::net::TcpListener> {
     private_ipv4(address.ip())?;
@@ -99,7 +102,7 @@ pub(super) fn certificate(address: SocketAddr) -> Result<(Vec<u8>, Vec<u8>), rcg
     let mut params = CertificateParams::new(vec![ip.to_string()])?;
     let now = time::OffsetDateTime::now_utc();
     params.not_before = now - time::Duration::days(1);
-    params.not_after = now + time::Duration::days(3650);
+    params.not_after = params.not_before + MAX_LEAF_LIFETIME;
     params
         .distinguished_name
         .push(DnType::CommonName, "Ozton Hub Companion");
@@ -107,6 +110,33 @@ pub(super) fn certificate(address: SocketAddr) -> Result<(Vec<u8>, Vec<u8>), rcg
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let certificate = params.self_signed(&key)?;
     Ok((certificate.der().to_vec(), key.serialize_der()))
+}
+
+/// Older builds persisted ten-year leaves that fail iOS trust even with a matching pin.
+pub(super) fn needs_renewal(der: &[u8]) -> io::Result<bool> {
+    let (_, leaf) = x509_parser::parse_x509_certificate(der)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid saved Hub certificate"))?;
+    let validity = leaf.validity();
+    let expires = validity.not_after.to_datetime();
+    Ok(
+        expires - validity.not_before.to_datetime() > MAX_LEAF_LIFETIME
+            || expires <= time::OffsetDateTime::now_utc(),
+    )
+}
+
+#[test]
+fn companion_leaf_fits_apple_server_trust_lifetime() {
+    for address in ["100.64.0.1:8710", "192.168.1.1:8710"] {
+        let (der, _) = certificate(address.parse().unwrap()).unwrap();
+        let (_, leaf) = x509_parser::parse_x509_certificate(&der).unwrap();
+        let validity = leaf.validity();
+        assert!(validity.is_valid());
+        let lifetime = validity.not_after.to_datetime() - validity.not_before.to_datetime();
+        assert!(
+            lifetime <= time::Duration::days(825),
+            "{address}: {lifetime}"
+        );
+    }
 }
 
 async fn serve_connections(

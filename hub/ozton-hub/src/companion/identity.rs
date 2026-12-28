@@ -57,11 +57,19 @@ impl Pairing {
     }
 
     pub fn open(address: SocketAddr) -> Result<(Self, bool), HubError> {
-        if !address.ip().is_loopback() {
-            if let Some(saved) = Self::load(&location()?)?.filter(|p| p.address == address) {
+        if address.ip().is_loopback() {
+            return Ok((Self::generate(address)?, true));
+        }
+        Self::open_at(address, &location()?)
+    }
+
+    fn open_at(address: SocketAddr, path: &Path) -> Result<(Self, bool), HubError> {
+        if let Some(saved) = Self::load(path)?.filter(|p| p.address == address) {
+            if !tls::needs_renewal(&saved.certificate)? {
                 return Ok((saved, false));
             }
         }
+        // Replace the bearer along with the leaf. The listener commits both after binding.
         Ok((Self::generate(address)?, true))
     }
 
@@ -117,7 +125,8 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
     }
-    let saved = Pairing::load(&path).unwrap().unwrap();
+    let (saved, fresh) = Pairing::open_at(address, &path).unwrap();
+    assert!(!fresh);
     assert_eq!(saved.address, address);
     assert!(first.token == saved.token);
     assert_eq!(
@@ -127,4 +136,34 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     fs::remove_file(&path).unwrap();
     assert!(Pairing::load(&path).unwrap().is_none());
     assert!(Pairing::generate(address).unwrap().token != saved.token);
+}
+
+#[test]
+fn incompatible_or_expired_pairings_are_replaced_once() {
+    use time::{Duration, OffsetDateTime};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("companion.json");
+    let address: SocketAddr = "100.64.0.1:8710".parse().unwrap();
+    let now = OffsetDateTime::now_utc();
+    for (start, end) in [(-1, 3650), (-366, -1)] {
+        let mut old = Pairing::generate(address).unwrap();
+        let mut params = rcgen::CertificateParams::new(vec![address.ip().to_string()]).unwrap();
+        params.not_before = now + Duration::days(start);
+        params.not_after = now + Duration::days(end);
+        let key = rcgen::KeyPair::generate().unwrap();
+        old.certificate = params.self_signed(&key).unwrap().der().to_vec();
+        old.private_key = key.serialize_der();
+        old.save_at(&path).unwrap();
+
+        let (new, fresh) = Pairing::open_at(address, &path).unwrap();
+        assert!(fresh);
+        assert!(old.token != new.token);
+        assert!(old.certificate != new.certificate);
+        assert!(Pairing::load(&path).unwrap().unwrap().token == old.token);
+        new.save_at(&path).unwrap();
+        let (reopened, fresh) = Pairing::open_at(address, &path).unwrap();
+        assert!(!fresh);
+        assert!(new.token == reopened.token);
+        assert!(new.certificate == reopened.certificate);
+    }
 }
