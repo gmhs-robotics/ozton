@@ -8,7 +8,10 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
     {
         use std::time::{Duration, Instant};
 
-        use ozton_diagnostics::{log_event, sd};
+        use ozton_diagnostics::{channel_enabled, log_event, sd};
+
+        const QUEUE: bool = channel_enabled("SD_QUEUE");
+        const PROFILE: bool = channel_enabled("PROFILE");
         if !sd::prepare_startup() {
             return None;
         }
@@ -16,15 +19,17 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
             // Give the caller's hardware initialization its first poll. The
             // synchronous SD open can then overlap hardware IMU calibration.
             vexide::time::sleep(Duration::from_millis(1)).await;
-            let started = Instant::now();
+            let started = const { channel_enabled("EVENT") }.then(Instant::now);
             let path = match sd::enable_at_startup() {
                 Some(Ok(path)) => {
-                    log_event!(
-                        Info,
-                        "SD",
-                        "Recording all levels to {path} (open {} ms)",
-                        started.elapsed().as_millis()
-                    );
+                    if let Some(started) = started {
+                        log_event!(
+                            Info,
+                            "SD",
+                            "Recording all levels to {path} (open {} ms)",
+                            started.elapsed().as_millis()
+                        );
+                    }
                     path
                 }
                 Some(Err(error)) => {
@@ -43,7 +48,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
             }
             let mut dirty = failed;
             let mut last_sync = Instant::now();
-            let mut last_summary = Instant::now();
+            let mut last_summary = last_sync;
             let mut was_autonomous = false;
             let mut was_driver = false;
             let mut draining = false;
@@ -69,7 +74,9 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                 // use bounded batches and a time-based durability checkpoint,
                 // even when the queue is far below its pressure threshold.
                 draining |= run_ended && (queued_bytes != 0 || dirty);
-                peak_queue = peak_queue.max(queued_bytes);
+                if QUEUE {
+                    peak_queue = peak_queue.max(queued_bytes);
+                }
                 let checkpoint_due = last_sync.elapsed() >= Duration::from_secs(1);
                 let threshold = if autonomous { 8 * 1024 } else { 32 * 1024 };
                 if !draining
@@ -79,23 +86,29 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                     delay = Duration::from_millis(100);
                     continue;
                 }
-                if run_ended || last_summary.elapsed() >= Duration::from_secs(5) {
-                    ozton_diagnostics::profile::flush_summary();
-                    let queued_bytes = sd::queued_bytes();
-                    peak_queue = peak_queue.max(queued_bytes);
-                    ozton_diagnostics::log_row!(
-                        Trace,
-                        "SD_QUEUE",
-                        "queued_bytes={},peak_queue_bytes={peak_queue},written_bytes={bytes_written},writes={writes},max_flush_us={max_flush_us},errors={errors},window_ms={}",
-                        queued_bytes,
-                        last_summary.elapsed().as_millis()
-                    );
+                if (QUEUE || PROFILE)
+                    && (run_ended || last_summary.elapsed() >= Duration::from_secs(5))
+                {
+                    if PROFILE {
+                        ozton_diagnostics::profile::flush_summary();
+                    }
+                    if QUEUE {
+                        let queued_bytes = sd::queued_bytes();
+                        peak_queue = peak_queue.max(queued_bytes);
+                        ozton_diagnostics::log_row!(
+                            Trace,
+                            "SD_QUEUE",
+                            "queued_bytes={},peak_queue_bytes={peak_queue},written_bytes={bytes_written},writes={writes},max_flush_us={max_flush_us},errors={errors},window_ms={}",
+                            queued_bytes,
+                            last_summary.elapsed().as_millis()
+                        );
+                        bytes_written = 0;
+                        writes = 0;
+                        peak_queue = 0;
+                        max_flush_us = 0;
+                        errors = 0;
+                    }
                     last_summary = Instant::now();
-                    bytes_written = 0;
-                    writes = 0;
-                    peak_queue = 0;
-                    max_flush_us = 0;
-                    errors = 0;
                 }
                 let chunk = if autonomous { 8 * 1024 } else { 32 * 1024 };
                 let sync = checkpoint_due
@@ -110,11 +123,13 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                 let result = sd::flush_chunk(chunk, sync);
                 drop(span);
                 let elapsed = started.elapsed();
-                max_flush_us = max_flush_us.max(elapsed.as_micros());
-                writes += 1;
-                match &result {
-                    Ok(bytes) => bytes_written += *bytes,
-                    Err(_) => errors += 1,
+                if QUEUE {
+                    max_flush_us = max_flush_us.max(elapsed.as_micros());
+                    writes += 1;
+                    match &result {
+                        Ok(bytes) => bytes_written += *bytes,
+                        Err(_) => errors += 1,
+                    }
                 }
                 // A slow SDK call cannot be preempted. Reduce I/O duty cycle
                 // instead of scheduling back-to-back writes on the executor.
@@ -160,7 +175,9 @@ pub(crate) fn flush_sd_logging() -> bool {
         if !ozton_diagnostics::serial::sd_enabled() {
             return false;
         }
-        ozton_diagnostics::profile::flush_summary();
+        if const { ozton_diagnostics::channel_enabled("PROFILE") } {
+            ozton_diagnostics::profile::flush_summary();
+        }
         if let Err(error) = ozton_diagnostics::sd::flush() {
             ozton_diagnostics::log_event!(Warn, "SD", "Final flush failed ({error})");
             return false;

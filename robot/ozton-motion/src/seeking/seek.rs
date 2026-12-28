@@ -1,6 +1,6 @@
 //! Unified `Motion` + `Mirrorable` execution for `Basic`, `Boomerang`, `PurePursuit`,
 //! `Ramsete`, and `LtvLqr`.
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ozton_diagnostics::{log_event, log_fields, log_row};
 use ozton_drivetrain::{BrakeMode, ChassisCommand, Drivetrain, WheelCommand};
@@ -419,9 +419,13 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
 
 mod feedback;
 use feedback::next_fresh_feedback;
+#[cfg(feature = "logging")]
 mod warnings;
+#[cfg(feature = "logging")]
 use warnings::MotionWarnings;
+#[cfg(feature = "logging")]
 mod progress;
+#[cfg(feature = "logging")]
 use progress::{StageProgress, target_objective, target_progress_threshold};
 mod target;
 use target::run_target;
@@ -429,3 +433,5 @@ mod path;
 use path::run_path;
 #[cfg(feature = "logging")]
 mod intent;
+#[cfg(feature = "logging")]
+mod path_report;

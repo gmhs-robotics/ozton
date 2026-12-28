@@ -227,7 +227,9 @@ impl DistanceTracker {
             self.clock = PacketClock::default();
         }
         #[cfg(feature = "logging")]
-        if ozton_diagnostics::serial::recording_enabled() {
+        if const { ozton_diagnostics::channel_enabled("DISTANCE_PACKET") }
+            && ozton_diagnostics::serial::recording_enabled()
+        {
             let state = [
                 observation.is_ok(),
                 matches!(observation, Ok(Some(_))),

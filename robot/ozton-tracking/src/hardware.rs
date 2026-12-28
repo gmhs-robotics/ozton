@@ -2,7 +2,7 @@
 //! No SmartPort or device wrapper is constructed, and no device state is changed.
 use std::cell::RefCell;
 
-use ozton_diagnostics::serial::Frame;
+use ozton_diagnostics::{channel_enabled, serial::Frame};
 use vex_sdk::{
     V5_DeviceType, V5_MAX_DEVICE_PORTS, V5MotorControlMode, V5MotorEncoderUnits,
     vexDeviceAbsEncPositionGet, vexDeviceAbsEncVelocityGet, vexDeviceDistanceConfidenceGet,
@@ -15,12 +15,19 @@ use vex_sdk::{
 };
 use vexide::smart::motor::MotorControl;
 
+/// Whether automatic reporting needs the V5 device table.
+pub const SAMPLING_ENABLED: bool =
+    channel_enabled("MOTOR") || channel_enabled("DISTANCE") || channel_enabled("ROTATION");
+
 std::thread_local! {
     static PORT_LABELS: RefCell<[Option<&'static str>; 21]> = const { RefCell::new([None; 21]) };
 }
 
 /// Register human-readable device names from the robot manifest for automatic telemetry.
 pub fn set_port_labels(entries: impl IntoIterator<Item = (u8, &'static str)>) {
+    if !SAMPLING_ENABLED {
+        return;
+    }
     PORT_LABELS.with(|labels| {
         let mut labels = labels.borrow_mut();
         for (port, label) in entries {
@@ -45,15 +52,20 @@ fn port_name(index: usize, buf: &mut String) {
 /// Discover connected motors, rotation sensors, and distance sensors from one device table
 /// snapshot and report measured values automatically.
 pub fn sample(frame: Frame) {
+    if !SAMPLING_ENABLED {
+        return;
+    }
     let mut devices = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
     // SAFETY: the buffer is the SDK's documented maximum device table length.
     unsafe {
         vexDeviceGetStatus(devices.as_mut_ptr());
     }
-    let targets = crate::odometric::command_targets();
+    let targets = const { channel_enabled("MOTOR") }.then(crate::odometric::command_targets);
     let mut name_buf = String::new();
     for (index, kind) in devices.iter().take(21).enumerate() {
-        if *kind == V5_DeviceType::kDeviceTypeDistanceSensor {
+        if const { channel_enabled("DISTANCE") }
+            && *kind == V5_DeviceType::kDeviceTypeDistanceSensor
+        {
             let port = index + 1;
             // SAFETY: valid smart-port index for a distance sensor; read-only SDK calls.
             let sample = unsafe {
@@ -81,7 +93,8 @@ pub fn sample(frame: Frame) {
             );
             continue;
         }
-        if *kind == V5_DeviceType::kDeviceTypeAbsEncSensor {
+        if const { channel_enabled("ROTATION") } && *kind == V5_DeviceType::kDeviceTypeAbsEncSensor
+        {
             let port = index + 1;
             // SAFETY: the table identifies a rotation sensor on a valid port.
             // These are raw SDK readings, not the application's calibrated axis.
@@ -110,6 +123,7 @@ pub fn sample(frame: Frame) {
             );
             continue;
         }
+        let Some(targets) = &targets else { continue };
         if *kind != V5_DeviceType::kDeviceTypeMotorSensor {
             continue;
         }

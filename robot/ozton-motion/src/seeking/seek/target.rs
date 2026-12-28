@@ -22,17 +22,18 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
     held: Option<usize>,
 ) -> Result<(), MotionError<M::Error>> {
     ctx.reset_stage();
-    let label = target_label(&target);
-    let _ = label;
     log_row!(
         Debug,
         "MOTION_COMMAND",
-        "state=start,command={label},timeout_ms={}",
+        "state=start,command={},timeout_ms={}",
+        target_label(&target),
         timeout.as_millis()
     );
     #[cfg(feature = "logging")]
-    if let Some(start_pose) = ctx.drive.localization.pose() {
-        intent::log_motion_target(label, start_pose, &target);
+    if const { ozton_diagnostics::channel_enabled("MOTION_TARGET") }
+        && let Some(start_pose) = ctx.drive.localization.pose()
+    {
+        intent::log_motion_target(target_label(&target), start_pose, &target);
     }
     let mut controller = DifferentialFeedback::new(config.tuning).with_config(config);
     controller.continuous_handoff = handoff == Handoff::Continuous;
@@ -41,9 +42,12 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
     let mut settled = Duration::ZERO;
     let mut released_brake: Option<BrakeMode> = None;
     let mut seed_slew = true;
-    let mut progress = StageProgress::default();
-    let mut warnings = MotionWarnings::default();
-    let progress_threshold = target_progress_threshold(&target, config);
+    #[cfg(feature = "logging")]
+    let (mut progress, mut warnings, progress_threshold) = (
+        StageProgress::default(),
+        MotionWarnings::default(),
+        target_progress_threshold(&target, config),
+    );
 
     let result: Result<(), MotionError<M::Error>> =
         loop {
@@ -67,29 +71,31 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
             let (requested, wheels, ready) =
                 controller.step_with_desired(target, feedback, dt, options);
 
-            let objective = target_objective(
-                &target,
-                &controller,
-                feedback,
-                config.path.progress_heading_weight.value,
-            );
-            if progress.update(
-                objective,
-                ready,
-                dt,
-                progress_threshold,
-                config.timing.progress_timeout,
-            ) {
-                warnings.progress();
-            } else {
-                warnings.progress_reported = false;
+            #[cfg(feature = "logging")]
+            {
+                let objective = target_objective(
+                    &target,
+                    &controller,
+                    feedback,
+                    config.path.progress_heading_weight.value,
+                );
+                if progress.update(
+                    objective,
+                    ready,
+                    dt,
+                    progress_threshold,
+                    config.timing.progress_timeout,
+                ) {
+                    warnings.progress();
+                } else {
+                    warnings.progress_reported = false;
+                }
             }
-
             log_fields!(
                 Trace,
                 "MOTION_STEP",
                 [
-                    ("command", Value::Text(label)),
+                    ("command", Value::Text(target_label(&target))),
                     ("x_m", Value::measurement(feedback.pose.position.x)),
                     ("y_m", Value::measurement(feedback.pose.position.y)),
                     (
@@ -204,13 +210,19 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
         };
 
     match &result {
-        Ok(()) => log_row!(Debug, "MOTION_COMMAND", "state=complete,command={label}"),
+        Ok(()) => log_row!(
+            Debug,
+            "MOTION_COMMAND",
+            "state=complete,command={}",
+            target_label(&target)
+        ),
         Err(error) => {
             let _ = error;
             log_row!(
                 Debug,
                 "MOTION_COMMAND",
-                "state=failed,command={label},reason={}",
+                "state=failed,command={},reason={}",
+                target_label(&target),
                 error.reason()
             );
         }

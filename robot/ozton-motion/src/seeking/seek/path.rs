@@ -28,76 +28,15 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
     if reverse {
         target_pose.heading = wrap_heading(target_pose.heading + qty!(180 deg));
     }
-    let planned_duration = follower.planned_duration();
     let mut terminal = false;
-    let mut warnings = MotionWarnings::default();
-    let mut best_remaining = end.distance;
-    let mut no_progress = Duration::ZERO;
+    #[cfg(feature = "logging")]
+    let (mut warnings, mut best_remaining, mut no_progress) =
+        (MotionWarnings::default(), end.distance, Duration::ZERO);
 
     #[cfg(feature = "logging")]
-    let path_id = {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static NEXT_PATH: AtomicU32 = AtomicU32::new(1);
-        u64::from(NEXT_PATH.fetch_add(1, Ordering::Relaxed))
-    };
-    #[cfg(not(feature = "logging"))]
-    let path_id = 0u64;
-    let _ = (path_id, planned_duration);
+    let report =
+        path_report::PathReport::begin(path, &follower, &config, transform, target_pose, reverse);
 
-    log_event!(Info, "motion", "Path follower started");
-    log_row!(
-        Debug,
-        "PATH_PLAN",
-        "path_id={path_id},duration_s={:.5},length_m={:.5},reverse={reverse},x_m={:.5},y_m={:.5},heading_rad={:.5},samples={},lookahead_m={:.5},guidance={:?}",
-        planned_duration,
-        end.distance,
-        target_pose.position.x,
-        target_pose.position.y,
-        target_pose.heading.value,
-        path.samples().len(),
-        config.path.lookahead.nominal().value,
-        config.path.guidance
-    );
-    log_row!(
-        Info,
-        "MOTION_GUIDANCE",
-        "index=0,guidance={:?},reverse={reverse},progress_m=0.00000",
-        config.path.guidance
-    );
-    #[cfg(feature = "logging")]
-    if ozton_diagnostics::serial::recording_enabled() {
-        let samples = path.samples();
-        let stride = samples.len().div_ceil(128).max(1);
-        for (index, sample) in samples.iter().enumerate() {
-            if index % stride != 0 && index + 1 != samples.len() {
-                continue;
-            }
-            let world_pose = transform.pose(sample.pose);
-            let curvature = if transform.flips_chirality() {
-                -sample.curvature
-            } else {
-                sample.curvature
-            };
-            log_fields!(
-                Debug,
-                "PATH_SAMPLE",
-                [
-                    ("path_id", Value::Unsigned(path_id)),
-                    ("sample_index", Value::Unsigned(index as u64)),
-                    ("x_m", Value::measurement(world_pose.position.x)),
-                    ("y_m", Value::measurement(world_pose.position.y)),
-                    ("heading_rad", Value::measurement(world_pose.heading.value)),
-                    ("progress_m", Value::measurement(sample.distance)),
-                    ("speed_mps", Value::measurement(sample.speed)),
-                    ("speed_cap_mps", Value::measurement(sample.speed_cap)),
-                    ("curvature_inv_m", Value::measurement(curvature)),
-                    ("planned_time_s", Value::measurement(sample.time)),
-                ]
-            );
-        }
-    }
-
-    let started = Instant::now();
     let execution: Result<(), MotionError<M::Error>> = loop {
         let (feedback, dt) = match next_fresh_feedback(
             ctx,
@@ -125,28 +64,30 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
             path_pose,
             qty!((options.maximum_wheel_speed.value * dt.as_secs_f64() * config.path.progress_window_scale) m),
         );
-        warnings.cross_track(
-            obs.cross_track,
-            config.path.maximum_cross_track_error.value,
-            config.path.cross_track_clear_fraction,
-        );
         let remaining = (end.distance - obs.distance).max(0.0);
         let distance_to_end = feedback.pose.position.distance(target_pose.position);
         let heading_error = wrap_heading(target_pose.heading - feedback.pose.heading)
             .value
             .abs();
 
-        if remaining < best_remaining - config.path.progress_distance.value {
-            best_remaining = remaining;
-            no_progress = Duration::ZERO;
-            warnings.progress_reported = false;
-        } else {
-            no_progress = no_progress.saturating_add(dt);
-            if no_progress >= config.timing.progress_timeout {
-                warnings.progress();
+        #[cfg(feature = "logging")]
+        {
+            warnings.cross_track(
+                obs.cross_track,
+                config.path.maximum_cross_track_error.value,
+                config.path.cross_track_clear_fraction,
+            );
+            if remaining < best_remaining - config.path.progress_distance.value {
+                best_remaining = remaining;
+                no_progress = Duration::ZERO;
+                warnings.progress_reported = false;
+            } else {
+                no_progress = no_progress.saturating_add(dt);
+                if no_progress >= config.timing.progress_timeout {
+                    warnings.progress();
+                }
             }
         }
-
         let continuous_done = handoff == Handoff::Continuous
             && remaining <= options.position_tolerance.value
             && distance_to_end <= options.position_tolerance.value
@@ -199,11 +140,12 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
         }
         let (wheels, _) = slew.limit_step(requested, false, dt, options);
 
+        #[cfg(feature = "logging")]
         log_fields!(
             Trace,
             "PATH_TICK",
             [
-                ("path_id", Value::Unsigned(path_id)),
+                ("path_id", Value::Unsigned(report.path_id)),
                 (
                     "sample_us",
                     Value::Unsigned(feedback.time.as_micros() as u64)
@@ -261,46 +203,19 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
         ctx.last_wheels = Some(wheels);
     };
 
+    #[cfg(feature = "logging")]
     if let Err(error) = &execution {
-        let _ = error;
         log_row!(
             Info,
             "PATH_END",
-            "path_id={path_id},state=failed,reason={}",
+            "path_id={},state=failed,reason={}",
+            report.path_id,
             error.reason()
         );
     }
     execution?;
-    log_row!(Info, "PATH_END", "path_id={path_id},state=complete");
-    let elapsed = started.elapsed();
-    if let Some(pose) = ctx.drive.localization.pose() {
-        let error = pose.position.distance(target_pose.position);
-        let heading_error = wrap_heading(target_pose.heading - pose.heading).value.abs();
-        let passed = error <= options.position_tolerance.value;
-        let _ = (elapsed, error, heading_error, passed);
-        log_row!(
-            Info,
-            "PATH_RESULT",
-            "path_id={path_id},elapsed_us={},target_x_m={:.6},target_y_m={:.6},target_heading_rad={:.6},actual_x_m={:.6},actual_y_m={:.6},actual_heading_rad={:.6},error_m={error:.6},heading_error_rad={heading_error:.6},passed={passed}",
-            elapsed.as_micros(),
-            target_pose.position.x,
-            target_pose.position.y,
-            target_pose.heading.value,
-            pose.position.x,
-            pose.position.y,
-            pose.heading.value
-        );
-    }
-    if planned_duration > 0.0 {
-        log_row!(
-            Info,
-            "PATH_TIMING",
-            "path_id={path_id},planned_s={:.5},actual_s={:.5},ratio={:.5}",
-            planned_duration,
-            elapsed.as_secs_f64(),
-            elapsed.as_secs_f64() / planned_duration
-        );
-    }
+    #[cfg(feature = "logging")]
+    report.complete(&ctx.drive.localization, target_pose, &options, &follower);
     Ok(())
 }
 
