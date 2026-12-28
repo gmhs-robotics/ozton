@@ -4,6 +4,7 @@ pub(super) fn build(executable: &Path, folder: &Path) -> Result<(), crate::HubEr
     let script = folder.join("build_scene.py");
     fs::write(&script, include_str!("build_scene.py"))?;
     fs::write(folder.join("cameras.py"), include_str!("cameras.py"))?;
+    fs::write(folder.join("materials.py"), include_str!("materials.py"))?;
     fs::write(folder.join("studio.py"), include_str!("studio.py"))?;
     fs::write(folder.join("animation.py"), include_str!("animation.py"))?;
     let output = Command::new(executable)

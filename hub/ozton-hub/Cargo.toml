@@ -51,6 +51,7 @@ sha2.workspace = true
 pdf_oxide = { version = "0.3.82", default-features = false }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 time = "0.3"
+fastrand = "2"
 getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 subtle = "2"

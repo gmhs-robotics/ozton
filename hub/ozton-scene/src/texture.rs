@@ -1,7 +1,7 @@
 //! Seamless material tiles. RG = tangent slope, B = roughness variation,
 //! A = albedo variation. All channels are linear and centred at 0.5.
 use serde::Deserialize;
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum Surface {
@@ -33,23 +33,27 @@ impl Surface {
             Self::Molded => 0.046,
             Self::Satin => 0.038,
             Self::Rubber => 0.042,
-            Self::Foam => 0.135,
+            Self::Foam => 0.185,
         }
     }
-    /// Generate from a fixed lattice so lower resolutions can be filtered from the same source.
-    pub fn tile(self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(SIZE * SIZE * 4);
-        if self == Self::Smooth {
-            return vec![128; SIZE * SIZE * 4];
-        }
-        let (slope, rough, albedo) = match self {
+    /// Peak tangent slope, linear roughness and sRGB albedo variation.
+    pub fn variation(self) -> (f32, f32, f32) {
+        match self {
             Self::Brushed => (0.08, 0.14, 0.09),
             Self::Machined => (0.04, 0.09, 0.05),
             Self::Molded => (0.12, 0.12, 0.10),
             Self::Rubber => (0.16, 0.12, 0.14),
-            Self::Foam => (0.27, 0.10, 0.21),
+            Self::Foam => (0.055, 0., 0.043),
             _ => (0.045, 0.07, 0.04),
-        };
+        }
+    }
+    /// Generate from a fixed lattice so lower resolutions can be filtered from the same source.
+    pub fn tile(self) -> Vec<u8> {
+        if self == Self::Smooth {
+            return vec![128; SIZE * SIZE * 4];
+        }
+        let mut out = Vec::with_capacity(SIZE * SIZE * 4);
+        let (slope, rough, albedo) = self.variation();
         let height: Vec<_> = (0..SIZE * SIZE)
             .map(|i| {
                 let (x, y) = (i % SIZE, i / SIZE);
@@ -57,13 +61,8 @@ impl Surface {
                 match self {
                     Self::Brushed => 0.15 * grain + 0.45 * noise(0, y) + 0.40 * smooth(x, y, 64, 1),
                     Self::Machined => 0.36 * grain + 0.64 * smooth(x, y, 16, 1),
-                    Self::Foam => {
-                        let d = (x + y) % 16;
-                        let e = (x + SIZE - y) % 16;
-                        let groove = d.min(16 - d).min(e.min(16 - e)) as f32;
-                        0.32 * grain + 0.42 * smooth(x, y, 4, 4) + 0.55 * (groove * 0.45).min(1.)
-                            - 0.28
-                    }
+                    // Only the fine closed cells repeat. Tyre wear spans the whole field.
+                    Self::Foam => 0.65 * grain + 0.35 * smooth(x, y, 2, 2),
                     _ => 0.42 * grain + 0.58 * smooth(x, y, 2, 2),
                 }
             })
@@ -98,3 +97,7 @@ fn smooth(x: usize, y: usize, w: usize, h: usize) -> f32 {
     row(v) * (1. - dv) + row((v + 1) % (SIZE / h)) * dv
 }
 pub const PREVIEW_SIZE: usize = 256;
+
+/// 2 mm texels cover a competition field including its edges.
+pub const WEAR_SIZE: usize = 2048;
+pub const WEAR_SPAN_M: f32 = 4.096;

@@ -5,23 +5,14 @@ use serde::{Deserialize, Serialize};
 #[repr(u8)]
 pub(crate) enum World {
     Flat,
-    #[default]
     #[serde(alias = "Panorama")]
     Studio,
     Daylight,
     Sunset,
-}
-
-impl World {
-    /// One direction drives the sky disk, direct lighting and shadow projection.
-    pub fn key_light(self) -> glam::Vec3 {
-        match self {
-            Self::Sunset => glam::vec3(-0.86, 0.38, -0.34),
-            Self::Daylight => glam::vec3(0.44, 0.86, 0.26),
-            Self::Studio | Self::Flat => glam::vec3(-0.52, 0.78, 0.36),
-        }
-        .normalize()
-    }
+    #[default]
+    Gym,
+    Violet,
+    Arena,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

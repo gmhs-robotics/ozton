@@ -14,6 +14,7 @@ path = "../../examples/field_swift.rs"
 default = ["rendering"]
 rendering = [
     "ozton-game/scene",
+    "dep:fastrand",
     "dep:glam",
     "dep:gltf",
     "dep:ozton-analysis",
@@ -43,5 +44,6 @@ ozton-analysis = { path = "../ozton-analysis", optional = true }
 warnings = "deny"
 
 [build-dependencies]
+fastrand = { version = "2", optional = true }
 toml = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"], optional = true }

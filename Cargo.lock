@@ -5290,6 +5290,7 @@ dependencies = [
  "clap",
  "emath",
  "enum-map",
+ "fastrand",
  "getrandom 0.4.4",
  "gilrs",
  "glam 0.29.3",
@@ -5405,6 +5406,7 @@ dependencies = [
 name = "ozton-scene"
 version = "0.1.0"
 dependencies = [
+ "fastrand",
  "glam 0.29.3",
  "gltf",
  "ozton-analysis",

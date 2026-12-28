@@ -85,7 +85,7 @@ impl Dialog {
             });
             ui.strong("Lighting and exposure");
             ui.segmented(|ui| {
-                for (i, label) in ["Studio", "Arena", "Dusk"].into_iter().enumerate() {
+                for (i, label) in crate::render3d::World::LIGHTS {
                     ui.seg(&mut settings.lighting, i, label);
                 }
             });

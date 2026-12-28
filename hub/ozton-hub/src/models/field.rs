@@ -40,10 +40,12 @@ impl Group {
         placements: Vec<Placement>,
         mut ink: Vec<Mesh>,
     ) -> Result<Self, crate::HubError> {
+        let colors = ink_colors(layout)?;
         let mut groups = BTreeMap::<_, Vec<Mat4>>::new();
         for part in placements {
             if let Some(tag) = part.tag {
                 ink.extend(markers::goal_tags(
+                    colors,
                     model,
                     part.root,
                     part.transform.transform_point3(Vec3::ZERO),
@@ -59,8 +61,19 @@ impl Group {
         if !ink.is_empty() {
             meshes.push((GpuMesh::from_meshes(&ink)?, vec![Mat4::IDENTITY]));
         }
-        for ((root, tint), transforms) in groups {
+        for ((root, tint), mut transforms) in groups {
             let vertices = model.instance(layout, root, tint)?;
+            if root == "tile" {
+                let mut intact = vec![];
+                for transform in transforms {
+                    if let Some(chipped) = super::foam::chipped(&vertices, transform) {
+                        meshes.push((GpuMesh::from_meshes(&chipped)?, vec![transform]));
+                    } else {
+                        intact.push(transform);
+                    }
+                }
+                transforms = intact;
+            }
             for gpu in split_opacity(vertices)? {
                 meshes.push((gpu, transforms.clone()));
             }
@@ -110,7 +123,10 @@ impl Assets {
         width: f32,
         length: f32,
     ) -> Result<Self, crate::HubError> {
-        let strips = field_strips(&layout, width, length);
+        let strips = markers::gps_strips(
+            ink_colors(&layout)?,
+            layout.perimeter_transform(width, length),
+        );
         let base = Group::prepare(
             &model,
             &layout,
@@ -226,18 +242,9 @@ fn sector_meshes(
     for part in parts {
         if part.material != spec.material {
             let finish = layout.finish(&part.material, None)?;
-            let [r, g, b, a] = finish.srgb();
-            let color = Color::new(r, g, b, a);
             let mut vertices = part.mesh.vertices.clone();
             for (vertex, &normal) in vertices.iter_mut().zip(&part.normals) {
-                *vertex = if finish.unlit {
-                    Vertex::new2(vertex.position, Vec2::ZERO, color)
-                } else {
-                    let mut v =
-                        Vertex::lit(vertex.position, normal, color, finish.metal, finish.rough);
-                    v.material = surface_params(finish, part.axis);
-                    v
-                };
+                *vertex = Vertex::finished(vertex.position, normal, finish, part.axis);
             }
             meshes.push(Mesh {
                 vertices,
@@ -258,18 +265,10 @@ fn sector_meshes(
                 .iter()
                 .max_by(|a, b| sector.dot(a.0).total_cmp(&sector.dot(b.0)))
                 .ok_or("missing sector finishes")?;
-            let [r, g, b, a] = finish.srgb();
-            let color = Color::new(r, g, b, a);
             for i in idx {
                 let pos = part.mesh.vertices[i].position;
                 let normal = part.normals[i];
-                let v = if finish.unlit {
-                    Vertex::new2(pos, Vec2::ZERO, color)
-                } else {
-                    let mut v = Vertex::lit(pos, normal, color, finish.metal, finish.rough);
-                    v.material = surface_params(*finish, part.axis);
-                    v
-                };
+                let v = Vertex::finished(pos, normal, *finish, part.axis);
                 vertices.push(v);
             }
         }
@@ -283,6 +282,9 @@ fn sector_meshes(
     Ok(meshes)
 }
 
-fn field_strips(layout: &Layout, width: f32, length: f32) -> [Mesh; 4] {
-    markers::gps_strips(layout.perimeter_transform(width, length))
+fn ink_colors(layout: &Layout) -> Result<markers::Ink, crate::HubError> {
+    Ok([
+        layout.finish("tagDark", None)?,
+        layout.finish("tagLight", None)?,
+    ])
 }

@@ -37,6 +37,8 @@ struct FrameUniforms {
     inverse_vp: [[f32; 4]; 4],
     world: [f32; 4],
     light: [f32; 4],
+    ambient: [f32; 4],
+    panels: [[[f32; 4]; 2]; 4],
 }
 
 #[repr(C)]
@@ -135,6 +137,7 @@ struct OffscreenTarget {
 pub(crate) struct SceneRenderer {
     offscreen_format: wgpu::TextureFormat,
     surfaces: wgpu::TextureView,
+    wear: wgpu::TextureView,
     grain_sampler: wgpu::Sampler,
     uniform_bgl: wgpu::BindGroupLayout,
     tex_bgl: wgpu::BindGroupLayout,

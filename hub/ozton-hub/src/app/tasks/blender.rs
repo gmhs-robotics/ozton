@@ -1,6 +1,7 @@
 //! Assemble a native Blender scene in a background recording job.
 mod cli;
 mod display;
+mod finish;
 mod mesh;
 mod motion;
 mod sample;
@@ -94,9 +95,20 @@ impl Export {
         let field = geometry.group(&self.field, &mut buffer)?;
         let tracks = self.sample(range, &mut geometry, &mut buffer, folder)?;
         buffer.flush()?;
+        let size = ozton_scene::texture::WEAR_SIZE;
+        image::save_buffer(
+            folder.join("tyre-wear.png"),
+            &ozton_scene::FIELD_WEAR[..size * size],
+            size as u32,
+            size as u32,
+            image::ColorType::L8,
+        )
+        .map_err(|err| format!("Could not write field wear: {err}"))?;
         let manifest = json!({
+            "wear_span": ozton_scene::texture::WEAR_SPAN_M,
             "meshes": geometry.meshes,
             "finishes": geometry.finishes,
+            "stage": finish::Material::stage()?,
             "field": field,
             "tracks": tracks,
             "field_size": [self.cfg.width_m,self.cfg.length_m],

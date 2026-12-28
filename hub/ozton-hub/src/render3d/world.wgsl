@@ -1,5 +1,9 @@
 // Linear environment radiance shared by the backdrop and surface lighting.
 fn environment(ray: vec3f, rough: f32) -> vec3f {
+    if frame.world.x == 5.0 {
+        let height = smoothstep(0.0,0.31 + rough * 0.2,abs(ray.y));
+        return mix(frame.panels[0].color.rgb * 0.66,frame.ambient.rgb,height);
+    }
     let dusk = frame.world.x == 3.0;
     let horizon = select(vec3f(0.77,0.86,1.0),vec3f(1.0,0.41,0.17),dusk);
     let zenith = select(vec3f(0.06,0.27,0.68),vec3f(0.055,0.038,0.17),dusk);
@@ -12,7 +16,7 @@ fn environment(ray: vec3f, rough: f32) -> vec3f {
 }
 
 fn world_light(n: vec3f, studio_color: vec3f) -> vec3f {
-    if frame.world.x < 2.0 { return studio_color; }
+    if frame.world.x != 2.0 && frame.world.x != 3.0 { return studio_color; }
     return mix(studio_color,environment(n,0.9),0.45);
 }
 
@@ -25,9 +29,11 @@ fn background(p: vec4f) -> vec4f {
     let uv = p.xy / frame.viewport.xy;
     let ndc = uv * vec2f(2,-2) + vec2f(-1,1);
     let ev = frame.world.y;
-    if frame.world.x == 1.0 {
+    if frame.world.x == 1.0 || (frame.world.x >= 4.0 && frame.world.x != 5.0) {
         let q = uv - vec2f(0.48,0.36);
-        let light = vec3f(0.013,0.018,0.036) + vec3f(0.084,0.115,0.15)*exp(-6.0*dot(q,q));
+        let softness = exp(-6.0*dot(q,q));
+        let light = frame.ambient.rgb * (0.18 + 0.72 * softness);
+
         return vec4f(display_studio(ev*light),1);
     }
     let far = frame.inverse_vp * vec4f(ndc,1,1);

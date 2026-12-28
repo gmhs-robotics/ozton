@@ -11,6 +11,7 @@ from mathutils import Matrix
 sys.path.insert(0, str(Path(__file__).parent))
 import animation
 import cameras
+import materials
 import studio
 
 
@@ -78,7 +79,7 @@ def build(folder):
     binary = memoryview((folder / "poses.bin").read_bytes())
     tracks = data["tracks"]
     deforming = {o["parts"][0]["mesh"] for o in tracks["objects"] if o["shapes"]}
-    finishes = [studio.finish(i, *values) for i, values in enumerate(data["finishes"])]
+    finishes = materials.palette(data["finishes"], folder, data["wear_span"])
     meshes = [read_mesh(i, m, geometry, finishes, i in deforming) for i, m in enumerate(data["meshes"])]
     field = collection(scene, "Field")
     list(parts(data["field"], meshes, field))
@@ -106,7 +107,8 @@ def build(folder):
             animation.visible(obj, track["start"], track["end"], fps)
             animation.deform(obj, track["shapes"], geometry, fps)
     animation.lcd(assembly, robot, tracks["display"], folder, fps)
-    studio.lights(scene, collection(scene, "Lighting"), render["lighting"], max(data["field_size"]))
+    studio.lights(scene, collection(scene, "Lighting"), render, max(data["field_size"]),
+                  materials.finish(data["stage"]))
     cameras.setup(scene, collection(scene, "Cameras"), data, motion, cuts, moving)
     scene.frame_set(1)
     for screen in bpy.data.screens:

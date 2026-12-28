@@ -4,6 +4,7 @@ use crate::texture::Surface;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Finish {
+    index: u16,
     pub rgb: u32,
     pub rough: f32,
     pub metal: f32,
@@ -14,6 +15,11 @@ pub struct Finish {
     pub ior: f32,
 }
 impl Finish {
+    /// Only valid for this build. Resolve to a name before saving a scene.
+    pub fn index(self) -> u16 {
+        self.index
+    }
+
     pub fn srgb(self) -> [f32; 4] {
         let [_, r, g, b] = self.rgb.to_be_bytes();
         [
@@ -50,6 +56,10 @@ pub fn library() -> Result<&'static Library, crate::SceneError> {
 }
 
 impl Library {
+    pub fn by_index(&self, index: u16) -> Option<(&'static str, Finish)> {
+        self.finishes.get(usize::from(index)).copied()
+    }
+
     pub fn get(&self, name: &str) -> Result<Finish, crate::SceneError> {
         Ok(lookup(self.finishes, name).ok_or_else(|| format!("Unknown material {name}"))?)
     }
