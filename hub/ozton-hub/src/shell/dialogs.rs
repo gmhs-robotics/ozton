@@ -60,6 +60,7 @@ impl Hub {
                     .overflow_y_scrollbar()
                     .id("dialog")
                     .w_full()
+                    .h_auto()
                     .max_w(ui_px(440.))
                     .max_h(relative(0.85))
                     .bg(p.panel)

@@ -19,7 +19,12 @@ impl Form<'_, '_> {
         )
     }
     pub fn progress_indeterminate(&mut self) {
-        let offset = crate::app::feedback::indeterminate_offset();
+        let offset = if self.cx.reduce_motion() {
+            0.34
+        } else {
+            self.window.request_animation_frame();
+            crate::app::feedback::indeterminate_offset()
+        };
         self.push(
             div()
                 .h(px(5.))
