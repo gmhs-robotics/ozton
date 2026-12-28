@@ -89,3 +89,7 @@ export const SIDEBAR: SidebarGroup[] = [
 export function flatSidebar(): SidebarLink[] {
   return SIDEBAR.flatMap((g) => g.items);
 }
+
+export function markdownPath(slug: string): string {
+  return `/docs/${slug}.md`;
+}
