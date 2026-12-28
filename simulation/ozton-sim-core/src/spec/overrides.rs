@@ -74,6 +74,13 @@ const fn default_true() -> bool {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CadPartAssignment {
+    pub occurrence: Vec<String>,
+    /// Stable catalog key. Classification only, independent of simulation bindings.
+    pub product: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadContactOverride {
     pub occurrence: Vec<String>,
     pub material: crate::ContactMaterial,
@@ -92,6 +99,8 @@ pub struct CadOverrides {
     /// CAD occurrences explicitly identified as custom parts in the Robot inspector.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub custom_parts: BTreeSet<Vec<String>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub part_assignments: Vec<CadPartAssignment>,
 
     /// Separate drivetrain origin override relative to Onshape origin `(0, 0, 0)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -140,6 +149,7 @@ impl Default for CadOverrides {
             components: Default::default(),
             contact_materials: Vec::new(),
             custom_parts: BTreeSet::new(),
+            part_assignments: Vec::new(),
             drivetrain_origin: None,
             motor_assignments: BTreeMap::new(),
             gear_relations: BTreeMap::new(),

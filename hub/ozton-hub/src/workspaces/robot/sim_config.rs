@@ -25,8 +25,10 @@ pub(crate) use imports::ImportCommand;
 mod materials;
 mod object_ui;
 mod origins;
+pub(crate) mod parts;
 mod physics_ui;
 mod polycarbonate;
+mod product_picker;
 mod rubber_bands;
 
 #[derive(Default)]
@@ -43,6 +45,8 @@ pub struct SimConfigPanel {
     last_report: Option<ImportReport>,
     status_msg: Option<(bool, String)>,
     dirty: bool,
+    parts: parts::Parts,
+    product_picker: product_picker::Picker,
     band_editor: rubber_bands::Editor,
     band_pattern_editor: band_pattern::Editor,
     roller: band_pattern::Editor,

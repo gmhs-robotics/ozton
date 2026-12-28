@@ -198,6 +198,21 @@ fn preserve_configuration(
     let body_ids: HashSet<&str> = constraints.bodies.iter().map(|b| b.id.as_str()).collect();
     let sensor_ids: HashSet<&str> = constraints.sensors.iter().map(|s| s.id.as_str()).collect();
 
+    ov.part_assignments.retain(|assignment| {
+        let keep = same_assembly
+            && constraints
+                .bodies
+                .iter()
+                .any(|body| body.occurrences.contains(&assignment.occurrence));
+        if !keep {
+            warnings.push(format!(
+                "Removed part assignment {} because the occurrence is gone",
+                assignment.product
+            ));
+        }
+        keep
+    });
+
     ov.motor_assignments.retain(|mid, mov| {
         if !same_assembly || !motor_ids.contains(mid.as_str()) {
             warnings.push(format!(
@@ -356,4 +371,34 @@ fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ImportError> {
     tmp.as_file().sync_all()?;
     tmp.persist(path).map_err(|err| err.error)?;
     Ok(())
+}
+
+#[test]
+fn product_assignments_follow_only_the_same_assembly_and_occurrence() {
+    use ozton_sim_core::spec::CadPartAssignment;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
+    let mut previous = RobotCadBundle::load_from_dir(&dir, None).unwrap();
+    let mut imported = previous.clone();
+    let known = previous
+        .constraints
+        .bodies
+        .iter()
+        .flat_map(|b| &b.occurrences)
+        .next()
+        .unwrap()
+        .clone();
+    previous.overrides.part_assignments = [known.clone(), vec!["gone".into()]]
+        .map(|occurrence| CadPartAssignment {
+            occurrence,
+            product: "275-1027".into(),
+        })
+        .to_vec();
+    let mut warnings = Vec::new();
+    preserve_configuration(&mut imported, &previous, &mut warnings);
+    assert_eq!(imported.overrides.part_assignments.len(), 1);
+    assert_eq!(imported.overrides.part_assignments[0].occurrence, known);
+    imported.manifest.onshape.element_id.push_str("-other");
+    preserve_configuration(&mut imported, &previous, &mut warnings);
+    assert!(imported.overrides.part_assignments.is_empty());
 }

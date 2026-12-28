@@ -20,6 +20,26 @@ fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
         let world = ozton_sim_core::PhysicsWorld::new(spec, "empty", (0., 0., 0.), 42).unwrap();
         check_chains(&model, world);
     }
+    let parts = crate::workspaces::robot::sim_config::parts::Inventory::build(&model, &bundle);
+    eprintln!(
+        "{} parts, {} VEX, {} sheets",
+        parts.total, parts.vex, parts.sheets
+    );
+    assert_eq!(parts.total, parts.vex + parts.sheets);
+    for row in &parts.rows {
+        assert!(
+            row.product.is_some() || row.kind == "Clear sheet",
+            "{}",
+            row.label
+        );
+    }
+    let wheels: usize = parts
+        .rows
+        .iter()
+        .filter(|r| r.kind == "Wheel")
+        .map(|r| r.count)
+        .sum();
+    assert_eq!(wheels, bundle.constraints.wheels.len());
     let mut counts = BTreeMap::new();
     let mut unknown = Vec::new();
     for (instance, fallback) in model.assembly.instances.iter().zip(model.label_kinds) {

@@ -141,33 +141,7 @@ impl Hub {
             }
             None => return RobotHitTarget::EmptySpace,
         };
-        let wheel = self
-            .model
-            .sim_config
-            .bundle()
-            .filter(|_| matches!(picked.detected_kind, "Wheel" | "Unidentified"))
-            .and_then(|bundle| {
-                crate::workspaces::robot::object::wheel_at(bundle, &picked.occurrence)
-            });
-        let body_id = picked.body_id.unwrap_or_else(|| {
-            self.model
-                .sim_config
-                .bundle()
-                .and_then(|b| b.constraints.chassis_id().map(str::to_owned))
-                .unwrap_or_else(|| "chassis".into())
-        });
-        let part = PickedCadPart {
-            detected_kind: picked.detected_kind,
-            occurrence: wheel.map_or(picked.occurrence, |wheel| wheel.occurrence.clone()),
-            label: wheel.map_or(picked.label, |wheel| {
-                ozton_sim_onshape::vex_catalog::part_label(&wheel.name)
-            }),
-            body_id,
-            center_drivetrain_m: picked.center_drivetrain_m,
-            volume_m3: picked.volume_m3,
-            min_thickness_m: picked.min_thickness_m,
-            planar_area_m2: picked.planar_area_m2,
-        };
+        let part = PickedCadPart::from_hit(self.model.sim_config.bundle(), picked);
         RobotHitTarget::CadPart {
             part,
             surface_hit: pane.picked_surface(pos),

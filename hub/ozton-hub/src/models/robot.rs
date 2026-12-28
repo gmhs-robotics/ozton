@@ -342,7 +342,19 @@ impl RobotModel {
             });
         }
         let (_, idx) = best?;
-        let instance = &self.assembly.instances[idx];
+        self.part_at(idx).map(RobotGeometryHit::Cad)
+    }
+
+    pub(crate) fn cad_parts(&self) -> impl Iterator<Item = (&[String], &str, &'static str)> {
+        self.assembly
+            .instances
+            .iter()
+            .zip(&self.label_kinds)
+            .map(|(instance, kind)| (instance.path.as_slice(), instance.label.as_str(), *kind))
+    }
+
+    pub(crate) fn part_at(&self, idx: usize) -> Option<PickedPart> {
+        let instance = self.assembly.instances.get(idx)?;
         let mesh = self.assembly.meshes[instance.mesh].as_ref()?;
         let body_id = self
             .bindings
@@ -353,7 +365,7 @@ impl RobotModel {
         let center_local = (mesh.min + mesh.max) * 0.5;
         let center_drive = to_drive.transform_point3(center_local);
         let measurement = measurement::in_frame(mesh.measurement(), to_drive);
-        Some(RobotGeometryHit::Cad(PickedPart {
+        Some(PickedPart {
             detected_kind: self.label_kinds[idx],
             occurrence: instance.path.clone(),
             label: instance.label.clone(),
@@ -366,7 +378,7 @@ impl RobotModel {
             volume_m3: measurement.volume_m3,
             min_thickness_m: measurement.sheet.map_or(0.0, |sheet| sheet.thickness_m),
             planar_area_m2: measurement.sheet.map_or(0.0, |sheet| sheet.area_m2),
-        }))
+        })
     }
 
     pub fn draw_recorded<'a>(
