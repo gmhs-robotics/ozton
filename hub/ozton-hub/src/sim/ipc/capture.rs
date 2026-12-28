@@ -4,12 +4,12 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use ozton_analysis::recording::SimulationClock;
 use ozton_log::Decoder;
 use ozton_sim_core::protocol::{
     decode_joints, decode_score, TruthSnapshot, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG,
     MSG_PIECES, MSG_SCORE, MSG_TRUTH,
 };
-use ozton_sim_opt::recording::SimulationClock;
 
 use super::{SimStatus, SimView};
 use crate::replay::capture::SimulationRecording;

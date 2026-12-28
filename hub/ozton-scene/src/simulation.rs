@@ -3,9 +3,9 @@
 
 use glam::{Mat4, Vec3, vec3};
 use ozton_analysis::log::{Row, Session};
+pub use ozton_analysis::recording::*;
 use ozton_log::observation::{BodyPose, ScreenPlane};
 use ozton_sim_core::{ScoreRecord, protocol::TruthSnapshot};
-pub use ozton_sim_opt::recording::*;
 
 use crate::field::Piece as DynamicPiece;
 #[derive(Clone, Copy, Debug, Default)]

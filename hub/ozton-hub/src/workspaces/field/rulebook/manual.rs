@@ -45,7 +45,7 @@ pub(super) fn parent(code: &str) -> &str {
 }
 
 fn verified(bytes: &[u8]) -> bool {
-    bytes.len() as u64 == BYTES && format!("{:x}", Sha256::digest(bytes)) == HASH
+    bytes.len() as u64 == BYTES && hex::encode(Sha256::digest(bytes)) == HASH
 }
 
 fn download() -> Result<Vec<u8>, crate::HubError> {

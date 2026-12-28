@@ -49,7 +49,7 @@ fn revision(root: &Path) -> (Option<String>, Option<bool>) {
 }
 
 fn hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 fn cache(root: &Path) -> PathBuf {

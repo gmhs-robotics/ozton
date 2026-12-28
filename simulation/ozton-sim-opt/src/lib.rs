@@ -2,8 +2,6 @@
 
 pub mod batch;
 mod host_build;
-pub mod recording;
-
 use std::path::{Path, PathBuf};
 
 pub use batch::{
@@ -12,6 +10,7 @@ pub use batch::{
     run_single_rollout,
 };
 pub use host_build::{build_host_sim_binary, build_host_sim_binary_streaming, check_toolchain};
+pub use ozton_analysis::recording;
 use ozton_sim_core::{PhysicsParams, ScoreRecord};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

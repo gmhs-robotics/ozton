@@ -31,7 +31,12 @@ impl OnshapeClient {
             .cache_dir
             .as_ref()
             .filter(|_| r.wvm_type != RevisionKind::Workspace)
-            .map(|dir| dir.join(format!("{:x}.{ext}", Sha256::digest(url.as_str()))));
+            .map(|dir| {
+                dir.join(format!(
+                    "{}.{ext}",
+                    hex::encode(Sha256::digest(url.as_str()))
+                ))
+            });
         if let Some(file) = &cache
             && let Ok(bytes) = fs::read(file)
         {

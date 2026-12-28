@@ -37,6 +37,16 @@ in each workspace that uses it. A wildcard package override takes precedence
 over Cargo's build settings and makes even a clean `cargo check` optimize
 the build tools.
 
+Hub release builds use level 3 optimization and Cargo's default parallel code
+generation with ThinLTO within each crate. Firmware and simulated robot
+programs have separate release settings. Measure Hub builds and trace
+duplicate versions with the following commands.
+
+```sh
+cargo build --release --locked -p ozton-hub --timings
+cargo tree --locked -p ozton-hub --duplicates
+```
+
 `cargo clean` clears the shared checkout target directory. If an older checkout
 left a nested cache, clear that directory explicitly. For example, from the
 checkout root run `cargo clean --target-dir hub/target` to clear the old Hub cache.

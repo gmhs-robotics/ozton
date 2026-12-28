@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 cargo_metadata = "0.23.1"
 ozton-log = { path = "../../common/ozton-log" }
-getrandom = "0.4"
 ozton-sim-core = { path = "../ozton-sim-core" }
 ozton-analysis = { path = "../../hub/ozton-analysis" }
 rayon = "1.10"

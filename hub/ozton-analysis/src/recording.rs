@@ -5,8 +5,8 @@ use ozton_log::{
     self as wire, JointPosition, JointSource, JointUnit, PoseMethod, RobotPose, Value,
 };
 use ozton_sim_core::{
-    ScoreRecord, TruthSnapshot, WireJoint, WirePiece,
     protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH},
+    ScoreRecord, TruthSnapshot, WireJoint, WirePiece,
 };
 
 mod clock;

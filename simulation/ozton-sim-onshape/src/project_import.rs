@@ -84,7 +84,7 @@ impl PreparedImport {
             ));
         }
 
-        let meshes_sha256 = format!("{:x}", Sha256::digest(&glb));
+        let meshes_sha256 = hex::encode(Sha256::digest(&glb));
         let meshes_file = match &previous {
             Some(bundle) if bundle.manifest.meshes_sha256 == meshes_sha256 => {
                 bundle.manifest.meshes_file.clone()
