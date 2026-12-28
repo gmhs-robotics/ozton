@@ -7,7 +7,6 @@ pub(crate) enum PreferenceCommand {
     ResetPanelSizes,
     Projection(bool),
     PreviewField,
-    HighQuality,
     SurfaceDetail,
     Reflections,
     Shadows,
@@ -26,7 +25,6 @@ impl PreferenceCommand {
         ("Set default camera to orthographic", Self::Projection(true)),
         ("Set default camera to perspective", Self::Projection(false)),
         ("Toggle field in Robot preview", Self::PreviewField),
-        ("Switch graphics mode", Self::HighQuality),
         ("Toggle surface detail textures", Self::SurfaceDetail),
         ("Toggle rendering reflections", Self::Reflections),
         ("Toggle rendering shadows", Self::Shadows),
@@ -68,9 +66,6 @@ impl Hub {
                 match viewport {
                     P::Projection(orthographic) => prefs.default_orthographic = Some(orthographic),
                     P::PreviewField => prefs.show_preview_field = Some(!prefs.show_preview_field()),
-                    P::HighQuality => {
-                        prefs.render_high_quality = Some(!prefs.render_high_quality())
-                    }
                     P::SurfaceDetail => prefs.render_detail = Some(!prefs.render_detail()),
                     P::Reflections => prefs.render_reflections = Some(!prefs.render_reflections()),
                     P::Shadows => prefs.render_shadows = Some(!prefs.render_shadows()),

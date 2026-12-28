@@ -361,7 +361,6 @@ impl Hub {
                         hub.settings.capturing_shortcut = None;
                         hub.settings.shortcut_conflict = None;
                         hub.model.prefs.restore_device_defaults();
-                        hub.cancel_panorama();
                         hub.model.apply_viewport_prefs(true);
                         hub.mark_all_viewports_dirty();
                         hub.model.persist_preferences();

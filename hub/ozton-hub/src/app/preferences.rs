@@ -33,8 +33,6 @@ pub(crate) struct Preferences {
     pub(crate) graphics: crate::render3d::Graphics,
     pub(crate) world: crate::render3d::World,
     pub(crate) exposure: i8,
-    pub(crate) panorama: Option<PathBuf>,
-    pub(crate) render_high_quality: Option<bool>,
     pub(crate) render_detail: Option<bool>,
     pub(crate) render_reflections: Option<bool>,
     pub(crate) render_shadows: Option<bool>,
@@ -130,9 +128,6 @@ impl Preferences {
     pub(crate) fn show_preview_field(&self) -> bool {
         self.show_preview_field.unwrap_or(false)
     }
-    pub(crate) fn render_high_quality(&self) -> bool {
-        self.render_high_quality.unwrap_or(false)
-    }
     pub(crate) fn render_detail(&self) -> bool {
         self.render_detail.unwrap_or(true)
     }
@@ -189,8 +184,6 @@ impl Preferences {
             || self.graphics != Default::default()
             || self.world != Default::default()
             || self.exposure != 0
-            || self.panorama.is_some()
-            || self.render_high_quality()
             || self.render_detail.is_some()
             || self.render_reflections.is_some()
             || self.render_shadows.is_some()

@@ -8,8 +8,11 @@ use crate::{
     replay::Replay,
 };
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, serde::Serialize)]
 pub(in crate::app::tasks) enum View {
+    Director,
+    Follow,
+    Scoring,
     Overview,
     Top,
     Viewport,
@@ -24,7 +27,13 @@ pub(crate) struct Settings {
     pub(in crate::app::tasks) fps: usize,
     pub(in crate::app::tasks) size: usize,
     pub(in crate::app::tasks) cycles: bool,
-    pub(in crate::app::tasks) follow: bool,
+    pub(in crate::app::tasks) samples: usize,
+    pub(in crate::app::tasks) lighting: usize,
+    pub(in crate::app::tasks) output: usize,
+    pub(in crate::app::tasks) motion_blur: bool,
+    pub(in crate::app::tasks) focus: bool,
+    pub(in crate::app::tasks) framing: usize,
+    pub(in crate::app::tasks) exposure: i8,
     pub(in crate::app::tasks) view: View,
     pub(in crate::app::tasks) blender: PathBuf,
     viewport: [Camera3D; 3],
@@ -46,8 +55,14 @@ impl Settings {
             fps: 60,
             size: 0,
             cycles: true,
-            follow: false,
-            view: View::Overview,
+            samples: 192,
+            lighting: 0,
+            output: 0,
+            motion_blur: true,
+            focus: true,
+            framing: 1,
+            exposure: 0,
+            view: View::Director,
             blender: default_blender(),
             viewport: [16. / 9., 16. / 9., 9. / 16.]
                 .map(|aspect| replay.build_camera(frame(aspect), target, 1., true)),
@@ -76,28 +91,18 @@ impl Settings {
 
     pub(in crate::app::tasks) fn render(&self) -> Value {
         let [width, height] = [[1920, 1080], [3840, 2160], [1080, 1920]][self.size];
-        json!({"width": width, "height": height, "fps": self.fps, "cycles": self.cycles})
+        json!({
+            "width": width, "height": height, "fps": self.fps,
+            "cycles": self.cycles, "samples": self.samples,
+            "lighting": (["Studio", "Arena", "Dusk"][self.lighting]),
+            "output": (["PNG", "OPEN_EXR", "FFMPEG"][self.output]),
+            "motion_blur": self.motion_blur, "exposure": self.exposure,
+        })
     }
 
     pub(in crate::app::tasks) fn camera(&self) -> Value {
         let aspect = if self.size == 2 { 9. / 16. } else { 16. / 9. };
-        let camera = match self.view {
-            View::Viewport => self.viewport[self.size],
-            View::Overview | View::Top => {
-                let mut replay = Replay::default();
-                replay.field_overview();
-                if self.view == View::Top {
-                    replay.top = true;
-                    replay.orthographic = true;
-                }
-                replay.build_camera(
-                    frame(aspect),
-                    Vec3::ZERO,
-                    if self.follow { 0.48 } else { 1. },
-                    true,
-                )
-            }
-        };
+        let camera = self.viewport[self.size];
         json!({
             "eye": camera.position.to_array(),
             "target": camera.target.to_array(),
@@ -105,7 +110,8 @@ impl Settings {
             "shift": [-camera.lens_shift.x * aspect / 2., -camera.lens_shift.y / 2.],
             "fovy": camera.fovy,
             "orthographic": matches!(camera.projection, Projection::Orthographics),
-            "follow": self.follow,
+            "mode": self.view, "focus": self.focus,
+            "framing": ([0.75, 1.0, 1.4][self.framing]),
         })
     }
 }

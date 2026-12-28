@@ -316,7 +316,6 @@ impl Hub {
         let pane = self.views.entry(id).or_default();
         let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
-            pane.dirty |= pane.gpu.stats.as_ref().is_some_and(|s| s.draws.refining);
             pane.matrix = pane.pending_matrix.take();
             pane.cloud = pane.pending_cloud.take();
             pane.findings = std::mem::take(&mut pane.pending_findings);
@@ -643,20 +642,6 @@ impl Hub {
                     .size_full(),
             )
             .child(image);
-        if let Some(reason) = pane.gpu.stats.as_ref().and_then(|f| f.draws.fallback) {
-            scene = scene.child(
-                div()
-                    .absolute()
-                    .bottom_3()
-                    .right_3()
-                    .bg(p.panel)
-                    .text_color(p.text)
-                    .text_sm()
-                    .px_2()
-                    .py_1()
-                    .child(format!("Using Low · {reason}")),
-            );
-        }
         if let Some(error) = &pane.gpu.error {
             scene = scene.child(
                 div()
@@ -705,10 +690,6 @@ impl Hub {
                 let [width, height] = frame.size;
                 let worker_ms = frame.worker_time.as_secs_f64() * 1000.0;
                 let draws = &frame.draws;
-                if draws.samples > 0 {
-                    stats =
-                        stats.child(div().child(format!("Path tracing · {} spp", draws.samples)));
-                }
                 stats = stats
                     .child(
                         div().child(format!("{cadence}{peak} · {worker_ms:.1} ms render worker")),

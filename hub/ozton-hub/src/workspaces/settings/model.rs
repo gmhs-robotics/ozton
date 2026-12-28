@@ -229,20 +229,20 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
     SearchItem {
         id: "graphics",
         section: SettingsSection::Graphics,
-        title: "Graphics mode and frame rate",
-        keywords: "low high fps cap limit vsync adaptive render statistics FSR upscaling",
+        title: "Frame rate and upscaling",
+        keywords: "gpu fps cap limit vsync adaptive render statistics FSR upscaling",
     },
     SearchItem {
         id: "graphics-detail",
         section: SettingsSection::Graphics,
-        title: "High quality graphics",
-        keywords: "path tracing samples bounces antialiasing shadows reflections surface geometry cad",
+        title: "Realtime graphics",
+        keywords: "ssao ambient occlusion ssr msaa antialiasing shadows reflections surface geometry cad",
     },
     SearchItem {
         id: "world",
         section: SettingsSection::Appearance,
         title: "World lighting",
-        keywords: "environment sky studio sunset daylight HDRI panorama background exposure theme",
+        keywords: "environment sky studio sunset daylight background exposure theme",
     },
     SearchItem {
         id: "viewport-mouse",

@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     path::PathBuf,
     rc::{Rc, Weak},
+    sync::Arc,
     thread::{self, JoinHandle},
 };
 
@@ -26,12 +27,16 @@ impl RobotLoad {
 
 pub(super) struct RobotAsset {
     pending: RefCell<Option<RobotLoad>>,
-    result: OnceCell<Option<RobotModel>>,
+    result: OnceCell<Option<Arc<RobotModel>>>,
 }
 
 impl RobotAsset {
     pub(super) fn model(&self) -> Option<&RobotModel> {
-        self.result.get()?.as_ref()
+        self.result.get()?.as_deref()
+    }
+
+    pub(super) fn shared(&self) -> Option<Arc<RobotModel>> {
+        self.result.get()?.clone()
     }
 
     pub(super) fn loading(&self) -> bool {
@@ -42,7 +47,7 @@ impl RobotAsset {
         let model = result
             .map_err(|error| feedback.error(format!("Could not load robot CAD bundle: {error}")))
             .ok();
-        let _ = self.result.set(model);
+        let _ = self.result.set(model.map(Arc::new));
     }
 }
 

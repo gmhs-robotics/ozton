@@ -33,19 +33,19 @@ impl SceneRenderer {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
-                    binding: 5,
+                    binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
-                    binding: 6,
+                    binding: 4,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
             ],
@@ -80,21 +80,25 @@ impl SceneRenderer {
 
         let color_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ozton-3d-color"),
-            source: wgpu::ShaderSource::Wgsl([trace::WORLD_SHADER, COLOR_SHADER].concat().into()),
+            source: wgpu::ShaderSource::Wgsl(COLOR_SHADER.into()),
         });
         let color_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ozton-3d-color-layout"),
             bind_group_layouts: &[Some(&uniform_bgl)],
             immediate_size: 0,
         });
-        let pipelines = Self::pipelines(
-            device,
-            offscreen_format,
-            &uniform_bgl,
-            &tex_bgl,
-            &color_layout,
-            &color_shader,
-        );
+        let build = |samples| {
+            Self::pipelines(
+                device,
+                offscreen_format,
+                &uniform_bgl,
+                &tex_bgl,
+                &color_layout,
+                &color_shader,
+                samples,
+            )
+        };
+        let pipelines = [build(1), build(4)];
         Self {
             surfaces: crate::render3d::textures::surfaces(device, queue),
             grain_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -109,17 +113,8 @@ impl SceneRenderer {
             uniform_bgl,
             tex_bgl,
             sampler,
-            tracer: None,
+            shadow: ShadowPipelines::new(device, SHADOW_SHADER),
             pipelines,
-            panorama: None,
-            radiance: target::placeholder(device),
-            environment_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
-                address_mode_u: wgpu::AddressMode::Repeat,
-                min_filter: wgpu::FilterMode::Linear,
-                mag_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                ..Default::default()
-            }),
             upscaler: None,
             meshes: HashMap::new(),
             textures: HashMap::new(),
@@ -133,6 +128,7 @@ impl SceneRenderer {
         tex_bgl: &wgpu::BindGroupLayout,
         color_layout: &wgpu::PipelineLayout,
         color_shader: &wgpu::ShaderModule,
+        samples: u32,
     ) -> Pipelines {
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuVertex>() as wgpu::BufferAddress,
@@ -214,6 +210,14 @@ impl SceneRenderer {
                                cull_mode,
                                depth_write,
                                blend| {
+            let targets = [
+                Some(wgpu::ColorTargetState {
+                    format: offscreen_format,
+                    blend: Some(blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(screen::MATERIAL.into()),
+            ];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(color_layout),
@@ -226,11 +230,11 @@ impl SceneRenderer {
                 fragment: Some(wgpu::FragmentState {
                     module: color_shader,
                     entry_point: Some(frag_entry),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: offscreen_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
+                    targets: if frag_entry == "fs_translucent" {
+                        &targets[..1]
+                    } else {
+                        &targets
+                    },
                     compilation_options: Default::default(),
                 }),
                 primitive: wgpu::PrimitiveState {
@@ -246,7 +250,11 @@ impl SceneRenderer {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
-                multisample: Default::default(),
+                multisample: wgpu::MultisampleState {
+                    count: samples,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
                 multiview_mask: None,
                 cache: None,
             })
@@ -257,7 +265,7 @@ impl SceneRenderer {
         let tri_inst_double = make_color_pipe(
             "ozton-3d-tri-inst-double",
             "vs_static",
-            "fs_main",
+            "fs_opaque",
             &inst_buffers,
             wgpu::PrimitiveTopology::TriangleList,
             None,
@@ -267,7 +275,7 @@ impl SceneRenderer {
         let tri_inst_cull = make_color_pipe(
             "ozton-3d-tri-inst-cull",
             "vs_static",
-            "fs_main",
+            "fs_opaque",
             &inst_buffers,
             wgpu::PrimitiveTopology::TriangleList,
             Some(wgpu::Face::Back),
@@ -297,7 +305,7 @@ impl SceneRenderer {
         let dyn_tri_pipe = make_color_pipe(
             "ozton-3d-dyn-tri",
             "vs_dynamic",
-            "fs_main",
+            "fs_opaque",
             &dyn_buffers,
             wgpu::PrimitiveTopology::TriangleList,
             None,
@@ -336,7 +344,11 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview_mask: None,
             cache: None,
         });
@@ -413,7 +425,11 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview_mask: None,
             cache: None,
         });
@@ -463,7 +479,11 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview_mask: None,
             cache: None,
         });
@@ -529,7 +549,11 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview_mask: None,
             cache: None,
         });
@@ -545,6 +569,7 @@ impl SceneRenderer {
             wgpu::BlendState::REPLACE,
         );
         Pipelines {
+            composite: screen::pipeline(device, offscreen_format, samples),
             sky,
             tri_inst_double,
             tri_inst_cull,

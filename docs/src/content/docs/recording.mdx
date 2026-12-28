@@ -136,15 +136,15 @@ For older tools, decompress a recording with `zstd -dc compact.log > restored.lo
 
 </details>
 
-## Review lighting and export a Blender scene
+## Export a recording to Blender
 
-Switch the viewport to **High** for path tracing on a supported GPU. Pause the recording and hold the camera still to accumulate samples. Adjust the sample budget, light bounces and full CAD geometry under **Settings → Graphics**. Choose lighting and exposure under **Settings → Theme → World lighting**. The Blender export has its own renderer and lighting.
+1. Open a recording or simulation in **Field**. Open the matching robot project for full CAD and select the field layout.
+2. Choose **Export → Blender scene…** in the viewport or **F1 → Export to Blender…**.
+3. Under **Cameras**, choose **Auto cuts** to start wide, track the robot and cut to scoring plays. The director uses increases in recorded scores and movement of nearby pieces. Without a score track, it alternates overview and follow shots. Choose a single camera to skip automatic cuts. **Current view** copies the viewport angle and projection. Tracking shots have adjustable framing and depth of field.
+4. Under **Render**, choose Cycles or EEVEE, sample budget, light rig, exposure, motion blur and animation output. The default is 1080p at 60 fps with Cycles, 192 adaptive samples, denoising, AgX and a short shutter. Select 4K or vertical output for other formats.
+5. Under **Recording**, keep the full recording or trim by elapsed seconds across sessions. A live export uses the history available when the dialog opened. Hub invokes Blender 4.5 or later in the background. Use **Browse…** to select the executable or set `OZTON_BLENDER` before starting Hub.
+6. Select **Save .blend…** and choose a new filename. In Blender, edit camera markers on the timeline or use **Render → Render Animation**. Blender writes a 16-bit PNG sequence, half-float OpenEXR sequence or MP4 under `renders/` beside the scene.
 
-1. Open a recording or simulation in **Field**. Open the robot project for full CAD and choose the field layout to include.
-2. Select **Export** in the viewport toolbar or use **F1 → Export…**. The **Full recording** option exports every session in the file in sequence. Use **Custom range** to enter the start and end in seconds from the start of the file. A live export uses the history available when you open the dialog.
-3. Choose **Overview**, **Top down**, or **Current view**. Enable **Follow robot** to move the camera with the chassis. Choose Cycles or EEVEE, the output size, and the frame rate.
-4. Select **Save .blend…** and open the resulting file directly in Blender. Hub uses Blender 4.5 or later to create the scene. If Blender is outside your system path, use **Browse…** in the export dialog to locate its executable.
+The file includes five editable cameras, full-resolution geometry, materials, lights and animation starting at frame 1. Coordinates are in metres with X right, Y forward and Z up. Simulator recordings can include chassis tilt and height, rigid bodies, chains, flexible surfaces, the Brain display, game pieces and moving fixtures. Viewport guides and inspector overlays stay in Hub.
 
-The scene includes editable field and robot geometry, physically based materials, studio lights, and a render camera. The timeline starts at frame 1 and covers the exported interval. Hub uses simulator ground truth when available, including height, pitch, and roll. Recordings use registered robot estimates or compatible fused or camera observations. The animation holds the last pose across tracking gaps and cuts when tracking resumes. Coordinates are in metres with X right, Y forward, and Z up.
-
-The robot animates as a rigid assembly, with a footprint if CAD is unavailable. The scene uses the selected field layout and its starting game pieces. Mechanism articulation and moving game pieces are outside the export.
+Hub uses simulator truth when available, then registered poses or compatible fused or camera observations. The chassis holds its last pose through tracking gaps. Robot logs can animate mapped CAD joints. Missing CAD uses the configured robot dimensions. Without object observations the selected layout supplies starting pieces.

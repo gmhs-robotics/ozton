@@ -467,27 +467,18 @@ impl WgpuContext {
             .using_resolution(adapter.limits())
             .using_alignment(adapter.limits());
 
-        let base = wgpu::DeviceDescriptor {
-            label: Some("gpui_device"),
-            required_features,
-            required_limits,
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
-            trace: wgpu::Trace::Off,
-            experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            default_queue: wgpu::QueueDescriptor::default(),
-        };
-        let mut descriptor = base.clone();
-        if let Some(options) = crate::shared_texture::DEVICE_OPTIONS.get() {
-            (options.configure)(adapter, &mut descriptor);
-        }
-        let (device, queue) = match adapter.request_device(&descriptor).await {
-            Err(error) if descriptor.required_features != base.required_features => {
-                log::warn!("Shared device extensions unavailable: {error}");
-                adapter.request_device(&base).await
-            }
-            result => result,
-        }
-        .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("gpui_device"),
+                required_features,
+                required_limits,
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+                trace: wgpu::Trace::Off,
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                default_queue: wgpu::QueueDescriptor::default(),
+            })
+            .await
+            .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?;
 
         Ok((
             device,

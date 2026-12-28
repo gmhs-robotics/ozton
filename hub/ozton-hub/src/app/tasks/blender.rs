@@ -1,13 +1,17 @@
 //! Assemble a native Blender scene in a background recording job.
+mod cli;
+mod display;
 mod mesh;
 mod motion;
+mod sample;
 pub(crate) mod settings;
+mod timeline;
+mod tracks;
 
 use std::{
-    fs::{self, File},
+    fs::File,
     io::{self, BufWriter, Write},
     path::Path,
-    process::Command,
     sync::Arc,
 };
 
@@ -25,10 +29,11 @@ use crate::{
 pub(crate) struct Export {
     pub settings: Settings,
     sessions: Vec<Arc<Session>>,
-    clockwise: bool,
+    cfg: scene::Config,
+    assets: Arc<crate::models::Assets>,
+    layout: scene::FieldLayout,
     field: Vec<MeshDraw>,
-    robot: Vec<MeshDraw>,
-    cad: bool,
+    robot: Option<Arc<crate::models::RobotModel>>,
 }
 
 impl Export {
@@ -43,27 +48,31 @@ impl Export {
         };
         let duration = sessions.iter().map(|session| session.duration).sum();
         let geometry = &tab.geometry;
-        if geometry.robot_loading() || geometry.assets.is_none() {
+        if geometry.robot_loading() {
             return Err("Wait for the scene geometry to finish loading".into());
         }
         let cfg = &geometry.cfg;
         let layout = tab.replay.field_layout(data.layout);
+        let assets = geometry
+            .assets
+            .clone()
+            .ok_or("Wait for the field geometry to finish loading")?;
         let field = capture_geometry(|| {
-            if let Some(assets) = &geometry.assets {
-                scene::draw_field(cfg, assets, layout);
+            if layout == scene::FieldLayout::Empty {
+                assets.draw_field(layout);
+            } else {
+                assets.draw_field_dynamic(&[]);
             }
-        });
-        let model = geometry.robot();
-        let robot = capture_geometry(|| {
-            scene::draw_live_robot([0.; 3], cfg, model, scene::Gizmos::default())
+            scene::draw_obstacles(cfg);
         });
         Ok(Self {
             settings: Settings::new(&tab.replay, target, duration, sessions.len()),
             sessions,
-            clockwise: cfg.clockwise_heading,
+            cfg: cfg.clone(),
             field,
-            robot,
-            cad: model.is_some(),
+            assets,
+            layout,
+            robot: geometry.shared_robot(),
         })
     }
 
@@ -77,23 +86,21 @@ impl Export {
             return Err("Choose a new filename to keep the existing file".into());
         }
         let range = self.settings.range()?;
-        let motion = motion::Motion::recording(&self.sessions, self.clockwise, range)?;
+        let motion = motion::Motion::recording(&self.sessions, self.cfg.clockwise_heading, range)?;
         let staging = tempdir()?;
         let folder = staging.path();
         let mut geometry = mesh::Geometry::default();
         let mut buffer = BufWriter::new(File::create(folder.join("geometry.bin"))?);
         let field = geometry.group(&self.field, &mut buffer)?;
-        let robot = geometry.group(&self.robot, &mut buffer)?;
-        if robot.is_empty() {
-            return Err("No robot geometry is available".into());
-        }
+        let tracks = self.sample(range, &mut geometry, &mut buffer, folder)?;
         buffer.flush()?;
         let manifest = json!({
             "meshes": geometry.meshes,
             "finishes": geometry.finishes,
             "field": field,
-            "robot": robot,
-            "robot_name": if self.cad { "Robot CAD" } else { "Robot footprint" },
+            "tracks": tracks,
+            "field_size": [self.cfg.width_m,self.cfg.length_m],
+            "robot_name": if self.robot.is_some() { "Robot CAD" } else { "Robot footprint" },
             "motion": motion,
             "duration": range[1] - range[0],
             "render": self.settings.render(),
@@ -103,10 +110,8 @@ impl Export {
         let mut data = BufWriter::new(data);
         serde_json::to_writer(&mut data, &manifest)?;
         data.flush()?;
-        let script = folder.join("build_scene.py");
-        fs::write(&script, include_str!("blender/build_scene.py"))?;
+        cli::build(&self.settings.blender, folder)?;
         let generated = folder.join("scene.blend");
-        run_blender(&self.settings.blender, &script, folder)?;
         let mut blend =
             File::open(generated).map_err(|e| format!("Blender produced no scene file ({e})"))?;
         let mut file = NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
@@ -145,51 +150,4 @@ fn camera_target(tab: &Tab, data: &Telemetry) -> crate::render3d::Vec3 {
         })
         .flatten();
     replay.field_camera_target(robot)
-}
-
-fn run_blender(executable: &Path, script: &Path, folder: &Path) -> Result<(), crate::HubError> {
-    let output = Command::new(executable)
-        .env("ALSOFT_DRIVERS", "null")
-        .args([
-            "--background",
-            "-noaudio",
-            "--factory-startup",
-            "--disable-autoexec",
-            "--python-exit-code",
-            "1",
-            "--python",
-        ])
-        .arg(script)
-        .arg("--")
-        .arg(folder)
-        .output()
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::NotFound {
-                "Install Blender 4.5 or later and choose its executable in Export".to_owned()
-            } else {
-                format!("Could not start Blender ({error})")
-            }
-        })?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let detail = if stderr.trim().is_empty() {
-            &stdout
-        } else {
-            &stderr
-        };
-        let lines: Vec<_> = detail
-            .lines()
-            .rev()
-            .filter(|line| !line.trim().is_empty())
-            .take(5)
-            .collect();
-        return Err(format!(
-            "Blender export failed ({})\n{}",
-            output.status,
-            lines.into_iter().rev().collect::<Vec<_>>().join("\n")
-        )
-        .into());
-    }
-    Ok(())
 }

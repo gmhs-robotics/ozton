@@ -4,9 +4,6 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub(crate) struct DrawStats {
     pub calls: usize,
-    pub samples: u32,
-    pub refining: bool,
-    pub fallback: Option<&'static str>,
     pub triangles: u64,
 }
 
