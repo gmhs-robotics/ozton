@@ -563,9 +563,9 @@ impl Hub {
         &mut self,
         selection: crate::workspaces::robot::RobotSelection,
     ) {
-        use crate::workspaces::robot::{object, RobotSection, RobotSelection};
+        use crate::workspaces::robot::{RobotSection, RobotSelection};
         let unknown = matches!(&selection, RobotSelection::CadPart(part)
-            if object::kind(self.model.sim_config.bundle(), &part.occurrence, &part.label) == "Unidentified");
+            if part.kind(self.model.sim_config.bundle()) == "Unidentified");
         let interaction = &mut self.model.robot_ui;
         let section = if unknown || interaction.section == RobotSection::Object {
             RobotSection::Object

@@ -27,26 +27,4 @@ mod tests {
 
     use super::{super::glb::Assembly, in_frame};
 
-    #[test]
-    #[ignore = "set OZTON_MATCH_LOADER_GLB to the local robot.ozcad/meshes.glb"]
-    fn match_loader_floaty() {
-        let path = PathBuf::from(std::env::var_os("OZTON_MATCH_LOADER_GLB").unwrap());
-        let assembly = Assembly::load_with_materials(&path, &BTreeMap::new()).unwrap();
-        let part = assembly
-            .instances
-            .iter()
-            .find(|p| p.label == "Match Loader Floaty")
-            .unwrap();
-        let mesh = assembly.meshes[part.mesh].as_ref().unwrap();
-        let sheet = in_frame(mesh.measurement, part.transform).sheet.unwrap();
-        assert!((sheet.thickness_m - THICKNESS_0_070_IN_M).abs() < 1e-8);
-        assert!((sheet.area_m2 - 0.02228774).abs() < 1e-6);
-        let component = Polycarbonate {
-            thickness_m: sheet.thickness_m,
-            area_m2: Some(sheet.area_m2),
-            ..Default::default()
-        };
-        // Independent mass from the corresponding CAD bundle's rigid body.
-        assert!((component.effective_mass_kg().unwrap() - 0.0475531234).abs() < 1e-6);
-    }
 }

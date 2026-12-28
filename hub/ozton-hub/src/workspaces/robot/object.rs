@@ -27,10 +27,6 @@ pub(crate) fn wheel_scope(wheel: &CadWheelSpec) -> Option<&[String]> {
     None
 }
 
-pub(crate) fn kind(bundle: Option<&RobotCadBundle>, path: &[String], label: &str) -> &'static str {
-    kind_with_fallback(bundle, path, label_kind(label))
-}
-
 pub(crate) fn kind_with_fallback(
     bundle: Option<&RobotCadBundle>,
     path: &[String],
@@ -44,8 +40,12 @@ pub(crate) fn kind_with_fallback(
         if c.motors.iter().any(|motor| motor.occurrence == path) {
             return "Motor";
         }
-        if c.sensors.iter().any(|sensor| sensor.occurrence == path) {
-            return "Sensor";
+        if let Some(sensor) = c.sensors.iter().find(|sensor| sensor.occurrence == path) {
+            return if sensor.kind == CadSensorKind::Radio {
+                "Radio"
+            } else {
+                "Sensor"
+            };
         }
         if c.gears.iter().any(|gear| gear.occurrence == path) {
             return "Gear";
@@ -71,7 +71,7 @@ pub(crate) fn kind_with_fallback(
         {
             return "Polycarbonate";
         }
-        if fallback == "Unidentified" && bundle.overrides.custom_parts.contains(path) {
+        if bundle.overrides.custom_parts.contains(path) {
             return "Custom CAD part";
         }
     }

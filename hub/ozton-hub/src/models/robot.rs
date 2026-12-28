@@ -2,6 +2,8 @@
 use ozton_scene::articulation::Articulation;
 mod band_nets;
 mod glb;
+#[cfg(test)]
+mod inventory_tests;
 mod measurement;
 mod rubber_bands;
 mod simplify;
@@ -27,6 +29,7 @@ pub(crate) enum RobotGeometryHit {
 }
 
 pub struct PickedPart {
+    pub detected_kind: &'static str,
     pub occurrence: Vec<String>,
     pub label: String,
     pub body_id: Option<String>,
@@ -178,7 +181,19 @@ impl RobotModel {
             label_kinds: assembly
                 .instances
                 .iter()
-                .map(|instance| crate::workspaces::robot::object::label_kind(&instance.label))
+                .map(|instance| {
+                    let kind = crate::workspaces::robot::object::label_kind(&instance.label);
+                    if instance.clear
+                        && matches!(kind, "Unidentified" | "Bracket" | "Plate")
+                        && assembly.meshes[instance.mesh]
+                            .as_ref()
+                            .is_some_and(|mesh| mesh.measurement.sheet.is_some())
+                    {
+                        "Clear sheet"
+                    } else {
+                        kind
+                    }
+                })
                 .collect(),
             bounds: assembly.bounds(root),
             assembly,
@@ -328,6 +343,7 @@ impl RobotModel {
         let center_drive = to_drive.transform_point3(center_local);
         let measurement = measurement::in_frame(mesh.measurement, to_drive);
         Some(RobotGeometryHit::Cad(PickedPart {
+            detected_kind: self.label_kinds[idx],
             occurrence: instance.path.clone(),
             label: instance.label.clone(),
             body_id,

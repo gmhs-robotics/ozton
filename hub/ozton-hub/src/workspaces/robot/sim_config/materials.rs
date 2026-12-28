@@ -150,6 +150,24 @@ fn edit_sheet(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str, occurrence: 
     edited
 }
 
+/// Older saved sheets can carry the size of the entire bend as their gauge.
+/// Keep user calibration until they explicitly restore the CAD measurement.
+pub(super) fn remeasure(ui: &mut Form, sheet: &mut Polycarbonate, part: &PickedCadPart) -> bool {
+    let thickness = part.min_thickness_m;
+    if !thickness.is_finite() || thickness <= 0.0 || part.planar_area_m2 <= 0.0 {
+        return false;
+    }
+    if ui.button(format!(
+        "Use CAD thickness ({:.3}\")",
+        thickness / ozton_sim_core::spec::INCH_M
+    )) {
+        sheet.thickness_m = thickness;
+        sheet.area_m2 = Some(part.planar_area_m2);
+        return true;
+    }
+    false
+}
+
 pub(super) fn create_sheet(bundle: &mut RobotCadBundle, part: &PickedCadPart) {
     let hint = bundle
         .effective_drivetrain_origin()
