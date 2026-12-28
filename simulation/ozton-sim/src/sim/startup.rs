@@ -75,7 +75,7 @@ impl SimWorld {
             .filter(|path| path.is_dir())
             .unwrap_or_else(|| RobotCadBundle::bundle_dir_for_project(&cwd));
         let robot = RobotCadBundle::load_from_dir(&bundle, Some(&cwd))
-            .and_then(|bundle| bundle.compile())
+            .and_then(|bundle| bundle.compile_for_project(&cwd))
             .unwrap_or_else(|e| panic!("[ozton-sim] failed to load CAD robot spec: {e}"));
 
         let route = settings().get("OZTON_SIM_ROUTE").unwrap_or("blue_right");

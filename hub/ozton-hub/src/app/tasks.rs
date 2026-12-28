@@ -368,6 +368,7 @@ impl App {
     pub(crate) fn poll(&mut self, dt: f64) {
         self.geometry_cache.poll(&mut self.feedback);
         self.poll_project_load();
+        self.calibration.poll();
         let v5_paused =
             self.deployment.reserves_serial() || self.field.usb_active() || self.terminal.busy();
         self.v5.poll(v5_paused, self.page == Page::Deploy);

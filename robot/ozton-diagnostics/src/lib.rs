@@ -8,6 +8,7 @@ use std::{
 
 mod channels;
 pub use channels::channel_enabled;
+pub use ozton_log as wire;
 
 pub mod profile;
 #[cfg(all(feature = "logging", target_os = "vexos"))]

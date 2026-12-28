@@ -208,6 +208,6 @@ impl SimRobotSpec {
 
     /// Discover and compile the project's robot model.
     pub fn discover(project_root: &std::path::Path) -> Result<Self, SpecError> {
-        RobotCadBundle::load_from_project(project_root)?.compile()
+        RobotCadBundle::load_from_project(project_root)?.compile_for_project(project_root)
     }
 }

@@ -59,6 +59,14 @@ impl<W: WheelSource> MountedWheel<W> {
             projection: axis.extend(rotation),
         }
     }
+
+    /// Replace the signed travel per radian measured during in-place turns.
+    #[must_use]
+    pub fn with_rotation_lever(mut self, lever: Length) -> Self {
+        self.projection.z = lever.value;
+        self
+    }
+
     /// Geometry of the sensor observation in the chassis frame.
     pub fn projection(&self) -> DVec3 {
         self.projection

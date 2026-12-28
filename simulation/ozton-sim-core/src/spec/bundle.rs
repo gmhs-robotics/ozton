@@ -17,6 +17,7 @@ pub use ozton_robot::ozcad::{
 pub const BUNDLE_MESHES_FILE: &str = "meshes.glb";
 
 mod bodies;
+mod calibration;
 mod compile;
 mod devices;
 mod geometry;

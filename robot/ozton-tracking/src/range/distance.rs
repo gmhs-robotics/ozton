@@ -78,6 +78,11 @@ impl DistanceTracker {
         Self::at_mount(mounted.device, mounted.mount)
     }
 
+    /// Smart Port of the underlying distance sensor.
+    pub fn port_number(&self) -> u8 {
+        self.sensor.port_number()
+    }
+
     /// Correct a characterized sensor transport/acquisition delay.
     #[must_use]
     pub fn with_latency(mut self, latency: Duration) -> Self {

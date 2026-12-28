@@ -40,7 +40,7 @@ impl Hub {
                     None => Group::Navigate,
                 }
             }
-            Page::Robot => Group::Robot,
+            Page::Robot | Page::Calibration => Group::Robot,
             Page::Devices => Group::Devices,
             Page::Deploy => Group::Firmware,
             Page::Behaviors => Group::Behaviors,

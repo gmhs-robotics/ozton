@@ -3,6 +3,7 @@ mod error;
 pub use error::AnalysisError;
 
 pub mod analysis;
+pub mod calibration;
 pub mod deploy;
 pub mod journal;
 pub mod log;
