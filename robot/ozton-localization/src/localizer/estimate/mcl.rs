@@ -22,6 +22,16 @@ pub struct Mcl {
     yaw_rate: f64,
 }
 
+#[cfg(feature = "logging")]
+impl crate::Localizer<'_> {
+    pub(crate) fn mcl_filter(&self) -> Option<&ParticleFilter> {
+        match &self.filter {
+            crate::Filter::Mcl(mcl) if self.corrections_enabled() => Some(&mcl.filter),
+            _ => None,
+        }
+    }
+}
+
 impl Mcl {
     pub fn new(pose: Pose, config: ParticleConfig) -> Option<Self> {
         let filter = ParticleFilter::new(pose, config)?;

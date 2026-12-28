@@ -221,6 +221,9 @@ impl ParticleFilter {
             .iter()
             .map(|p| p.weight * p.weight)
             .sum::<f64>();
+        // After a resample the swap leaves this estimate's weighted input
+        // in scratch. Otherwise the active population is already the posterior.
+        self.scratch.clear();
         if squared_weight * self.config.count as f64 > 2.0 {
             self.resample();
         }
