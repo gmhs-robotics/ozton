@@ -45,8 +45,7 @@ impl Hub {
                 )
                 .on_open_change(cx.listener(|hub, open, _, _| {
                     if *open {
-                        hub.keys.pressed.clear();
-                        hub.fields.held = None;
+                        hub.release_held_input();
                     }
                 }))
                 .content(move |_, w, cx| menu.panel(rendering, w, cx))

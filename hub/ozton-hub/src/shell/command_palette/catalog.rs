@@ -53,6 +53,30 @@ pub(super) fn catalog(hub: &Hub) -> Vec<Entry> {
             }
         }
     };
+    add_menu(
+        Group::Navigate,
+        vec![
+            action(
+                "Devices and inputs",
+                Command::Device(crate::shell::commands::DeviceCommand::ShowInputs),
+            ),
+            action("Toggle simulation fullscreen", Command::ToggleDriverView),
+        ],
+    );
+    add_menu(
+        Group::Project,
+        hub.model
+            .prefs
+            .recent
+            .iter()
+            .map(|path| {
+                action(
+                    format!("Open recent: {}", path.parent().unwrap_or(path).display()),
+                    Command::OpenRecentProject(path.clone()),
+                )
+            })
+            .collect(),
+    );
     let mut navigation = Vec::new();
     let mut firmware = Vec::new();
     let mut in_firmware = false;
@@ -64,14 +88,20 @@ pub(super) fn catalog(hub: &Hub) -> Vec<Entry> {
         }
         if in_firmware {
             firmware.push(item);
-        } else {
+        } else if !matches!(
+            &item,
+            MenuItem::Action {
+                command: Command::Navigate(_) | Command::OpenSettings(_),
+                ..
+            }
+        ) {
             navigation.push(item);
         }
     }
     add_menu(Group::Firmware, firmware);
     add_menu(Group::Navigate, navigation);
     add_menu(
-        Group::Navigate,
+        Group::Settings,
         NAV_GROUPS
             .iter()
             .flat_map(|group| group.sections.iter())
@@ -110,7 +140,7 @@ pub(super) fn catalog(hub: &Hub) -> Vec<Entry> {
     );
 
     let model = &hub.model;
-    if model.page == Page::Robot {
+    if model.page == Page::Robot && model.project.is_some() {
         add_menu(Group::Viewport, hub.viewport_view_dropdown_items(0));
     }
     if let Some(tab) = model
@@ -119,12 +149,13 @@ pub(super) fn catalog(hub: &Hub) -> Vec<Entry> {
         .iter()
         .find(|tab| Some(tab.id) == model.field.active)
     {
+        let (group, menu) = sources::session(hub, tab);
+        add_menu(group, menu);
         add_menu(Group::Viewport, hub.layout_menu_items());
         if model.page == Page::Field {
             add_menu(Group::Viewport, hub.viewport_view_dropdown_items(tab.id));
+            add_menu(Group::Viewport, hub.viewport_menu_items(tab.id));
         }
-        let (group, menu) = sources::session(hub, tab);
-        add_menu(group, menu);
     }
     for (group, menu) in [
         (Group::Firmware, workspace::firmware(hub)),

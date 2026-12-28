@@ -33,7 +33,7 @@ impl Hub {
         for page in Page::ALL {
             if page == Page::Field && !model.field.tabs.is_empty() {
                 tabs.extend(model.field.tabs.iter().map(|tab| (page, Some(tab.id))));
-            } else if page == Page::Robot || Command::Navigate(page).enabled(self) {
+            } else if Command::Navigate(page).enabled(self) {
                 tabs.push((page, None));
             }
         }
@@ -45,8 +45,6 @@ impl Hub {
             self.focus.focus(w, cx);
             if let Some(id) = id {
                 self.dispatch(Command::FocusTab(id), w, cx);
-            } else if page == Page::Robot && self.model.project.is_none() {
-                self.model.page = page;
             } else {
                 self.dispatch(Command::Navigate(page), w, cx);
             }

@@ -14,7 +14,29 @@ pub(in crate::shell::command_palette::catalog) fn session(
 ) -> (Group, Vec<MenuItem>) {
     let id = tab.id;
     match &tab.source {
-        Source::Simulation(sim) => (Group::Viewport, simulation(hub, id, sim)),
+        Source::Simulation(sim) => {
+            let mut items = simulation(hub, id, sim);
+            if sim.running()
+                && tab.replay.follow_live
+                && sim
+                    .latest_override_details()
+                    .is_some_and(|d| d.loaders.is_some())
+            {
+                items.extend(
+                    crate::shell::shortcuts::field_actions().map(|(shortcut, key)| {
+                        action(
+                            shortcut.label(),
+                            Command::SimField(
+                                id,
+                                crate::shell::commands::SimFieldCommand::Shortcut(key),
+                            ),
+                        )
+                        .with_shortcut(shortcut)
+                    }),
+                );
+            }
+            (Group::Viewport, items)
+        }
         Source::Replay { run, .. } => {
             let mut items = replay(tab);
             items.extend(run.sessions.iter().enumerate().map(|(index, _)| {
@@ -105,6 +127,11 @@ fn simulation(hub: &Hub, id: u64, sim: &Sim) -> Vec<MenuItem> {
     let build_blocked = model.deployment.busy() || model.terminal.busy() || model.sim_building();
     let manual = !locked || (running && !in_match);
     [
+        (
+            "Start driver practice",
+            S::StartDriver,
+            !locked && model.project.is_some() && !build_blocked,
+        ),
         (
             "Start active simulation",
             S::Start,

@@ -1,15 +1,16 @@
-//! The main window routes the primary pad either to GPUI or the simulated robot.
+//! Device selection, simulation ownership, and Hub navigation.
+mod directions;
 mod hints;
 mod keyboard;
 mod keys;
-mod pointer;
+mod navigation;
 mod routing;
 mod tabs;
 use gpui::{prelude::*, *};
 use keys::send_key;
 use ozton_sim_core::protocol::{btn, ControllerInput};
 
-use super::{commands::Command, Hub, Source};
+use super::{commands::Command, input::InputSource, Hub, Source};
 use crate::{
     app::controller::{Layout, PadButton},
     theme::Palette,
@@ -23,8 +24,7 @@ pub(super) struct Navigation {
     previous: u16,
     previous_extra: [bool; 3],
     route: routing::Route,
-    repeat: keys::Repeat,
-    pointer: pointer::Pointer,
+    repeat: directions::Repeat,
     keyboard: Option<keyboard::Keyboard>,
 }
 
@@ -32,9 +32,21 @@ impl Navigation {
     pub(super) fn connected(&self) -> bool {
         self.owner.is_some()
     }
+
+    pub(super) fn dismiss_keyboard(&mut self) {
+        self.keyboard = None;
+    }
 }
 
 impl Hub {
+    pub(super) fn popup_focused(&self, window: &Window) -> bool {
+        self.focus.is_rendered(window) && keys::popup(window)
+    }
+
+    pub(crate) fn navigation_device_label(&self) -> String {
+        self.model.gamepads.navigation_label(self.controller.owner)
+    }
+
     fn can_cycle(&self) -> bool {
         !self.model.modal_open()
             && self.menu.is_none()
@@ -52,7 +64,10 @@ impl Hub {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let can_cycle = self.can_cycle();
+        // The GPUI dispatch tree does not exist until after the first paint.
+        if !self.focus.is_rendered(w) {
+            return;
+        }
         let model = &self.model;
         let target = model.controller_target();
         let sim = target.and_then(|id| {
@@ -64,24 +79,17 @@ impl Hub {
         });
         let driving = target.filter(|_| sim.is_some_and(|s| s.is_driver_active()));
         let pads = &model.gamepads;
-        let source = sim.and_then(|s| s.pads.primary(pads)).or_else(|| {
-            if driving.is_some() {
-                None
-            } else {
-                pads.navigation()
-            }
-        });
+        let source = pads.navigator(sim.and_then(|s| s.pads.navigator(pads)));
         let nav = &mut self.controller;
-        let Some((id, mut input)) = source.filter(|_| w.is_window_active()) else {
-            nav.pointer.cancel(w, cx);
+        let Some(id) = source.filter(|_| w.is_window_active()) else {
             *nav = Navigation::default();
             return;
         };
-        let Some(pad) = pads.device(id) else { return };
-        use gilrs::Button::{LeftThumb, RightThumb, Select};
-        let extra = [LeftThumb, RightThumb, Select].map(|key| pad.is_pressed(key));
+        let Some((input, taps, extra)) = pads.sample(id) else {
+            return;
+        };
         if nav.owner != Some(id) {
-            nav.pointer.cancel(w, cx);
+            let Some(pad) = pads.device(id) else { return };
             *nav = Navigation {
                 owner: Some(id),
                 detected: Layout::detect(pad.vendor_id(), pad.name()),
@@ -89,114 +97,63 @@ impl Hub {
             };
         }
         let menu = pads.menu_pressed == Some(id);
+        let raw_pressed = taps | (input.buttons & !nav.previous);
+        nav.previous = input.buttons;
+        let edges = std::array::from_fn(|i| extra[i] && !nav.previous_extra[i]);
+        nav.previous_extra = extra;
         let destination = nav.route.update(
             driving,
-            self.keys.active,
+            self.input.active,
             menu,
             neutral(input) && !extra.contains(&true),
         );
-        self.keys.active &= destination == routing::Destination::Robot
+        self.input.active &= destination == routing::Destination::Robot
             || (driving.is_none() && destination == routing::Destination::Hub);
-        let bindings = model.prefs.controller.bindings;
-        let raw_pressed = input.buttons & !nav.previous;
-        let mut pressed = bindings.translate(raw_pressed);
-        nav.previous = input.buttons;
-        let [fullscreen, context, settings] =
-            std::array::from_fn(|i| extra[i] && !nav.previous_extra[i]);
-        nav.previous_extra = extra;
+        if menu || raw_pressed != 0 || edges.contains(&true) {
+            self.input.source = InputSource::Gamepad;
+        }
         if destination != routing::Destination::Hub {
             nav.keyboard = None;
             nav.repeat = Default::default();
-            nav.pointer.cancel(w, cx);
             return;
         }
-        // Capture physical edges before applying the current assignments.
+        // Remapping always captures the physical edge, before translation.
         if self.settings.editing_button.is_some() {
-            nav.pointer.cancel(w, cx);
-            if menu || settings {
+            if menu || edges[2] {
                 self.settings.editing_button = None;
-                cx.notify();
             } else if let Some(button) = PadButton::ALL
                 .into_iter()
                 .find(|b| b.mask() & raw_pressed != 0)
             {
                 self.assign_controller_button(button);
-                cx.notify();
             }
             return;
         }
-        input.buttons = bindings.translate(input.buttons);
-        pressed |= nav.repeat.directions(input.buttons, pressed);
-        if self.settings.capturing_shortcut.is_some() {
-            if pressed & btn::B != 0 {
-                send_key("escape", w, cx);
-            }
-            nav.pointer.cancel(w, cx);
-            return;
-        }
-        if nav.keyboard.is_some() && !keys::text_entry(w) {
-            nav.keyboard = None;
-        }
-        if pressed & btn::X != 0 && self.focus.is_rendered(w) && keys::text_entry(w) {
-            nav.keyboard = if nav.keyboard.is_some() {
-                None
-            } else {
-                Some(Default::default())
-            };
-            nav.pointer.cancel(w, cx);
-            return;
-        }
-        if let Some(keyboard) = &mut nav.keyboard {
-            if keyboard.handle(pressed, w, cx) {
-                nav.keyboard = None;
+        let direction = nav
+            .repeat
+            .step(input, raw_pressed, std::time::Instant::now());
+        let pressed = model
+            .prefs
+            .controller
+            .bindings
+            .translate(raw_pressed & !directions::DIRECTIONS)
+            | direction;
+        if pressed == 0 && !menu && !edges.contains(&true) {
+            if nav.keyboard.is_none()
+                && !keys::text_entry(w)
+                && !keys::popup(w)
+                && self.can_cycle()
+                && !self.settings.open
+            {
+                self.orbit_with_stick(input, dt);
             }
             return;
         }
-        if pressed & btn::B != 0 {
-            nav.pointer.cancel(w, cx);
-            send_key("escape", w, cx);
-            return;
-        }
-        if settings || menu || fullscreen || pressed & (btn::Y | btn::L1 | btn::R1) != 0 {
-            nav.pointer.cancel(w, cx);
-            if !can_cycle {
-                return;
-            }
-            if settings || menu {
-                self.dispatch(Command::ToggleSettings, w, cx);
-            } else if pressed & (btn::L1 | btn::R1) != 0 {
-                self.cycle_tab(pressed & btn::R1 != 0, w, cx);
-                // A newly selected simulation must never see the navigation press.
-                self.keys.active = false;
-            } else if !self.settings.open {
-                if fullscreen && self.driver_target().is_some() {
-                    self.toggle_driver_view(w, cx);
-                } else if pressed & btn::Y != 0 {
-                    self.dispatch(Command::QuickActions, w, cx);
-                }
-            }
-            return;
-        }
-        if context && can_cycle && !self.settings.open {
-            nav.pointer.context_menu(w, cx);
-            return;
-        }
-        if keys::move_focus(pressed, !self.keys.typing, w, cx) {
-            nav.pointer.cancel(w, cx);
-            return;
-        }
-        if pressed & btn::A != 0 && !nav.pointer.active() && input.left_x == 0 && input.left_y == 0
-        {
-            send_key("enter", w, cx);
-            return;
-        }
-        nav.pointer.update(input, pressed, dt, w, cx);
+        self.input.source = InputSource::Gamepad;
+        self.handle_navigation(pressed, edges, menu, w, cx);
     }
 }
 
 fn neutral(input: ControllerInput) -> bool {
-    input.buttons == 0
-        && [input.left_x, input.left_y, input.right_x, input.right_y]
-            .iter()
-            .all(|&v| v == 0)
+    input == input.released()
 }

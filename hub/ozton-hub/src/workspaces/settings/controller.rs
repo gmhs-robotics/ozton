@@ -53,7 +53,7 @@ impl Hub {
                             p.dim
                         },
                     ))
-                    .child(self.model.gamepads.status()),
+                    .child(self.navigation_device_label()),
             )
             .child("Show hints")
             .child(toggle_switch(
@@ -104,14 +104,14 @@ impl Hub {
 fn fixed_controls(g: Prompts) -> Div {
     let mut fixed = vec![
         g.hint(g.dpad(), "Navigate"),
-        g.hint(g.stick(false), "Pointer"),
-        g.hint(g.stick(true), "Scroll"),
+        g.hint(g.stick(false), "Navigate"),
+        g.hint(g.stick(true), "Orbit view"),
         g.hint(g.menu(), "Settings / drive"),
     ];
     if g.layout != Layout::Vex {
         fixed.extend([
             g.hint(g.stick_press(false), "Sim fullscreen"),
-            g.hint(g.stick_press(true), "Context menu"),
+            g.hint(g.stick_press(true), "Quick actions"),
             g.hint(g.view(), "Settings"),
         ]);
     }

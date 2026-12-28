@@ -16,7 +16,7 @@ pub(super) struct Keyboard {
 }
 
 impl Keyboard {
-    pub(super) fn handle(&mut self, pressed: u16, w: &Window, cx: &mut App) -> bool {
+    pub(super) fn handle(&mut self, pressed: u16, w: &Window, cx: &mut Context<Hub>) -> bool {
         let step = |i: usize, n: usize, prev: u16, next: u16| {
             (i + n + usize::from(pressed & next != 0) - usize::from(pressed & prev != 0)) % n
         };

@@ -15,22 +15,23 @@ pub(crate) enum Binding<Id> {
 pub(crate) struct Bindings {
     bindings: [Binding<GamepadId>; 2],
     assigned: [Option<GamepadId>; 2],
+    armed: [bool; 2],
 }
 impl Bindings {
     fn resolve(&self, pads: &Gilrs) -> [Option<GamepadId>; 2] {
-        assign(
-            self.bindings,
-            self.assigned,
+        assign(self.bindings, self.assigned, || {
             pads.gamepads()
                 .filter(|(_, pad)| supported(pad))
-                .map(|(id, _)| id),
-        )
+                .map(|(id, _)| id)
+        })
     }
 
-    pub fn primary(&self, devices: &Gamepads) -> Option<(GamepadId, ControllerInput)> {
+    pub fn navigator(&self, devices: &Gamepads) -> Option<GamepadId> {
         let pads = devices.backend.as_ref()?.as_ref().ok()?;
-        let id = self.resolve(pads)[0]?;
-        Some((id, read(pads.connected_gamepad(id)?)))
+        self.resolve(pads)
+            .into_iter()
+            .flatten()
+            .find(|id| devices.available(*id))
     }
 
     pub fn inputs(
@@ -38,11 +39,11 @@ impl Bindings {
         devices: &Gamepads,
         keyboard: ControllerInput,
         screen: ControllerInput,
+        enabled: bool,
     ) -> [ControllerInput; 2] {
         let pads = devices.backend.as_ref().and_then(|r| r.as_ref().ok());
-        if let Some(pads) = pads {
-            self.assigned = self.resolve(pads);
-        }
+        let previous = self.assigned;
+        self.assigned = pads.map(|pads| self.resolve(pads)).unwrap_or_default();
         std::array::from_fn(|slot| {
             let mut input = self.assigned[slot]
                 .and_then(|id| pads?.connected_gamepad(id))
@@ -57,7 +58,10 @@ impl Bindings {
                 }
             }
             input.id = slot as u8;
-            input
+            if previous[slot] != self.assigned[slot] {
+                self.armed[slot] = false;
+            }
+            gate(&mut self.armed[slot], enabled, input)
         })
     }
 
@@ -80,6 +84,7 @@ impl Bindings {
         if slot > 1 || self.bindings[slot] == binding {
             return;
         }
+        self.armed = [false; 2];
         self.bindings[slot] = binding;
         self.assigned[slot] = None;
         if !matches!(binding, Binding::Automatic | Binding::Unbound)
@@ -151,10 +156,10 @@ impl Bindings {
     }
 }
 
-fn assign<Id: Copy + Eq>(
+fn assign<Id: Copy + Eq, I: Iterator<Item = Id>>(
     bindings: [Binding<Id>; 2],
     previous: [Option<Id>; 2],
-    mut available: impl Iterator<Item = Id>,
+    available: impl Fn() -> I,
 ) -> [Option<Id>; 2] {
     let mut assigned = bindings.map(|binding| match binding {
         Binding::Gamepad(id) => Some(id),
@@ -164,16 +169,31 @@ fn assign<Id: Copy + Eq>(
     // or a binding change never shifts a pad to the other controller.
     for (slot, binding) in bindings.into_iter().enumerate() {
         if binding == Binding::Automatic {
-            assigned[slot] = previous[slot].filter(|id| !assigned.contains(&Some(*id)));
+            assigned[slot] = previous[slot]
+                .filter(|id| available().any(|pad| pad == *id) && !assigned.contains(&Some(*id)));
         }
     }
     for (slot, binding) in bindings.into_iter().enumerate() {
         if binding == Binding::Automatic && assigned[slot].is_none() {
-            assigned[slot] = available.find(|id| !assigned.contains(&Some(*id)));
+            assigned[slot] = available().find(|id| !assigned.contains(&Some(*id)));
         }
     }
     assigned
 }
+
+/// A held button, stick or keyboard modifier must not follow a device into
+/// a new session. Each slot releases independently during a handoff.
+fn gate(armed: &mut bool, enabled: bool, input: ControllerInput) -> ControllerInput {
+    *armed = enabled && input.connected && (*armed || input == input.released());
+    if *armed {
+        input
+    } else {
+        input.released()
+    }
+}
+
+#[cfg(test)]
+mod tests;
 
 fn combine(kb: ControllerInput, ui: ControllerInput) -> ControllerInput {
     let pick = |a: i8, b: i8| if b != 0 { b } else { a };
