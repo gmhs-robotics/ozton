@@ -57,12 +57,6 @@ impl Sim {
         }
         if self.running() {
             self.run_controls(ui, id);
-            if self.running() {
-                self.field_actions(ui, gizmos.controls);
-                if self.is_driver_active() {
-                    self.controller_widget(ui, ui.p);
-                }
-            }
         } else {
             self.setup(ui, id, gizmos.placement);
             if self.mode == SimMode::Driver
@@ -113,6 +107,12 @@ impl Sim {
             self.quality_settings(ui, replay);
             self.settings(ui, id);
         });
+        if self.running() {
+            self.field_actions(ui, gizmos.controls);
+            if self.is_driver_active() {
+                self.controller_widget(ui, ui.p);
+            }
+        }
     }
 
     pub(crate) fn dispatch_simulation(
