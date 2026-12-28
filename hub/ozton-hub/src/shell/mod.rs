@@ -10,8 +10,9 @@ pub(crate) mod detached;
 pub(crate) mod device_bar;
 pub(crate) mod dialogs;
 mod driver;
-pub(crate) mod feedback_ui;
+mod feedback_ui;
 pub(crate) mod header;
+mod jobs;
 pub(crate) mod launch;
 pub(crate) mod navigator;
 pub(crate) mod new_project;
@@ -88,6 +89,7 @@ pub(crate) struct Hub {
     pub(crate) runs_search: Option<Entity<gpui_component::input::InputState>>,
     pub(crate) runs_sort: RunSort,
     pub(crate) runs_confirm_delete: Option<PathBuf>,
+    jobs: jobs::JobBar,
     titlebar: titlebar::TitlebarState,
     pub(crate) last: Instant,
     pub(crate) last_palette: Option<Palette>,
@@ -141,11 +143,10 @@ pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>
                                     t.replay.is_playing() || t.source.streaming() || t.is_loading()
                                 }) || hub.views.values().any(|v| v.dirty || v.pending())
                                     || hub.has_view_transitions()
+                                    || hub.jobs.active()
                                     || hub.controller.connected()
                                 {
                                     16
-                                } else if hub.model.active_task().is_some() {
-                                    32
                                 } else {
                                     100
                                 }
@@ -206,6 +207,7 @@ impl Hub {
             runs_confirm_delete: None,
             driver: None,
             controller: Default::default(),
+            jobs: Default::default(),
             titlebar: titlebar::TitlebarState::new(window, cx),
             last: Instant::now(),
             last_palette: None,

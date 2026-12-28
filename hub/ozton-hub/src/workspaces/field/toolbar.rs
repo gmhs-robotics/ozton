@@ -1,8 +1,12 @@
-//! Floating top-right 3D viewport View menu paired with the View Cube.
+//! Floating viewport controls, anchored above the view cube.
 
 use gpui::{prelude::*, *};
-use gpui_component::button::Button;
+use gpui_component::{
+    button::{Button, ButtonVariants},
+    popover::Popover,
+};
 
+use super::display::DisplayMenu;
 use crate::{
     shell::{popup_menus, Hub},
     theme::Palette,
@@ -14,13 +18,39 @@ impl Hub {
         &mut self,
         id: u64,
         compact: bool,
-        _tool_space: f32,
         p: Palette,
         cx: &Context<Self>,
     ) -> Div {
         if self.model.replay(id).is_none() {
             return div();
         }
+        let display = |label: &'static str, glyph, rendering| {
+            let menu = DisplayMenu {
+                id,
+                p,
+                owner: cx.entity().downgrade(),
+            };
+            Popover::new((label, id))
+                .anchor(Anchor::TopRight)
+                .appearance(false)
+                .trigger(
+                    Button::new((glyph, id))
+                        .ghost()
+                        .h(crate::theme::ui_px(32.))
+                        .child(icon(glyph, p.text))
+                        .when(!compact, |el| el.child(label))
+                        .child(icon("down", p.dim))
+                        .tooltip(label)
+                        .accessibility_label(label),
+                )
+                .on_open_change(cx.listener(|hub, open, _, _| {
+                    if *open {
+                        hub.keys.pressed.clear();
+                        hub.fields.held = None;
+                    }
+                }))
+                .content(move |_, w, cx| menu.panel(rendering, w, cx))
+        };
         div()
             .flex()
             .items_center()
@@ -42,7 +72,6 @@ impl Hub {
                             .component(("fullscreen-sim", id), true, p)
                             .h(crate::theme::ui_px(40.))
                             .child(icon("maximize", p.text))
-                            .when(!compact, |button| button.child("Fullscreen"))
                             .accessibility_label("Fullscreen simulation")
                             .tooltip("Fullscreen simulation")
                             .on_click(cx.listener(move |hub, _, w, cx| {
@@ -52,6 +81,8 @@ impl Hub {
                     )
                 },
             )
+            .when(id != 0, |el| el.child(display("Gizmos", "layers", false)))
+            .child(display("Rendering", "sun", true))
             .child(popup_menus::popup_button(
                 Button::new(("field-view", id))
                     .label("View")

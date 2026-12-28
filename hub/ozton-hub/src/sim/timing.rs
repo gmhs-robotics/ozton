@@ -52,7 +52,7 @@ impl Sim {
         }
     }
 
-    pub(super) fn setup(&mut self, ui: &mut Form, id: u64) {
+    pub(super) fn setup(&mut self, ui: &mut Form, id: u64, placement: bool) {
         let mut event = if self.mode == SimMode::Match {
             self.practice.format
         } else {
@@ -127,7 +127,7 @@ impl Sim {
             if ui.button("Reset start position") {
                 self.practice.custom = false;
             }
-        } else {
+        } else if placement {
             ui.weak("Drag the robot to set its start.");
         }
     }

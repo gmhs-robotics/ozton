@@ -106,8 +106,14 @@ pub(crate) fn draw_start_placement(
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
     state: PlacementState,
+    gizmos: Gizmos,
 ) {
-    chassis(pose, cfg, robot_model);
+    if let Some(model) = robot_model {
+        model.draw(pose.world_transform(cfg));
+    }
+    if gizmos.centers {
+        chassis::center_markers(pose, cfg);
+    }
 
     let body_hot = state.active == Some(PlacementPart::Body)
         || (state.active.is_none() && state.hover == Some(PlacementPart::Body));
@@ -125,15 +131,20 @@ pub(crate) fn draw_start_placement(
         Color::new(0.96, 0.77, 0.09, 0.92)
     };
 
-    overlays::footprint(
-        |right, forward| pose.at(right, forward, 0.014, cfg),
-        cfg.robot_center_right_m,
-        cfg.robot_center_forward_m,
-        cfg.robot_width_m * 0.5 + 0.018,
-        cfg.robot_length_m * 0.5 + 0.018,
-        body_color,
-        body_hot,
-    );
+    if gizmos.outline {
+        overlays::footprint(
+            |right, forward| pose.at(right, forward, 0.014, cfg),
+            cfg.robot_center_right_m,
+            cfg.robot_center_forward_m,
+            cfg.robot_width_m * 0.5 + 0.018,
+            cfg.robot_length_m * 0.5 + 0.018,
+            body_color,
+            body_hot,
+        );
+    }
+    if !gizmos.placement {
+        return;
+    }
 
     let bumper = pose.at(
         cfg.robot_center_right_m,

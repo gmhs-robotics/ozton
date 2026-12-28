@@ -174,65 +174,6 @@ impl Hub {
             cx,
         );
 
-        // Busy progress bar
-        let progress_banner = busy.then(|| {
-            let stage = self.model.deployment.stage_label();
-            let fraction = self.model.deployment.fraction();
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .rounded_xl()
-                .bg(p.panel)
-                .border_1()
-                .border_color(p.accent)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .min_w_0()
-                                .child(icon("zap", p.accent))
-                                .child(
-                                    div()
-                                        .text_size(ui_px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.text)
-                                        .truncate()
-                                        .child(stage),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .id("deploy-ui-cancel")
-                                .px_2p5()
-                                .py_1()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(p.danger)
-                                .text_size(ui_px(12.))
-                                .text_color(p.danger)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(p.raised))
-                                .child("Cancel")
-                                .on_click(cx.listener(|hub, _, _, cx| {
-                                    hub.model.deployment.cancel();
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(crate::shell::feedback_ui::progress_bar(
-                    fraction, p, p.bg, 6.,
-                ))
-        });
-
         // Staged builds card
         let builds_card = self.render_builds_card(
             &search_input,
@@ -278,7 +219,6 @@ impl Hub {
                 .gap_5()
                 .w_full()
                 .child(header)
-                .children(progress_banner)
                 .child(self.firmware_project_settings(p, cx))
                 .child(builds_card)
                 .child(slots_card)

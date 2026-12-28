@@ -3,6 +3,7 @@ pub(crate) mod brain_overlay;
 mod camera;
 pub(super) mod companion_network;
 mod comparison;
+mod display;
 pub(crate) mod evidence;
 pub(crate) mod field_controls;
 pub(crate) mod field_preview;
@@ -44,6 +45,8 @@ pub(crate) enum SplitMode {
 pub(crate) struct Workspace {
     pub tabs: Vec<Tab>,
     pub effects: crate::render3d::Effects,
+    pub default_orthographic: Option<bool>,
+    pub show_statistics: bool,
     pub active: Option<u64>,
     pub secondary: Option<u64>,
     pub last_replay: Option<u64>,
@@ -291,10 +294,14 @@ impl Workspace {
         let follow_live = !matches!(&source, Source::Replay { .. });
         let mut replay = Replay::default();
         if matches!(source, Source::Simulation(_)) {
-            replay.use_simulation_overlays();
+            replay.gizmos = crate::scene::Gizmos::simulation();
             self.select_inspector(0);
         }
-        replay.effects = self.effects;
+        replay.apply_render_prefs(
+            self.default_orthographic,
+            self.effects,
+            self.show_statistics,
+        );
         replay.follow_live = follow_live;
         self.tabs.push(Tab {
             id,

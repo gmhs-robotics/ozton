@@ -151,8 +151,10 @@ impl Hub {
             Command::OpenV5,
         ));
         items.push(MenuItem::header("Firmware"));
-        if let Some(build) = self.model.active_build() {
-            let tab = build.sim_tab;
+        if let Some(tab) = self.model.jobs().into_iter().find_map(|job| match job.id {
+            crate::app::jobs::JobId::Build(tab) => Some(tab),
+            _ => None,
+        }) {
             items.push(command(
                 "Cancel build or transfer",
                 Some("stop"),

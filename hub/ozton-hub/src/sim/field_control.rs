@@ -37,42 +37,32 @@ impl Sim {
         root: Option<&Path>,
         build_blocked: bool,
         editor: &mut behaviors::Editor,
+        gizmos: crate::scene::Gizmos,
     ) {
         self.refresh_routes(root);
         if let Some(err) = &self.last_error {
             ui.colored_label(ui.p.red, err);
         }
-        if self.building() {
-            ui.strong(if self.building_host() {
-                "Preparing robot…"
-            } else {
-                "Running behavior tests…"
-            });
-            crate::app::feedback::progress(ui, 0., self.build_fraction());
-            if self.building_host() {
-                ui.command_button(
-                    true,
-                    false,
-                    "Cancel",
-                    session(id, SimulationCommand::CancelBuild),
-                );
-            }
-            return;
-        }
-        if self.finishing() {
-            ui.weak("Saving recording…");
+        if self.building() || self.finishing() {
+            crate::theme::inspector_row(
+                ui,
+                "Field",
+                super::field_display_name(self.effective_field_id()),
+                true,
+            );
+            crate::theme::inspector_row(ui, "Route", &super::route_display_name(&self.route), true);
             return;
         }
         if self.running() {
             self.run_controls(ui, id);
             if self.running() {
-                self.field_actions(ui);
+                self.field_actions(ui, gizmos.controls);
                 if self.is_driver_active() {
                     self.controller_widget(ui, ui.p);
                 }
             }
         } else {
-            self.setup(ui, id);
+            self.setup(ui, id, gizmos.placement);
             if self.mode == SimMode::Driver
                 || (self.mode == SimMode::Match && self.practice.timing.driver_s != 0)
             {

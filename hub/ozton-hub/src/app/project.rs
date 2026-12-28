@@ -22,7 +22,7 @@ impl App {
             prefs: Preferences::load(),
             ..Self::default()
         };
-        app.apply_viewport_prefs();
+        app.apply_viewport_prefs(true);
         if app.prefs.reopen_last_project() {
             if let Some(path) = app.prefs.last_project.clone() {
                 if path.exists()
@@ -37,7 +37,7 @@ impl App {
         app
     }
 
-    pub(crate) fn apply_viewport_prefs(&mut self) {
+    pub(crate) fn apply_viewport_prefs(&mut self, reset_projection: bool) {
         let ortho = self.prefs.default_orthographic();
         let effects = crate::render3d::Effects {
             high_quality: self.prefs.render_high_quality(),
@@ -48,7 +48,10 @@ impl App {
         };
         let stats = self.prefs.show_render_stats();
         self.preview_field = self.prefs.show_preview_field();
-        self.preview.apply_render_prefs(ortho, effects, stats);
+        self.field.default_orthographic = Some(ortho);
+        self.field.show_statistics = stats;
+        self.preview
+            .apply_render_prefs(reset_projection.then_some(ortho), effects, stats);
         // Field playback normally starts with the lightweight renderer. Carry
         // explicit rendering choices into new sessions without raising that cost.
         self.field.effects = crate::render3d::Effects {
@@ -62,7 +65,11 @@ impl App {
             full_cad: effects.full_cad,
         };
         for tab in &mut self.field.tabs {
-            tab.replay.apply_render_prefs(ortho, effects, stats);
+            tab.replay.apply_render_prefs(
+                reset_projection.then_some(ortho),
+                self.field.effects,
+                stats,
+            );
         }
     }
 

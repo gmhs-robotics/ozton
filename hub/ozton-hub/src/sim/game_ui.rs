@@ -16,6 +16,7 @@ pub(super) struct Sidebar<'a> {
     pub game: ProjectGame,
     pub score: &'a ScoreRecord,
     pub draft: &'a mut Value,
+    pub viewport_controls: bool,
     pub settings: &'a mut Value,
     pub send: &'a dyn Fn(String),
 }

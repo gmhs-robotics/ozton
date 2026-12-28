@@ -54,7 +54,9 @@ impl Export {
             }
         });
         let model = geometry.robot();
-        let robot = capture_geometry(|| scene::draw_live_robot([0.; 3], cfg, model));
+        let robot = capture_geometry(|| {
+            scene::draw_live_robot([0.; 3], cfg, model, scene::Gizmos::default())
+        });
         Ok(Self {
             settings: Settings::new(&tab.replay, target, duration, sessions.len()),
             sessions,

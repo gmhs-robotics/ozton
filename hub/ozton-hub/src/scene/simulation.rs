@@ -5,9 +5,7 @@ pub(crate) fn draw_sim(
     s: Option<&Session>,
     cfg: &Config,
     trail: Trail,
-    layers: &[bool; 5],
-    ranges: bool,
-    reference: bool,
+    gizmos: Gizmos,
     assets: Option<&crate::models::Assets>,
     robot_model: Option<&crate::models::RobotModel>,
     layout: FieldLayout,
@@ -16,7 +14,6 @@ pub(crate) fn draw_sim(
     estimate: Option<Pose>,
     bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
     score: Option<&ozton_sim_core::ScoreRecord>,
-    show_judgments: bool,
     colliding: bool,
 ) {
     if let Some(session) = s {
@@ -24,15 +21,13 @@ pub(crate) fn draw_sim(
             session,
             cfg,
             trail,
-            layers,
-            ranges,
-            reference,
+            gizmos,
             assets,
             None,
             layout,
             dynamic_pieces,
             false,
-            estimate.filter(|_| layers[0]),
+            estimate,
         );
     } else if let Some(assets) = assets {
         draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
@@ -44,27 +39,30 @@ pub(crate) fn draw_sim(
                 draw_moving_fixtures(assets, score);
             }
         }
-        if let Some(score) = score.filter(|_| show_judgments) {
+        if let Some(score) = score.filter(|_| gizmos.judgments) {
             field::draw_judgments(&score.referee.findings);
         }
     }
 
     // Draw true physics trail in bright cyan
     let trail_color = Color::new(0.15, 0.95, 0.85, 0.95);
-    if let Some(session) = s.filter(|_| layers[0]) {
+    if let Some(session) = s.filter(|_| gizmos.layers[0]) {
         trail.draw_simulation(session, trail_color);
     }
 
     // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
     if let Some(pose_3d) = truth_3d {
-        let world = chassis_3d(pose_3d, cfg, robot_model, bodies);
-        let ring = if colliding {
-            Color::new(0.88, 0.25, 0.29, 0.95)
-        } else {
-            trail_color
-        };
-        world::outline_world(pose_3d, world, cfg, 0.012, ring, true);
-        if layers[0] {
+        let world = chassis_3d(pose_3d, cfg, robot_model, bodies, gizmos.centers);
+        let contact = colliding && gizmos.collisions;
+        if gizmos.outline || contact {
+            let ring = if contact {
+                Color::new(0.88, 0.25, 0.29, 0.95)
+            } else {
+                trail_color
+            };
+            world::outline_world(pose_3d, world, cfg, 0.012, ring, true);
+        }
+        if gizmos.estimate {
             if let (Some(model), Some(pose)) = (robot_model, estimate) {
                 // Only shift the planar pose. Keep the simulated height, tilt and joint angles.
                 let actual = Mat4::from_translation(ground(pose_3d.x, pose_3d.y, 0.0))

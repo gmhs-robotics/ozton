@@ -109,12 +109,7 @@ impl Tab {
                         && self.replay.field_layout(layout) != crate::scene::FieldLayout::Empty
                     {
                         ui.toggle(&mut self.replay.scoring, "Scoring");
-                        ui.toggle(&mut self.replay.judgments, "Referee markers");
                     }
-                });
-                ui.panel(|ui| {
-                    ui.strong("Overlays");
-                    self.replay.overlay_menu(ui);
                 });
             }
             Some(Data::Camera(camera)) => {

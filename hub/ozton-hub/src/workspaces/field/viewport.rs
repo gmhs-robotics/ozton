@@ -53,7 +53,7 @@ struct FieldSceneState {
     layout: crate::scene::FieldLayout,
     fallback_pose: Option<[f32; 3]>,
     show_handle: bool,
-    judgments: bool,
+    gizmos: crate::scene::Gizmos,
     rows: usize,
 }
 
@@ -303,10 +303,13 @@ impl Hub {
         // Reserve room for the match clock and both alliance scores. Center
         // the scoreboard only when the full toolbar fits on either side.
         let available = pane_width / self.model.prefs.ui_scale();
-        let scoreboard_width = 300.;
-        let toolbar_width = 460.;
-        let compact = available < scoreboard_width + toolbar_width;
-        let tools = self.scene_tools(id, compact, available - scoreboard_width, p, cx);
+        let scoreboard = (id != 0).then(|| self.scoreboard(id, p, cx)).flatten();
+        let scoreboard_width = if scoreboard.is_some() { 300. } else { 0. };
+        // Measured at the base UI scale, including edge insets and menu arrows.
+        let compact = available < scoreboard_width + 410.;
+        let toolbar_width = if compact { 265. } else { 410. };
+        let stack_tools = scoreboard.is_some() && available < scoreboard_width + toolbar_width;
+        let tools = self.scene_tools(id, compact, p, cx);
         let pane = self.views.entry(id).or_default();
         let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
@@ -351,7 +354,7 @@ impl Hub {
                         layout: tab.replay.field_layout(None),
                         fallback_pose: None,
                         show_handle: false,
-                        judgments: false,
+                        gizmos: tab.replay.gizmos(),
                         rows: 0,
                     });
                     video = view.sync(camera, &mut tab.replay);
@@ -372,7 +375,7 @@ impl Hub {
                         layout: tab.replay.field_layout(data.layout),
                         fallback_pose: data.fallback_pose,
                         show_handle,
-                        judgments: tab.replay.judgments,
+                        gizmos: tab.replay.gizmos(),
                         rows: data.session.as_ref().map_or(0, |s| s.rows.len()),
                     });
                     // The live transport is the fallback when field control is out of view.
@@ -500,7 +503,7 @@ impl Hub {
                                     pane.pending_matrix = Some(matrix);
                                     if let Some(score) = score {
                                         if let Source::Simulation(sim) = &tab.source {
-                                            if data.streaming
+                                            if tab.replay.gizmos().controls && data.streaming
                                                 && tab.replay.follow_live
                                                 && data.layout
                                                     == Some(tab.replay.field_layout(data.layout))
@@ -579,9 +582,11 @@ impl Hub {
         }
         // Lay out live controls first so referee labels can avoid their hit targets.
         let mut occupied = Vec::new();
-        let has_field_overlay = !pane.controls.is_empty()
-            || pane.sim_hover.is_some()
-            || (pane.sim_popover_open && pane.sim_selected.is_some());
+        let gizmos = m.replay(id).unwrap().gizmos();
+        let has_field_overlay = gizmos.controls
+            && (!pane.controls.is_empty()
+                || pane.sim_hover.is_some()
+                || (pane.sim_popover_open && pane.sim_selected.is_some()));
         let field_controls = pane.matrix.filter(|_| has_field_overlay).map(|matrix| {
             let (layer, bounds) = super::field_controls::overlay(
                 pane,
@@ -597,9 +602,7 @@ impl Hub {
             occupied = bounds;
             layer
         });
-        let evidence = if !pane.findings.is_empty()
-            && (id == 0 || m.field.tabs.iter().any(|t| t.id == id && t.replay.scoring))
-        {
+        let evidence = if !pane.findings.is_empty() && (id == 0 || gizmos.labels) {
             super::evidence::overlay(id, m.prefs.ui_scale(), size, pane, p, occupied, cx)
         } else {
             None
@@ -644,7 +647,7 @@ impl Hub {
                     .child(format!("{triangles} triangles · {batches} batches")),
             );
         }
-        let cube = replay.cube(p, cube_hover);
+        let cube = gizmos.cube.then(|| replay.cube(p, cube_hover));
         let matrix = pane.matrix;
         scene = scene
             .child(self.gestures(id, &focus, cx))
@@ -654,7 +657,6 @@ impl Hub {
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
             scene = self.overlay_markers(scene, matrix, rect, p, cx);
         }
-        let scoreboard = (id != 0).then(|| self.scoreboard(id, p, cx)).flatten();
         let brain_overlay = (id != 0)
             .then(|| self.brain_corner_overlay(id, (size[0], size[1]), w.scale_factor(), p, cx))
             .flatten();
@@ -712,14 +714,18 @@ impl Hub {
                     .child(
                         div()
                             .absolute()
-                            .top_2()
+                            .when_else(
+                                stack_tools,
+                                |el| el.top(crate::theme::ui_px(68.)),
+                                |el| el.top_2(),
+                            )
                             .right_2()
                             .flex()
                             .flex_col()
                             .items_end()
                             .gap_1()
                             .child(tools)
-                            .child(self.cube(id, cube, cx)),
+                            .when_some(cube, |el, cube| el.child(self.cube(id, cube, cx))),
                     ),
             );
         if let Some((duration, live)) =

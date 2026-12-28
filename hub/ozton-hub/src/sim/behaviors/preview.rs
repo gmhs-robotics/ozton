@@ -134,7 +134,14 @@ impl Editor {
                 detail: true,
                 ..Default::default()
             };
-            let robot = || scene::draw_live_robot(pose, &geometry.cfg, geometry.robot());
+            let robot = || {
+                scene::draw_live_robot(
+                    pose,
+                    &geometry.cfg,
+                    geometry.robot(),
+                    scene::Gizmos::simulation(),
+                )
+            };
             let camera = Camera3D {
                 position: Vec3::Y * 5.,
                 target: Vec3::ZERO,

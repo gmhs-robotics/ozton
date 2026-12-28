@@ -99,7 +99,7 @@ impl Hub {
         let Source::Simulation(sim) = &tab.source else {
             return None;
         };
-        if sim.locked() {
+        if sim.locked() || !tab.replay.gizmos().placement {
             return None;
         }
         if let Some(crate::workspaces::field::Data::Telemetry(data)) = &tab.data {
@@ -255,7 +255,7 @@ impl Hub {
         let Source::Simulation(sim) = &tab.source else {
             return None;
         };
-        if !sim.running() || !tab.replay.follow_live {
+        if !sim.running() || !tab.replay.follow_live || !tab.replay.gizmos().controls {
             return None;
         }
         if tab.replay.current_scene(tab.default_view()) == SceneView::Robot
