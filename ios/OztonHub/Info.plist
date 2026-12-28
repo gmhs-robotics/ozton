@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Ozton Hub</string>
+	<string>Ozton</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -28,7 +28,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to Ozton Hub on your local network, including over USB tethering.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Ozton Hub uses the camera to scan pairing QR codes and track field position from VEX GPS wall strips. Camera previews are shared only when you enable preview upload and start sharing with a Hub.</string>
+	<string>Ozton uses the camera to scan pairing QR codes and track field position from VEX GPS wall strips. Camera previews are shared only when you enable preview upload and start sharing with a Hub.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

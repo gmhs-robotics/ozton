@@ -11,7 +11,7 @@ struct CompanionTLSPin: Equatable, Sendable {
 
     init?(url: URL, fingerprint: String) {
         guard url.scheme == "https", let host = url.host,
-              CompanionProtocol.isPrivateIPv4Host(host),
+              CompanionProtocol.isPrivateIPv4Host(host) || CompanionProtocol.isNumericTailscaleHost(host),
               fingerprint.utf8.count == 64 else { return nil }
         var digest = Data()
         for i in stride(from: 0, to: fingerprint.utf8.count, by: 2) {

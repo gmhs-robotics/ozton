@@ -29,13 +29,14 @@ struct HubWorkspaceView: View {
                     if store.isConnected {
                         connectedOverview
                     } else {
-                        Form {
-                            ConnectionSectionView(store: store)
+                        Button {
+                            store.isHubSheetPresented = true
+                        } label: {
+                            Label(store.canRetry ? "Reconnecting to Hub…" : "Connect to Hub", systemImage: "desktopcomputer")
+                                .frame(maxWidth: .infinity, minHeight: 52)
                         }
-                        .scrollDisabled(true)
-                        .frame(minHeight: 320)
-                        .scrollContentBackground(.hidden)
-                        .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
+                        .buttonStyle(.bordered)
+                        if let message = store.statusErrorMessage { Text(message) }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -88,6 +89,7 @@ struct HubWorkspaceView: View {
                 .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
             }
 
+            if let notice = store.pairingNotice { Text(notice) }
             Button("Disconnect") {
                 store.disconnect(clearToken: false)
             }

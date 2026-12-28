@@ -17,8 +17,10 @@
 		B10000000000000000000051 /* CompanionPairingCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000051 /* CompanionPairingCode.swift */; };
 		B10000000000000000000052 /* PairingQRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000052 /* PairingQRScanner.swift */; };
 		B10000000000000000000004 /* CompanionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* CompanionModels.swift */; };
+		B00000000000000000000BB9 /* HubMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BB9 /* HubMonitor.swift */; };
 		B100000000000000000000FB /* OZLOG.swift in Sources */ = {isa = PBXBuildFile; fileRef = F100000000000000000000FB /* OZLOG.swift */; };
 		B10000000000000000000005 /* CompanionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* CompanionClient.swift */; };
+		B00000000000000000000BB8 /* HubPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BB8 /* HubPairing.swift */; };
 		B10000000000000000000026 /* CompanionTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000026 /* CompanionTLS.swift */; };
 		B10000000000000000000027 /* CompanionDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000027 /* CompanionDiagnostics.swift */; };
 		B10000000000000000000050 /* ScannerDiagnosticWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000050 /* ScannerDiagnosticWindow.swift */; };
@@ -47,6 +49,8 @@
 		B40000000000000000000005 /* HubWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000005 /* HubWorkspaceView.swift */; };
 		B40000000000000000000006 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000006 /* SettingsView.swift */; };
 		B40000000000000000000007 /* ToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000007 /* ToolsView.swift */; };
+		B00000000000000000000BBB /* TagPrintView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BBB /* TagPrintView.swift */; };
+		B00000000000000000000BBA /* BatchListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BBA /* BatchListView.swift */; };
 		B80000000000000000000002 /* FieldLuma.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000002 /* FieldLuma.metal */; };
 		B80000000000000000000003 /* MetalVisionContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000003 /* MetalVisionContext.swift */; };
 		B80000000000000000000010 /* GPSField.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000010 /* GPSField.swift */; };
@@ -77,7 +81,7 @@
 
 /* Begin PBXFileReference section */
 		F100000000000000000000FC /* ozlog_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ozlog_generated.swift; sourceTree = "<group>"; };
-		A10000000000000000000001 /* Ozton Hub.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Ozton Hub.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000001 /* Ozton.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Ozton.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F10000000000000000000001 /* OztonHubApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OztonHubApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* CompanionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStore.swift; sourceTree = "<group>"; };
 		F10000000000000000000AB2 /* RobotReferenceGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotReferenceGate.swift; sourceTree = "<group>"; };
@@ -86,8 +90,10 @@
 		F10000000000000000000051 /* CompanionPairingCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionPairingCode.swift; sourceTree = "<group>"; };
 		F10000000000000000000052 /* PairingQRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingQRScanner.swift; sourceTree = "<group>"; };
 		F10000000000000000000004 /* CompanionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionModels.swift; sourceTree = "<group>"; };
+		F00000000000000000000BB9 /* HubMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubMonitor.swift; sourceTree = "<group>"; };
 		F100000000000000000000FB /* OZLOG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OZLOG.swift; sourceTree = "<group>"; };
 		F10000000000000000000005 /* CompanionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClient.swift; sourceTree = "<group>"; };
+		F00000000000000000000BB8 /* HubPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubPairing.swift; sourceTree = "<group>"; };
 		F10000000000000000000026 /* CompanionTLS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTLS.swift; sourceTree = "<group>"; };
 		F10000000000000000000027 /* CompanionDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionDiagnostics.swift; path = "OztonHub/Diagnostics/CompanionDiagnostics.swift"; sourceTree = SOURCE_ROOT; };
 		F10000000000000000000050 /* ScannerDiagnosticWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScannerDiagnosticWindow.swift; path = "OztonHub/Diagnostics/ScannerDiagnosticWindow.swift"; sourceTree = SOURCE_ROOT; };
@@ -117,6 +123,8 @@
 		F40000000000000000000005 /* HubWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubWorkspaceView.swift; sourceTree = "<group>"; };
 		F40000000000000000000006 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		F40000000000000000000007 /* ToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolsView.swift; sourceTree = "<group>"; };
+		F00000000000000000000BBB /* TagPrintView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagPrintView.swift; sourceTree = "<group>"; };
+		F00000000000000000000BBA /* BatchListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchListView.swift; sourceTree = "<group>"; };
 		F80000000000000000000001 /* FieldVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldVision.h; path = "OztonHub/Vision/Shared/FieldVision.h"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000002 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonHub/Vision/Shared/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000003 /* MetalVisionContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalVisionContext.swift; path = "OztonHub/Vision/Shared/MetalVisionContext.swift"; sourceTree = SOURCE_ROOT; };
@@ -211,6 +219,7 @@
 				F10000000000000000000003 /* CompanionProtocol.swift */,
 				F10000000000000000000051 /* CompanionPairingCode.swift */,
 				F10000000000000000000004 /* CompanionModels.swift */,
+				F00000000000000000000BB9 /* HubMonitor.swift */,
 				F100000000000000000000FB /* OZLOG.swift */,
 				F100000000000000000000FC /* ozlog_generated.swift */,
 			);
@@ -221,6 +230,7 @@
 			isa = PBXGroup;
 			children = (
 				F10000000000000000000005 /* CompanionClient.swift */,
+				F00000000000000000000BB8 /* HubPairing.swift */,
 				F10000000000000000000026 /* CompanionTLS.swift */,
 				F10000000000000000000027 /* CompanionDiagnostics.swift */,
 				F10000000000000000000050 /* ScannerDiagnosticWindow.swift */,
@@ -266,6 +276,8 @@
 				F40000000000000000000005 /* HubWorkspaceView.swift */,
 				F40000000000000000000006 /* SettingsView.swift */,
 				F40000000000000000000007 /* ToolsView.swift */,
+				F00000000000000000000BBB /* TagPrintView.swift */,
+				F00000000000000000000BBA /* BatchListView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -351,7 +363,7 @@
 		E10000000000000000000009 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000001 /* Ozton Hub.app */,
+				A10000000000000000000001 /* Ozton.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -375,8 +387,8 @@
 			packageProductDependencies = (
 				C100000000000000000000FB /* FlatBuffers */,
 			);
-			productName = "Ozton Hub";
-			productReference = A10000000000000000000001 /* Ozton Hub.app */;
+			productName = Ozton;
+			productReference = A10000000000000000000001 /* Ozton.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -457,9 +469,11 @@
 				B10000000000000000000003 /* CompanionProtocol.swift in Sources */,
 				B10000000000000000000051 /* CompanionPairingCode.swift in Sources */,
 				B10000000000000000000004 /* CompanionModels.swift in Sources */,
+				B00000000000000000000BB9 /* HubMonitor.swift in Sources */,
 				B100000000000000000000FB /* OZLOG.swift in Sources */,
 				B100000000000000000000FC /* ozlog_generated.swift in Sources */,
 				B10000000000000000000005 /* CompanionClient.swift in Sources */,
+				B00000000000000000000BB8 /* HubPairing.swift in Sources */,
 				B10000000000000000000026 /* CompanionTLS.swift in Sources */,
 				B10000000000000000000027 /* CompanionDiagnostics.swift in Sources */,
 				B10000000000000000000050 /* ScannerDiagnosticWindow.swift in Sources */,
@@ -492,6 +506,8 @@
 				B40000000000000000000005 /* HubWorkspaceView.swift in Sources */,
 				B40000000000000000000006 /* SettingsView.swift in Sources */,
 				B40000000000000000000007 /* ToolsView.swift in Sources */,
+				B00000000000000000000BBB /* TagPrintView.swift in Sources */,
+				B00000000000000000000BBA /* BatchListView.swift in Sources */,
 				B10000000000000000000021 /* CameraPose.swift in Sources */,
 				B10000000000000000000025 /* ScannerDiagnosticsRecorder.swift in Sources */,
 				B30000000000000000000015 /* CameraIntrinsics.swift in Sources */,
@@ -564,7 +580,7 @@
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = best.eli.oztonhub;
 				PRODUCT_MODULE_NAME = OztonHub;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = Ozton;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -588,7 +604,7 @@
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = best.eli.oztonhub;
 				PRODUCT_MODULE_NAME = OztonHub;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = Ozton;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";

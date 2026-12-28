@@ -27,8 +27,8 @@ enum ConnectionState: Equatable, Sendable {
     }
 }
 
-enum RemoteToolDestination: Equatable, Sendable {
-    case liveSessions
+enum RemoteToolDestination: Hashable, Sendable {
+    case liveSessions, batches, tags
 }
 
 enum SendPoseState: Equatable, Sendable {
@@ -38,7 +38,7 @@ enum SendPoseState: Equatable, Sendable {
     case failed(String)
 }
 
-/// Shared app-level state for Ozton Hub (iOS).
+/// Shared app-level state for Ozton.
 ///
 /// Explicitly separates local offline Field scan operation from optional
 /// Hub connection and explicit user-initiated transmission.
@@ -62,6 +62,11 @@ final class CompanionStore {
     var pendingRemoteDestination: RemoteToolDestination?
 
     private(set) var connectionState: ConnectionState = .disconnected
+    private(set) var batches: [HubBatch] = []
+    private(set) var pairingNotice: String?
+    private(set) var hasSavedPairing = false
+    private var restoredPairing = false
+    private var pendingSave = false
     private(set) var sessions: [HubSession] = []
     private(set) var schemaVersion: Int?
     private(set) var lastStatusUpdatedAt: Date?
@@ -246,12 +251,8 @@ final class CompanionStore {
     }
 
     func connect() async {
-        stopStreamingToHub()
-        poller.stop()
-        companionDiagnostics.stop()
-        connectionGeneration &+= 1
+        disconnect()
         let generation = connectionGeneration
-        activeConfiguration = nil
 
         let configuration: CompanionConfiguration
         do {
@@ -267,6 +268,7 @@ final class CompanionStore {
 
         hubURLInput = configuration.baseURL.absoluteString
         activeConfiguration = configuration
+        pendingSave = true
         oneShotCameraID = nil
         oneShotPoseSeq = 0
         lastOneShotExposure = nil
@@ -275,10 +277,45 @@ final class CompanionStore {
         statusErrorMessage = nil
 
         let succeeded = await refreshStatusOnce()
-        if succeeded, connectionGeneration == generation, isSceneActive {
+        if connectionGeneration == generation, isSceneActive, canRetry {
             startPolling()
-            isHubSheetPresented = false
+            if succeeded { isHubSheetPresented = false }
         }
+    }
+
+    var canRetry: Bool {
+        guard activeConfiguration != nil else { return false }
+        if case .authorizationFailed = connectionState { return false }
+        return true
+    }
+
+    func restoreHub() {
+        guard let saved = HubPairing.load() else { return }
+        hasSavedPairing = true
+        hubURLInput = saved.baseURL.absoluteString
+        activeConfiguration = saved
+        connectionState = .connecting
+        startPolling(immediate: true)
+    }
+
+    func forgetHub() {
+        disconnect(clearToken: true)
+        if HubPairing.forget() {
+            hasSavedPairing = false
+            defaults.removeObject(forKey: Self.savedHubURLKey)
+            hubURLInput = ""
+            pairingNotice = nil
+        } else {
+            pairingNotice = "Couldn’t remove the saved pairing. Unlock your phone and try again."
+        }
+    }
+
+    func monitor<T: Decodable & Sendable>(_ path: String) async throws -> T {
+        guard isConnected, let configuration = activeConfiguration else { throw CancellationError() }
+        let generation = connectionGeneration
+        let value: T = try await client.monitor(configuration, path: path)
+        guard isConnected, connectionGeneration == generation else { throw CancellationError() }
+        return value
     }
 
     func disconnect(clearToken: Bool = false) {
@@ -288,6 +325,8 @@ final class CompanionStore {
         connectionGeneration &+= 1
         activeConfiguration = nil
         sessions = []
+        batches = []
+        pendingSave = false
         schemaVersion = nil
         lastStatusUpdatedAt = nil
         statusErrorMessage = nil
@@ -571,21 +610,24 @@ final class CompanionStore {
         isSceneActive = isActive
         if isActive {
             refreshCameraAvailability()
-            if activeConfiguration != nil && connectionState.isConnected {
-                startPolling()
+            if !restoredPairing {
+                restoredPairing = true
+                if activeConfiguration == nil { restoreHub() }
+            } else if canRetry {
+                startPolling(immediate: true)
             }
         } else {
             poller.stop()
             if isPreviewing || isCameraStarting {
-                stopCameraPreview(reason: "Camera paused when Ozton Hub left the foreground.")
+                stopCameraPreview(reason: "Camera paused when Ozton left the foreground.")
             }
         }
     }
 
     // MARK: - Private Helpers
 
-    private func startPolling() {
-        poller.start(immediate: false) { [weak self] in
+    private func startPolling(immediate: Bool = false) {
+        poller.start(immediate: immediate) { [weak self] in
             guard let self else { return }
             _ = await self.refreshStatusOnce()
         }
@@ -601,6 +643,17 @@ final class CompanionStore {
             let previousHubTags = syncedHubRobotTags
             schemaVersion = status.schemaVersion
             sessions = status.sessions
+            batches = status.batches ?? []
+            if pendingSave {
+                pendingSave = false
+                let saved = HubPairing.save(configuration)
+                hasSavedPairing = saved || hasSavedPairing
+                pairingNotice = saved ? nil :
+                    "Connected for this session. To save a pairing, scan a pinned HTTPS code with your phone unlocked."
+                pairingTokenInput = ""
+                certificateFingerprintInput = ""
+                isHubSheetPresented = false
+            }
             syncedHubRobotTags = status.validRobotTags
             lastStatusUpdatedAt = Date()
             statusErrorMessage = nil
@@ -625,9 +678,8 @@ final class CompanionStore {
             }
             let message = error.errorDescription ?? "Unable to reach Hub."
             statusErrorMessage = message
-            if error == .untrustedHubCertificate { companionDiagnostics.stop() }
-            if error.isAuthorizationFailure {
-                stopStreamingToHub(reason: message)
+            stopStreamingToHub(reason: message)
+            if error.stopsPublishing {
                 poller.stop()
                 companionDiagnostics.stop()
                 connectionState = .authorizationFailed(message)
@@ -639,6 +691,7 @@ final class CompanionStore {
             guard connectionGeneration == generation else { return false }
             let message = "Unable to reach Hub."
             statusErrorMessage = message
+            stopStreamingToHub(reason: message)
             connectionState = .error(message)
             return false
         }

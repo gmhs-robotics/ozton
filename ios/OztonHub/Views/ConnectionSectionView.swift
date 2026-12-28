@@ -38,19 +38,25 @@ struct ConnectionSectionView: View {
                 .toolbar(.visible, for: .navigationBar)
             }
 
-            if store.isConnected {
-                Button("Disconnect", role: .destructive) { store.disconnect() }
+            if store.canRetry {
+                Button(store.isConnected ? "Disconnect" : "Stop reconnecting") { store.disconnect() }
+            } else if store.hasSavedPairing {
+                Button("Reconnect saved Hub") { store.restoreHub() }
             } else if store.canConnect {
                 Button("Reconnect") { Task { await store.connect() } }
             }
 
+            if store.hasSavedPairing {
+                Button("Forget Hub", role: .destructive) { store.forgetHub() }
+            }
+            if let notice = store.pairingNotice { Text(notice) }
             if let message = errorMessage {
                 connectionError(message)
             }
         } header: {
             Text("Hub Connection")
         } footer: {
-            Text("Show the pairing QR from Phone camera in desktop Hub.")
+            Text("In desktop Hub, open Devices and show the iPhone QR. Ozton reconnects while open. Forget Hub removes the pairing from this phone.")
         }
     }
 
