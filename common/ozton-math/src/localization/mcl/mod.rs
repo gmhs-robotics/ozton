@@ -84,7 +84,7 @@ impl Clone for ParticleFilter {
     fn clone_from(&mut self, source: &Self) {
         self.config = source.config;
         self.particles.clone_from(&source.particles);
-        // Resampling clears and overwrites scratch before reading it.
+        // A new transaction has no resampling history.
         self.scratch.clear();
         self.scratch.reserve(source.config.count);
         self.random.clone_from(&source.random);
@@ -203,7 +203,6 @@ impl ParticleFilter {
         let start = self.random.uniform() * step;
         let mut index = 0;
         let mut cumulative = self.particles[0].weight;
-        self.scratch.clear();
         for slot in 0..self.config.count {
             let target = start + slot as f64 * step;
             while target > cumulative && index + 1 < self.config.count {

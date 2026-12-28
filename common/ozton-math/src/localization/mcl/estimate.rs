@@ -4,6 +4,22 @@ use super::{Estimate, MAX_PARTICLES, ParticleFilter};
 use crate::geometry::{Pose, bearing, wrap_heading};
 
 impl ParticleFilter {
+    /// The population used for the next prediction, with normalized weights.
+    pub fn particles(&self) -> impl ExactSizeIterator<Item = (Pose, f64)> {
+        self.particles.iter().map(|p| (p.pose, p.weight))
+    }
+
+    /// Read immediately after a successful observation, before any further
+    /// mutation or cloning, to inspect the weighted estimate before resampling.
+    pub fn posterior(&self) -> impl ExactSizeIterator<Item = (Pose, f64)> {
+        let particles = if self.scratch.is_empty() {
+            &self.particles
+        } else {
+            &self.scratch
+        };
+        particles.iter().map(|p| (p.pose, p.weight))
+    }
+
     /// Weighted posterior XY covariance in square metres.
     pub fn position_covariance(&self) -> DMat2 {
         let mean = self.position_mean();
