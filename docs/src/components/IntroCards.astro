@@ -1,18 +1,10 @@
 ---
-interface Card {
-  title: string;
-  description: string;
-  href: string;
-}
-interface Props {
-  cards: Card[];
-}
-const { cards } = Astro.props;
+import { introCards } from "../intro-cards";
 ---
 
 <div class="card-grid">
   {
-    cards.map((card) => (
+    introCards.map((card) => (
       <a class="doc-card" href={card.href}>
         <div class="doc-card-title">{card.title} →</div>
         <div class="doc-card-desc">{card.description}</div>

@@ -80,7 +80,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 ## Getting Started
 
-1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [Your first robot](docs/src/content/docs/getting-started.mdx).
+1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [Your first robot](docs/src/content/docs/getting-started.mdx). Agents can use the [Markdown index](https://ozton.eli.best/llms.txt) to fetch individual guides.
 2. **Try the desktop Hub & simulator:** Download Ozton Hub from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On NixOS, use the [Ozton flake module](docs/src/content/docs/hub.mdx#linux-with-nix-flakes) to install Hub with V5 and iPhone USB support. To launch Hub directly on Linux, run
    ```sh
    nix run github:gmhs-robotics/ozton

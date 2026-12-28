@@ -42,6 +42,12 @@ bun run build    # static production build in docs/dist/
 
 Vercel builds `docs/dist` automatically on pushes using `vercel.json`.
 
+### Markdown for agents
+
+Use the [guide index](/llms.txt) to pick a topic or download [all guides](/llms-full.txt). Each page links to its Markdown version with **View as Markdown**. For example, [Hub](/docs/hub/) is available as [hub.md](/docs/hub.md). The introduction is [index.md](/docs/index.md).
+
+Edit the source in `docs/src/content/docs/` once for both formats. Add new guides to `SIDEBAR` in `docs/src/config.ts`. When adding an MDX component, define its Markdown equivalent in `docs/src/markdown.ts` and check the generated guide in `docs/dist/docs/`.
+
 ## iOS companion (`ios/`)
 
 On macOS with Xcode 27.2+:

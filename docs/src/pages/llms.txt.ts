@@ -1,20 +1,24 @@
 import type { APIRoute } from "astro";
-import { SITE } from "../config";
+import { markdownPath, SITE } from "../config";
+import { guideSections } from "../markdown";
 
-export const GET: APIRoute = () =>
-  new Response(
+export const GET: APIRoute = async () => {
+  const sections = (await guideSections()).map(({ title, guides }) => {
+    const links = guides.map(({ id, data }) =>
+      `- [${data.title}](${SITE.url}${markdownPath(id)}): ${data.description}`
+    );
+    return `## ${title}\n\n${links.join("\n")}`;
+  });
+
+  return new Response(
     `# Ozton
 
-> Ozton is a Rust robotics framework for VEX V5 with a desktop Hub, simulator, and iOS companion.
+> Ozton is a Rust framework for VEX V5 with a desktop Hub, simulator, and iPhone companion.
 
-## Branding
+Choose a Markdown guide below or fetch [all guides](${SITE.url}/llms-full.txt) in one request.
 
-- [Brand guide](${SITE.url}/docs/branding/guide.md): Logo downloads, artwork usage, and reading paths by task.
-- [Design specification](${SITE.url}/docs/branding/design-system.md): Exact palette values, typography, component measurements, desktop and iOS behavior, and acceptance checks.
-
-## Documentation
-
-- [Documentation home](${SITE.url}/docs/): Guides for firmware, Hub, simulation, and iOS.
+${sections.join("\n\n")}
 `,
     { headers: { "Content-Type": "text/plain; charset=utf-8" } },
   );
+};

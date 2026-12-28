@@ -6,9 +6,10 @@ import { SITE } from "../config";
 interface Props {
   title: string;
   description?: string;
+  markdown?: string;
 }
 
-const { title, description = SITE.tagline } = Astro.props;
+const { title, description = SITE.tagline, markdown } = Astro.props;
 const fullTitle = title === SITE.name ? `${SITE.name} — ${SITE.tagline}` : `${title} | ${SITE.name}`;
 ---
 
@@ -20,6 +21,8 @@ const fullTitle = title === SITE.name ? `${SITE.name} — ${SITE.tagline}` : `${
     <meta name="description" content={description} />
     <meta name="theme-color" content="#121317" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="index" type="text/plain" href="/llms.txt" title="Markdown documentation index" />
+    {markdown && <link rel="alternate" type="text/markdown" href={markdown} />}
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

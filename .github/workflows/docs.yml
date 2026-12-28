@@ -30,13 +30,23 @@ jobs:
           bun-version: '1.5.0'
       - run: bun install --cwd docs --frozen-lockfile
       - run: bun run --cwd docs build
-      - name: Verify rendered pages and search index
+      - name: Verify rendered pages, Markdown guides and search index
         run: |
           test -s docs/dist/index.html
           test -s docs/dist/docs/index.html
           test -s docs/dist/docs/getting-started/index.html
           test -s docs/dist/docs/recording/index.html
           test -s docs/dist/search-index.json
+          test -s docs/dist/llms.txt
+          test -s docs/dist/llms-full.txt
+          for source in docs/src/content/docs/*.{md,mdx}; do
+            name=${source##*/}
+            page="/docs/${name%.*}.md"
+            test -s "docs/dist$page"
+            grep -Fq "$page)" docs/dist/llms.txt
+          done
+          cmp docs/dist/docs/branding.md docs/dist/docs/branding/guide.md
+          cmp docs/dist/docs/design-system.md docs/dist/docs/branding/design-system.md
       - name: Archive the static site
         if: inputs.release_version != ''
         env:
