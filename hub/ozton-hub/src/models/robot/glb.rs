@@ -9,7 +9,13 @@ use crate::{
     render3d::*,
 };
 
+pub(super) struct Chain {
+    pub route: chain::Route,
+    pub link: GpuMesh,
+}
+
 pub(super) struct Mesh {
+    pub chain: Option<Box<Chain>>,
     pub gpu: GpuMesh,
     pub min: Vec3,
     pub max: Vec3,
@@ -92,26 +98,30 @@ pub(super) struct PrimitiveData {
 }
 
 impl PrimitiveData {
-    fn chain_level(&self, min: Vec3, max: Vec3) -> Option<GpuMesh> {
+    fn chain_level(&self, min: Vec3, max: Vec3) -> Option<(GpuMesh, Box<Chain>)> {
         let triangles = self.indices.as_chunks::<3>().0.iter().map(|tri| {
             tri.map(|i| {
                 let v = &self.vertices[i as usize];
                 (Vec3::from_array(v.pos), Vec3::from_array(v.normal))
             })
         });
-        let links = chain::link_mesh(min, max, triangles)?;
+        let route = chain::recover(min, max, triangles)?;
         // One primitive has one resolved finish, including occurrence overrides.
         let finish = *self.vertices.first()?;
-        let vertices = links
-            .vertices
-            .into_iter()
-            .map(|(p, n)| GpuVertex {
-                pos: p.to_array(),
-                normal: n.to_array(),
-                ..finish
-            })
-            .collect();
-        Some(GpuMesh::from_indexed(vertices, links.indices))
+        let gpu = |links: chain::LinkMesh| {
+            let vertices = links
+                .vertices
+                .into_iter()
+                .map(|(p, n)| GpuVertex {
+                    pos: p.to_array(),
+                    normal: n.to_array(),
+                    ..finish
+                })
+                .collect();
+            GpuMesh::from_indexed(vertices, links.indices)
+        };
+        let link = gpu(chain::LinkMesh::single(route.pitch()));
+        Some((gpu(route.mesh()), Box::new(Chain { route, link })))
     }
 }
 
@@ -235,17 +245,21 @@ impl Mesh {
             [part] if variant.high_strength_chain => part.chain_level(min, max),
             _ => None,
         };
-        let gpu = if let Some(level) = links {
+        let (gpu, chain) = if let Some((level, chain)) = links {
             let part = prims.pop().expect("single chain primitive");
-            GpuMesh::from_indexed(part.vertices, part.indices).with_levels(
-                min,
-                max,
-                vec![(chain::LinkMesh::ERROR_M, level)],
+            (
+                GpuMesh::from_indexed(part.vertices, part.indices).with_levels(
+                    min,
+                    max,
+                    vec![(chain::LinkMesh::ERROR_M, level)],
+                ),
+                Some(chain),
             )
         } else {
-            super::simplify::build(&prims, min, max)
+            (super::simplify::build(&prims, min, max), None)
         };
         Ok(Some(Self {
+            chain,
             triangles: gpu.triangles(),
             gpu,
             min,

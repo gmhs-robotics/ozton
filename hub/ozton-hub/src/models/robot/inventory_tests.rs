@@ -8,8 +8,8 @@ use crate::workspaces::robot::object;
 
 fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
     let bundle = RobotCadBundle::load_from_dir(directory, None).unwrap();
-    let model =
-        RobotModel::load_sim(&bundle.compile().unwrap(), &bundle.meshes_path(), None).unwrap();
+    let spec = bundle.compile().unwrap();
+    let model = RobotModel::load_sim(&spec, &bundle.meshes_path(), None).unwrap();
     let mut counts = BTreeMap::new();
     let mut unknown = Vec::new();
     for (instance, fallback) in model.assembly.instances.iter().zip(model.label_kinds) {
@@ -23,6 +23,7 @@ fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
     assert!(unknown.is_empty(), "{unknown:?}");
     counts
 }
+
 
 #[test]
 fn drivetrain_inventory() {
