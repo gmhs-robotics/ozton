@@ -171,9 +171,16 @@ impl Gpu {
                 ..Default::default()
             })
             .await?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
-            .await?;
+        let mut desc = wgpu::DeviceDescriptor::default();
+        ozton_graphics::trace::enable(&adapter, &mut desc);
+        let (device, queue) = match adapter.request_device(&desc).await {
+            Err(_) if !desc.required_features.is_empty() => {
+                adapter
+                    .request_device(&wgpu::DeviceDescriptor::default())
+                    .await?
+            }
+            result => result?,
+        };
         Ok(Self::new(device, queue))
     }
     fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
@@ -198,18 +205,19 @@ impl Gpu {
             .map(|v| ((v as f32 * scale).round() as u32).max(1));
         frame.scale_factor *= factor * scale;
         let [w, h] = frame.size;
-        let shadow_draws = frame
-            .pass
-            .effects
-            .shadows
-            .then(|| frame.pass.static_draws.clone());
+        let unavailable = frame.pass.effects.high_quality
+            && !self
+                .device
+                .features()
+                .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        if unavailable {
+            frame.pass.effects.use_raster();
+        }
         lod::select(&mut frame.pass, emath::vec2(w as f32, h as f32));
-        let (image, draws) = frame.draw(
-            &self.device,
-            &self.queue,
-            &mut self.renderer,
-            shadow_draws.as_deref(),
-        )?;
+        let (image, mut draws) = frame.draw(&self.device, &self.queue, &mut self.renderer)?;
+        if unavailable {
+            draws.fallback = Some("GPU ray queries unavailable");
+        }
         let picking = Picking::from_pass(frame.pass);
         let stats = FrameStats {
             size: frame.size,

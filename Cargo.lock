@@ -5277,8 +5277,11 @@ name = "ozton-graphics"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.29.3",
  "half",
  "image",
+ "naga",
+ "pollster",
  "serde",
  "wgpu",
 ]

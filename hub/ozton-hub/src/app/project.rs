@@ -17,9 +17,9 @@ pub(crate) struct PendingProject {
 }
 
 impl App {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(prefs: Preferences) -> Self {
         let mut app = Self {
-            prefs: Preferences::load(),
+            prefs,
             ..Self::default()
         };
         app.apply_viewport_prefs(true);

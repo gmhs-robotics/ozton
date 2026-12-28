@@ -1,7 +1,7 @@
 use gpui::{prelude::*, *};
+use ozton_graphics::Scaling;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use ozton_graphics::SyncMode;
-use ozton_graphics::{Scaling, ShadowSize};
 
 use super::{primitives::*, PreferenceCommand as Pref};
 use crate::{shell::Hub, theme::Palette};
@@ -24,7 +24,7 @@ impl Hub {
         };
         let mode = setting_row(
             "Graphics mode",
-            "Low uses simple shading. High enables the options below.",
+            "Low uses fast rasterization. High traces light paths on GPUs with ray queries.",
             hi == Some("graphics"),
             segmented_choices(
                 "graphics-mode",
@@ -37,6 +37,31 @@ impl Hub {
             p,
         )
         .into_any_element();
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let adapter = {
+            let name = gpui_renderer_wgpu::shared_texture::shared_device().map_or_else(
+                || "Unknown".to_owned(),
+                |(device, _)| device.adapter_info().name,
+            );
+            setting_row(
+                "Prefer discrete GPU",
+                format!("Active GPU · {name}. Restart Hub to change the preference."),
+                false,
+                toggle_switch(
+                    "prefer-discrete",
+                    g.prefer_discrete,
+                    true,
+                    cx,
+                    |hub, _, _| {
+                        let graphics = &mut hub.model.prefs.graphics;
+                        graphics.prefer_discrete = !graphics.prefer_discrete;
+                        hub.model.persist_preferences();
+                    },
+                ),
+                p,
+            )
+            .into_any_element()
+        };
         let limit = setting_row(
             "Frame limit",
             "Maximum new scene frames per second. Lower the limit to reduce power use.",
@@ -121,6 +146,8 @@ impl Hub {
             Some("Applies to all open viewports. Physics and controller input run independently."),
             vec![
                 mode,
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                adapter,
                 limit,
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 sync,
@@ -131,18 +158,60 @@ impl Hub {
         );
 
         let detail = section_block(
-            "High quality",
-            Some("These settings are saved while Low is active."),
+            "High · Path tracing",
+            Some("Low keeps these settings saved. More samples and bounces increase GPU load."),
             vec![
                 setting_row(
-                    "4× MSAA",
-                    "Smooth geometry edges before upscaling.",
+                    "Samples per frame",
+                    "Paths per pixel during motion. Start with one for driving.",
                     hi == Some("graphics-detail"),
-                    toggle_switch("msaa", g.msaa, true, cx, |hub, _, _| {
-                        let g = &mut hub.model.prefs.graphics;
-                        g.msaa = !g.msaa;
-                        hub.save_graphics();
-                    }),
+                    segmented_choices(
+                        "paths",
+                        &[(1, "1"), (2, "2"), (4, "4")],
+                        g.paths,
+                        p,
+                        cx,
+                        |hub, next| {
+                            hub.model.prefs.graphics.paths = next;
+                            hub.save_graphics();
+                        },
+                    ),
+                    p,
+                )
+                .into_any_element(),
+                setting_row(
+                    "Light bounces",
+                    "How many times light can scatter after the camera hits a surface.",
+                    false,
+                    segmented_choices(
+                        "bounces",
+                        &[(1, "1"), (2, "2"), (3, "3"), (4, "4")],
+                        g.bounces,
+                        p,
+                        cx,
+                        |hub, next| {
+                            hub.model.prefs.graphics.bounces = next;
+                            hub.save_graphics();
+                        },
+                    ),
+                    p,
+                )
+                .into_any_element(),
+                setting_row(
+                    "Still image samples",
+                    "Refine a stationary view to this many samples per pixel, then stop.",
+                    false,
+                    segmented_choices(
+                        "samples",
+                        &[(4, "4"), (16, "16"), (64, "64"), (256, "256")],
+                        g.samples,
+                        p,
+                        cx,
+                        |hub, next| {
+                            hub.model.prefs.graphics.samples = next;
+                            hub.save_graphics();
+                        },
+                    ),
                     p,
                 )
                 .into_any_element(),
@@ -156,7 +225,7 @@ impl Hub {
                 .into_any_element(),
                 setting_row(
                     "Reflections",
-                    "Reflect the environment in glossy surfaces.",
+                    "Trace glossy reflections of geometry and the environment.",
                     false,
                     switch("reflections", prefs.render_reflections(), Pref::Reflections),
                     p,
@@ -167,28 +236,6 @@ impl Hub {
                     "Cast directional shadows from field objects and robot parts.",
                     false,
                     switch("shadows", prefs.render_shadows(), Pref::Shadows),
-                    p,
-                )
-                .into_any_element(),
-                setting_row(
-                    "Shadow resolution",
-                    "Higher resolutions preserve fine details and use more GPU memory.",
-                    false,
-                    segmented_choices(
-                        "shadow-size",
-                        &[
-                            (ShadowSize::Low, "1024"),
-                            (ShadowSize::High, "2048"),
-                            (ShadowSize::Ultra, "4096"),
-                        ],
-                        g.shadow_size,
-                        p,
-                        cx,
-                        |hub, next| {
-                            hub.model.prefs.graphics.shadow_size = next;
-                            hub.save_graphics();
-                        },
-                    ),
                     p,
                 )
                 .into_any_element(),

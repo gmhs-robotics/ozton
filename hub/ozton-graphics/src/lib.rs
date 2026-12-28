@@ -1,5 +1,6 @@
 //! Portable scene pacing, environment maps and spatial reconstruction for wgpu.
 mod environment;
+pub mod trace;
 mod upscale;
 use std::time::{Duration, Instant};
 
@@ -41,24 +42,6 @@ impl Scaling {
             Self::Quality => 1. / 1.5,
             Self::Balanced => 1. / 1.7,
             Self::Performance => 0.5,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ShadowSize {
-    Low,
-    #[default]
-    High,
-    Ultra,
-}
-
-impl ShadowSize {
-    pub fn pixels(self) -> u32 {
-        match self {
-            Self::Low => 1024,
-            Self::High => 2048,
-            Self::Ultra => 4096,
         }
     }
 }

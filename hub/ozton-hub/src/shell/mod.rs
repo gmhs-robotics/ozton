@@ -107,6 +107,15 @@ pub(crate) fn is_system_light(window: &Window) -> bool {
 }
 
 pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>) {
+    let prefs = crate::app::preferences::Preferences::load();
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        use gpui_renderer_wgpu::shared_texture::{DeviceOptions, DEVICE_OPTIONS};
+        let _ = DEVICE_OPTIONS.set(DeviceOptions {
+            configure: ozton_graphics::trace::enable,
+            prefer_discrete: prefs.graphics.prefer_discrete,
+        });
+    }
     let app = gpui_platform::application().with_assets(gpui_kit_assets::Assets);
     app.run(move |cx| {
         gpui_component::init(cx);
@@ -123,7 +132,7 @@ pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>
             move |window, cx| {
                 window.set_window_title("Ozton Hub");
                 let hub = cx.new(|cx| {
-                    let mut model = Model::new();
+                    let mut model = Model::new(prefs);
                     model.ipc = Some(ipc);
                     model.mcp_host = Some(ozton_mcp::mcp::Host::start(model.prefs.mcp).map_err(
                         |error| {

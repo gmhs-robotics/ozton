@@ -138,7 +138,7 @@ For older tools, decompress a recording with `zstd -dc compact.log > restored.lo
 
 ## Review lighting and export a Blender scene
 
-Open **Rendering** (sun icon) at the top right of the viewport and select **High quality lighting**. This setting applies to open and future views. It adds roughness-dependent highlights, a cool rim light and a wider filter for shadows. It costs extra GPU time. Check **Render statistics** on your machine. **Full CAD geometry** is independent.
+Switch the viewport to **High** for path tracing on a supported GPU. Pause the recording and hold the camera still to accumulate samples. Adjust the sample budget, light bounces and full CAD geometry under **Settings → Graphics**. Choose lighting and exposure under **Settings → Theme → World lighting**. The Blender export has its own renderer and lighting.
 
 1. Open a recording or simulation in **Field**. Open the robot project for full CAD and choose the field layout to include.
 2. Select **Export** in the viewport toolbar or use **F1 → Export…**. The **Full recording** option exports every session in the file in sequence. Use **Custom range** to enter the start and end in seconds from the start of the file. A live export uses the history available when you open the dialog.

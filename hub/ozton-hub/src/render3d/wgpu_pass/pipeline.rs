@@ -33,22 +33,6 @@ impl SceneRenderer {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
                     binding: 5,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
@@ -96,25 +80,21 @@ impl SceneRenderer {
 
         let color_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ozton-3d-color"),
-            source: wgpu::ShaderSource::Wgsl(COLOR_SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl([trace::WORLD_SHADER, COLOR_SHADER].concat().into()),
         });
         let color_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ozton-3d-color-layout"),
             bind_group_layouts: &[Some(&uniform_bgl)],
             immediate_size: 0,
         });
-        let build = |samples| {
-            Self::pipelines(
-                device,
-                offscreen_format,
-                &uniform_bgl,
-                &tex_bgl,
-                &color_layout,
-                &color_shader,
-                samples,
-            )
-        };
-        let pipelines = [build(1), build(4)];
+        let pipelines = Self::pipelines(
+            device,
+            offscreen_format,
+            &uniform_bgl,
+            &tex_bgl,
+            &color_layout,
+            &color_shader,
+        );
         Self {
             surfaces: crate::render3d::textures::surfaces(device, queue),
             grain_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -129,7 +109,7 @@ impl SceneRenderer {
             uniform_bgl,
             tex_bgl,
             sampler,
-            shadow: ShadowPipelines::new(device, SHADOW_SHADER),
+            tracer: None,
             pipelines,
             panorama: None,
             radiance: target::placeholder(device),
@@ -153,7 +133,6 @@ impl SceneRenderer {
         tex_bgl: &wgpu::BindGroupLayout,
         color_layout: &wgpu::PipelineLayout,
         color_shader: &wgpu::ShaderModule,
-        samples: u32,
     ) -> Pipelines {
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuVertex>() as wgpu::BufferAddress,
@@ -267,11 +246,7 @@ impl SceneRenderer {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
-                multisample: wgpu::MultisampleState {
-                    count: samples,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
+                multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,
             })
@@ -361,11 +336,7 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
+            multisample: Default::default(),
             multiview_mask: None,
             cache: None,
         });
@@ -442,11 +413,7 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
+            multisample: Default::default(),
             multiview_mask: None,
             cache: None,
         });
@@ -496,11 +463,7 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
+            multisample: Default::default(),
             multiview_mask: None,
             cache: None,
         });
@@ -566,11 +529,7 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
+            multisample: Default::default(),
             multiview_mask: None,
             cache: None,
         });

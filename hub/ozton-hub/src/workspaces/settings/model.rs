@@ -236,7 +236,7 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         id: "graphics-detail",
         section: SettingsSection::Graphics,
         title: "High quality graphics",
-        keywords: "msaa antialiasing shadows reflections surface geometry cad",
+        keywords: "path tracing samples bounces antialiasing shadows reflections surface geometry cad",
     },
     SearchItem {
         id: "world",
