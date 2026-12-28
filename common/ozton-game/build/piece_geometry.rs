@@ -61,14 +61,19 @@ fn assemble([lower, upper]: [&Mesh; 2], pin: [&Mesh; 2]) -> Result<String, Error
     let flange = radial_range(points())?[1];
     let points: Vec<_> = points().collect();
     let (tilt, support) = pin::resting_pose(&points, pin_half)?;
-    let vertices = pin::pin_support(&points, pin_half, tilt, support)?;
+    let sections = pin::sections([lower, upper], pin_half, tilt, support)?;
     // A wedge's flat face is closer to the axis than its corners.
     let apothem = (std::f64::consts::PI / CUP_WALL_SEGMENTS as f64).cos();
-    let offset = nesting(
-        &vertices,
-        [bore * apothem, inner * apothem],
-        [divider, cup_half],
-    );
+    let offset = sections
+        .iter()
+        .map(|vertices| {
+            nesting(
+                vertices,
+                [bore * apothem, inner * apothem],
+                [divider, cup_half],
+            )
+        })
+        .fold(0.0, f64::max);
     let mut code = constants(&[
         ("CUP_DIVIDER_HALF_THICKNESS_M", divider),
         ("CUP_WALL_INNER_RADIUS_M", bore),
@@ -89,11 +94,11 @@ fn assemble([lower, upper]: [&Mesh; 2], pin: [&Mesh; 2]) -> Result<String, Error
     )?;
     writeln!(code, "pub const CUP_NODES: [&str; 2] = {CUP:?};")?;
     writeln!(code, "pub const PIN_NODES: [&str; 2] = {PIN:?};")?;
-    writeln!(
-        code,
-        "pub const PIN_HULL: [[f64; 3]; {}] = {vertices:?};",
-        vertices.len()
-    )?;
+    writeln!(code, "pub const PIN_HULLS: &[&[[f64; 3]]] = &[")?;
+    for vertices in sections {
+        writeln!(code, "    &{vertices:?},")?;
+    }
+    writeln!(code, "];")?;
     Ok(code)
 }
 

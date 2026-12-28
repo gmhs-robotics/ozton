@@ -34,9 +34,9 @@ pub(super) fn resting_pose(points: &[Point], half: f64) -> Result<(f64, f64), Er
 // Reduce the pin to a small convex proxy. Sample support in both axial
 // directions, around the flange and at the computed resting tilt.
 // Export simulator coordinates (right, forward, up).
-pub(super) fn pin_support(
+fn pin_support(
     points: &[Point],
-    half: f64,
+    [bottom, top]: [f64; 2],
     tilt: f64,
     support_height: f64,
 ) -> Result<Vec<Point>, Error> {
@@ -46,7 +46,8 @@ pub(super) fn pin_support(
         .iter()
         .copied()
         .filter(|p| {
-            (p[1].abs() - half).abs() < MICRON
+            (p[1] - bottom).abs() < MICRON
+                || (p[1] - top).abs() < MICRON
                 || (p[2] * sin - p[1] * cos - support_height).abs() < MICRON
         })
         .map(|[x, y, z]| [x, -z, y])
@@ -73,4 +74,71 @@ pub(super) fn pin_support(
         }
     }
     Ok(hull)
+}
+
+/// Split the pin at the recessed shoulders that a single convex hull bridges.
+/// Match the adjoining hulls on each cut plane so no section overlaps another.
+pub(super) fn sections(
+    halves: [&Mesh; 2],
+    half: f64,
+    tilt: f64,
+    support: f64,
+) -> Result<Vec<Vec<Point>>, Error> {
+    let points = || halves.iter().flat_map(|mesh| mesh.points.iter().copied());
+    let section = |height| halves.iter().flat_map(move |mesh| mesh.slice(1, height));
+    let shoulder = |side: f64| -> Result<f64, Error> {
+        let mut depths: Vec<_> = points()
+            .map(|p| side * p[1])
+            .filter(|&depth| (0.0..half).contains(&depth))
+            .collect();
+        depths.sort_by(f64::total_cmp);
+        depths.dedup_by(|a, b| (*a - *b).abs() < MICRON);
+        let profile: Vec<_> = depths
+            .into_iter()
+            .filter_map(|depth| {
+                let radius = section(side * depth)
+                    .map(|[x, _, z]| x.hypot(z))
+                    .max_by(f64::total_cmp)?;
+                Some((depth, radius))
+            })
+            .collect();
+        // The upper convex envelope gives the maximum radius the proxy
+        // would allow at each depth. Cut where that error is greatest.
+        let mut envelope = Vec::<(f64, f64)>::new();
+        for &(d, r) in &profile {
+            while let [.., (a, x), (b, y)] = envelope.as_slice() {
+                if (y - x) * (d - b) > (r - y) * (b - a) {
+                    break;
+                }
+                envelope.pop();
+            }
+            envelope.push((d, r));
+        }
+        let mut recess = None;
+        let mut samples = profile.iter().copied().peekable();
+        for pair in envelope.windows(2) {
+            let [(a, x), (b, y)] = [pair[0], pair[1]];
+            while let Some((d, r)) = samples.next_if(|&(d, _)| d <= b) {
+                let deficit = x + (y - x) * (d - a) / (b - a) - r;
+                if deficit > MICRON && recess.is_none_or(|(_, largest)| deficit > largest) {
+                    recess = Some((d, deficit));
+                }
+            }
+        }
+        recess
+            .map(|(depth, _)| depth * side)
+            .ok_or_else(|| "missing recessed pin shoulder".into())
+    };
+    let heights = [-half, shoulder(-1.)?, shoulder(1.)?, half];
+    heights
+        .windows(2)
+        .map(|height| {
+            let [bottom, top] = [height[0], height[1]];
+            let mut vertices: Vec<_> = points()
+                .filter(|p| (bottom..=top).contains(&p[1]))
+                .collect();
+            vertices.extend(section(bottom).chain(section(top)));
+            pin_support(&vertices, [bottom, top], tilt, support)
+        })
+        .collect()
 }

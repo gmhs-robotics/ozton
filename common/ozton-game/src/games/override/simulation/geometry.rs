@@ -122,8 +122,17 @@ impl GamePieceSpec {
     reason = "A degenerate CAD hull violates the field model. Substituting a solid proxy changes contact and scoring."
 )]
 fn pin_shape(radial: f64, axial: f64) -> SharedShape {
-    let vertices = stack::PIN_HULL.map(|[x, y, z]| Vector::new(x * radial, y * radial, z * axial));
-    SharedShape::convex_hull(&vertices).expect("nondegenerate CAD pin")
+    let sections = stack::PIN_HULLS.iter().map(|section| {
+        let vertices: Vec<_> = section
+            .iter()
+            .map(|&[x, y, z]| Vector::new(x * radial, y * radial, z * axial))
+            .collect();
+        (
+            Pose::IDENTITY,
+            SharedShape::convex_hull(&vertices).expect("nondegenerate CAD pin section"),
+        )
+    });
+    SharedShape::compound(sections.collect())
 }
 
 // The pin nests from either end. A single convex hull would seal the openings.

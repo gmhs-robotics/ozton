@@ -16,7 +16,7 @@ pub mod field {
             catalog::stack::{
                 CUP_DIVIDER_HALF_THICKNESS_M, CUP_HALF_LENGTH_M, CUP_RADIUS_M,
                 CUP_RIM_INNER_RADIUS_M, CUP_WALL_INNER_RADIUS_M, CUP_WALL_OUTER_RADIUS_M,
-                PIN_DIVIDER_RADIUS_M, PIN_HALF_LENGTH_M, PIN_HULL, PIN_RADIUS_M,
+                PIN_DIVIDER_RADIUS_M, PIN_HALF_LENGTH_M, PIN_HULLS, PIN_RADIUS_M,
             },
             portable::WALL_THICKNESS_M,
         };
