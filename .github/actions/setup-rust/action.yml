@@ -6,7 +6,11 @@ runs:
     - shell: bash
       working-directory: ${{ github.workspace }}
       run: |
+        if [[ "$RUNNER_OS" == macOS ]]; then
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        fi
         pin=$(tr -d '\r' < rust-toolchain.toml | sed -n 's/^channel = "\([^"]*\)"$/\1/p')
         test -n "$pin"
-        rustup toolchain install "$pin" --profile minimal --component rust-src --component rustfmt --component clippy
+        rustup toolchain install "$pin" --profile minimal --component rust-src --component rustfmt --component clippy --no-self-update
         echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"

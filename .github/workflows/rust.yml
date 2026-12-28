@@ -20,7 +20,7 @@ env:
 
 jobs:
   host:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","macOS","ARM64","ozton-mac"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     env:
       CARGO_TARGET_DIR: robot/target
@@ -47,7 +47,7 @@ jobs:
       - run: cargo check --manifest-path robot/Cargo.toml -p ozton --locked --no-default-features
 
   v5:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","macOS","ARM64","ozton-mac"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3

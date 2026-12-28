@@ -22,7 +22,7 @@ concurrency:
 jobs:
   version:
     if: github.event_name == 'push' || inputs.scope == 'all'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && '["self-hosted","macOS","ARM64","ozton-mac"]' || '["ubuntu-24.04"]') }}
     outputs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
@@ -31,6 +31,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
       - name: Verify the release tag and locked desktop versions
         id: version
         run: |
@@ -139,7 +142,7 @@ jobs:
 
   firmware-example:
     needs: version
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && '["self-hosted","macOS","ARM64","ozton-mac"]' || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -165,7 +168,7 @@ jobs:
 
   checksums:
     needs: [version, robot, hub, docs, ios, macos, desktop, firmware-example]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && '["self-hosted","macOS","ARM64","ozton-mac"]' || '["ubuntu-24.04"]') }}
     outputs:
       manifest: ${{ steps.hash.outputs.manifest }}
     steps:
@@ -177,6 +180,9 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
       - name: Require and hash the exact set of release files
         id: hash
         env:
@@ -196,7 +202,7 @@ jobs:
   publish:
     needs: [version, checksums]
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && '["self-hosted","macOS","ARM64","ozton-mac"]' || '["ubuntu-24.04"]') }}
     permissions:
       contents: write
     env:
@@ -217,7 +223,13 @@ jobs:
         run: |
           echo "$MANIFEST  SHA256SUMS" | sha256sum --check --strict
           sha256sum --check --strict SHA256SUMS
-          mapfile -t assets < <(awk '{print $2}' SHA256SUMS)
+          assets=()
+          while read -r _ asset; do
+            assets+=("$asset")
+          done < SHA256SUMS
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export PATH="/opt/homebrew/bin:$PATH"
+          fi
           current_commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
           if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
             echo "::error::The release tag moved after the build."

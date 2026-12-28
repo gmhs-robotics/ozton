@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   simulator-build:
-    runs-on: xcode-27
+    runs-on: ${{ fromJSON(github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","macOS","ARM64","ozton-mac"]' || '["xcode-27"]') }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
