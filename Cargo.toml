@@ -49,10 +49,10 @@ ozton-v5.opt-level = 0
 ozton-workspace.opt-level = 0
 xtask.opt-level = 0
 
+# Keep ThinLTO within each crate so the final Hub link reuses optimized dependencies.
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+lto = false
 
 [workspace.package]
 version = "1.0.0"
@@ -60,6 +60,8 @@ repository = "https://github.com/gmhs-robotics/ozton"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+hex = "0.4"
+sha2 = "0.11"
 ozton-math = { version = "0.4.0", path = "common/ozton-math", default-features = false }
 glam = { version = "0.29.3", default-features = false, features = ["libm"] }
 libm = "0.2"

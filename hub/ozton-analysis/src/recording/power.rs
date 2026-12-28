@@ -1,7 +1,7 @@
 //! Persist physical quantities only. Process and solver diagnostics stay on IPC.
 use std::{io, time::Duration};
 
-use ozton_log::{Value, encode_in};
+use ozton_log::{encode_in, Value};
 use ozton_sim_core::SimHardwareStats;
 
 use super::PHYSICS_STREAM;

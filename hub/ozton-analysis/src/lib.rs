@@ -10,6 +10,7 @@ pub mod mechanism_playback;
 pub mod paths;
 pub mod pose_comparison;
 pub mod project;
+pub mod recording;
 pub mod recording_timing;
 pub mod synchronized;
 pub mod tuning;

@@ -49,7 +49,7 @@ impl Identity {
         certificate: CertificateDer<'static>,
         key: PrivateKeyDer<'static>,
     ) -> io::Result<Self> {
-        let fingerprint = format!("{:x}", Sha256::digest(certificate.as_ref()));
+        let fingerprint = hex::encode(Sha256::digest(certificate.as_ref()));
         let mut config = ServerConfig::builder_with_provider(
             rustls::crypto::aws_lc_rs::default_provider().into(),
         )

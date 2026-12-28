@@ -9,12 +9,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+use ozton_analysis::recording::SimulationClock;
 use ozton_sim_core::{
     local_socket::UnixListener,
     protocol::{FrameDecoder, TruthSnapshot, MSG_LIVE_SCENE},
     SimHardwareStats,
 };
-use ozton_sim_opt::recording::SimulationClock;
 
 pub use crate::replay::capture::View as SimView;
 mod capture;

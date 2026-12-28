@@ -20,7 +20,6 @@ rendering = [
     "dep:ozton-log",
     "dep:ozton-sim-core",
     "dep:ozton-sim-onshape",
-    "dep:ozton-sim-opt",
     "dep:serde",
     "dep:serde_json",
     "dep:thiserror",
@@ -39,7 +38,6 @@ gltf = { version = "1.4", default-features = false, features = ["utils", "names"
 ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape", optional = true }
 ozton-sim-core = { path = "../../simulation/ozton-sim-core", optional = true }
 ozton-analysis = { path = "../ozton-analysis", optional = true }
-ozton-sim-opt = { path = "../../simulation/ozton-sim-opt", optional = true }
 
 [lints.rust]
 warnings = "deny"
