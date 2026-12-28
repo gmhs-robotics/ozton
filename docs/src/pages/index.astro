@@ -40,7 +40,7 @@ async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
 
 <PageLayout
   title="Ozton"
-  description="Open-source VEX V5 robotics framework, native 3D desktop Hub, CAD-driven simulator, and offline iOS companion in Rust."
+  description="Open-source Rust framework for VEX V5, native 3D desktop Hub, CAD-driven simulator, and iPhone companion."
 >
   <section class="hero">
     <div class="container hero-grid">
@@ -129,11 +129,11 @@ async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
             <path d="M7 2h10q1.5 0 1.5 1.5v17Q18.5 22 17 22H7q-1.5 0-1.5-1.5v-17Q5.5 2 7 2ZM10 5h4m-3 14h2" />
           </svg>
-          <h3>Ozton Hub (iPhone)</h3>
+          <h3>Ozton for iPhone</h3>
           <span class="feature-tag">ios/</span>
           <p>
-            Offline Metal scanner for VEX GPS wall strips and robot AprilTags. Pair over Wi-Fi
-            or USB with a QR code.
+            Scan the field offline. Pair with Hub to watch sessions, review simulation batches,
+            and print robot AprilTags.
           </p>
         </a>
       </div>
@@ -209,10 +209,10 @@ async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
         </p>
         <ul class="check-list">
           <li>Private QR pairing over Wi-Fi, USB hotspot, or Tailscale</li>
-          <li>No cloud required — tokens stay in memory</li>
-          <li>Built-in Metal test fixtures for repeatable CI verification</li>
+          <li>Print project tags at actual size with AirPrint</li>
+          <li>Record camera and robot poses for comparison in Hub</li>
         </ul>
-        <a class="btn btn-outline" href="/docs/ios/">Set up the iOS App →</a>
+        <a class="btn btn-outline" href="/docs/ios/">Set up Ozton for iPhone →</a>
       </div>
 
       <figure class="split-visual">

@@ -43,9 +43,9 @@ Check peers with `ssh -o BatchMode=yes -o ConnectTimeout=5 <alias> ...` (strict 
 ## Example handoff for iPhone-to-Hub pairing
 
 1. Record the base `main` commit and confirm the [Hub listener and companion contract](../hub/ozton-hub/AGENTS.md).
-2. Build the iPhone app in Debug and Release and report the commit and simulator test results.
+2. Build the iPhone app in Debug and Release and report the commit and simulator build results.
 3. Verify the Hub and MCP on Linux, integrate into `main` and record the resulting commit.
-4. Build both apps from the integrated commit. Use a physical iPhone to verify Wi-Fi and USB tethering. Check USB telemetry separately with a V5 Brain. Follow the [pairing guide](src/sdk-hub.md#pair-an-iphone).
+4. Build both apps from the integrated commit. Use a physical iPhone to verify Wi-Fi and USB tethering. Check USB telemetry separately with a V5 Brain. Follow the [pairing guide](src/content/docs/hub.mdx#pair-an-iphone).
 5. Record the commit, commands, test results, and any outstanding physical checks in Basic Memory.
 
 ## Blockers and approvals

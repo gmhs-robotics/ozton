@@ -4,7 +4,7 @@ description: "Your native 3D workspace for robot setup, live telemetry, replay, 
 section: "Tools and apps"
 ---
 
-Use **Ozton Hub** to create a robot project, run a simulation, review recordings and upload firmware to a V5 Brain.
+Use **Ozton Hub** to create a robot project, run a simulation, review recordings and upload firmware to a V5 Brain. [Pair an iPhone](#pair-an-iphone) to monitor sessions or record a field scan.
 
 ## Install Ozton Hub
 
@@ -156,24 +156,33 @@ Click the viewport to give it keyboard focus. On a trackpad, use your system's s
 
 ## Pair an iPhone
 
-Both Wi-Fi and USB tethering work—no cloud needed.
+Pair once to [watch sessions, review batch results, or print project tags](/docs/ios/). You can leave the camera off after pairing. Start sharing separately when you want to record a field scan.
 
-1. Connect the iPhone and computer to the same private Wi-Fi (or plug in via USB with **Personal Hotspot** turned on).
-2. In Hub, open **Devices** and find the iPhone connection controls.
-3. In **Phone connection**, pick the reachable interface under **Choose network interface** (default port `8710`).
-4. Click **Start private listener**, then **Show pairing QR**.
-5. On iPhone, open **Ozton Hub → Hub → Scan pairing QR** and point at the screen.
-6. Open **Tools → Field scan** on iPhone and tap **Share live pose**.
-7. In the Hub tab, select the phone and click **Start recording**. The saved replay contains the recorded camera and robot poses.
+1. Connect both devices to the same private Wi-Fi, use USB with **Personal Hotspot** enabled, or connect both devices to Tailscale.
+2. On the desktop, open **Devices → Tracking**. Under **Network interface**, select the address the phone can reach. The default port is `8710`. **This computer only** is for local testing.
+3. Choose **Start listener**, then **Show pairing QR**. If Hub is already listening, go straight to the QR code.
+4. On iPhone, open **Ozton → Hub → Connect to Hub → Scan pairing QR**. If the camera is unavailable, choose **Manual pairing** and enter the URL, token, and any certificate fingerprint shown by Hub.
+5. Check that the phone shows **Connected**. The desktop lists active cameras only after they start publishing.
+
+On NixOS with [the Ozton module enabled](#linux-with-nix-flakes), unlock the iPhone, accept **Trust This Computer** if prompted, and select **iPhone USB tether** in Hub. The module allows TCP port `8710` on the USB tether interface. Configure firewall access in your OS if you use a different port or connect over Wi-Fi.
+
+### Reconnect or remove a pairing
+
+Keep the QR code and token private. Hub builds with **Stop and forget** reopen the saved network address on launch. On older builds, scan the new code after restarting the listener. After a successful connection, Ozton saves one HTTPS pairing with a certificate fingerprint in this iPhone’s Keychain. If the phone reports a session-only connection, unlock it and scan the current HTTPS code again.
+
+- **Disconnect** pauses the connection. Use **Reconnect saved Hub** to resume it.
+- **Forget Hub** removes the saved pairing from this phone.
+- **Stop and forget** on the desktop revokes access for all phones. Use it if the code was exposed or you need to change the listener address. Start a new listener and scan its code on each phone.
+
+### Record an iPhone pose stream
+
+1. Open the destination project in desktop Hub. On iPhone, open [**Tools → Field scan**](/docs/ios/#scan-the-field) and tap **Share live pose**. Keep the scanner open.
+2. In **Devices → Tracking**, find the phone and choose **Open in Field**. Check the selected phone, then choose **Start recording**.
+3. Wait for **Recording**. Choose **Stop & review** to open the saved replay, then **Stop sharing** on the phone. Hub records the camera pose and any robot poses measured from a [configured AprilTag](/docs/ios/#set-up-a-robot-apriltag).
 
 ### Combine iPhone pose streams
 
-Pair each iPhone and start sharing its pose. Mount the phones where they can see the same robot tag and register them to the same field map. In **Devices**, select two or more publishers. **Open Combined View in Field** shows the fused robot pose and the contributing cameras. Use **Start Combined Recording**, then **Stop & Fuse Recording**, to save and open the combined recording.
-
-> [!NOTE]
-> Keep your pairing QR private—it grants access while the listener is running. If you restart the listener or force-quit the iPhone app, scan the new QR code.
-
-On NixOS with [the Ozton module enabled](#linux-with-nix-flakes), unlock the iPhone, accept **Trust This Computer** if prompted, and select **iPhone USB tether** in Hub. The module allows TCP port `8710` on the USB tether interface. Configure firewall access in your OS if you use a different port or connect over Wi-Fi.
+Pair each iPhone and start sharing its pose. Mount the phones where they can see the same robot tag and register them to the same field map. In **Devices → Tracking**, select two or more publishers. **Open Combined View in Field** shows the fused robot pose and the contributing cameras. Use **Start Combined Recording**, then **Stop & Fuse Recording**, to save and open the combined recording.
 
 ## Controller navigation
 

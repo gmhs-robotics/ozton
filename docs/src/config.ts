@@ -59,7 +59,7 @@ export const SIDEBAR: SidebarGroup[] = [
       { label: "Ozton Hub (desktop)", slug: "hub", href: "/docs/hub/" },
       { label: "3D simulator & Onshape", slug: "simulator", href: "/docs/simulator/" },
       { label: "Simulation components", slug: "sim-components", href: "/docs/sim-components/" },
-      { label: "Ozton Hub (iOS)", slug: "ios", href: "/docs/ios/" },
+      { label: "Ozton for iPhone", slug: "ios", href: "/docs/ios/" },
       { label: "Robot config (robot.yaml)", slug: "robot-yaml", href: "/docs/robot-yaml/" },
       { label: "Building and uploading", slug: "deploy", href: "/docs/deploy/" },
     ],

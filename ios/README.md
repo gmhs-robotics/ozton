@@ -1,15 +1,15 @@
-# Ozton Hub (iOS)
+# Ozton for iPhone
 
-Native SwiftUI app for **Ozton Hub** with offline Metal localization from the stock VEX GPS wall strips. Pair with the desktop Hub over the [private connection protocol](../hub/ozton-hub/companion/v1/) to see sessions or share a camera view.
+Ozton is a SwiftUI companion for the desktop Hub. [Scan the field offline](../docs/src/content/docs/ios.mdx#scan-the-field) with Metal, or [pair with Hub](../docs/src/content/docs/hub.mdx#pair-an-iphone) to watch sessions, inspect simulation results, print project tags, and share poses. See the [companion protocol](../hub/ozton-hub/companion/v1/) for wire formats.
 
 ## Features
 
-- **Private Hub connection (hardened)**:
+- **Private Hub connection**
   - Plaintext `http://` is restricted strictly to loopback (`localhost`, `127.0.0.0/8`, `::1`) or numeric Tailscale ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`). `https://` remains permitted under normal TLS validation.
-  - Choose **Hub → Scan pairing QR** to connect to the desktop listener. **Manual pairing** accepts the URL, pairing token, and certificate fingerprint when camera access is unavailable. For direct Wi-Fi or USB tethering, the fingerprint is scoped to the exact HTTPS origin.
+  - Choose **Hub → Connect to Hub → Scan pairing QR** to connect to the desktop listener. **Manual pairing** accepts the URL, pairing token, and certificate fingerprint when camera access is unavailable. For Wi-Fi, USB tethering, or a pinned Tailscale connection, the fingerprint is scoped to the exact HTTPS origin.
   - All HTTP redirects are blocked (`CompanionSessionDelegate`) so pairing tokens and JPEG/pose payloads are never forwarded.
-  - Pairing token is ephemeral in memory only (never saved to `UserDefaults`, Keychain, caches, or logs) and redacted from errors and descriptions.
-- **Read-only status & sessions**: Calls `GET /v1/status` with `Authorization: Bearer <token>`, polls at most once per second while active, tolerates additive JSON fields and unknown session kinds, and exposes no robot controls.
+  - After a successful status response the app can save one pinned HTTPS origin, token, and certificate fingerprint in the device-only Keychain. The app tries the saved connection on launch. **Disconnect** leaves the pairing intact. **Forget Hub** deletes it from this phone. Unpinned connections last only for the session.
+- **Read-only monitoring**. The active app polls `GET /v1/status` for sessions, batches, and mounts. **Tools → Watch sessions** follows the desktop cursor in USB, simulation, and replay sessions. **Simulation batches** shows progress and per-seed results in finish order. Robot controls stay on the desktop.
 - **Pose sharing**. The phone analyzes the camera locally. **Send pose** posts a fresh calibrated fix. **Share live pose** sends timestamped fixes in ordered batches of up to 16 via `POST /v1/cameras/{id}/poses`, with no camera frames. The sender collects poses for up to 50 ms, buffers at most 32 pending poses, and sheds the oldest on pressure. Only one pose request is in flight. A transient failure gets one retry while the original poses and any robot references are still fresh. Sustained connection loss can leave gaps in the recording. A new sharing session gets a new camera ID.
 - **Offline field scan**. Open **Tools → Field scan** and grant camera access. Solid lines mark observed GPS sections. With a valid camera pose, dashed lines show the full mapped outline of each identified strip and the optional field boundary. Optional robot AprilTag outlines are mint.
 - **Diagnostics**. The paired app sends scanner lifecycle and capture rate summaries automatically to the Hub journal. Developer builds can collect bounded local per-frame data. See [DIAGNOSTICS.md](DIAGNOSTICS.md).
@@ -26,10 +26,10 @@ Native SwiftUI app for **Ozton Hub** with offline Metal localization from the st
 ## On-phone robot tag pose
 
 1. AprilTag scanning is **off (standby)** by default so GPS-only scanning skips AprilTag shader compilation, buffers, and GPU dispatch.
-2. Enable **Scan tags** in **Tools → Field scan** (or **Detect Robot AprilTags (200–255)** in **Settings**) to run the independent `tag36h11` pipeline.
-3. Choose **Set up tag** to store a phone-local up-facing chassis tag mount: tag ID (200–255), black edge length, height above the floor, and center offsets from the robot origin in meters, plus printed top yaw in degrees (positive left). Keep the white margin and all four corners visible.
+2. In desktop **Robot → AprilTags**, configure an up-facing tag and save the project. On the paired iPhone, open **Tools → Print tags** and tap its ID to print with AirPrint. Verify the black edge length and leave the white margin intact.
+3. Enable **Robot tag pose** in **Tools → Field scan** or **Detect Robot AprilTags (200–255)** in **Settings**. Valid Hub mounts take precedence while connected. For offline use, choose **Local tag setup** and enter the ID, black edge length, height above the floor, right and forward offsets in metres, and printed top yaw in degrees (positive left).
 
-The phone composes robot position, heading, and reprojection RMS from a valid GPS camera pose and a unique matching tag detection in the same exposure, using the tag mount stored on the phone. GPS and AprilTag use independent detectors. The scanner uses its own built-in field geometry and works without a Hub connection. **Send pose** and **Share live pose** transmit the robot reference alongside the camera pose over Wi-Fi or USB. A surveyed field and measured tag mount are needed to validate live accuracy.
+The phone composes robot position, heading, and reprojection RMS from a valid GPS camera pose and a unique matching tag detection in the same exposure, using the active tag mount. GPS and AprilTag use independent detectors. The scanner uses its own built-in field geometry and works without a Hub connection. **Send pose** and **Share live pose** transmit the robot reference alongside the camera pose over Wi-Fi or USB. A surveyed field and measured tag mount are needed to validate live accuracy.
 
 ## Open in Xcode
 
@@ -39,7 +39,7 @@ Open the project from the repository root.
 open "ios/Ozton Hub.xcodeproj"
 ```
 
-In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the **Tools** tab (`Field scan` on-device and `Live sessions` when connected to a Hub). Use the simulator to inspect the interface. Live camera capture and intrinsics require a physical iPhone.
+In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the **Tools** tab. Use the simulator to inspect the interface. Live camera capture and intrinsics require a physical iPhone.
 
 ## Simulator checks
 

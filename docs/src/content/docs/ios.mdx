@@ -1,61 +1,67 @@
 ---
-title: "Ozton Hub (iOS)"
-description: "Offline Metal scanner on iPhone for VEX GPS wall strips, robot AprilTags, and private Hub pose sharing."
+title: "Ozton for iPhone"
+description: "Watch Hub sessions, review simulation batches, print AprilTags, and measure robot pose with an offline field scan."
 section: "Tools and apps"
 ---
 
 import Figure from "../../components/Figure.astro";
 
-**Ozton Hub (iOS)** (`ios/Ozton Hub.xcodeproj`) turns an iPhone into an offline overhead field scanner built with **SwiftUI + Metal**. No internet or cloud account is required—poses are solved right on the phone’s GPU.
+Open **Ozton → Tools** on an iPhone running iOS 17 or later. **Field scan** works offline. For **Watch sessions**, **Simulation batches**, or **Print tags**, [pair with Ozton Hub](/docs/hub/#pair-an-iphone). You can also tap any of these tools to start pairing.
 
-<Figure
-  src="/images/gps-scanner-fixture.jpg"
-  alt="Synthetic VEX GPS field perimeter wall-strip fixture frame"
-  caption="Synthetic VEX GPS test fixture used to verify Ozton’s offline Metal scanner pipeline."
-/>
+To switch computers, open the connection controls in **Hub**. [**Forget Hub**](/docs/hub/#reconnect-or-remove-a-pairing) removes the saved pairing on this iPhone. Then scan the new computer’s code.
 
-## Key features
+## Watch a session
 
-- **Offline VEX GPS scanning** (**Tools → Field scan**) — reads stock perimeter wall strips on the GPU using live camera intrinsics. Solid lines show observed strip sections; dashed lines show the mapped outline.
-- **Optional robot AprilTags** — detects `tag36h11` markers (IDs `200`–`255`) in an independent Metal pipeline that stays unloaded until you turn it on.
-- **On-phone robot pose** — when a single exposure sees both GPS strips and your robot’s mounted tag, the phone computes the robot’s field pose automatically.
-- **Private local pairing** — scan the desktop Hub’s QR code over Wi-Fi, USB hotspot, or Tailscale. Tokens stay in memory only.
-- **Optional video preview** — toggle **Upload camera previews** to send JPEG frames alongside poses (up to 5 fps, 1280 px max).
+1. On the desktop, open a simulation, replay, or USB session in **Field**.
+2. On iPhone, open **Tools → Watch sessions** and tap the session title.
+3. Follow the arrow on the field grid. Below it, check X and Y in metres, heading in degrees, and the session time. For a replay, pause or seek on the desktop to inspect the same instant on the phone.
+
+**Waiting for a pose** means the session is available but has no position at the current time. Camera sessions appear in the list with their source type. Open those in desktop **Field**. The phone has no playback or robot controls.
+
+## Review a simulation batch
+
+Open **Tools → Simulation batches** to check how many runs have finished, passed, or failed for each route and field. Tap a batch to see runs in finish order. Tap a seed to inspect its duration, issues, and, when available, contacts, captures, releases, and final position.
+
+If the list is empty, check that you ran the batch in the connected Hub with the correct project open. Monitoring requires a desktop build that supplies session snapshots and batch results.
 
 ## Set up a robot AprilTag
 
-1. Open **Tools → Field scan** and toggle **Scan tags** on.
-2. Tap **Set up tag** and enter your measured mount:
-   - Tag ID (`200`–`255`, from `tag36h11`)
-   - Outer black border size (metres)
-   - Height above the floor (metres)
-   - Right and forward offsets from the robot origin (metres)
-   - Direction the printed top edge faces (degrees, positive left)
-3. Point the camera at the field walls and tap **Share live pose**.
+### Print a project tag
 
-> [!TIP]
-> The tag mount lives locally on the phone. If a tag is missing or ambiguous, robot pose is withheld cleanly without disrupting GPS camera tracking.
+1. In desktop **Robot → AprilTags**, choose **+ Add AprilTag** and click the mounting point on the robot. Check the ID, position, **Black square side**, and **Top yaw (CCW)**. Choose **Save Project**.
+2. On iPhone, open **Tools → Print tags**. Match the ID and black edge length to the project, then tap the tag to open AirPrint. If you see **No Hub tags**, check the connection and the open project's tag list.
+3. Print at actual size. Choose larger paper if the marker and margin do not fit. Measure the outer edge of the black square after printing. Keep the white margin on all four sides.
+4. Mount the tag flat, facing up, with the printed top pointing in the configured direction. Check that all four corners are visible from the camera.
 
-## Open & test in Xcode
+### Use a local mount
 
-Requires macOS with Xcode 27.2+ and the Metal Toolchain:
+For offline tracking, open **Tools → Field scan → Local tag setup**. Enter the `tag36h11` ID (200–255), black edge length, height above the floor, and centre offsets right and forward from the robot origin. Use metres for lengths. Enter the printed top's yaw in degrees, with zero facing forward and positive angles turning left. Tap **Save**.
+
+While connected, the scanner uses valid project mounts from Hub when available. Otherwise it uses the local mount. Check **Robot tag pose** for the active source and IDs. **Edit local tag** changes only the mount on this phone.
+
+## Scan the field
+
+Open **Tools → Field scan**, allow camera access, and frame the VEX GPS wall strips. Solid lines mark observed sections. Dashed lines show the mapped outline once the scanner has a fix. If you see **No fix**, bring more of the wall strips into view and check for glare or obstructions.
+
+<Figure
+  src="/images/gps-scanner-fixture.jpg"
+  alt="Synthetic field showing VEX GPS strips along the perimeter walls"
+  caption="The scanner uses the wall strips to locate the camera in field coordinates."
+/>
+
+To track a robot, turn on **Robot tag pose**. The scanner needs a valid GPS camera pose and a unique match for a configured tag in the same frame. Check **Matched tag** before using the robot position. If the tag leaves the frame, camera tracking can continue.
+
+To [record in Hub](/docs/hub/#record-an-iphone-pose-stream), tap **Share live pose** and keep the scanner in the foreground. **Send pose** sends a single fresh fix. Sharing poses leaves camera previews off by default.
+
+## Build in Xcode
+
+On a Mac with Xcode and the Metal Toolchain, open `ios/Ozton Hub.xcodeproj`. The app appears as **Ozton** on the phone. The Xcode scheme is **Ozton Hub**. To run the same simulator build as CI, start at the repository root.
 
 ```sh
-open "ios/Ozton Hub.xcodeproj"
+xcodebuild -project "ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -configuration Release \
+  -destination 'generic/platform=iOS Simulator' \
+  CODE_SIGNING_ALLOWED=NO build
 ```
 
-To build or test from the command line:
-
-```sh
-# Simulator build
-xcodebuild -project "ios/Ozton Hub.xcodeproj" \
-  -scheme "Ozton Hub" -configuration Debug \
-  -destination 'generic/platform=iOS Simulator' build
-
-# Run simulator tests (check -showdestinations for your SIMULATOR_ID)
-xcodebuild -project "ios/Ozton Hub.xcodeproj" \
-  -scheme "Ozton Hub" -configuration Debug \
-  -destination 'platform=iOS Simulator,id=SIMULATOR_ID' test
-```
-
-See `ios/README.md` and `hub/ozton-hub/companion/v1/README.md` for full protocol details.
+Use a physical iPhone to check camera calibration and pairing. Measure a printed tag to verify its size. Validate pose accuracy against measured field positions and tag mounts.

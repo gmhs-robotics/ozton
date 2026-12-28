@@ -66,7 +66,7 @@ Corrected and shadow snapshots show weights before resampling. A rejected correc
 | **VEX Brain SD card** | `1.log`, `2.log`, … | Pose, robot mode, motor/sensor feedback, mechanisms, diagnostics |
 | **Hub over Controller USB** | `<project>/runs/usb-*.log` | Same firmware packets live without needing an SD card |
 | **3D Simulator** | `<project>/runs/` | Ground truth, CAD joints, game pieces, plus firmware logs |
-| **iPhone Companion** | `<project>/runs/camera-*.log` | Field-registered camera pose and observed AprilTag robot pose |
+| [**iPhone via Hub**](/docs/hub/#record-an-iphone-pose-stream) | `<project>/runs/camera-*.log` | Field-registered camera pose and observed AprilTag robot pose |
 
 Open any file in Hub via **Field → + Source → Replay recording…**. Agents can call `inspect` and `channels` through [MCP](/docs/hub/#connect-an-agent) with an explicit log path or the active Hub recording.
 
