@@ -21,16 +21,16 @@ gpui-kit-assets = "=1.1.0"
 wgpu = "31.0.1"
 pollster = "0.4"
 smallvec = "1"
-emath = "0.31"
+emath = "0.38"
 glam = "0.29"
 bytemuck = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-enum-map = "2"
+enum-map = "3"
 strum = { version = "0.28", features = ["derive"] }
 serde_with = { version = "3", default-features = false, features = ["macros", "std"] }
 thiserror = "2"
-toml = "0.8"
+toml.workspace = true
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extensions"] }
 rfd = "0.17.2"
 tempfile = "3"
@@ -63,13 +63,13 @@ ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
 ozton-sim-opt = { path = "../../simulation/ozton-sim-opt" }
 ozton-v5 = { path = "../ozton-v5" }
 meshopt = "0.7.0"
-qrcode = { version = "0.14.1", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 gilrs = "0.11.2"
 lucide-icons = "1.95.0"
 alacritty_terminal = { version = "0.26.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31.4", features = ["net", "user"] }
+nix = { version = "0.32", features = ["net", "user"] }
 
 [lints]
 

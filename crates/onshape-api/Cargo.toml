@@ -7,7 +7,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.4"
 hmac = "0.13"
 httpdate = "1"
