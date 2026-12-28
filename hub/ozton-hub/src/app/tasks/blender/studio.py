@@ -13,15 +13,30 @@ def configure(scene, settings):
     r.motion_blur_shutter = 0.25
     scene.view_settings.view_transform = "Khronos PBR Neutral"
     scene.view_settings.exposure = settings["exposure"]
-    c = scene.cycles
-    c.samples = settings["samples"]
+    r.use_persistent_data = settings["cycles"]
+    if settings["cycles"]:
+        configure_cycles(scene.cycles, settings["samples"])
+    elif hasattr(scene, "eevee"):
+        scene.eevee.taa_render_samples = settings["samples"]
+        scene.eevee.use_raytracing = True
+    configure_output(r, settings["output"])
+
+
+def configure_cycles(c, samples):
+    # Export runs with factory preferences. Use the rendering machine's
+    # configured devices without baking a specific backend into the file.
+    c.device = "GPU"
+    c.samples = samples
     c.use_adaptive_sampling = True
-    c.adaptive_min_samples = 16
-    c.adaptive_threshold = {64: 0.035, 192: 0.015, 512: 0.006}[c.samples]
+    c.adaptive_min_samples = 8 if samples == 64 else 16
+    c.adaptive_threshold = {64: 0.035, 192: 0.020, 512: 0.006}[samples]
     c.use_denoising = True
     c.denoiser = "OPENIMAGEDENOISE"
+    c.denoising_use_gpu = True
     c.denoising_input_passes = "RGB_ALBEDO_NORMAL"
-    c.denoising_prefilter = "ACCURATE"
+    # Fast prefiltering leaves grain in the transparent shields and cups.
+    c.denoising_prefilter = "FAST" if samples == 64 else "ACCURATE"
+    c.denoising_quality = "HIGH" if samples == 512 else "BALANCED"
     c.preview_samples = 32
     c.use_preview_denoising = True
     # Nested clear cups and the field wall can put several shells in one ray.
@@ -29,11 +44,9 @@ def configure(scene, settings):
     c.diffuse_bounces, c.glossy_bounces = 3, 5
     c.caustics_reflective = c.caustics_refractive = False
     c.sample_clamp_indirect = 6
-    r.use_persistent_data = settings["cycles"]
-    if hasattr(scene, "eevee"):
-        scene.eevee.taa_render_samples = settings["samples"]
-        scene.eevee.use_raytracing = True
-    fmt = settings["output"]
+
+
+def configure_output(r, fmt):
     image = r.image_settings
     if fmt == "FFMPEG" and hasattr(image, "media_type"):
         image.media_type = "VIDEO"
