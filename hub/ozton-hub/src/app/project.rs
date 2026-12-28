@@ -79,6 +79,7 @@ impl App {
         self.export = None;
         self.runs.clear();
         self.field.reset_project();
+        self.calibration = Default::default();
         self.behaviors = Default::default();
         self.editor = Default::default();
         self.sim_config = Default::default();

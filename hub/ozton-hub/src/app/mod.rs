@@ -48,6 +48,7 @@ pub(crate) struct App {
     pub(crate) themes: theme::ThemeCatalog,
     pub(crate) page: Page,
     pub(crate) field: field::Workspace,
+    pub(crate) calibration: crate::workspaces::calibration::Workspace,
     pub(crate) behaviors: sim::behaviors::Editor,
     pub(crate) project: Option<Project>,
     pub(crate) manifest: Option<PathBuf>,

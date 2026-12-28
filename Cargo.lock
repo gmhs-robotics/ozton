@@ -5232,6 +5232,7 @@ dependencies = [
  "dirs",
  "getrandom 0.4.4",
  "hex",
+ "nalgebra",
  "ozton-log",
  "ozton-robot",
  "ozton-sim-core",

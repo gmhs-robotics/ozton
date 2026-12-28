@@ -22,6 +22,7 @@ pub use ozton_ui as ui;
 pub use vexide;
 
 pub mod autonomous;
+pub mod calibration;
 pub mod prelude;
 
 /// Application provenance from the standard Ozton host build helper.

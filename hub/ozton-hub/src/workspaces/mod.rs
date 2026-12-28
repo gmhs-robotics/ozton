@@ -1,6 +1,7 @@
 //! Feature workspaces (Field, Robot, Behaviors, Recordings, Devices, Settings, Inspector).
 
 pub(crate) mod behaviors;
+pub(crate) mod calibration;
 pub(crate) mod devices;
 pub(crate) mod field;
 pub(crate) mod inspector;

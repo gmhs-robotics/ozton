@@ -103,6 +103,7 @@ Hub opens projects with a valid `cad/robot.ozcad/` bundle or the blank template'
 | --- | --- |
 | **Robot** | 3D robot preview paired with `robot.yaml`. Add motors and sensors in 3 clicks (type → port → mount). Import Onshape CAD or GLB models. |
 | **Field** | Start USB, Replay, Simulation, or iPhone camera sessions from **+ Source**. Tile multiple sessions side by side with **Layout**. |
+| **Calibration** | [Pair recorded runs](#calibrate-a-robot) and review proposed changes to simulation, odometry and motor models. |
 | **Behaviors** | Create [teammate graphs](/docs/simulator/#program-simulated-teammates), connect nodes, and assign profiles to routes for autonomous and driver simulations. |
 | **Devices** | Manage V5 Brains, controllers, and paired iPhones. Combine multiple iPhones into a single pose source. |
 | **Firmware** | Build standard or logging profiles, inspect staged builds in `.ozton/builds`, upload to slots `1`–`8`, and start/stop slots. |
@@ -111,6 +112,41 @@ Hub opens projects with a valid `cad/robot.ozcad/` bundle or the blank template'
 In **Field**, select a replay and open **Recording diagnostics** in the Inspector to review events, sensor health, and profiling or export the run report. Click an event timestamp to seek to that point in the replay. Use **Compare recordings…** in the Inspector to compare two or more logs.
 
 When you open a recording, its Field tab appears immediately and the timeline grows as the file loads. Right-click the viewport or session tab and choose **Inspect Robot** to open the separate Trace, State, Console, and Profiler window.
+
+## Calibrate a robot
+
+1. Use the same application, firmware revision, robot and route for every run. Use the `logging` preset to capture route events, registered poses, tracking, path, motor, joint and sensor data. Start a new recording for each run. Record at least one simulation and one real execution through route completion. Use the same alliance, side and surveyed starting pose. Hub compares all recorded starts within 75 mm and 5°. Check the physical placement too.
+2. Optionally [record an iPhone pose stream](#record-an-iphone-pose-stream) alongside each physical run. Register the phone to the field and keep the robot tag in view from before the start through the finish. Use one tag and one phone per recording. Include a distinctive turn or speed change to help align clocks.
+3. Open **Calibration → Add recordings…** and select the OZLOG files. Match each phone recording to its physical run or choose **Attach iPhone…** on that run. Hub checks the recording source and known build identifiers. Verify unknown revisions yourself. With two or more physical runs, the last one listed is reserved for validation. Add it last or remove and re-add it to change the selection.
+4. Review the report. With one physical run the fit is provisional. With a held-out run, Hub checks whether the fitted model predicts that run better than the simulation baseline. These errors measure individual models. To check path following and localization, repeat the route after rebuilding and compare cross-track, heading and independent pose errors.
+5. Choose **Apply to project** and **Save Project**. The profile in `ozton.json` retains earlier values for channels this route could not fit. The recording selection is temporary. Start a new simulation and rebuild the firmware. **Clear project calibration** followed by a save removes the profile. Rebuild again to restore the application's defaults.
+
+### What the measurements support
+
+| Evidence | Result |
+| --- | --- |
+| Differential wheel travel and turns | Effective track width for differential kinematics and path constraints. In-place turns also identify each tracking wheel's signed rotation lever. |
+| iPhone robot-tag observations | Position and heading disagreement with the registered estimate and, when present, simulator truth. Observed turns supply the heading reference. Four or more straight intervals with recorded drive diameter allow a rolling diameter fit. Include phone data on the validation run too. |
+| Motor RPM, current and measured voltage | Per-port back EMF and circuit resistance for simulation. Vary speed and direction under comparable load to separate friction, velocity, acceleration and constant load terms for control. |
+| Battery current and voltage, stationary ranges and gyro rates | Battery sag, distance repeatability and gyro noise. Include stops with fixed targets at representative distances. |
+| Rotation sensors, joints and path ticks | Encoder and mechanism travel, cross-track and heading errors. A known physical reference is needed to establish encoder zero. |
+
+Hub estimates a constant phone clock offset from motion in the first two minutes of the recording. It requires a matching start, at least eight paired poses and 80% coverage. It rejects ambiguous matches and skips gaps over 250 ms and changes of tracking lock. Clock error, camera mounting and tag registration all contribute to the reported error. A phone's own pose or a fused estimate cannot replace observed robot poses.
+
+The solver uses robust least squares and skips poorly constrained fits. A motor's friction voltage includes effects of the driven mechanism. It cannot identify a wheel-to-tile friction coefficient by itself. Test candidate changes across several routes before relying on a simulation batch for route selection.
+
+### Use the profile in firmware
+
+For projects using `#[ozton::main("robot.yaml")]` or an OzCAD description, the generated hardware type exposes the profile at compile time. Pass the measured defaults for your own drive into the helpers.
+
+```rust
+let calibration = Hardware::calibration();
+let width = calibration.track_width(measured_width);
+let diameter = calibration.drive_diameter(measured_diameter);
+let front = calibration.range(DistanceTracker::mounted(hw.front_range));
+```
+
+Use the same width in host-side path generation. Wrap mounted pods with `calibration.wheel(index, pod)` in tracking order. Pass `calibration.velocity(imu_port, config)` to the velocity estimator. For an identified axis, `calibration.motor(port)` supplies a shaft feedforward model and the constant load voltage separately. The application chooses a response time for `velocity_pi` or `position_pid`. These are model-derived starting points. Verify loop timing, limits and loaded stability before enabling them. Hub leaves controller selection and deployment to the team.
 
 ## Terminal and Output
 

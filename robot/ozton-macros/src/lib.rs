@@ -1,4 +1,6 @@
 //! Application entrypoint attribute for Ozton robot firmware.
+mod calibration;
+
 use std::path::PathBuf;
 
 use ozton_robot::{Device, DeviceKind, Length, MotorKind, Robot};
@@ -99,7 +101,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| {
         syn::Error::new_spanned(path_lit, "CARGO_MANIFEST_DIR is not set during expansion")
     })?;
-    let mut abs_path = PathBuf::from(manifest_dir).join(path_lit.value());
+    let mut abs_path = PathBuf::from(&manifest_dir).join(path_lit.value());
     let cad = abs_path.extension().is_some_and(|value| value == "ozcad");
     if cad {
         abs_path.push(ozton_robot::ozcad::OZCAD_MODEL_FILE);
@@ -115,6 +117,8 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
     }
     .map_err(|err| syn::Error::new_spanned(path_lit, format!("robot model error: {err}")))?;
 
+    let calibration = calibration::generate(std::path::Path::new(&manifest_dir), &robot)
+        .map_err(|err| syn::Error::new_spanned(path_lit, err))?;
     let hw_ident = extract_param_type_ident(&function.sig)?;
     let attrs = std::mem::take(&mut function.attrs);
     function.sig.ident = Ident::new("__ozton_initialize", function.sig.ident.span());
@@ -142,6 +146,13 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
     Ok(quote! {
         #[allow(dead_code)]
         const __OZTON_ROBOT_MODEL: &[u8] = include_bytes!(#abs_str);
+
+        impl #hw_ident {
+            /// Project calibration from Ozton Hub, resolved at compile time.
+            pub const fn calibration() -> ::ozton::calibration::Calibration {
+                #calibration
+            }
+        }
 
         #[allow(dead_code)]
         const __OZTON_PORTS: &[::ozton::ui::menu::ExpectedPort] = &[

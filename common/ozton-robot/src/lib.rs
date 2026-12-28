@@ -1,5 +1,6 @@
 //! Lean YAML robot physical description (geometry, devices, and sensor mounts).
 
+pub mod calibration;
 pub mod ozcad;
 pub mod units;
 

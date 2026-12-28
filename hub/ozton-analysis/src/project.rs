@@ -68,6 +68,8 @@ impl Serialize for Project {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct Project {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration: Option<ozton_robot::calibration::Calibration>,
     #[serde(default)]
     pub game: ozton_sim_core::games::ProjectGame,
     pub schema_version: u32,
@@ -109,6 +111,7 @@ impl Project {
             name,
             firmware: FirmwareSettings::default(),
             scene,
+            calibration: None,
             geometry_measured: false,
             drive: Drive::default(),
             ports: BTreeMap::new(),
@@ -145,6 +148,9 @@ impl Project {
     }
 
     pub fn validate(&self) -> Result<Vec<String>, crate::AnalysisError> {
+        if let Some(calibration) = &self.calibration {
+            calibration.validate()?;
+        }
         if self.schema_version != 1 || self.name.trim().is_empty() {
             return Err("Expected project schema_version=1 and nonempty name".into());
         }

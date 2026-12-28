@@ -263,7 +263,7 @@ impl Hub {
             );
         for (page, glyph) in Page::ALL
             .into_iter()
-            .zip(["robot", "field", "nodes", "usb", "chip"])
+            .zip(["robot", "field", "nodes", "pulse", "usb", "chip"])
         {
             let selected = page == self.model.page;
             body = body.child(

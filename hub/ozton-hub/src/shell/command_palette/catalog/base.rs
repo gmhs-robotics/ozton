@@ -44,6 +44,13 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         },
         PaletteItem {
             group: Group::Navigate,
+            glyph: "pulse",
+            title: "Go to Calibration".into(),
+            subtitle: Some("Fit simulation and firmware settings from paired OZLOG runs".into()),
+            command: Command::Navigate(Page::Calibration),
+        },
+        PaletteItem {
+            group: Group::Navigate,
             glyph: "record",
             title: "Manage Recordings".into(),
             subtitle: Some("Browse, import, and clean up telemetry logs in Settings".into()),
