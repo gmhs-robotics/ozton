@@ -9,6 +9,7 @@ on:
       - '.cargo/config.toml'
       - 'nix/ozton-hub.nix'
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
+      - 'ios/OztonHub/Theme/Palettes.generated.swift'
       - 'examples/field_swift.rs'
       - 'examples/first_robot.rs'
       - 'docs/public/assets/lockup*.svg'
@@ -30,6 +31,7 @@ on:
       - '.cargo/config.toml'
       - 'nix/ozton-hub.nix'
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
+      - 'ios/OztonHub/Theme/Palettes.generated.swift'
       - 'examples/field_swift.rs'
       - 'examples/first_robot.rs'
       - 'docs/public/assets/lockup*.svg'
@@ -63,6 +65,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/linux-desktop
       - uses: ./.github/actions/setup-rust
+      - run: cargo xtask themes --check
       - run: cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --check
       - run: cargo check --workspace --all-targets --locked
       - run: cargo check --manifest-path simulation/ozton-sim/Cargo.toml --all-targets --locked

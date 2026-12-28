@@ -4,13 +4,9 @@ import SwiftUI
 /// Local tools appear first (Field scan works 100% offline); Hub-gated tools appear below.
 struct ToolsView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.oztonPalette) private var palette
     @Bindable var store: CompanionStore
     @State private var destination: RemoteToolDestination?
-
-    private var palette: OztonPalette {
-        OztonPalette(colorScheme: colorScheme, accent: store.selectedAccent)
-    }
 
     var body: some View {
         NavigationStack {
@@ -89,7 +85,7 @@ struct ToolsView: View {
                 Group {
                     switch tool {
                     case .liveSessions:
-                        Form { SessionListSectionView(store: store) }
+                        OztonList { SessionListSectionView(store: store) }
                             .navigationTitle("Watch sessions")
                     case .batches:
                         BatchListView(store: store)

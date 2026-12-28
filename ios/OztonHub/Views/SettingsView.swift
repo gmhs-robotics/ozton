@@ -1,135 +1,137 @@
 import SwiftUI
-import UIKit
 
-/// Settings tab per Ozton Design Contract v2.1 §07:
-/// appearance, units, permissions help, and diagnostic details.
 struct SettingsView: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.openURL) private var openURL
+    @Environment(\.oztonPalette) private var palette
+    @Environment(\.colorScheme) private var scheme
     @Bindable var store: CompanionStore
-
-    private var palette: OztonPalette {
-        OztonPalette(colorScheme: colorScheme, accent: store.selectedAccent)
-    }
+    @State private var showingMount = false
+    @State private var confirmingReset = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Appearance") {
-                    Picker("Mode", selection: $store.selectedAppearance) {
-                        ForEach(OztonAppearance.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    Picker("Accent", selection: $store.selectedAccent) {
-                        ForEach(OztonAccent.allCases) { accent in
-                            HStack(spacing: 8) {
-                                Circle()
-                                    .fill(accent.color(for: colorScheme))
-                                    .frame(width: 12, height: 12)
-                                Text(accent.title)
-                            }
-                            .tag(accent)
-                        }
-                    }
-                }
-
+            OztonList {
                 Section {
-                    Picker("Length Units", selection: $store.selectedUnits) {
+                    NavigationLink {
+                        AppearanceView(store: store)
+                    } label: {
+                        HStack(spacing: 14) {
+                            ThemePreview(colors: palette)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Appearance").font(.headline).foregroundStyle(palette.text)
+                                Text("\(store.selectedTheme.rawValue) · \(themeDetail)")
+                                    .font(.subheadline).foregroundStyle(palette.muted)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    Picker(selection: $store.selectedUnits) {
                         ForEach(OztonUnits.allCases) { unit in
                             Text(unit.rawValue).tag(unit)
                         }
+                    } label: {
+                        label("Length units", "ruler")
                     }
-                    Toggle("Show Inferred Field Boundary", isOn: $store.showFieldBoundary)
-                    Toggle("Show Performance Telemetry", isOn: $store.showTelemetryHUD)
-                    Toggle("Detect Robot AprilTags (200–255)", isOn: $store.detectRobotTags)
-                } header: {
-                    Text("Units & Overlay")
-                } footer: {
-                    Text("AprilTag scanning stays in standby by default so GPS-only scanning skips tag kernels and buffers. Enable to detect tag36h11 markers offline and compose robot pose when a local tag mount is configured.")
                 }
-
+                Section("Field scan") {
+                    NavigationLink {
+                        CaptureSettingsView(store: store)
+                    } label: {
+                        LabeledContent {
+                            Text(captureLabel)
+                        } label: {
+                            label("Camera", "camera")
+                        }
+                    }
+                    Toggle(isOn: $store.showFieldBoundary) {
+                        label("Field boundary", "square.dashed")
+                    }
+                    Toggle(isOn: $store.showTelemetryHUD) {
+                        label("Performance overlay", "speedometer")
+                    }
+                }
                 Section {
-                    Picker("Capture Mode", selection: $store.capturePreference) {
-                        Text(autoCaptureLabel)
-                            .tag(CameraCapturePreference.highestSupported)
-                        ForEach(displayedCaptureModes) { mode in
-                            Text(captureModeLabel(for: mode))
-                                .tag(CameraCapturePreference.explicit(mode))
+                    Toggle(isOn: $store.detectRobotTags) {
+                        label("Scan AprilTags", "viewfinder")
+                    }
+                    Button { showingMount = true } label: {
+                        LabeledContent {
+                            Text(store.robotTagMount.map { "Tag #\($0.id)" } ?? "Set up")
+                                .foregroundStyle(palette.accent)
+                        } label: {
+                            label("Local mount", "cube")
                         }
                     }
-                    if let activeProfile = store.captureProfile {
-                        LabeledContent("Active Capture", value: activeProfile.label)
-                    }
-                    if store.captureSupport.hasRearWideCamera,
-                       case .explicit(let selected) = store.capturePreference,
-                       !store.captureSupport.isSupported(selected) {
-                        Text("Selected mode \(selected.label) is not supported on this device. Choose a supported mode or Auto.")
-                            .font(.caption)
-                            .foregroundStyle(palette.red)
-                    } else if store.captureSupport.isProbed, let reason = store.captureSupport.unavailableReason {
-                        Text(reason)
-                            .font(.caption)
-                            .foregroundStyle(palette.muted)
-                    }
-                    if store.captureSupport.hasRearWideCamera,
-                       !store.captureSupport.unsupportedModes.isEmpty {
-                        Text("Unsupported: \(store.captureSupport.unsupportedModes.map(\.label).joined(separator: ", "))")
-                            .font(.caption)
-                            .foregroundStyle(palette.muted)
+                    if store.isUsingHubSyncedRobotTags {
+                        LabeledContent("Hub tags", value: store.syncedHubRobotTags.map { "#\($0.id)" }.joined(separator: ", "))
                     }
                 } header: {
-                    Text("Camera Capture")
+                    Text("Robot tracking")
                 } footer: {
-                    Text("Capture dimensions and frame rate stay fixed during a scan and do not automatically downgrade. Auto picks the highest supported mode, preferring 4K 120 fps. Vision analysis runs with bounded backpressure and may run slower than capture.")
+                    Text("Field scan uses the current project's tags when available. Your local mount stays on this iPhone.")
                 }
-
-                Section("Camera Permission") {
-                    LabeledContent("Status", value: store.cameraAvailability.statusLabel)
-                    if store.cameraAvailability.shouldOfferSettingsLink {
-                        Button("Open iOS Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                openURL(url)
-                            }
-                        }
+                Section {
+                    NavigationLink {
+                        DiagnosticsView(store: store)
+                    } label: {
+                        label("Diagnostics", "waveform.path.ecg")
                     }
+                    Button("Reset preferences", role: .destructive) { confirmingReset = true }
+                        .confirmationDialog("Reset preferences?", isPresented: $confirmingReset, titleVisibility: .visible) {
+                            Button("Reset preferences", role: .destructive) { store.resetPreferences() }
+                        } message: {
+                            Text("Restore appearance, units and scanner defaults. Keep your Hub pairing and local tag mount.")
+                        }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(palette.bg)
             .navigationTitle("Settings")
-            .onAppear {
-                store.refreshCameraSupport()
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { store.isHubSheetPresented = true } label: {
+                        Label(store.connectionState.badgeTitle, systemImage: "desktopcomputer")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .accessibilityLabel("Hub, \(store.connectionState.badgeTitle)")
+                }
+            }
+            .sheet(isPresented: $showingMount) {
+                RobotTagSetupView(mount: store.robotTagMount, save: store.setRobotTagMount)
             }
         }
     }
 
-    private var autoCaptureLabel: String {
-        if let highest = store.captureSupport.highestSupported {
-            return "Auto (\(highest.label))"
+    private func label(_ title: String, _ symbol: String) -> some View {
+        Label {
+            Text(title).foregroundStyle(palette.text)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(palette.accent)
         }
-        return "Auto (Highest supported, prefers 4K 120)"
     }
 
-    private var displayedCaptureModes: [CameraCaptureMode] {
-        guard store.captureSupport.hasRearWideCamera else {
-            return CameraCaptureMode.preferredOrder
+    private var themeDetail: String {
+        switch store.selectedTheme {
+        case .ozton: store.selectedAccent.title
+        case .catppuccin: scheme == .light ? "Latte" : store.darkVariant.rawValue
         }
-        var modes = store.captureSupport.availableModes
-        if case .explicit(let selected) = store.capturePreference,
-           !modes.contains(selected) {
-            modes.insert(selected, at: 0)
-        }
-        return modes
     }
 
-    private func captureModeLabel(for mode: CameraCaptureMode) -> String {
-        if !store.captureSupport.isProbed {
-            return mode.label
+    private var captureLabel: String {
+        switch store.capturePreference {
+        case .highestSupported: "Auto"
+        case .explicit(let mode): mode.label
         }
-        if !store.captureSupport.hasRearWideCamera {
-            return "\(mode.label) (Unverified)"
-        }
-        return store.captureSupport.isSupported(mode) ? mode.label : "\(mode.label) (Unsupported)"
+    }
+}
+
+extension CompanionStore {
+    func resetPreferences() {
+        selectedTheme = .ozton
+        darkVariant = .mocha
+        selectedAppearance = .dark
+        selectedAccent = .gold
+        selectedUnits = .inches
+        capturePreference = .highestSupported
+        showFieldBoundary = true
+        showTelemetryHUD = false
+        detectRobotTags = false
     }
 }

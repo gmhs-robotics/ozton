@@ -4,7 +4,7 @@ struct BatchListView: View {
     let store: CompanionStore
 
     var body: some View {
-        List {
+        OztonList {
             if !store.isConnected || store.batches.isEmpty {
                 ContentUnavailableView(
                     "No batches", systemImage: "square.stack.3d.up",
@@ -54,7 +54,7 @@ private struct BatchResults: View {
     }
 
     var body: some View {
-        List {
+        OztonList {
             if let batch {
                 BatchProgress(batch: batch)
                 Section("Runs in finish order") {
@@ -111,7 +111,7 @@ private struct SeedDetails: View {
     let run: SeedResult
 
     var body: some View {
-        List {
+        OztonList {
             LabeledContent("Seed", value: String(run.seed))
             LabeledContent("Result", value: run.outcome)
             LabeledContent("Duration", value: "\(run.seconds.formatted()) s")

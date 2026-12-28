@@ -43,7 +43,7 @@ private struct WatchSession: View {
     }
 
     var body: some View {
-        List {
+        OztonList {
             if !watching || failed {
                 ContentUnavailableView("Session unavailable", systemImage: "network.slash")
             } else if let frame {
@@ -86,6 +86,8 @@ private struct WatchSession: View {
 }
 
 struct RobotPosition: View {
+    @Environment(\.oztonUnits) private var units
+    @Environment(\.oztonPalette) private var palette
     let pose: [Double]
 
     var body: some View {
@@ -111,13 +113,13 @@ struct RobotPosition: View {
                                    CGPoint(x: 0, y: 6), CGPoint(x: -11, y: 11)])
                     path.closeSubpath()
                 }
-                context.fill(arrow, with: .color(.accentColor))
+                context.fill(arrow, with: .color(palette.accent))
                 context.stroke(arrow, with: .color(.primary))
             }
             .aspectRatio(1, contentMode: .fit)
             .accessibilityHidden(true)
-            LabeledContent("X", value: "\(pose[0].formatted(.number.precision(.fractionLength(3)))) m")
-            LabeledContent("Y", value: "\(pose[1].formatted(.number.precision(.fractionLength(3)))) m")
+            LabeledContent("X", value: units.formatLength(meters: pose[0]))
+            LabeledContent("Y", value: units.formatLength(meters: pose[1]))
             LabeledContent("Heading", value: "\((pose[2] * 180 / .pi).formatted(.number.precision(.fractionLength(1))))°")
         }
     }

@@ -3,12 +3,8 @@ import SwiftUI
 /// Hub tab per Ozton Design Contract v2.1 Plate 3.
 /// Separates the desktop Hub connection from the robot USB link status.
 struct HubWorkspaceView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.oztonPalette) private var palette
     @Bindable var store: CompanionStore
-
-    private var palette: OztonPalette {
-        OztonPalette(colorScheme: colorScheme, accent: store.selectedAccent)
-    }
 
     var body: some View {
         NavigationStack {

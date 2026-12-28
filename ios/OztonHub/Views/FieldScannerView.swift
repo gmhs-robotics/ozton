@@ -5,14 +5,10 @@ import UIKit
 /// Hides the tab bar, retains Back + global Hub status, requests camera access on entry,
 /// works 100% offline, and gates explicit fresh `Send pose` on connected + valid + fresh + idle.
 struct FieldScannerView: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.oztonPalette) private var palette
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Bindable var store: CompanionStore
-
-    private var palette: OztonPalette {
-        OztonPalette(colorScheme: colorScheme, accent: store.selectedAccent)
-    }
 
     var body: some View {
         ZStack {

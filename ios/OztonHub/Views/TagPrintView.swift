@@ -6,7 +6,7 @@ struct TagPrintView: View {
     @State private var problem: String?
 
     var body: some View {
-        List {
+        OztonList {
             if !store.isConnected || store.syncedHubRobotTags.isEmpty {
                 ContentUnavailableView(
                     "No Hub tags", systemImage: "qrcode",

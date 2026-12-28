@@ -27,7 +27,7 @@ struct ConnectionSectionView: View {
             }
 
             NavigationLink("Manual pairing") {
-                Form {
+                OztonList {
                     manualCredentials
                     if let message = errorMessage {
                         connectionError(message)
