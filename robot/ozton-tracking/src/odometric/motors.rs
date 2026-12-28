@@ -10,9 +10,12 @@ pub type SharedMotors = Rc<RefCell<[Motor]>>;
 
 /// Register an existing group for diagnostic sampling without taking ownership.
 #[doc(hidden)]
+#[inline]
 pub fn register_motor_group(_motors: &SharedMotors) {
     #[cfg(feature = "logging")]
-    register(_motors);
+    if const { ozton_diagnostics::channel_enabled("MOTOR") } {
+        register(_motors);
+    }
 }
 
 /// Creates a shared `Rc<RefCell<[Motor; N]>>` from a list of motors.
