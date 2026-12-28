@@ -76,3 +76,12 @@ pub fn set_present_mode(mode: wgpu::PresentMode) {
 pub(crate) fn present_mode() -> Option<wgpu::PresentMode> {
     PRESENT.get()
 }
+
+/// Optional shared-device extensions, installed before application startup.
+/// Keep the standard descriptor as a fallback for driver creation failures.
+pub struct DeviceOptions {
+    pub configure: fn(&wgpu::Adapter, &mut wgpu::DeviceDescriptor<'_>),
+    pub prefer_discrete: bool,
+}
+
+pub static DEVICE_OPTIONS: std::sync::OnceLock<DeviceOptions> = std::sync::OnceLock::new();

@@ -166,13 +166,16 @@ Use **View** in the upper-right corner of a Field pane to switch between **Field
 
 Open **Gizmos** (layers icon) beside **View** to choose which guides appear in that Field pane. Turn off **Show gizmos** to hide the guides while keeping your selections. **Robot outline** and **Collision highlight** work independently. A replay can also show traveled and planned paths, sensor readings, and localization estimates when the recording contains those channels.
 
-Click **Low** or **High** beside **View** to switch graphics modes across viewports. Low uses single-sample rasterization and automatic mesh detail. High adds studio shading and uses your saved quality options. You can switch during a match without changing the physics preset.
+Click **Low** or **High** beside **View** to switch graphics modes across viewports. Low uses single-sample rasterization and automatic mesh detail. High traces camera rays through opaque geometry and samples indirect light, shadows and glossy reflections. Transparent panels, screen textures and guides are drawn over the result using scene depth. On GPUs without wgpu ray queries, Hub shows a notice and uses Low. You can switch during a match without changing the physics preset.
 
-In **Settings → Graphics**, start with **Native**, **60 FPS** and **VSync On**. For a handheld, try Low at 40 FPS on an 80 Hz display or 30 FPS at 60 Hz. For detailed driver views, choose High with 4× MSAA and 2048 shadows. Use 4096 shadows and full CAD when the extra detail is worth the cost.
+In **Settings → Graphics**, start with **Native**, **60 FPS** and **VSync On**. For a handheld, try Low at 40 FPS on an 80 Hz display or 30 FPS at 60 Hz. For High during driver control, start with one sample per frame and two light bounces. Try two or four samples to reduce grain if the GPU has time to spare.
+
+- **Prefer discrete GPU** on Linux and FreeBSD selects a dedicated GPU when available. Check the active GPU here. Turn this off and restart Hub to follow the compositor’s GPU preference. An explicit `GPUI_DEVICE_ID` takes priority.
+- **Still image samples** sets how far High refines a stationary view. It stops after 64 samples per pixel by default. Moving the camera or changing scene geometry restarts sampling. **Full CAD geometry** retains distant detail at a higher cost.
 
 - **Frame limit** caps new scene submissions per viewport. **Off** lets Hub follow available refreshes. Linux and FreeBSD also offer **VSync**. Adaptive and Off fall back to a supported presentation mode. A compositor may still synchronize the window.
 - **AMD FSR 1** reconstructs the viewport at display resolution. Quality, Balanced and Performance render at about 67%, 59% and 50% of each dimension. Try Quality first for a large window. Native can be faster in a small pane. Hub controls stay at full resolution.
-- **Render statistics** shows the cadence of fresh scene images, the previous one-second window’s longest interval, worker time, internal resolution, triangles and draw calls. Worker time includes submission and any platform readback. It does not measure GPU completion. Compare cadence with simulation speed in the driver bar.
+- **Render statistics** shows the cadence of fresh scene images, the previous one-second window’s longest interval, worker time, internal resolution, triangles, draw calls and accumulated samples in High. Worker time includes submission and any platform readback. It does not measure GPU completion. Compare cadence with simulation speed in the driver bar.
 
 In **Settings → Theme → World lighting**, select Flat, Studio, Daylight or Sunset, or load a local 2:1 Radiance `.hdr` panorama up to 4096 × 2048. High uses the environment for ambient light and glossy reflections. Exposure adjusts the backdrop and High shading in stops. Keep the selected file in place for future sessions.
 

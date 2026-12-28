@@ -39,9 +39,15 @@ fn level(prims: &[PrimitiveData], settings: Option<(f32, SimplifyOptions)>) -> (
         if let Some((tolerance, options)) = settings.filter(|_| p.indices.len() > 3 * 256) {
             let normals: Vec<_> = p.vertices.iter().flat_map(|v| v.normal).collect();
             let mut relative = 0.;
-            let reduced = meshopt::simplify_with_attributes_and_locks_decoder(
+            let positions = meshopt::VertexDataAdapter::new(
+                bytemuck::cast_slice(&p.vertices),
+                size_of::<GpuVertex>(),
+                std::mem::offset_of!(GpuVertex, pos),
+            )
+            .expect("GpuVertex positions");
+            let reduced = meshopt::simplify_with_attributes_and_locks(
                 &p.indices,
-                &p.vertices,
+                &positions,
                 &normals,
                 &[0.01; 3],
                 std::mem::size_of::<[f32; 3]>(),
@@ -52,7 +58,7 @@ fn level(prims: &[PrimitiveData], settings: Option<(f32, SimplifyOptions)>) -> (
                 Some(&mut relative),
             );
             if !reduced.is_empty() && reduced.len() < p.indices.len() {
-                error = error.max(relative * meshopt::simplify_scale_decoder(&p.vertices));
+                error = error.max(relative * meshopt::simplify_scale(&positions));
                 indices.extend(reduced.into_iter().map(|i| offset + i));
                 continue;
             }
@@ -64,10 +70,4 @@ fn level(prims: &[PrimitiveData], settings: Option<(f32, SimplifyOptions)>) -> (
     vertices.truncate(used);
     vertices.shrink_to_fit();
     (error, GpuMesh::from_indexed(vertices, indices))
-}
-
-impl meshopt::DecodePosition for GpuVertex {
-    fn decode_position(&self) -> [f32; 3] {
-        self.pos
-    }
 }

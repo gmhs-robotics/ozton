@@ -467,18 +467,27 @@ impl WgpuContext {
             .using_resolution(adapter.limits())
             .using_alignment(adapter.limits());
 
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("gpui_device"),
-                required_features,
-                required_limits,
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-                trace: wgpu::Trace::Off,
-                experimental_features: wgpu::ExperimentalFeatures::disabled(),
-                default_queue: wgpu::QueueDescriptor::default(),
-            })
-            .await
-            .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?;
+        let base = wgpu::DeviceDescriptor {
+            label: Some("gpui_device"),
+            required_features,
+            required_limits,
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            trace: wgpu::Trace::Off,
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            default_queue: wgpu::QueueDescriptor::default(),
+        };
+        let mut descriptor = base.clone();
+        if let Some(options) = crate::shared_texture::DEVICE_OPTIONS.get() {
+            (options.configure)(adapter, &mut descriptor);
+        }
+        let (device, queue) = match adapter.request_device(&descriptor).await {
+            Err(error) if descriptor.required_features != base.required_features => {
+                log::warn!("Shared device extensions unavailable: {error}");
+                adapter.request_device(&base).await
+            }
+            result => result,
+        }
+        .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?;
 
         Ok((
             device,
@@ -607,7 +616,7 @@ impl WgpuContext {
     /// Sort adapters into a single priority order. Tiers (from highest to lowest):
     ///
     /// 1. GPUI_DEVICE_ID match — explicit user override
-    /// 2. Compositor GPU match — the GPU the display server is rendering on
+    /// 2. Application preference for discrete hardware, then compositor GPU match
     /// 3. Device type (Discrete > Integrated > Other > Virtual > Cpu).
     ///    "Other" ranks above "Virtual" because OpenGL seems to count as "Other".
     /// 4. Backend — prefer Vulkan/Metal/Dx12 over GL/etc.
@@ -626,6 +635,11 @@ impl WgpuContext {
                 Some(id) if device_known && info.device == id => 0,
                 _ => 1,
             };
+            let prefer_discrete = crate::shared_texture::DEVICE_OPTIONS
+                .get()
+                .is_some_and(|options| options.prefer_discrete);
+            let discrete_match =
+                prefer_discrete && info.device_type == wgpu::DeviceType::DiscreteGpu;
             let compositor_match: u8 = match compositor_gpu {
                 Some(hint)
                     if device_known
@@ -650,6 +664,7 @@ impl WgpuContext {
 
             (
                 user_override,
+                !discrete_match,
                 compositor_match,
                 type_priority,
                 backend_priority,

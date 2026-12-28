@@ -1,4 +1,4 @@
-//! Persistent WebGPU pipelines, instance buffers and multisampled scene targets.
+//! Persistent WebGPU pipelines, instance buffers and progressive scene targets.
 use std::{collections::HashMap, sync::atomic::Ordering};
 
 use glam::Mat4;
@@ -13,30 +13,12 @@ const GL_TO_WGPU: Mat4 = Mat4::from_cols_array(&[
     0.0, 0.0, 0.5, 1.0,
 ]);
 
-const COLOR_SHADER: &str = concat!(
-    include_str!("surface.wgsl"),
-    "\n",
-    include_str!("lighting.wgsl"),
-    "\n",
-    include_str!("world.wgsl")
-);
+use ozton_graphics::trace::{self, Uniforms as FrameUniforms};
+const COLOR_SHADER: &str = include_str!("surface.wgsl");
 const LINE_SHADER: &str = include_str!("line.wgsl");
 const GRID_SHADER: &str = include_str!("grid.wgsl");
-const SHADOW_SHADER: &str = include_str!("shadow.wgsl");
 
 const TEXTURED_SHADER: &str = include_str!("textured.wgsl");
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct FrameUniforms {
-    view_proj: [[f32; 4]; 4],
-    camera_pos: [f32; 4],
-    viewport: [f32; 4],
-    light_view_proj: [[f32; 4]; 4],
-    shadow_params: [f32; 4],
-    inverse_vp: [[f32; 4]; 4],
-    world: [f32; 4],
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -65,10 +47,10 @@ impl InstanceRaw {
 mod buffer;
 use buffer::ResizableBuffer;
 mod frame;
+mod paths;
 mod pipeline;
-mod shadow;
 mod target;
-use shadow::{PreparedShadow, ShadowPipelines, ShadowTarget};
+
 struct CachedMesh {
     source: std::sync::Weak<crate::models::gpu::GpuMeshData>,
     vbuf: wgpu::Buffer,
@@ -114,10 +96,9 @@ struct OffscreenTarget {
     height: u32,
     output: [u32; 2],
     upscale: Option<ozton_graphics::UpscaleTarget>,
-    msaa_color_view: Option<wgpu::TextureView>,
+    history: Option<trace::History>,
     resolve_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
-    shadow: ShadowTarget,
     presentation: super::presentation::Target,
     frame_uniform_buf: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
@@ -136,8 +117,8 @@ pub(crate) struct SceneRenderer {
     uniform_bgl: wgpu::BindGroupLayout,
     tex_bgl: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    shadow: ShadowPipelines,
-    pipelines: [Pipelines; 2],
+    tracer: Option<trace::Tracer>,
+    pipelines: Pipelines,
     upscaler: Option<ozton_graphics::Upscaler>,
     panorama: Option<std::sync::Arc<ozton_graphics::Panorama>>,
     radiance: wgpu::TextureView,
