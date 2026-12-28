@@ -8,6 +8,8 @@ pub(crate) use commands::PreferenceCommand;
 mod diagnostics;
 mod keybindings;
 mod model;
+mod mouse;
+mod presets;
 mod primitives;
 mod sdk;
 mod sections;

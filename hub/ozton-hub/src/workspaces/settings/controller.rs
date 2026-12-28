@@ -24,43 +24,17 @@ impl Hub {
     ) -> Div {
         let prompts = self.controller_prompts(p);
         let prefs = self.model.prefs.controller;
-        let layouts = div()
-            .flex()
-            .flex_wrap()
-            .gap_1()
-            .children(Layout::OPTIONS.map(|(layout, name)| {
-                let selected = prefs.layout == layout;
-                interactive(div().id(("pad-layout", layout as usize)), p)
-                    .role(Role::Button)
-                    .aria_label(name)
-                    .aria_selected(selected)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_grow(1.)
-                    .h(ui_px(34.))
-                    .px_2()
-                    .rounded_md()
-                    .text_size(ui_px(13.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .when_else(
-                        selected,
-                        |el| el.bg(p.accent).text_color(p.on_action),
-                        |el| {
-                            el.bg(p.raised)
-                                .text_color(p.muted)
-                                .hover(move |s| s.bg(p.border).text_color(p.text))
-                        },
-                    )
-                    .child(name)
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        hub.settings.editing_button = None;
-                        hub.model.prefs.controller.layout = layout;
-                        hub.model.persist_preferences();
-                        cx.notify();
-                    }))
-                    .a11y_disabled(false)
-            }));
+        let layouts = super::presets::preset_choices(
+            "pad-layout",
+            &Layout::OPTIONS,
+            prefs.layout,
+            p,
+            cx,
+            |hub, layout| {
+                hub.settings.editing_button = None;
+                hub.model.prefs.controller.layout = layout;
+            },
+        );
         let header = div()
             .flex()
             .items_center()

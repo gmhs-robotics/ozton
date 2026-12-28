@@ -222,6 +222,18 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
     },
     // Viewport & 3D
     SearchItem {
+        id: "viewport-mouse",
+        section: SettingsSection::Viewport,
+        title: "Mouse navigation",
+        keywords: "orbit rotate pan zoom mouse preset controls drag onshape fusion blender solidworks cad",
+    },
+    SearchItem {
+        id: "viewport-wheel",
+        section: SettingsSection::Viewport,
+        title: "Reverse wheel zoom",
+        keywords: "scroll direction invert mouse zoom",
+    },
+    SearchItem {
         id: "viewport-projection",
         section: SettingsSection::Viewport,
         title: "Default camera projection",

@@ -27,140 +27,11 @@ impl PlacementDrag {
     }
 }
 
-pub(crate) enum CameraDrag {
-    Orbit {
-        last: Point<Pixels>,
-        pivot: glam::Vec3,
-    },
-    Pan {
-        button: MouseButton,
-        last: Point<Pixels>,
-    },
-    Cube {
-        start: Point<Pixels>,
-        last: Point<Pixels>,
-        pivot: glam::Vec3,
-        dragged: bool,
-        hit: Option<CubeHit>,
-        center: Point<Pixels>,
-    },
-}
-
-fn rect(b: Bounds<Pixels>) -> emath::Rect {
-    emath::Rect::from_min_size(
-        emath::Pos2::ZERO,
-        emath::vec2(b.size.width.into(), b.size.height.into()),
-    )
-}
-
-fn delta(p: Point<Pixels>) -> emath::Vec2 {
-    emath::vec2(p.x.into(), p.y.into())
-}
+mod camera;
+use camera::delta;
+pub(crate) use camera::CameraDrag;
 
 impl Hub {
-    pub(crate) fn camera(
-        &mut self,
-        id: u64,
-        edit: impl FnOnce(&mut crate::replay::Replay, emath::Rect, bool),
-    ) {
-        let Some(pane) = self.views.get_mut(&id) else {
-            return;
-        };
-        let bounds = rect(pane.bounds.get());
-        let mut field = self.model.preview_field;
-        if let Some(tab) = self.model.field.tab_mut(id) {
-            let robot = tab.replay.current_scene(tab.default_view()) == SceneView::Robot
-                && tab.geometry.robot().is_some();
-            field = !robot;
-            if let Source::Camera(view) = &mut tab.source {
-                view.detach();
-            }
-        }
-        if let Some(replay) = self.model.replay(id) {
-            edit(replay, bounds, field);
-            pane.dirty = true;
-        }
-    }
-
-    fn begin_drag(&mut self, id: u64, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        let pan = event.button == MouseButton::Middle || event.modifiers.control;
-        if event.button == MouseButton::Middle && event.click_count == 2 {
-            self.camera(id, |r, _, _| r.fit_view());
-            return;
-        }
-        let surface = (!pan)
-            .then(|| self.views[&id].picked_offset(event.position))
-            .flatten();
-        let mut pivot = glam::Vec3::ZERO;
-        self.camera(id, |replay, bounds, field| {
-            replay.begin_navigation(bounds, field);
-            pivot = replay.orbit_offset(surface, field);
-        });
-        let last = event.position;
-        self.views.get_mut(&id).unwrap().drag = Some(if pan {
-            CameraDrag::Pan {
-                button: event.button,
-                last,
-            }
-        } else {
-            CameraDrag::Orbit { last, pivot }
-        });
-        cx.notify();
-    }
-
-    fn move_camera(&mut self, id: u64, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(mut drag) = self.views.get_mut(&id).and_then(|view| view.drag.take()) else {
-            return;
-        };
-        match &mut drag {
-            CameraDrag::Orbit { last, pivot }
-                if event.pressed_button == Some(MouseButton::Right) =>
-            {
-                let movement = delta(event.position - *last);
-                *last = event.position;
-                self.camera(id, |r, _, _| r.orbit(movement * 0.009, pivot));
-            }
-            CameraDrag::Pan { button, last } if event.pressed_button == Some(*button) => {
-                let movement = delta(event.position - *last);
-                *last = event.position;
-                self.camera(id, |r, bounds, _| r.pan_by(movement, bounds));
-            }
-            CameraDrag::Cube {
-                start,
-                last,
-                pivot,
-                dragged,
-                hit,
-                ..
-            } if event.pressed_button == Some(MouseButton::Left) => {
-                if !*dragged {
-                    if matches!(*hit, Some(CubeHit::Arrow(..))) {
-                        self.views.get_mut(&id).unwrap().drag = Some(drag);
-                        return;
-                    }
-                    let d = delta(event.position - *start);
-                    if d.x.hypot(d.y) < 4.0 {
-                        self.views.get_mut(&id).unwrap().drag = Some(drag);
-                        return;
-                    }
-                    *dragged = true;
-                    if let Some(pane) = self.views.get_mut(&id) {
-                        pane.cube_hover = None;
-                    }
-                }
-                let movement = delta(event.position - *last);
-                *last = event.position;
-                self.camera(id, |r, b, f| {
-                    r.begin_navigation(b, f);
-                    r.orbit(movement * 0.009, pivot);
-                });
-            }
-            _ => return,
-        }
-        self.views.get_mut(&id).unwrap().drag = Some(drag);
-        cx.notify();
-    }
-
     fn finish_cube_drag(&mut self, id: u64, event: &MouseUpEvent, cx: &mut Context<Self>) {
         let Some(pane) = self.views.get_mut(&id) else {
             return;
@@ -588,7 +459,7 @@ impl Hub {
                             if let Some(start) = view.right_down.take() {
                                 let dist = f32::from(event.position.x - start.x)
                                     .hypot(f32::from(event.position.y - start.y));
-                                if dist < 5.0 {
+                                if dist < camera::MENU_SLOP {
                                     open_menu = Some(event.position);
                                 }
                             }
@@ -613,7 +484,13 @@ impl Hub {
         }
         area.on_key_down(cx.listener(move |hub, e, window, cx| hub.viewport_key(id, e, window, cx)))
             .on_scroll(cx.listener(move |hub, e: &ScrollEvent, _, cx| {
-                let wheel = f32::from(e.delta.pixel_delta(px(36.)).y) / 80.;
+                let direction = if hub.model.prefs.reverse_wheel_zoom {
+                    -1.
+                } else {
+                    1.
+                };
+                let wheel = direction * f32::from(e.delta.pixel_delta(px(36.)).y)
+                    / camera::ZOOM_PIXELS_PER_STEP;
                 hub.zoom_at(id, e.position, wheel, cx);
             }))
             .on_pinch(cx.listener(move |hub, e: &PinchEvent, _, cx| {
@@ -706,15 +583,6 @@ impl Hub {
         if let Some(view) = self.views.get_mut(&0) {
             view.dirty = true;
         }
-    }
-
-    fn zoom_at(&mut self, id: u64, position: Point<Pixels>, wheel: f32, cx: &mut Context<Self>) {
-        if wheel == 0. || !wheel.is_finite() {
-            return;
-        }
-        let d = delta(position - self.views[&id].bounds.get().center());
-        self.camera(id, |r, b, f| r.zoom(d, b, wheel, f));
-        cx.notify();
     }
 
     pub(crate) fn cube(&self, id: u64, cube: Div, cx: &mut Context<Self>) -> impl IntoElement {

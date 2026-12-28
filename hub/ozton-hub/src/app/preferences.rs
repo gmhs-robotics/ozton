@@ -23,6 +23,8 @@ pub(crate) struct Preferences {
     pub(crate) robot_inspector_width: Option<f32>,
     pub(crate) terminal_height: Option<f32>,
     pub(crate) split_ratio: Option<f32>,
+    pub(crate) mouse_preset: super::mouse::MousePreset,
+    pub(crate) reverse_wheel_zoom: bool,
     pub(crate) default_orthographic: Option<bool>,
     pub(crate) show_preview_field: Option<bool>,
     pub(crate) render_high_quality: Option<bool>,
@@ -173,6 +175,8 @@ impl Preferences {
             || self.scale.is_some()
             || self.has_custom_layout()
             || !self.reopen_last_project()
+            || self.mouse_preset != Default::default()
+            || self.reverse_wheel_zoom
             || !self.default_orthographic()
             || self.show_preview_field()
             || self.render_high_quality()
