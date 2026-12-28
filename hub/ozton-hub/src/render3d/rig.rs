@@ -95,15 +95,6 @@ const DUSK: &[Panel] = &[
 ];
 
 impl World {
-    pub const LIGHTS: [(Self, &'static str); 6] = [
-        (Self::Gym, "Gym"),
-        (Self::Studio, "Studio"),
-        (Self::Arena, "Arena"),
-        (Self::Daylight, "Daylight"),
-        (Self::Sunset, "Sunset"),
-        (Self::Violet, "Violet"),
-    ];
-
     pub fn rig(self) -> Rig {
         let (ambient, panels) = match self {
             Self::Gym => ([0.255, 0.255, 0.26], GYM),

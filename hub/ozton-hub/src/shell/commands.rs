@@ -103,7 +103,6 @@ pub(crate) enum Command {
     RefreshV5,
     CompareRecordings,
     ExportBlender(Option<u64>),
-    ExportDialog(crate::app::tasks::export::ExportCommand),
     Transition(crate::app::transition::TransitionCommand),
     Session(u64, SessionCommand),
     Recordings(crate::workspaces::runs::LibraryCommand),
@@ -399,7 +398,6 @@ impl Hub {
                 };
                 self.model.open_export(id);
             }
-            Command::ExportDialog(action) => self.model.dispatch_export(action),
             Command::Transition(action) => self.model.dispatch_transition(action),
             Command::Session(id, action) => {
                 if !self.dispatch_session(id, action) {

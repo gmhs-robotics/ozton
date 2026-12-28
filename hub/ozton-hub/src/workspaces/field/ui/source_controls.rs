@@ -84,7 +84,7 @@ impl App {
                                 ui.command_button(
                                     true,
                                     false,
-                                    "Export to Blender…",
+                                    "Render MP4 in Blender…",
                                     Command::ExportBlender(Some(id)),
                                 );
                             }

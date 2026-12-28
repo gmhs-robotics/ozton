@@ -183,8 +183,8 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Recordings,
             glyph: "export",
-            title: "Export to Blender…".into(),
-            subtitle: Some("Export the active Field recording as a .blend scene".into()),
+            title: "Render MP4 in Blender…".into(),
+            subtitle: Some("Export full run as .blend".into()),
             command: Command::ExportBlender(None),
         },
         PaletteItem {

@@ -62,7 +62,6 @@ pub(crate) struct App {
     pub(crate) open_settings_requested: Option<crate::workspaces::settings::SettingsSection>,
     pub(crate) palette_open: bool,
     pub(crate) recordings: tasks::Runs,
-    pub(crate) export: Option<tasks::export::Dialog>,
     pub(crate) runs: Vec<tasks::RunEntry>,
     pub(crate) run_filter: String,
     pub(crate) feedback: feedback::Feedback,

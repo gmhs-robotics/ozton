@@ -139,21 +139,20 @@ For older tools, decompress a recording with `zstd -dc compact.log > restored.lo
 ## Export a recording to Blender
 
 1. Open a recording or simulation in **Field**. Open the matching robot project for full CAD and select the field layout.
-2. Choose **Export → Blender scene…** in the viewport or **F1 → Export to Blender…**.
-3. Under **Cameras**, choose **Auto cuts** to start wide, track the robot and cut to scoring plays. The director uses increases in recorded scores and movement of nearby pieces. Without a score track, it alternates overview and follow shots. Choose a single camera to skip automatic cuts. **Current view** copies the viewport angle and projection. Tracking shots have adjustable framing and depth of field.
-4. Under **Render**, choose Cycles or EEVEE, sample budget, light rig, exposure, motion blur and animation output. The default is 1080p at 60 fps with Cycles, 192 adaptive samples, denoising, Khronos PBR Neutral and a short shutter. The lighting starts from your viewport selection. **Flat** maps to **Studio**. Choose **Gym** for the event field or **Violet** for a dramatic low-angle shot. Select 4K or vertical output for other formats.
-5. Under **Recording**, keep the full recording or trim by elapsed seconds across sessions. A live export uses the history available when the dialog opened. Hub invokes Blender 4.5 or later in the background. Use **Browse…** to select the executable or set `OZTON_BLENDER` before starting Hub.
-6. Select **Save .blend…** and choose a new filename. In Blender, edit camera markers on the timeline or use **Render → Render Animation**. Blender writes a 16-bit PNG sequence, half-float OpenEXR sequence or MP4 under `renders/` beside the scene.
+2. Choose **Export → Render MP4 in Blender…** or **F1 → Render MP4 in Blender…**.
+3. Choose a new `.blend` filename. Hub saves the editable scene and opens Blender to start rendering the full recording. For example, saving `Final.blend` creates `Final.mp4` beside it. Choose a different name if either file exists.
+
+Hub requires Blender 4.5 or later. Set `OZTON_BLENDER` to the executable path if Hub cannot find it. A live export includes the history available when you chose the command. Keep Blender open until rendering finishes. To render again, open the scene and choose **Render → Render Animation**.
+
+The director alternates whole-field and robot-follow shots, cutting to nearby action when the recorded score increases. You can edit camera markers in Blender. Lighting follows your viewport selection, with **Studio** used for **Flat**. The MP4 uses H.264 at 1080p and 60 fps. Cycles uses up to 192 adaptive samples, accurate denoising prefiltering, Khronos PBR Neutral and a short shutter.
 
 Enable your GPU in Blender’s **Preferences → System → Cycles Render Devices**. For a Radeon RX 9070 XT, choose **HIP**. Hub leaves these preferences alone. With no GPU enabled, Blender falls back to the CPU.
 
-On the first Cycles export, Hub times the CPU and your configured GPU setup on reduced frames from the middle of the recording. It also tests GPU denoising when the device supports it. The fastest combination goes into the file. Your resolution, frame rate, sample budget and materials stay the same. The export message indicates whether Hub measured the settings or reused a local result. EEVEE skips the benchmark.
+On the first Cycles export, Hub times the CPU and your configured GPU setup on reduced frames from the middle of the recording. It also tests GPU denoising when the device supports it. The fastest combination goes into the file. Your resolution, frame rate, sample budget and materials stay the same. The export message indicates whether Hub measured the settings or reused a local result.
 
 Hub reuses timings for similar scene sizes with the same Blender build, devices, resolution, lighting and quality settings. Delete the `cycles` folder in the Hub settings directory to measure again. If the benchmark fails or exceeds 45 seconds, Hub keeps the default scene settings. You can override **Render Properties → Device** in Blender, including when moving a file to a different machine.
 
 Use **Render Animation** for a sequence so **Persistent Data** can reuse unchanged geometry between frames. Starting Blender separately for each frame loses that cache.
-
-Use **64 samples** for quick previews. The fast denoising prefilter can leave grain on clear parts. **192 samples** uses accurate prefiltering and balanced denoising for animation. **512 samples** uses a tighter noise threshold and high-quality denoising for close-ups.
 
 The file includes five editable cameras, full-resolution geometry, materials, lights and animation starting at frame 1. Select a tile and open Blender’s Shader Editor. The **Rubber pickup and abrasion** ramp controls the contrast of the tire marks. The **Matte EVA** shader keeps both the foam and tire marks diffuse. The scene packs the wear map, which represents prior use and stays fixed during the recording. Brushed metal uses local grain axes so the texture follows moving parts. Transparent cups use refractive materials. Hub previews these surfaces with filtered textures and alpha blending. Coordinates are in metres with X right, Y forward and Z up. Simulator recordings can include chassis tilt and height, rigid bodies, chains, flexible surfaces, the Brain display, game pieces and moving fixtures. Viewport guides and inspector overlays stay in Hub.
 

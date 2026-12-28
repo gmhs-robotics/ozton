@@ -143,7 +143,7 @@ impl Hub {
 
         let detail = section_block(
             "Realtime graphics",
-            Some("Use Export to Blender for final renders."),
+            Some("Use Field → Export → Render MP4 in Blender."),
             vec![
                 setting_row(
                     "4× MSAA",
