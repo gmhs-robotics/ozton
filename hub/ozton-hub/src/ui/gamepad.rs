@@ -49,14 +49,10 @@ impl Prompts {
     }
 
     pub fn stick(self, right: bool) -> Div {
-        self.stick_at(right, SIZE)
-    }
-
-    pub fn stick_at(self, right: bool, size: f32) -> Div {
-        self.cap(size, size)
+        self.cap(SIZE, SIZE)
             .relative()
-            .text_size(ui_px(size * 0.37))
-            .child(mask(STICK, self.p.text, size - 2.).absolute())
+            .text_size(ui_px(SIZE * 0.37))
+            .child(mask(STICK, self.p.text, SIZE - 2.).absolute())
             .child(if right { "R" } else { "L" })
     }
 
@@ -98,16 +94,12 @@ impl Prompts {
     }
 
     pub fn dpad(self) -> Div {
-        self.dpad_at(SIZE)
-    }
-
-    pub fn dpad_at(self, size: f32) -> Div {
         div()
             .relative()
             .flex_none()
-            .size(ui_px(size))
-            .child(mask(CROSS, self.p.deep, size).absolute())
-            .child(mask(PAD, self.p.muted, size).absolute())
+            .size(ui_px(SIZE))
+            .child(mask(CROSS, self.p.deep, SIZE).absolute())
+            .child(mask(PAD, self.p.muted, SIZE).absolute())
     }
 
     pub fn glyph(self, action: PadButton) -> Div {
