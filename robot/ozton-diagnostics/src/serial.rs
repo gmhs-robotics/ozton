@@ -22,13 +22,17 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// Write one binary frame to any sink.
+    /// Write an enabled binary frame to any sink.
+    #[inline]
     pub fn write_row(
         &self,
         mut sink: impl Write,
         kind: &str,
         fields: fmt::Arguments<'_>,
     ) -> io::Result<()> {
+        if !crate::channel_enabled(kind) {
+            return Ok(());
+        }
         let mut bytes = Vec::new();
         formatted(
             &mut bytes,
@@ -42,6 +46,7 @@ impl Frame {
     }
 
     /// Record a debug sample on SD.
+    #[inline(always)]
     pub fn row(&self, kind: &str, fields: fmt::Arguments<'_>) {
         #[cfg(feature = "logging")]
         self.record(Level::Debug, kind, fields);
@@ -51,18 +56,24 @@ impl Frame {
 
     /// Native typed telemetry, with no formatting or numeric parsing.
     #[cfg(feature = "logging")]
+    #[inline(always)]
     pub fn typed<'a, I>(&self, level: Level, kind: &str, fields: I)
     where
         I: IntoIterator<Item = (&'a str, ozton_log::Value<'a>)>,
         I::IntoIter: Clone,
     {
-        levels::enqueue_typed(level, self.time, kind, Some(self.sequence), fields);
+        if crate::channel_enabled(kind) {
+            levels::enqueue_typed(level, self.time, kind, Some(self.sequence), fields);
+        }
     }
 
     /// Record a sample at an explicit level on SD.
     #[cfg(feature = "logging")]
+    #[inline(always)]
     pub fn record(&self, level: Level, kind: &str, fields: fmt::Arguments<'_>) {
-        levels::enqueue(level, self.time, kind, Some(self.sequence), fields);
+        if crate::channel_enabled(kind) {
+            levels::enqueue(level, self.time, kind, Some(self.sequence), fields);
+        }
     }
 }
 
@@ -165,7 +176,8 @@ impl FaultLog {
         let _ = previous;
         #[cfg(feature = "logging")]
         if let Some(previous) = previous {
-            message(
+            // Pair the fault edge even when routine informational events are off.
+            levels::emit_message(
                 Level::Info,
                 (self.clock)(),
                 self.source,

@@ -10,8 +10,28 @@ edition = "2024"
 workspace = true
 
 [features]
+# Shared recording infrastructure. Each log-* feature adds a payload group.
 logging = ["dep:vex-sdk"]
-sim = ["logging"]
+log-robot-pose = ["logging"]
+log-mcl = ["logging"]
+log-ranges = ["logging"]
+log-localization = ["logging"]
+log-tracking = ["logging"]
+log-motors = ["logging"]
+log-joints = ["logging"]
+log-motion = ["logging"]
+log-path = ["logging"]
+log-hardware = ["logging"]
+log-profile = ["logging"]
+log-events = ["logging"]
+log-custom = ["logging"]
+log-mcl-particles = ["logging"]
+logging-all = [
+    "log-robot-pose", "log-mcl", "log-ranges", "log-localization",
+    "log-tracking", "log-motors", "log-joints", "log-motion",
+    "log-path", "log-hardware", "log-profile", "log-events",
+    "log-custom", "log-mcl-particles",
+]
 
 [target.'cfg(target_os = "vexos")'.dependencies]
 vex-sdk = { version = "0.29", optional = true }
