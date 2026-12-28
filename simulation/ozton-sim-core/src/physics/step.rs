@@ -39,6 +39,7 @@ impl PhysicsWorld {
             self.engine.step(dt, &self.robot_physics);
             self.robot_physics.flex.solve(&mut self.engine.sim, dt);
             self.step_contact_surfaces(dt);
+            self.solve_chain_contacts(dt);
             self.read_chassis();
             self.read_field();
             self.read_joints();

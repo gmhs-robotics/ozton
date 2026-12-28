@@ -39,20 +39,21 @@ pub(super) fn next_unique_tag() -> u64 {
 /// Run a single headless simulation rollout against a pre-built robot binary.
 pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, OptError> {
     let profiles = Library::load(req.project_root)?;
-    run_single_rollout_with_profiles(req, &profiles)
+    run_rollout(req, &profiles, false, true)
 }
 
 pub(super) fn run_single_rollout_with_profiles(
     req: &SingleRolloutRequest<'_>,
     profiles: &Library,
 ) -> Result<RolloutOutcome, OptError> {
-    run_rollout(req, profiles, false)
+    run_rollout(req, profiles, false, false)
 }
 
 pub(super) fn run_rollout(
     req: &SingleRolloutRequest<'_>,
     profiles: &Library,
     require_draft_support: bool,
+    project_card: bool,
 ) -> Result<RolloutOutcome, OptError> {
     use ozton_sim_core::local_socket::{UnixListener, UnixStream, temp_root};
 
@@ -129,6 +130,12 @@ pub(super) fn run_rollout(
     }
     for (k, v) in req.env_overrides {
         settings.set(k, v);
+    }
+    // Parallel candidates must never race to create the same firmware log.
+    if !project_card {
+        settings.remove("OZTON_SIM_SD_DIRECTORY");
+    } else if settings.get("OZTON_SIM_SD_DIRECTORY").is_none() {
+        settings.mount_project_sd(req.project_root)?;
     }
     let mut cmd = Command::new(req.binary);
     settings.configure_child(&mut cmd)?;

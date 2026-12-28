@@ -50,6 +50,29 @@ impl RobotCadBundle {
             }
         }
         crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)?;
+        let mut runs =
+            crate::components::mechanical::chain::Run::detect(&spec, &self.meshes_path());
+        // Explicitly disabled mates and custom ratios take precedence over
+        // a geometric match. Keep those original colliders and constraints.
+        runs.retain(|run| {
+            let [a, b] = run.joints.map(|i| spec.joints[i].id.as_str());
+            self.constraints
+                .gear_relations
+                .iter()
+                .filter(|rel| {
+                    (rel.joint_a == a && rel.joint_b == b) || (rel.joint_a == b && rel.joint_b == a)
+                })
+                .all(|rel| {
+                    spec.connections
+                        .iter()
+                        .find(|conn| conn.id == rel.id)
+                        .and_then(|conn| conn.kind.signed_ratio_b_per_a())
+                        .is_some_and(|ratio| {
+                            (ratio - run.signs[0] * run.signs[1]).abs() <= f64::EPSILON
+                        })
+                })
+        });
+        spec.cad.as_mut().unwrap().chain_runs = runs;
         spec.validate()?;
         Ok(spec)
     }

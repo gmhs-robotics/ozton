@@ -17,8 +17,7 @@ fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
         .flatten()
         .any(|mesh| mesh.chain.is_some())
     {
-        let world =
-            ozton_sim_core::PhysicsWorld::new(spec, "override_match", (0., 0., 0.), 42).unwrap();
+        let world = ozton_sim_core::PhysicsWorld::new(spec, "empty", (0., 0., 0.), 42).unwrap();
         check_chains(&model, world);
     }
     let mut counts = BTreeMap::new();

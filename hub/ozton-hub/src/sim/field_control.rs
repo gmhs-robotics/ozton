@@ -1,7 +1,7 @@
 //! Driver-facing field control. Timed runs belong to the simulated field switch.
 use ozton_sim_core::competition::MatchStage;
 
-use super::{behaviors, ipc, Form, Path, Sim, SimMode, SimSpeed};
+use super::{behaviors, ipc, Form, Path, SdCard, Sim, SimMode};
 use crate::{
     shell::commands::{Command, SessionCommand},
     ui::Button,
@@ -17,6 +17,7 @@ pub(crate) enum SimulationCommand {
     SwitchToPractice,
     MountSd,
     EjectSd,
+    ProjectSd,
     SetMode(SimMode),
     ResetRobot,
     ResetField,
@@ -37,9 +38,10 @@ impl Sim {
         root: Option<&Path>,
         build_blocked: bool,
         editor: &mut behaviors::Editor,
-        gizmos: crate::scene::Gizmos,
+        replay: &mut crate::replay::Replay,
     ) {
         self.refresh_routes(root);
+        let gizmos = replay.gizmos();
         if let Some(err) = &self.last_error {
             ui.colored_label(ui.p.red, err);
         }
@@ -92,16 +94,24 @@ impl Sim {
                 ui.weak("Open a robot project to start.");
             }
         }
-        ui.collapsing("Physics quality", |ui| self.physics_settings(ui));
-        ui.collapsing("Advanced", |ui| {
+        if let Some(root) = root {
+            let capture = self.capture_path().map(Path::to_owned);
+            editor.load_once(root);
+            let editable = self.can_edit_physics()
+                && (!self.running() || self.status().is_some_and(|s| s.behavior_draft_ready));
+            self.behaviors.panel(
+                ui,
+                editor,
+                &self.route,
+                capture.as_deref(),
+                self.locked(),
+                editable,
+            );
+            self.test_panel(ui, id, editor);
+        }
+        ui.card_section("Simulation settings", false, |ui| {
+            self.quality_settings(ui, replay);
             self.settings(ui, id);
-            if let Some(root) = root {
-                let capture = self.capture_path().map(Path::to_owned);
-                editor.load_once(root);
-                self.behaviors
-                    .panel(ui, editor, &self.route, capture.as_deref(), self.locked());
-                self.test_panel(ui, id, editor);
-            }
         });
     }
 
@@ -148,7 +158,8 @@ impl Sim {
                     self.mount_sd(directory);
                 }
             }
-            SimulationCommand::EjectSd if !self.locked() => self.sd_directory = None,
+            SimulationCommand::EjectSd if !self.locked() => self.sd_card = SdCard::Ejected,
+            SimulationCommand::ProjectSd if !self.locked() => self.sd_card = SdCard::Project,
             SimulationCommand::SetMode(mode)
                 if !self.locked() || (self.running() && self.mode != SimMode::Match) =>
             {
@@ -194,7 +205,7 @@ impl Sim {
 
     pub(crate) fn mount_sd(&mut self, directory: std::path::PathBuf) {
         if !self.locked() {
-            self.sd_directory = Some(directory);
+            self.sd_card = SdCard::Folder(directory);
         }
     }
 
@@ -225,59 +236,5 @@ impl Sim {
                 session(id, SimulationCommand::Stop { setup_again: true }),
             );
         });
-    }
-
-    fn settings(&mut self, ui: &mut Form, id: u64) {
-        if self.running() && self.mode == SimMode::Match {
-            ui.collapsing("Manual control", |ui| {
-                ui.weak("Taking control ends the match timer.");
-                ui.command_button(
-                    true,
-                    false,
-                    "Switch to practice",
-                    session(id, SimulationCommand::SwitchToPractice),
-                );
-                self.reset_controls(ui, id);
-            });
-        }
-        if !self.locked() {
-            ui.panel(|ui| {
-                ui.weak("Simulated SD card");
-                ui.row(|ui| {
-                    ui.command_button(
-                        true,
-                        false,
-                        "Choose mounted folder…",
-                        session(id, SimulationCommand::MountSd),
-                    );
-                    ui.command_button(
-                        self.sd_directory.is_some(),
-                        false,
-                        "Eject",
-                        session(id, SimulationCommand::EjectSd),
-                    );
-                });
-                if let Some(path) = &self.sd_directory {
-                    ui.weak(path.display().to_string());
-                }
-            });
-        }
-        let prev_speed = self.speed;
-        let speed_editable = !self.locked() || self.running();
-        let mut speed_idx = SimSpeed::ALL
-            .iter()
-            .position(|&s| s == self.speed)
-            .unwrap_or(1);
-        let speed_labels = SimSpeed::ALL.map(SimSpeed::label);
-        ui.enabled(speed_editable, |ui| {
-            if ui.step_slider("Speed", &mut speed_idx, &speed_labels) {
-                self.speed = SimSpeed::ALL[speed_idx];
-            }
-        });
-        if speed_editable && self.speed != prev_speed {
-            if let Some(bridge) = &self.bridge {
-                bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
-            }
-        }
     }
 }

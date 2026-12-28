@@ -17,6 +17,17 @@ impl Form<'_, '_> {
         selected: &mut usize,
         stops: &[&str],
     ) -> bool {
+        self.named_slider(label, selected, stops, None)
+    }
+
+    #[track_caller]
+    pub fn named_slider(
+        &mut self,
+        label: impl ToString,
+        selected: &mut usize,
+        stops: &[&str],
+        override_label: Option<&str>,
+    ) -> bool {
         if stops.len() < 2 {
             return false;
         }
@@ -62,7 +73,7 @@ impl Form<'_, '_> {
         let p = self.p;
         let enabled = self.enabled;
         let active_idx = (*selected).min(max_idx);
-        let active_label = stops[active_idx];
+        let active_label = override_label.unwrap_or(stops[active_idx]);
 
         let header = div()
             .flex()
@@ -98,7 +109,7 @@ impl Form<'_, '_> {
             .justify_between()
             .w_full()
             .children(stops.iter().enumerate().map(|(i, stop)| {
-                let is_active = i == active_idx;
+                let is_active = override_label.is_none() && i == active_idx;
                 div()
                     .text_size(ui_px(10.))
                     .font_family(crate::theme::mono_font())

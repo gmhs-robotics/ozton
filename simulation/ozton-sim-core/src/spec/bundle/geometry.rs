@@ -46,6 +46,7 @@ impl RobotCadBundle {
             })
             .collect();
         CadModelSpec {
+            chain_runs: Vec::new(),
             glb_path,
             metres_per_unit: 1.0,
             translation_m: trans_m,

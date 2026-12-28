@@ -11,7 +11,17 @@ mod ipc;
 mod lifecycle;
 use ozton_sim_core::games::ProjectGame;
 mod practice;
+mod quality;
+mod session_settings;
 mod timing;
+
+#[derive(Default)]
+enum SdCard {
+    #[default]
+    Project,
+    Folder(PathBuf),
+    Ejected,
+}
 
 use std::{
     path::{Path, PathBuf},
@@ -139,7 +149,7 @@ pub struct Sim {
     pub(crate) return_to_setup: bool,
     pub(crate) behaviors: behaviors::Session,
     practice: practice::Practice,
-    sd_directory: Option<PathBuf>,
+    sd_card: SdCard,
     pub(crate) game: ProjectGame,
     load_plan: serde_json::Value,
     field_settings: serde_json::Value,
@@ -172,7 +182,7 @@ impl Default for Sim {
             return_to_setup: false,
             behaviors: Default::default(),
             practice: Default::default(),
-            sd_directory: None,
+            sd_card: SdCard::Project,
             load_plan: Default::default(),
             field_settings: Default::default(),
             pads: Default::default(),
@@ -281,6 +291,7 @@ impl Sim {
             self.load_plan = Default::default();
             self.field_settings = Default::default();
             self.behaviors = Default::default();
+            self.sd_card = SdCard::Project;
             self.practice = Default::default();
             self.return_to_setup = false;
             // Dropping the guard cancels the worker and discards its result.
@@ -620,12 +631,10 @@ impl Sim {
         settings.set("OZTON_SIM_MODE", self.mode.env_name());
         settings.set("OZTON_SIM_SPEED", self.speed.env_name());
         settings.set("OZTON_SIM_SEED", self.seed.to_string());
-        settings.remove("OZTON_SIM_SD_DIRECTORY");
-        if let Some(directory) = &self.sd_directory {
-            let path = directory
-                .to_str()
-                .ok_or("SD volume path must be valid UTF-8")?;
-            settings.set("OZTON_SIM_SD_DIRECTORY", path);
+        match &self.sd_card {
+            SdCard::Project => settings.mount_project_sd(root)?,
+            SdCard::Folder(path) => settings.mount_sd(path)?,
+            SdCard::Ejected => settings.remove("OZTON_SIM_SD_DIRECTORY"),
         }
         let mut cmd = Command::new(binary);
         settings.configure_child(&mut cmd)?;

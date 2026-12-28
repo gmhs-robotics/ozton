@@ -64,6 +64,15 @@ impl RobotPhysics {
             }
             physics.links.insert(link.id.clone(), handle);
             for c in &link.colliders {
+                // The chain mass is already in the carrier inertia. Never
+                // double-count its fixed decomposition with moving links.
+                if robot.cad.as_ref().is_some_and(|cad| {
+                    cad.chain_runs
+                        .iter()
+                        .any(|run| run.carrier == link.id && run.occurrence == c.occurrence)
+                }) {
+                    continue;
+                }
                 let flex = robot
                     .components
                     .flex_wheels

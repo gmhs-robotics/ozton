@@ -5,7 +5,7 @@ use super::{HALF_SPAN, ROLLER_RADIUS};
 // Dimensions of the molded bearing and pin in the 276-2172 export, in metres.
 const PIN_RADIUS: f32 = 0.0015;
 const PIN_HALF_LENGTH: f32 = 0.00727;
-const BEARING: f32 = 0.003;
+const BEARING: f32 = super::BEARING_RADIUS;
 const DIAGONAL: f32 = BEARING * std::f32::consts::FRAC_1_SQRT_2;
 const HALF_WAIST: f32 = 0.002;
 
@@ -57,9 +57,10 @@ impl LinkMesh {
 
             // Round the bearing ends of the plates and taper to the 4 mm
             // waist. The two halves overlap at the step between the forks.
-            for (origin, direction, inner, outer) in
-                [(start, 1., HALF_SPAN, 0.00555), (end, -1., 0.0055, 0.0071)]
-            {
+            for (origin, direction, inner, outer) in [
+                (start, 1., HALF_SPAN, 0.00555),
+                (end, -1., 0.0055, super::OUTER_HALF_WIDTH),
+            ] {
                 let waist = span.length() * 0.6;
                 let outline = [
                     (waist, -HALF_WAIST),

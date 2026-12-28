@@ -212,3 +212,35 @@ impl Runner {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn live_reordering_preserves_profile_state_and_changes_evaluation_order() {
+    let mut library = Library::default();
+    for name in ["First", "Second"] {
+        library.profiles.insert(
+            name.into(),
+            Profile {
+                nodes: vec![Node {
+                    id: "timer".into(),
+                    inputs: vec![],
+                    xy: [0.; 2],
+                    op: Op::Elapsed { seconds: 1. },
+                }],
+            },
+        );
+    }
+    library
+        .routes
+        .insert("route".into(), vec!["First".into(), "Second".into()]);
+    let mut runner = Runner::new(&library, "route", 42, false).unwrap();
+    runner.instances[0].states.push(State {
+        count: 3,
+        ..Default::default()
+    });
+    library.routes.get_mut("route").unwrap().reverse();
+    runner.replace(Runner::new(&library, "route", 42, false).unwrap(), 0.1);
+    assert_eq!(runner.instances[0].name, "Second");
+    assert_eq!(runner.instances[1].name, "First");
+    assert_eq!(runner.instances[1].states[0].count, 3);
+}

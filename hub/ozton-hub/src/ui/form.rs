@@ -24,6 +24,7 @@ pub(crate) mod units;
 #[derive(Default)]
 pub(crate) struct Fields {
     game: game_view::GameView,
+    pub(crate) list_drop: Option<(u64, String, String)>,
     pub action: Option<u64>,
     pub changed: bool,
     pub(crate) held: Option<u64>,
@@ -38,6 +39,7 @@ pub(crate) struct Fields {
 impl Fields {
     pub fn finish(&mut self) {
         self.action = None;
+        self.list_drop = None;
         self.diagram_press = None;
         self.inputs.retain(|key, _| self.used.contains(key));
         self.sliders.retain(|key, _| self.used.contains(key));
@@ -82,6 +84,16 @@ impl<'a, 'b> Form<'a, 'b> {
         let n = self.indices.entry(group).or_default();
         *n += 1;
         hash((group, *n))
+    }
+    pub(crate) fn list_id(&self, key: impl Hash) -> u64 {
+        hash((self.scope, key))
+    }
+    pub(crate) fn take_drop(&mut self, id: u64) -> Option<(String, String)> {
+        if self.fields.list_drop.as_ref()?.0 != id {
+            return None;
+        }
+        let (_, from, to) = self.fields.list_drop.take()?;
+        Some((from, to))
     }
     pub fn push(&mut self, node: impl IntoElement) {
         self.nodes.push(node.into_any_element());

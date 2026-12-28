@@ -30,7 +30,7 @@ impl App {
                     root.as_deref(),
                     sim_blocked,
                     &mut self.behaviors,
-                    tab.replay.gizmos(),
+                    &mut tab.replay,
                 );
                 sim_error = sim.take_pending_error();
                 if self.behaviors.open_requested {

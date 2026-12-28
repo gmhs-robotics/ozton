@@ -26,10 +26,15 @@ impl Session {
         route: &str,
         capture: Option<&Path>,
         locked: bool,
+        editable: bool,
     ) {
-        ui.card_section("Behavior profiles", false, |ui| {
+        ui.card_section("Behavior profiles", true, |ui| {
+            editor.assignment(ui, route, editable);
             self.monitor(ui, capture);
-            ui.strong(format!("Route · {route}"));
+            if ui.button("Open behavior editor") {
+                editor.route = route.to_owned();
+                editor.open_requested = true;
+            }
             ui.enabled(!locked, |ui| {
                 ui.toggle(
                     &mut self.stress,
@@ -39,11 +44,7 @@ impl Session {
             if self.stress {
                 ui.colored_label(ui.p.danger, "Characterization only · scores are unofficial");
             }
-            editor.assignment(ui, route, !locked);
-            if ui.button("Open behavior editor") {
-                editor.route = route.to_owned();
-                editor.open_requested = true;
-            }
+
             if !editor.notice.is_empty() {
                 ui.label(&editor.notice)
             }

@@ -1,7 +1,7 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use ozton_sim_core::competition::MatchTiming;
-use ozton_sim_opt::{run_parallel_batch_with_profiles, BatchReport, BatchRolloutConfig};
+use ozton_sim_opt::{batch::run_batch_with_fidelity, BatchReport, BatchRolloutConfig};
 
 use super::{
     super::{field_control, Sim, SimMode},
@@ -176,11 +176,12 @@ impl Sim {
             timing,
         };
         let profiles = editor.draft().clone();
+        let fidelity = self.practice.fidelity;
         let (tx, rx) = mpsc::channel();
         sweep.running = Some(rx);
         sweep.report = None;
         std::thread::spawn(move || {
-            let _ = tx.send(run_parallel_batch_with_profiles(&cfg, &profiles).map_err(Into::into));
+            let _ = tx.send(run_batch_with_fidelity(&cfg, &profiles, fidelity).map_err(Into::into));
         });
         true
     }
