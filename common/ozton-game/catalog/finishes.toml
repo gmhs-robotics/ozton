@@ -12,6 +12,9 @@ roller = { rgb = 0xaaadb0, rough = 0.78, surface = "rubber" }
 hub = { rgb = 0x303236, rough = 0.46, surface = "molded" }
 gear = { rgb = 0xd52d33, rough = 0.37, surface = "satin" }
 cartridge = { rgb = 0x65952f, rough = 0.44, surface = "satin" }
+cartridge_blue = { rgb = 0x027ee2, rough = 0.44, surface = "satin" }
+display = { rgb = 0x191919, rough = 0.16 }
+screen = { rgb = 0xcad1ee, rough = 0.12 }
 red_ink = { rgb = 0xe52632, rough = 0.46 }
 blue_ink = { rgb = 0x2360c9, rough = 0.46 }
 white_ink = { rgb = 0xf2f3ee, rough = 0.46 }
