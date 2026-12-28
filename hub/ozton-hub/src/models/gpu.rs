@@ -93,6 +93,14 @@ impl GpuMesh {
     pub fn triangles(&self) -> usize {
         self.data.indices.len() / 3
     }
+    pub(super) fn source_triangles(&self) -> impl Iterator<Item = [[f64; 3]; 3]> + '_ {
+        self.data
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|tri| tri.map(|i| self.data.vertices[i as usize].pos.map(f64::from)))
+    }
     #[cfg(test)]
     pub(super) fn level_triangles(&self) -> Vec<usize> {
         self.data

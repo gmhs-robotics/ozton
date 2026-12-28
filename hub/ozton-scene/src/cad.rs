@@ -63,7 +63,7 @@ fn resolve(
     component_materials: &BTreeMap<Vec<String>, String>,
 ) -> Result<Assembly, crate::SceneError> {
     let lib = crate::materials::library()?;
-    let collars = identity::collar_meshes(doc);
+    let collars = ozton_sim_onshape::vex_catalog::collar_meshes(doc);
     let scene = doc
         .default_scene()
         .or_else(|| doc.scenes().next())

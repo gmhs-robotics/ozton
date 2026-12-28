@@ -1,5 +1,5 @@
 //! Decode robot GLB meshes once, preserving assembly instances and Onshape occurrence paths.
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, sync::OnceLock};
 
 use ozton_scene::cad::{chain, Variant};
 use ozton_sim_core::components::polycarbonate::{measure_mesh, MeshMeasurement};
@@ -14,7 +14,7 @@ pub(super) struct Mesh {
     pub min: Vec3,
     pub max: Vec3,
     pub triangles: usize,
-    pub measurement: MeshMeasurement,
+    measurement: OnceLock<MeshMeasurement>,
 }
 
 pub(super) use ozton_scene::cad::Instance;
@@ -116,6 +116,14 @@ impl PrimitiveData {
 }
 
 impl Mesh {
+    /// Probe only clear candidates and selected parts. Reuse the original triangles
+    /// across occurrences, independent of the level chosen for this frame.
+    pub(super) fn measurement(&self) -> MeshMeasurement {
+        *self
+            .measurement
+            .get_or_init(|| measure_mesh(self.gpu.source_triangles()))
+    }
+
     fn load(
         mesh: gltf::Mesh<'_>,
         binary: &[u8],
@@ -223,14 +231,6 @@ impl Mesh {
             return Ok(None);
         }
 
-        // Measure once per source mesh, before any rendering simplification.
-        let measurement = measure_mesh(prims.iter().flat_map(|p| {
-            p.indices
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .map(move |tri| tri.map(|i| p.vertices[i as usize].pos.map(f64::from)))
-        }));
         let links = match prims.as_slice() {
             [part] if variant.high_strength_chain => part.chain_level(min, max),
             _ => None,
@@ -250,7 +250,7 @@ impl Mesh {
             gpu,
             min,
             max,
-            measurement,
+            measurement: OnceLock::new(),
         }))
     }
 }

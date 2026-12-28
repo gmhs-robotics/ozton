@@ -13,6 +13,13 @@ A Rust library for field placement, CAD materials and playback. Hub owns GPU buf
 
 Keep the full-resolution GLB in the project CAD bundle. Each instance references a source mesh and retains its node chain, occurrence path and transform. Materials are assigned before Hub builds viewport levels of detail. A specific occurrence can use a different finish without changing other copies of the mesh.
 
+Hub recognizes passive hardware from the part number, name and assembly context. For example, a shaft collar exported as `Cut-Extrude2` identifies other copies of its mesh within the same GLB. The same feature name on an unrelated mesh stays independent. Flex wheel hubs remain individually selectable.
+
+For closed 276-2172 chains, Hub locates the roller axes in the source mesh and follows the pitch between neighboring pins. Distant views use individual rollers, pins and side plates. Close views and picking retain the original triangles. When the route is ambiguous or open, Hub keeps its standard CAD renderer. Rendering does not add mechanical constraints.
+
+Select a clear sheet to see its measured gauge. **Use polycarbonate** applies the material to the selected occurrence. For previously saved sheets, select the part in the viewport and choose **Use CAD thickness** to restore both gauge and developed area. The gauge comes from opposing faces, so bending a sheet does not turn the depth of the bend into its thickness.
+
+
 An optional `materials.json` beside `meshes.glb` contains an array of overrides. Use the complete occurrence path and one catalog ID for each original primitive in GLB order.
 
 ```json

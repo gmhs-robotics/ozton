@@ -1,6 +1,6 @@
 //! Display identities for parts that do not have their own simulation component.
 
-use super::{clean_display_name, mechanical::part_numbers};
+use super::{clean_display_name, is_collar_feature, mechanical::part_numbers};
 
 /// Identify passive hardware in a CAD label or a " / "-separated occurrence name.
 /// Only the leaf determines the kind, except for a collar exported as a CAD feature.
@@ -11,9 +11,8 @@ pub fn passive_kind(label: &str) -> Option<&'static str> {
     let leaf = path.next()?;
     // Onshape can repeat the instance label on its mesh, without the <n> suffix.
     // Cut-Extrude2 alone is a generic feature name, even under a motor or roller.
-    let collar_feature = |name: &str| name.split_whitespace().next() == Some("cut-extrude2");
-    if collar_feature(leaf) {
-        let parent = path.find(|name| !collar_feature(name))?;
+    if is_collar_feature(leaf) {
+        let parent = path.find(|name| !is_collar_feature(name))?;
         let words = words(parent);
         return words
             .windows(2)
