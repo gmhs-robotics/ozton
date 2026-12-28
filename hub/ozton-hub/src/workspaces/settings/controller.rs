@@ -23,16 +23,17 @@ impl Hub {
         cx: &Context<Self>,
     ) -> Div {
         let prompts = self.controller_prompts(p);
-        let prefs = self.model.prefs.controller;
+        let prefs = &self.model.prefs.controller;
         let layouts = super::presets::preset_choices(
             "pad-layout",
             &Layout::OPTIONS,
-            prefs.layout,
+            prefs.selected_layout(self.navigation_layout()),
             p,
             cx,
             |hub, layout| {
                 hub.settings.editing_button = None;
-                hub.model.prefs.controller.layout = layout;
+                let detected = hub.navigation_layout();
+                hub.model.prefs.controller.set_layout(detected, layout);
             },
         );
         let header = div()

@@ -24,7 +24,7 @@ impl Hub {
             return Group::Settings;
         }
         match self.model.page {
-            Page::Robot if self.model.project.is_none() => Group::Navigate,
+            Page::Robot if self.model.project.is_none() => Group::Project,
             Page::Field => {
                 use crate::workspaces::field::Source;
                 let field = &self.model.field;
@@ -37,7 +37,8 @@ impl Hub {
                     Some(Source::Replay { .. } | Source::Usb(_)) => Group::Recordings,
                     Some(Source::Simulation(_)) => Group::Viewport,
                     Some(Source::Camera(_)) => Group::Devices,
-                    None => Group::Navigate,
+                    None if self.model.project.is_some() => Group::Robot,
+                    None => Group::Project,
                 }
             }
             Page::Robot | Page::Calibration => Group::Robot,

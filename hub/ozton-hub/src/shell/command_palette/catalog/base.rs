@@ -138,6 +138,13 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             command: Command::CloneGitHub,
         },
         PaletteItem {
+            group: Group::Robot,
+            glyph: "sim",
+            title: "Set up simulation".into(),
+            subtitle: Some("Open a simulation for the current robot".into()),
+            command: Command::SetupSimulation,
+        },
+        PaletteItem {
             group: Group::Project,
             glyph: "terminal",
             title: "Toggle Terminal panel".into(),

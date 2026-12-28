@@ -1,8 +1,10 @@
 //! Hub bindings only. The simulator reads the device independently.
+use std::collections::BTreeMap;
+
 use ozton_sim_core::protocol::btn;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) enum Layout {
     #[default]
     Auto,
@@ -25,6 +27,7 @@ impl Layout {
 
     pub fn detect(vendor: Option<u16>, name: &str) -> Self {
         match vendor {
+            Some(0x045e) => Self::Xbox,
             Some(0x2888) => Self::Vex,
             Some(0x054c) => Self::PlayStation,
             Some(0x057e) => Self::Nintendo,
@@ -41,8 +44,10 @@ impl Layout {
                     Self::Nintendo
                 } else if name.contains("steam deck") {
                     Self::Deck
-                } else {
+                } else if name.contains("xbox") || name.contains("xinput") {
                     Self::Xbox
+                } else {
+                    Self::Auto
                 }
             }
         }
@@ -121,13 +126,52 @@ impl Bindings {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct ControllerSettings {
-    pub layout: Layout,
+    // Older settings stored a global override. Retain it for devices whose
+    // layout Hub cannot identify, where a manual choice may still be needed.
+    #[serde(rename = "layout", skip_serializing_if = "is_auto")]
+    unknown_layout: Layout,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    layout_overrides: BTreeMap<Layout, Layout>,
     #[serde(deserialize_with = "read_bindings")]
     pub bindings: Bindings,
     pub hide_hints: bool,
+}
+
+fn is_auto(layout: &Layout) -> bool {
+    *layout == Layout::Auto
+}
+
+impl ControllerSettings {
+    pub fn selected_layout(&self, detected: Layout) -> Layout {
+        if detected == Layout::Auto {
+            self.unknown_layout
+        } else {
+            self.layout_overrides
+                .get(&detected)
+                .copied()
+                .unwrap_or_default()
+        }
+    }
+
+    pub fn set_layout(&mut self, detected: Layout, selected: Layout) {
+        if detected == Layout::Auto {
+            self.unknown_layout = selected;
+        } else if selected == Layout::Auto {
+            self.layout_overrides.remove(&detected);
+        } else {
+            self.layout_overrides.insert(detected, selected);
+        }
+    }
+
+    pub fn prompt_layout(&self, detected: Layout) -> Layout {
+        match self.selected_layout(detected) {
+            Layout::Auto => detected,
+            selected => selected,
+        }
+    }
 }
 
 fn read_bindings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Bindings, D::Error> {
@@ -140,51 +184,4 @@ fn read_bindings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Bindings, D::
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn device_prompts_use_usb_identity_then_name() {
-        assert_eq!(Layout::detect(Some(0x2888), "Game Pad"), Layout::Vex);
-        assert_eq!(
-            Layout::detect(Some(0x054c), "Wireless Controller"),
-            Layout::PlayStation
-        );
-        assert_eq!(Layout::detect(None, "DualSense"), Layout::PlayStation);
-        assert_eq!(Layout::detect(None, "Steam Deck"), Layout::Deck);
-        assert_eq!(Layout::detect(Some(0x057e), ""), Layout::Nintendo);
-        assert_eq!(Layout::detect(None, "XInput"), Layout::Xbox);
-    }
-
-    #[test]
-    fn every_swap_preserves_actions_and_direction_chords() {
-        for first in PadButton::ALL {
-            for second in PadButton::ALL {
-                let mut bindings = Bindings::default();
-                bindings.swap(first, second);
-                for action in PadButton::ALL {
-                    let held = bindings.button(action).mask() | btn::LEFT;
-                    assert_eq!(bindings.translate(held), action.mask() | btn::LEFT);
-                }
-                assert_eq!(bindings.button(first), second);
-                assert_eq!(bindings.button(second), first);
-            }
-        }
-    }
-
-    #[test]
-    fn layouts_and_bindings_round_trip_without_changing_old_defaults() {
-        let mut prefs: ControllerSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(prefs, ControllerSettings::default());
-        prefs.layout = Layout::PlayStation;
-        prefs.bindings.swap(PadButton::East, PadButton::South);
-        let json = serde_json::to_string(&prefs).unwrap();
-        assert_eq!(
-            serde_json::from_str::<ControllerSettings>(&json).unwrap(),
-            prefs
-        );
-        let duplicate = json.replace("South", "East");
-        let repaired: ControllerSettings = serde_json::from_str(&duplicate).unwrap();
-        assert_eq!(repaired.bindings, Bindings::default());
-    }
-}
+mod tests;

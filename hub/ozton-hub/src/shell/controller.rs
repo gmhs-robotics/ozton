@@ -47,6 +47,10 @@ impl Hub {
         self.model.gamepads.navigation_label(self.controller.owner)
     }
 
+    pub(crate) fn navigation_layout(&self) -> Layout {
+        self.controller.detected
+    }
+
     fn can_cycle(&self) -> bool {
         !self.model.modal_open()
             && self.menu.is_none()
