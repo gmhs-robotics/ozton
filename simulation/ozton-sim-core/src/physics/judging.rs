@@ -1,5 +1,6 @@
 mod behavior;
 mod fixtures;
+mod geometry;
 mod measurement;
 mod release;
 use std::sync::Arc;
@@ -24,6 +25,7 @@ pub(super) struct Judging {
     referee: Option<Box<dyn Referee>>,
     projection_height: f64,
     zones: Vec<(Arc<str>, SharedShape, rapier3d_f64::prelude::Aabb)>,
+    colliders: Vec<geometry::ScoringCollider>,
     robot: RobotScorePose,
     previous_links: Vec<Pose>,
     last_motion_s: f64,
@@ -34,6 +36,7 @@ pub(super) struct Judging {
 impl PhysicsWorld {
     pub(super) fn reset_judging(&mut self) {
         self.judging = Judging::default();
+        self.judging.colliders = self.scoring_colliders();
         // A prism taller than the largest link, recentered on each collider,
         // gives an unbounded vertical projection without clipping raised arms.
         let h = self
