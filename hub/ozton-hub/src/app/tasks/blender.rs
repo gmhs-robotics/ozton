@@ -78,11 +78,14 @@ impl Export {
     }
 
     pub(super) fn save(self, path: &Path) -> Result<String, crate::HubError> {
-        self.write_scene(path)?;
-        Ok(format!("Exported Blender scene to {}", path.display()))
+        let profile = self.write_scene(path)?;
+        Ok(format!(
+            "Exported Blender scene to {}{profile}",
+            path.display()
+        ))
     }
 
-    fn write_scene(&self, path: &Path) -> Result<(), crate::HubError> {
+    fn write_scene(&self, path: &Path) -> Result<String, crate::HubError> {
         if path.exists() {
             return Err("Choose a new filename to keep the existing file".into());
         }
@@ -123,6 +126,12 @@ impl Export {
         serde_json::to_writer(&mut data, &manifest)?;
         data.flush()?;
         cli::build(&self.settings.blender, folder)?;
+        let profile = if self.settings.cycles {
+            let detail = std::fs::read_to_string(folder.join("cycles.txt"))?;
+            format!(" · Cycles {detail}")
+        } else {
+            String::new()
+        };
         let generated = folder.join("scene.blend");
         let mut blend =
             File::open(generated).map_err(|e| format!("Blender produced no scene file ({e})"))?;
@@ -136,7 +145,7 @@ impl Export {
                 e.error.to_string()
             }
         })?;
-        Ok(())
+        Ok(profile)
     }
 }
 

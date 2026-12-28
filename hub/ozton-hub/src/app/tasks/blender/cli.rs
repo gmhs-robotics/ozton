@@ -6,6 +6,8 @@ pub(super) fn build(executable: &Path, folder: &Path) -> Result<(), crate::HubEr
     fs::write(folder.join("cameras.py"), include_str!("cameras.py"))?;
     fs::write(folder.join("materials.py"), include_str!("materials.py"))?;
     fs::write(folder.join("studio.py"), include_str!("studio.py"))?;
+    fs::write(folder.join("tuning.py"), include_str!("tuning.py"))?;
+    fs::write(folder.join("benchmark.py"), include_str!("benchmark.py"))?;
     fs::write(folder.join("animation.py"), include_str!("animation.py"))?;
     let output = Command::new(executable)
         .env("ALSOFT_DRIVERS", "null")
@@ -21,6 +23,7 @@ pub(super) fn build(executable: &Path, folder: &Path) -> Result<(), crate::HubEr
         .arg(script)
         .arg("--")
         .arg(folder)
+        .arg(ozton_analysis::paths::settings_dir().join("cycles"))
         .output()
         .map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {

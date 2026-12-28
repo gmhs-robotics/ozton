@@ -13,6 +13,7 @@ import animation
 import cameras
 import materials
 import studio
+import tuning
 
 
 def read_mesh(index, description, geometry, finishes, deforming):
@@ -62,7 +63,7 @@ def parts(instances, meshes, group, parent=None):
         yield obj
 
 
-def build(folder):
+def build(folder, cache):
     if bpy.app.version < (4, 5, 0):
         raise RuntimeError("Ozton scene export requires Blender 4.5 or later")
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -117,7 +118,11 @@ def build(folder):
                 area.spaces.active.region_3d.view_perspective = "CAMERA"
                 area.spaces.active.overlay.show_overlays = False
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / "scene.blend"), compress=True)
+    if render["cycles"]:
+        detail = tuning.tune(scene, folder, cache)
+        (folder / "cycles.txt").write_text(detail, encoding="utf-8")
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[sys.argv.index("--") + 1]))
+    folder, cache = sys.argv[sys.argv.index("--") + 1:]
+    build(Path(folder), Path(cache))

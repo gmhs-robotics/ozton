@@ -145,7 +145,13 @@ For older tools, decompress a recording with `zstd -dc compact.log > restored.lo
 5. Under **Recording**, keep the full recording or trim by elapsed seconds across sessions. A live export uses the history available when the dialog opened. Hub invokes Blender 4.5 or later in the background. Use **Browse…** to select the executable or set `OZTON_BLENDER` before starting Hub.
 6. Select **Save .blend…** and choose a new filename. In Blender, edit camera markers on the timeline or use **Render → Render Animation**. Blender writes a 16-bit PNG sequence, half-float OpenEXR sequence or MP4 under `renders/` beside the scene.
 
-Cycles exports select **GPU Compute**. In Blender’s **Preferences → System → Cycles Render Devices**, enable the GPU you want to use. For supported AMD GPUs, choose **HIP**. Hub leaves these machine preferences alone. For older exports, set **Render Properties → Device** to **GPU Compute**. Use **Render Animation** for a sequence so **Persistent Data** can reuse unchanged geometry between frames. Starting Blender separately for each frame loses that cache.
+Enable your GPU in Blender’s **Preferences → System → Cycles Render Devices**. For supported AMD GPUs, choose **HIP**. Hub leaves these preferences alone. With no GPU enabled, Blender falls back to the CPU.
+
+On the first Cycles export, Hub times the CPU and your configured GPU setup on reduced frames from the middle of the recording. It also tests GPU denoising when the device supports it. The fastest combination goes into the file. Your resolution, frame rate, sample budget and materials stay the same. The export message indicates whether Hub measured the settings or reused a local result. EEVEE skips the benchmark.
+
+Hub reuses timings for similar scene sizes with the same Blender build, devices, resolution, lighting and quality settings. Delete the `cycles` folder in the Hub settings directory to measure again. If the benchmark fails or exceeds 45 seconds, Hub keeps the default scene settings. You can override **Render Properties → Device** in Blender, including when moving a file to a different machine.
+
+Use **Render Animation** for a sequence so **Persistent Data** can reuse unchanged geometry between frames. Starting Blender separately for each frame loses that cache.
 
 Use **64 samples** for quick previews. The fast denoising prefilter can leave grain on clear parts. **192 samples** uses accurate prefiltering and balanced denoising for animation. **512 samples** uses a tighter noise threshold and high-quality denoising for close-ups.
 
