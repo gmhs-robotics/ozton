@@ -1,5 +1,7 @@
+#[cfg(feature = "vex")]
 use std::{env, fmt::Write, fs, path::PathBuf};
 
+#[cfg(feature = "vex")]
 #[derive(Debug, thiserror::Error)]
 enum BuildError {
     #[error(transparent)]
@@ -28,6 +30,12 @@ enum BuildError {
     },
 }
 
+#[cfg(not(feature = "vex"))]
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+}
+
+#[cfg(feature = "vex")]
 fn main() -> Result<(), BuildError> {
     let mut output = String::new();
     for path in ["src/range/distance/hardware.toml", "src/inertial/imu.toml"] {

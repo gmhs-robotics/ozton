@@ -9,22 +9,41 @@ publish = false
 name = "field_swift"
 path = "../../examples/field_swift.rs"
 
+[features]
+# The Swift field map generator needs only catalog data and serialization.
+default = ["rendering"]
+rendering = [
+    "ozton-game/scene",
+    "dep:glam",
+    "dep:gltf",
+    "dep:ozton-analysis",
+    "dep:ozton-log",
+    "dep:ozton-sim-core",
+    "dep:ozton-sim-onshape",
+    "dep:ozton-sim-opt",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:thiserror",
+    "dep:toml",
+]
+
 [dependencies]
-thiserror = "2"
-ozton-log = { path = "../../common/ozton-log", features = ["geometry"] }
-ozton-game = { path = "../../common/ozton-game", features=["scene"] }
-glam = "0.29"
+ozton-game = { path = "../../common/ozton-game" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extensions"] }
-ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
-ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
-ozton-analysis = { path = "../ozton-analysis" }
-ozton-sim-opt = { path = "../../simulation/ozton-sim-opt" }
+
+thiserror = { version = "2", optional = true }
+ozton-log = { path = "../../common/ozton-log", features = ["geometry"], optional = true }
+glam = { version = "0.29", optional = true }
+serde_json = { version = "1", optional = true }
+gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extensions"], optional = true }
+ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape", optional = true }
+ozton-sim-core = { path = "../../simulation/ozton-sim-core", optional = true }
+ozton-analysis = { path = "../ozton-analysis", optional = true }
+ozton-sim-opt = { path = "../../simulation/ozton-sim-opt", optional = true }
 
 [lints.rust]
 warnings = "deny"
 
 [build-dependencies]
-toml = "0.8"
-serde = { version = "1", features = ["derive"] }
+toml = { version = "0.8", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }

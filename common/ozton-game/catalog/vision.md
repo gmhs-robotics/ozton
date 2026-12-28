@@ -5,7 +5,7 @@
 After editing `[vision]`, regenerate the typed GPS and tag layout constants for the phone from the repository root. Commit the generated Swift file with the map. CI runs the same command with `--check` to detect drift. The iOS app uses these constants offline.
 
 ```sh
-cargo run --locked -p ozton-scene --example field_swift -- --write
+cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --write
 ```
 
 The origin is at the center of the floor. All points are in meters in the order `(right, forward, up)`. A horizontal field heading of zero faces forward. The four stock VEX GPS wall strips line the perimeter walls (`id` 1–4). Each strip's `start_top_corner_m` points to the top-left edge of column 0 when viewed from inside the field, and `column_tangent` runs to the right along the strip. The top and bottom rows have complementary polarity. To generate the top row, use 255 LFSR steps: for each step append the low bit then its complement, then shift right and insert the parity of `state & lfsr_tap_mask` at bit 7. Each strip begins at `phase` in that repeating sequence.

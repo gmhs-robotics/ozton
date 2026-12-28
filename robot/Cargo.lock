@@ -323,7 +323,6 @@ name = "ozton-drivetrain"
 version = "0.4.0"
 dependencies = [
  "glam",
- "ozton-diagnostics",
  "ozton-math",
  "ozton-tracking",
  "thiserror",
@@ -384,7 +383,6 @@ dependencies = [
 name = "ozton-motion"
 version = "0.4.0"
 dependencies = [
- "glam",
  "ozton-diagnostics",
  "ozton-drivetrain",
  "ozton-game",

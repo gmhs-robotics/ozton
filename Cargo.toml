@@ -25,12 +25,29 @@ members = [
 ]
 resolver = "2"
 
-[profile.dev.package."*"]
+# A package wildcard would also optimize build tools during cargo check.
+[profile.dev]
 opt-level = 3
 
-# Keep Ozton path dependencies outside this workspace at the dev optimization level.
-[profile.dev.package.ozton-diagnostics]
-opt-level = 0
+# Keep local crates fast to rebuild, including shared path dependencies.
+[profile.dev.package]
+onshape-api.opt-level = 0
+ozton-analysis.opt-level = 0
+ozton-diagnostics.opt-level = 0
+ozton-game.opt-level = 0
+ozton-hub = { opt-level = 0, incremental = true }
+ozton-log.opt-level = 0
+ozton-math.opt-level = 0
+ozton-mcp.opt-level = 0
+ozton-physics.opt-level = 0
+ozton-robot.opt-level = 0
+ozton-scene.opt-level = 0
+ozton-sim-core.opt-level = 0
+ozton-sim-onshape.opt-level = 0
+ozton-sim-opt.opt-level = 0
+ozton-v5.opt-level = 0
+ozton-workspace.opt-level = 0
+xtask.opt-level = 0
 
 [profile.release]
 opt-level = 3

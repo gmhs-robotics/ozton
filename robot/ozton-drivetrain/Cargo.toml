@@ -17,13 +17,12 @@ thiserror = { version = "2", default-features = false }
 glam = { workspace = true }
 vexide = { workspace = true, optional = true }
 ozton-math = { workspace = true }
-ozton-diagnostics = { workspace = true }
 ozton-tracking = { workspace = true }
 
 [features]
 default = ["vex"]
 vex = ["dep:vexide", "ozton-tracking/vex"]
-logging = ["ozton-diagnostics/logging", "ozton-tracking/logging"]
+logging = ["ozton-tracking/logging"]
 
 [package.metadata.docs.rs]
 targets = ["thumbv7a-vex-v5"]

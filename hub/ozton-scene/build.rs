@@ -1,8 +1,11 @@
 //! Bake the viewport texture array once. Keep procedural generation off the UI thread.
+#[cfg(feature = "rendering")]
 #[path = "build/catalog.rs"]
 mod catalog;
+#[cfg(feature = "rendering")]
 #[path = "src/texture.rs"]
 mod texture;
+#[cfg(feature = "rendering")]
 fn main() {
     println!("cargo:rerun-if-changed=src/texture.rs");
     let mut atlas = vec![];
@@ -34,4 +37,9 @@ fn main() {
     let dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     catalog::compile(&dir);
     std::fs::write(dir.join("surfaces.rgba"), atlas).unwrap();
+}
+
+#[cfg(not(feature = "rendering"))]
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
 }
