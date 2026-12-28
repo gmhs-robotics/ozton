@@ -1,6 +1,7 @@
 //! Decode robot GLB meshes once, preserving assembly instances and Onshape occurrence paths.
 use std::{collections::BTreeMap, path::Path};
 
+use ozton_scene::cad::{chain, Variant};
 use ozton_sim_core::components::polycarbonate::{measure_mesh, MeshMeasurement};
 
 use crate::{
@@ -52,7 +53,7 @@ impl Assembly {
         let meshes: Vec<_> = assembly
             .variants
             .iter()
-            .map(|variant| Mesh::load(source[variant.source_mesh].clone(), binary, &variant.slots))
+            .map(|variant| Mesh::load(source[variant.source_mesh].clone(), binary, variant))
             .collect::<Result<_, _>>()?;
         let instances: Vec<_> = assembly
             .instances
@@ -90,11 +91,35 @@ pub(super) struct PrimitiveData {
     pub(super) indices: Vec<u32>,
 }
 
+impl PrimitiveData {
+    fn chain_level(&self, min: Vec3, max: Vec3) -> Option<GpuMesh> {
+        let triangles = self.indices.as_chunks::<3>().0.iter().map(|tri| {
+            tri.map(|i| {
+                let v = &self.vertices[i as usize];
+                (Vec3::from_array(v.pos), Vec3::from_array(v.normal))
+            })
+        });
+        let links = chain::link_mesh(min, max, triangles)?;
+        // One primitive has one resolved finish, including occurrence overrides.
+        let finish = *self.vertices.first()?;
+        let vertices = links
+            .vertices
+            .into_iter()
+            .map(|(p, n)| GpuVertex {
+                pos: p.to_array(),
+                normal: n.to_array(),
+                ..finish
+            })
+            .collect();
+        Some(GpuMesh::from_indexed(vertices, links.indices))
+    }
+}
+
 impl Mesh {
     fn load(
         mesh: gltf::Mesh<'_>,
         binary: &[u8],
-        slots: &[String],
+        variant: &Variant,
     ) -> Result<Option<Self>, crate::HubError> {
         let mut prims: Vec<PrimitiveData> = Vec::new();
         let mut min = Vec3::splat(f32::INFINITY);
@@ -112,7 +137,8 @@ impl Mesh {
             let metallic = pbr.metallic_factor().clamp(0.0, 1.0);
             let roughness = pbr.roughness_factor().clamp(0.22, 0.88);
             let library = ozton_scene::materials::library()?;
-            let finish = slots
+            let finish = variant
+                .slots
                 .get(primitive.index())
                 .map(|id| library.get(id))
                 .transpose()?;
@@ -205,7 +231,20 @@ impl Mesh {
                 .iter()
                 .map(move |tri| tri.map(|i| p.vertices[i as usize].pos.map(f64::from)))
         }));
-        let gpu = super::simplify::build(&prims, min, max);
+        let links = match prims.as_slice() {
+            [part] if variant.high_strength_chain => part.chain_level(min, max),
+            _ => None,
+        };
+        let gpu = if let Some(level) = links {
+            let part = prims.pop().expect("single chain primitive");
+            GpuMesh::from_indexed(part.vertices, part.indices).with_levels(
+                min,
+                max,
+                vec![(chain::LinkMesh::ERROR_M, level)],
+            )
+        } else {
+            super::simplify::build(&prims, min, max)
+        };
         Ok(Some(Self {
             triangles: gpu.triangles(),
             gpu,

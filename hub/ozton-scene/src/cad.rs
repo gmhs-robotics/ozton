@@ -7,6 +7,7 @@ use std::{
 use glam::Mat4;
 use serde::Deserialize;
 
+pub mod chain;
 mod identity;
 
 #[derive(Debug)]
@@ -22,6 +23,7 @@ pub struct Instance {
 pub struct Variant {
     pub source_mesh: usize,
     pub slots: Vec<String>,
+    pub high_strength_chain: bool,
 }
 pub struct Assembly {
     pub variants: Vec<Variant>,
@@ -127,13 +129,24 @@ fn resolve(
                 unmatched.push(format!("{label} ({count} surfaces)"));
                 vec![]
             };
+            let high_strength_chain = clean_label
+                .split(|c: char| !c.is_ascii_digit() && c != '-')
+                .any(|s| s == "276-2172")
+                || clean_label
+                    .to_ascii_lowercase()
+                    .contains("high strength chain");
             let index = variants
                 .iter()
-                .position(|v| v.source_mesh == mesh.index() && v.slots == slots)
+                .position(|v| {
+                    v.source_mesh == mesh.index()
+                        && v.slots == slots
+                        && v.high_strength_chain == high_strength_chain
+                })
                 .unwrap_or_else(|| {
                     variants.push(Variant {
                         source_mesh: mesh.index(),
                         slots,
+                        high_strength_chain,
                     });
                     variants.len() - 1
                 });
