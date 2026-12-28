@@ -72,6 +72,12 @@ pub(super) fn build_tab_menu(id: u64, can_dup: bool, has_route_history: bool) ->
     }
     if can_dup {
         items.push(command(
+            "Export run report…",
+            Some("export"),
+            None,
+            Command::ExportRecordingReport(id),
+        ));
+        items.push(command(
             "Open Second View",
             Some("split"),
             None,
@@ -99,8 +105,7 @@ pub(super) fn build_tab_menu(id: u64, can_dup: bool, has_route_history: bool) ->
             Command::DetachFieldTab(id, true),
         ),
         UiMenuItem::Separator,
-        danger("Close Tab", Some("close"), Command::CloseTab(id))
-            .with_shortcut(ShortcutAction::CloseTabOrProject),
+        danger("Close Tab", Some("close"), Command::CloseTab(id)),
     ]);
     items
 }
@@ -111,7 +116,6 @@ pub(super) fn build_transport_menu(
     is_replay: bool,
     playing: bool,
     speed: f64,
-    has_route_history: bool,
 ) -> Vec<MenuItem> {
     let mut items = Vec::new();
     if is_replay {
@@ -186,14 +190,6 @@ pub(super) fn build_transport_menu(
         items.push(header("TRANSPORT"));
     }
 
-    if has_route_history {
-        items.push(command(
-            "Export to Blender…",
-            Some("export"),
-            None,
-            Command::ExportBlender(Some(id)),
-        ));
-    }
     items.push(command(
         "Inspect Robot…",
         Some("info"),
@@ -261,9 +257,9 @@ impl Hub {
         let items = items
             .into_iter()
             .map(|item| {
-                item.into_popup(
+                item.resolve(self).into_popup(
                     p,
-                    &|shortcut| self.model.prefs.keybindings.display_for(shortcut),
+                    &self.model.prefs.keybindings,
                     owner.clone(),
                     window,
                     cx,
@@ -367,8 +363,7 @@ impl Hub {
         let is_replay = tab.is_some_and(|t| matches!(t.source, Source::Replay { .. }));
         let playing = tab.is_some_and(|t| t.replay.is_playing());
         let speed = tab.map_or(1.0, |t| t.replay.speed);
-        let has_route_history = tab.is_some_and(Tab::has_route_history);
-        build_transport_menu(id, duration, is_replay, playing, speed, has_route_history)
+        build_transport_menu(id, duration, is_replay, playing, speed)
     }
 
     pub(crate) fn terminal_menu_items(&self) -> Vec<MenuItem> {

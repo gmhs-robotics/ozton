@@ -19,7 +19,9 @@ impl Action {
         match self {
             Self::New => !app.busy() && !app.has_changes() && !app.recordings_active(),
             Self::Open => !app.busy(),
-            Self::CloseProject => app.project.is_some() && !app.busy(),
+            Self::CloseProject => {
+                app.project.is_some() && !app.busy() && !app.sim_config.importing()
+            }
             Self::Save => app.project.is_some() && app.has_changes() && !app.busy(),
             Self::OpenRecording => !app.recordings.busy(),
             Self::Import | Self::Run => app.project.is_some() && !app.recordings.busy(),

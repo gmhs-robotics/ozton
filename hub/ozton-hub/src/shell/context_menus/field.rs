@@ -418,7 +418,6 @@ pub(super) fn build_field_empty_menu(
     top: bool,
     follow: Option<bool>,
     scoring: bool,
-    has_route_history: bool,
 ) -> Vec<MenuItem> {
     let mut items = vec![
         header("FIELD VIEW"),
@@ -453,14 +452,6 @@ pub(super) fn build_field_empty_menu(
         scoring,
         Command::Camera(id, CameraCommand::ToggleScoring),
     ));
-    if has_route_history {
-        items.push(command(
-            "Export to Blender…",
-            Some("export"),
-            None,
-            Command::ExportBlender(Some(id)),
-        ));
-    }
     items.push(command(
         "Inspect Robot…",
         Some("info"),
@@ -564,8 +555,7 @@ impl Hub {
                     .filter(|t| !matches!(&t.source, Source::Camera(_)))
                     .map(|t| t.replay.follow);
                 let scoring = tab.is_some_and(|t| t.replay.scoring);
-                let has_route_history = tab.is_some_and(Tab::has_route_history);
-                build_field_empty_menu(id, ortho, top, follow, scoring, has_route_history)
+                build_field_empty_menu(id, ortho, top, follow, scoring)
             }
         }
     }

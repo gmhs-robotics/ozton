@@ -71,6 +71,8 @@ fn lucide_icon(name: &str) -> Option<Icon> {
         "tune" => Icon::SlidersHorizontal,
         "chip" => Icon::Cpu,
         "gear" => Icon::Settings,
+        "home" => Icon::House,
+        "save" => Icon::Save,
         "plus" => Icon::Plus,
         "circle" => Icon::Circle,
         "split" => Icon::Columns2,

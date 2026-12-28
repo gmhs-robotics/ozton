@@ -95,10 +95,32 @@ impl MenuItem {
         self
     }
 
+    pub(crate) fn resolve(mut self, hub: &Hub) -> Self {
+        match &mut self {
+            Self::Submenu(_, children) => {
+                *children = std::mem::take(children)
+                    .into_iter()
+                    .map(|child| child.resolve(hub))
+                    .collect();
+            }
+            Self::Action {
+                enabled,
+                shortcut,
+                command,
+                ..
+            } => {
+                *enabled &= command.enabled(hub);
+                *shortcut = shortcut.or_else(|| command.shortcut(hub));
+            }
+            _ => {}
+        }
+        self
+    }
+
     pub(crate) fn into_popup(
         self,
         p: Palette,
-        shortcut_text: &dyn Fn(ShortcutAction) -> String,
+        keybindings: &crate::app::keybindings::Keybindings,
         owner: WeakEntity<Hub>,
         window: &mut Window,
         cx: &mut App,
@@ -112,7 +134,7 @@ impl MenuItem {
                     children.into_iter().fold(
                         menu.scrollable(true).max_h(max_height),
                         |menu, child| {
-                            menu.item(child.into_popup(p, shortcut_text, owner.clone(), window, cx))
+                            menu.item(child.into_popup(p, keybindings, owner.clone(), window, cx))
                         },
                     )
                 });
@@ -127,7 +149,9 @@ impl MenuItem {
                 danger,
                 command,
             } => {
-                let shortcut = shortcut.map(shortcut_text).filter(|text| !text.is_empty());
+                let shortcut = shortcut
+                    .map(|action| keybindings.display_for(action))
+                    .filter(|text| !text.is_empty());
                 let accessible =
                     super::shortcut_hint(label.clone(), shortcut.as_deref().unwrap_or(""));
                 PopupMenuItem::element(move |_, _| {
