@@ -1,6 +1,8 @@
 //! Decode robot GLB meshes once, preserving assembly instances and Onshape occurrence paths.
 use std::{collections::BTreeMap, path::Path};
 
+use ozton_sim_core::components::polycarbonate::{measure_mesh, MeshMeasurement};
+
 use crate::{
     models::gpu::{GpuMesh, GpuVertex},
     render3d::*,
@@ -11,7 +13,7 @@ pub(super) struct Mesh {
     pub min: Vec3,
     pub max: Vec3,
     pub triangles: usize,
-    pub volume_m3: f64,
+    pub measurement: MeshMeasurement,
 }
 
 pub(super) use ozton_scene::cad::Instance;
@@ -195,23 +197,21 @@ impl Mesh {
             return Ok(None);
         }
 
-        let mut signed_vol6 = 0.0_f64;
-        for p in &prims {
-            for tri in p.indices.as_chunks::<3>().0 {
-                let a = glam::DVec3::from(p.vertices[tri[0] as usize].pos.map(f64::from));
-                let b = glam::DVec3::from(p.vertices[tri[1] as usize].pos.map(f64::from));
-                let c = glam::DVec3::from(p.vertices[tri[2] as usize].pos.map(f64::from));
-                signed_vol6 += a.dot(b.cross(c));
-            }
-        }
-        let volume_m3 = signed_vol6.abs() / 6.0;
+        // Measure once per source mesh, before any rendering simplification.
+        let measurement = measure_mesh(prims.iter().flat_map(|p| {
+            p.indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(move |tri| tri.map(|i| p.vertices[i as usize].pos.map(f64::from)))
+        }));
         let gpu = super::simplify::build(&prims, min, max);
         Ok(Some(Self {
             triangles: gpu.triangles(),
             gpu,
             min,
             max,
-            volume_m3,
+            measurement,
         }))
     }
 }
