@@ -1,7 +1,7 @@
 //! Monte Carlo pose correction using timestamped, associated range observations.
 
 use glam::DVec2;
-use ozton_diagnostics::log_row;
+use ozton_diagnostics::{channel_enabled, log_row};
 use ozton_math::{
     geometry::{BodyDelta, Pose},
     localization::{
@@ -163,7 +163,9 @@ impl PoseEstimator for Mcl {
                 min_range: gate.min_range,
                 sigma: ozton_math::qty!((range_sigma) m),
             };
-            if let Ok(constraint) = report.constraint {
+            if const { channel_enabled("MCL") }
+                && let Ok(constraint) = report.constraint
+            {
                 constraints[count] =
                     Some((constraint, range_sigma * constraint.hit.incidence.abs()));
             }
@@ -180,6 +182,9 @@ impl PoseEstimator for Mcl {
             count += 1;
         }
         if count == 0 {
+            if !const { channel_enabled("MCL") } {
+                return None;
+            }
             if residual_rejected != 0 || geometry_rejected != 0 {
                 log_row!(
                     Trace,
@@ -218,63 +223,65 @@ impl PoseEstimator for Mcl {
             map,
             predicted.heading,
         );
-        let used = self.candidate.last_used_beams();
-        let mut used_mask = 0u8;
-        let mut used_constraints = [(Constraint::default(), 0.0); MAX_RANGES];
-        let mut constraint_count = 0;
-        for index in 0..count {
-            if used & (1 << index) != 0 {
-                used_mask |= 1 << sensor_indices[index];
-                if let Some(constraint) = constraints[index] {
-                    used_constraints[constraint_count] = constraint;
-                    constraint_count += 1;
+        let rank = if const { channel_enabled("MCL") } {
+            let used = self.candidate.last_used_beams();
+            let mut used_mask = 0u8;
+            let mut used_constraints = [(Constraint::default(), 0.0); MAX_RANGES];
+            let mut constraint_count = 0;
+            for index in 0..count {
+                if used & (1 << index) != 0 {
+                    used_mask |= 1 << sensor_indices[index];
+                    if let Some(constraint) = constraints[index] {
+                        used_constraints[constraint_count] = constraint;
+                        constraint_count += 1;
+                    }
                 }
             }
-        }
-        log_row!(
-            Trace,
-            "MCL_BEAMS",
-            "submitted={submitted_mask},used={used_mask},residual_rejected={residual_rejected},geometry_rejected={geometry_rejected}"
-        );
-        let rank =
-            || fit_consensus(&used_constraints[..constraint_count]).map_or(0, |fit| fit.axes);
+            log_row!(
+                Trace,
+                "MCL_BEAMS",
+                "submitted={submitted_mask},used={used_mask},residual_rejected={residual_rejected},geometry_rejected={geometry_rejected}"
+            );
+            fit_consensus(&used_constraints[..constraint_count]).map_or(0, |fit| fit.axes)
+        } else {
+            0
+        };
         let Some(estimate) = estimate else {
             log_row!(
                 Trace,
                 "MCL",
-                "status=no_particle_estimate,beams={count},rank={}",
-                rank()
+                "status=no_particle_estimate,beams={count},rank={rank}"
             );
             return None;
         };
-        let change = estimate.pose.position - predicted.position;
-        let deviation = estimate.standard_deviation;
-        let correction = change;
+
         let pose = estimate.pose;
         if !pose.is_finite() {
             log_row!(
                 Trace,
                 "MCL",
-                "status=invalid_candidate,beams={count},rank={}",
-                rank()
+                "status=invalid_candidate,beams={count},rank={rank}"
             );
             return None;
         }
-        log_row!(
-            Trace,
-            "MCL",
-            "status=estimated,beams={count},rank={},particle_x_m={:.5},particle_y_m={:.5},particle_heading_rad={:.5},sigma_x_m={:.5},sigma_y_m={:.5},gain=1.00000,dx_m={:.5},dy_m={:.5},candidate_x_m={:.5},candidate_y_m={:.5}",
-            rank(),
-            estimate.pose.position.x,
-            estimate.pose.position.y,
-            estimate.pose.heading.value,
-            deviation.x,
-            deviation.y,
-            correction.x,
-            correction.y,
-            pose.position.x,
-            pose.position.y
-        );
+        if const { channel_enabled("MCL") } {
+            let correction = pose.position - predicted.position;
+            let deviation = estimate.standard_deviation;
+            log_row!(
+                Trace,
+                "MCL",
+                "status=estimated,beams={count},rank={rank},particle_x_m={:.5},particle_y_m={:.5},particle_heading_rad={:.5},sigma_x_m={:.5},sigma_y_m={:.5},gain=1.00000,dx_m={:.5},dy_m={:.5},candidate_x_m={:.5},candidate_y_m={:.5}",
+                estimate.pose.position.x,
+                estimate.pose.position.y,
+                estimate.pose.heading.value,
+                deviation.x,
+                deviation.y,
+                correction.x,
+                correction.y,
+                pose.position.x,
+                pose.position.y
+            );
+        }
         core::mem::swap(&mut self.filter, &mut self.candidate);
         Some(pose)
     }

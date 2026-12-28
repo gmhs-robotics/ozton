@@ -18,6 +18,11 @@ pub const fn channel_enabled(kind: &str) -> bool {
         | b"COMPETITION_STATUS"
         | b"TELEMETRY_GAP" => true,
         b"ROBOT_POSE" => cfg!(feature = "log-robot-pose"),
+        // Field playback needs the surveyed start to interpret a pose in world coordinates.
+        b"LOCALIZATION_REGISTER" => cfg!(any(
+            feature = "log-robot-pose",
+            feature = "log-localization"
+        )),
         b"MCL_PARTICLES" => cfg!(feature = "log-mcl-particles"),
         b"MCL" | b"MCL_BEAMS" => cfg!(feature = "log-mcl"),
         b"DISTANCE" | b"DISTANCE_PACKET" | b"LOCALIZATION_RANGE" | b"DSR" => {
@@ -26,7 +31,6 @@ pub const fn channel_enabled(kind: &str) -> bool {
         b"LOCALIZATION"
         | b"LOCALIZATION_ESTIMATOR"
         | b"LOCALIZATION_POSE"
-        | b"LOCALIZATION_REGISTER"
         | b"VELOCITY_UNCERTAINTY" => cfg!(feature = "log-localization"),
         b"TRACKING_INPUT" | b"TRACKING_UPDATE" | b"TRACKING_WHEEL" | b"TRACK" | b"DRIVE"
         | b"IMU" | b"ROTATION" => cfg!(feature = "log-tracking"),

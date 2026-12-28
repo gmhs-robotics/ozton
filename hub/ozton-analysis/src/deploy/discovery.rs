@@ -46,12 +46,44 @@ pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
         })
         .unwrap_or(&package)
         .to_owned();
-    let features: Vec<String> = t
+    let mut features: Vec<String> = t
         .get("features")
         .and_then(toml::Value::as_table)
         .into_iter()
         .flat_map(|features| features.keys().cloned())
         .collect();
+    // Use the selected SDK's own feature list, including vendored and renamed
+    // dependencies. Do not run Cargo or access the network to populate a menu.
+    if let Some(deps) = t.get("dependencies").and_then(toml::Value::as_table) {
+        for (key, dep) in deps {
+            if dep
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(key)
+                != "ozton"
+                || dep.get("optional").and_then(toml::Value::as_bool) == Some(true)
+            {
+                continue;
+            }
+            let Some(path) = dep.get("path").and_then(toml::Value::as_str) else {
+                continue;
+            };
+            let Some(sdk) = fs::read_to_string(root.join(path).join("Cargo.toml"))
+                .ok()
+                .and_then(|s| s.parse::<toml::Value>().ok())
+            else {
+                continue;
+            };
+            if let Some(channels) = sdk.get("features").and_then(toml::Value::as_table) {
+                features.extend(
+                    channels
+                        .keys()
+                        .filter(|name| name.starts_with("log-"))
+                        .map(|name| format!("{key}/{name}")),
+                );
+            }
+        }
+    }
     Ok(Firmware {
         binary,
         name: package.clone(),
@@ -71,4 +103,45 @@ pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
         logging_available: features.iter().any(|feature| feature == "logging"),
         features,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_only_positive_channels_from_the_robot_sdk() -> Result<(), crate::AnalysisError> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::create_dir(root.join("sdk"))?;
+        fs::write(
+            root.join("sdk/Cargo.toml"),
+            r#"
+            [features]
+            override = []
+            logging = []
+            log-mcl-particles = []
+            log-robot-pose = []
+        "#,
+        )?;
+        fs::write(
+            root.join("Cargo.toml"),
+            r#"
+            [package]
+            name = "example"
+            [features]
+            core = []
+            [dependencies]
+            bot = { package = "ozton", path = "sdk" }
+            unused = { package = "ozton", path = "sdk", optional = true }
+        "#,
+        )?;
+        let firmware = discover(root)?;
+        assert_eq!(
+            firmware.features,
+            ["core", "bot/log-mcl-particles", "bot/log-robot-pose"]
+        );
+        assert!(!firmware.logging_available);
+        Ok(())
+    }
 }

@@ -10,6 +10,7 @@ pub(crate) struct Gizmos {
     pub velocity: bool,
     pub uncertainty: bool,
     pub candidate: bool,
+    pub particles: bool,
     pub ranges: bool,
     pub reference: bool,
     pub layers: [bool; 5],

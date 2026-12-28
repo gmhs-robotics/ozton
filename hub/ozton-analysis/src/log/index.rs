@@ -114,6 +114,7 @@ pub(super) fn is_tracking_row(row: &Row) -> bool {
             | "VELOCITY_UNCERTAINTY"
             | "TRACKING_INPUT"
             | "TRACKING_WHEEL"
+            | wire::mcl::KIND
     ) || row.pose_role() == Some("robot")
 }
 

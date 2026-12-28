@@ -217,7 +217,6 @@ impl Deployment {
             match deploy::discover(root) {
                 Ok(firmware) => {
                     self.slot = firmware.slot;
-                    self.logging = firmware.logging_available;
                     self.firmware = Some(firmware);
                 }
                 Err(error) => self.status = error.to_string(),
@@ -246,8 +245,7 @@ impl Deployment {
         self.logging = logging_available
             && settings
                 .logging
-                .or(defaults.default_logging_build)
-                .unwrap_or(logging_available);
+                .unwrap_or_else(|| defaults.default_logging_build());
         self.cold = settings
             .cold_upload
             .or(defaults.default_cold_upload)

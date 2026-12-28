@@ -32,6 +32,8 @@ pub(crate) struct Pane {
     gpu: Viewport,
     pub(crate) matrix: Option<glam::Mat4>,
     pending_matrix: Option<glam::Mat4>,
+    cloud: Option<Arc<super::particles::Cloud>>,
+    pending_cloud: Option<Arc<super::particles::Cloud>>,
     pub(crate) findings: Vec<Finding>,
     pending_findings: Vec<Finding>,
     pub(crate) edition: String,
@@ -314,6 +316,7 @@ impl Hub {
         let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
             pane.matrix = pane.pending_matrix.take();
+            pane.cloud = pane.pending_cloud.take();
             pane.findings = std::mem::take(&mut pane.pending_findings);
             pane.edition = std::mem::take(&mut pane.pending_edition);
             pane.controls = std::mem::take(&mut pane.pending_controls);
@@ -439,6 +442,7 @@ impl Hub {
                     pane.pending_controls.clear();
                     pane.pending_score = None;
                     pane.pending_matrix = None;
+                    pane.pending_cloud = None;
                     if id == 0 {
                         let g = &m.preview_geometry;
                         let appearance = SetupAppearance {
@@ -496,6 +500,12 @@ impl Hub {
                                         placement_state,
                                     );
                                     return;
+                                }
+                                if tab.replay.gizmos().particles {
+                                    pane.pending_cloud = data.scene_session(tab.replay.follow_live)
+                                        .and_then(|session| super::particles::Cloud::sample(
+                                            session, tab.replay.t, pane.cloud.as_ref(),
+                                        ));
                                 }
                                 if let Some((matrix, score)) =
                                     tab.replay.render_data(rect, data, &tab.geometry)
@@ -632,6 +642,11 @@ impl Hub {
                     .text_color(p.red)
                     .child(error.clone()),
             );
+        }
+        if gizmos.particles {
+            if let (Some(cloud), Some(frame)) = (&pane.cloud, &pane.gpu.picking) {
+                scene = scene.child(cloud.overlay(frame.view_proj, p, size));
+            }
         }
         let cube_hover = pane.cube_hover;
         let replay = m.replay(id).unwrap();

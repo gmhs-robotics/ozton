@@ -6,13 +6,58 @@ section: "Testing and tuning"
 
 import Figure from "../../components/Figure.astro";
 
-Turn on the `logging` feature in firmware to record CRC-checked **OZLOG v5** (`.log`) files. Default standard builds have logging off for zero overhead.
+Ozton writes CRC-checked **OZLOG v5** (`.log`) files. Select the data to record when building the robot, then choose what to display in Field.
 
 <Figure
   src="/diagrams/sim-telemetry.svg"
   alt="Real telemetry plot of left/right wheel speed and battery voltage from a 6-second simulation run"
   caption="Hub reads telemetry from the Brain, controller, simulator and iPhone."
 />
+
+## Choose firmware channels
+
+In **Firmware → Project build settings**, clear **Project logging preset** and choose individual **Logging channels**. Save the project and rebuild. Hub reads the available channels from the local or bundled Ozton dependency. For other dependencies, expose the choices as Cargo features in your application.
+
+With no logging channels selected, Ozton compiles out its recorder, log calls and diagnostic sampling. Keep the game and other core features your robot requires. Cargo combines all enabled features, including features requested by dependencies or presets. Check the staged build's feature list if an unexpected channel is present.
+
+```toml
+[features]
+default = []
+core = ["ozton/override"] # Only for a robot using the Override game
+particles = ["ozton/log-mcl-particles"]
+position = ["ozton/log-robot-pose"]
+logging = ["ozton/logging"]
+```
+
+```sh
+cargo build --release --target thumbv7a-vex-v5 --no-default-features --features core
+cargo build --release --target thumbv7a-vex-v5 --no-default-features --features core,particles
+cargo build --release --target thumbv7a-vex-v5 --no-default-features --features core,particles,position
+```
+
+The second build records the distribution without a `ROBOT_POSE` stream. Any recording also carries stream and build information, robot mode, gap notices and fault messages. The `ozton/logging` preset selects the usual diagnostics. `ozton/logging-all` adds the particle cloud. Hub and MCP request the full set for simulation.
+
+| Ozton feature | Records |
+| --- | --- |
+| `log-mcl-particles` | Weighted MCL snapshots |
+| `log-mcl` | Filter decisions and beam selection |
+| `log-robot-pose`, `log-localization` | Estimated pose and its starting registration, or localization details including intermediate poses |
+| `log-ranges`, `log-tracking` | Distance and reset diagnostics, or tracking inputs and feedback |
+| `log-motors`, `log-joints`, `log-hardware` | Motor samples, joint positions, or hardware health |
+| `log-motion`, `log-path`, `log-profile` | Motion control, path execution, or timing |
+| `log-events`, `log-custom` | Ordinary messages or application-defined record kinds |
+
+For custom data, use `ozton::diagnostics::log_fields!` with a literal event name. Its arguments are evaluated only when selected. Wrap preparation outside the macro in `if const { ozton::diagnostics::channel_enabled("MY_SENSOR") }`. Give separate application-specific channels their own positive Cargo features forwarding to `ozton/log-custom` and gate the corresponding calls with `#[cfg(feature = "...")]`.
+
+## Show the MCL distribution
+
+Run a robot configured for Monte Carlo localization with corrections enabled. Select **Field → Gizmos → MCL particles** during a simulation, live USB capture or replay. Enabling the channel never switches estimators. Odometry-only runs have no cloud.
+
+Each dot is a possible robot location. Larger, yellow dots carry more weight. The scale ends at the highest individual weight in the current sample. The effective particle count is the reciprocal of the sum of squared normalized weights. It approaches the total when all particles are equally likely and falls when a few dominate. A tightly clustered cloud and a widely spread cloud can have the same effective count.
+
+Corrected and shadow snapshots show weights before resampling. A rejected correction shows the retained prediction. Scrub the timeline to see how the distribution changes. Hub holds the last sample for up to half a second and never interpolates particle identities.
+
+`MCL_PARTICLES` is an ordinary timestamped v5 event. Version 1 stores `status` and a `particles` byte field with little-endian 32-bit X and Y in metres, heading in radians and normalized weight per particle. At most five complete snapshots are emitted per second, with up to 128 particles each. The packed points add at most 10 KiB/s before framing. Hiding the gizmo only changes drawing. Omit the channel at build time to avoid its recording cost.
 
 ## Where recordings come from
 

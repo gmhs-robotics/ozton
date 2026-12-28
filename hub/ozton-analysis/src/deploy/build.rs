@@ -119,6 +119,7 @@ pub fn build_with_features(
     }
     let mut elf = None;
     let mut ambiguous = false;
+    let mut channels = Vec::new();
     let ok = run(cmd, cancel.as_ref(), |err, line| {
         if err {
             log(line);
@@ -131,6 +132,23 @@ pub fn build_with_features(
                     built.package_id,
                     if built.fresh { "cached" } else { "built" }
                 ));
+                // Record the dependency features Cargo actually unified, including
+                // channels selected through an application-defined preset.
+                if built.target.name == "ozton"
+                    && built.target.kind.contains(&TargetKind::Lib)
+                    && built
+                        .filenames
+                        .iter()
+                        .any(|path| path.components().any(|c| c.as_str() == "thumbv7a-vex-v5"))
+                {
+                    channels.extend(
+                        built
+                            .features
+                            .iter()
+                            .filter(|name| name.starts_with("log-"))
+                            .map(|name| format!("ozton/{name}")),
+                    );
+                }
                 if let Some(path) = built.executable.filter(|_| {
                     built.target.name == f.binary && built.target.kind.contains(&TargetKind::Bin)
                 }) {
@@ -157,8 +175,12 @@ pub fn build_with_features(
     if ambiguous {
         return Err("Multiple executable paths returned; refusing ambiguous build".into());
     }
-    let (elf, enabled_features) = elf.ok_or("Cargo did not report the requested executable")?;
-    let logging = enabled_features.iter().any(|feature| feature == "logging");
+    let (elf, mut enabled_features) = elf.ok_or("Cargo did not report the requested executable")?;
+    let logging =
+        !channels.is_empty() || enabled_features.iter().any(|feature| feature == "logging");
+    enabled_features.extend(channels);
+    enabled_features.sort_unstable();
+    enabled_features.dedup();
     let bytes = ozton_v5::objcopy(&fs::read(elf)?)?;
     let sha256 = hash(&bytes);
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;

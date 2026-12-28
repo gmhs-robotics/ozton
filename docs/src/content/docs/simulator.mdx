@@ -67,7 +67,7 @@ Call `sim_run` with the project directory and a fixed seed. To replay the includ
 
 Open the returned `log_path` in **Field → + Source → Replay recording…** to watch it back in 3D.
 
-Hub and MCP build the simulated robot with `cargo build --release` for the local CPU. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
+Hub and MCP build the simulated robot with `cargo build --release` for the local CPU. They enable `ozton/logging-all` for Ozton robots. [Show MCL particles](/docs/recording/#show-the-mcl-distribution) in Gizmos during a run or later in replay. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
 
 ### Simulation launch options
 

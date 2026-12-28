@@ -186,4 +186,4 @@ Call `sim_batch` over MCP to sweep randomized starting positions across CPU core
 
 ## Running vexide projects without Ozton
 
-You can point Hub or `sim_run` at **any** host-buildable `vexide 0.9.0-beta.1` project with a wired CAD model. Hub drives and renders a plain Vexide program using the simulated SDK and physics state. For projects with an Ozton dependency, the launcher enables `ozton/sim` to send firmware OZLOG records on standard output for Hub and MCP to capture automatically.
+You can point Hub or `sim_run` at **any** host-buildable `vexide 0.9.0-beta.1` project with a wired CAD model. Hub drives and renders a plain Vexide program using the simulated SDK and physics state. For projects with an Ozton dependency, the launcher requests `ozton/logging-all` through Cargo. Host builds send OZLOG on standard output for Hub and MCP to capture automatically. V5 builds use the same channels over USB and SD.

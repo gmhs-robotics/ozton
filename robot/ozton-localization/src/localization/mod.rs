@@ -315,6 +315,9 @@ impl<B: Boundary> Localization<B> {
 
 impl<B: Boundary> LocalizationInner<B> {
     fn log_pose_registration(&self, pose: Pose, wall_contact: bool) {
+        if !const { ozton_diagnostics::channel_enabled("LOCALIZATION_REGISTER") } {
+            return;
+        }
         let [width, length] = self
             .boundary
             .bounds()
@@ -403,7 +406,7 @@ impl<B: Boundary> LocalizationInner<B> {
         };
 
         #[cfg(feature = "logging")]
-        {
+        if telemetry::ENABLED {
             let _span = ozton_diagnostics::profile::Span::new(
                 ozton_diagnostics::profile::Stage::LocalizationLog,
             );
