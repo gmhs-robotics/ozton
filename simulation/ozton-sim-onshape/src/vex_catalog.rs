@@ -27,8 +27,10 @@ pub enum Component {
 
 mod devices;
 mod mechanical;
+mod passive;
 use devices::gearset;
 pub(crate) use mechanical::wheel_by_sku;
+pub use passive::passive_kind;
 
 /// Strip zero-width invisible directional marks and normalize whitespace for clean UI labels.
 pub fn clean_display_name(raw: &str) -> String {
@@ -77,13 +79,23 @@ pub(crate) fn resolve(
     use Component::*;
     let s = normalized_lower(name, part_number);
     let has = |keys: &[&str]| keys.iter().any(|key| s.contains(key));
-    if has(&recognition::IGNORE) {
+    // Passive accessories can carry the name of the device or wheel they fit.
+    // They have no independent dynamics, even when the label includes a tooth count.
+    if has(&recognition::IGNORE) || passive::classify(&s).is_some() {
         return (Unknown, None);
     }
     let accessory = has(&recognition::ACCESSORIES);
-    for part in mechanical::part_numbers(name, part_number).filter_map(hardware::by_sku) {
-        if let Some(component) = stock_component(part, &s, accessory) {
+    for sku in mechanical::part_numbers(name, part_number) {
+        if let Some(part) = hardware::by_sku(sku)
+            && let Some(component) = stock_component(part, &s, accessory)
+        {
             return (component, Some(part));
+        }
+        // Cut stock shares an SKU across lengths. Keep the measured dimensions.
+        match sku {
+            "276-1149" | "276-7465" => return (Shaft, None),
+            "276-2289" => return (Channel, None),
+            _ => {}
         }
     }
     if !accessory && has(&v5_motor::ALIASES) {
@@ -115,7 +127,7 @@ pub(crate) fn resolve(
 
 /// Recognize a part from its own CAD label (without parent assembly names).
 pub fn component_from_label(label: &str) -> Component {
-    resolve(label, "", None).0
+    resolve(label.rsplit(" / ").next().unwrap_or(label), "", None).0
 }
 
 /// Check the same catalog wheel identities used during assembly import.
@@ -156,3 +168,6 @@ impl Component {
         axis
     }
 }
+
+#[cfg(test)]
+mod tests;
