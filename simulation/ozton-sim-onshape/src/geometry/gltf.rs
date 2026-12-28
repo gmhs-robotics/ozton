@@ -77,6 +77,7 @@ pub(crate) fn decode_gltf(bytes: &[u8]) -> Result<Vec<TriangleMesh>, ImportError
     }
 
     let mut seen = HashSet::new();
+    let collars = crate::vex_catalog::collar_meshes(&doc);
     let mut occurrences = HashMap::new();
     while let Some((node, parent, inherited)) = stack.pop() {
         if !seen.insert(node.index()) {
@@ -107,6 +108,11 @@ pub(crate) fn decode_gltf(bytes: &[u8]) -> Result<Vec<TriangleMesh>, ImportError
             continue;
         };
         if let Some((index, local)) = frame {
+            if collars.contains(&mesh.index())
+                && crate::vex_catalog::is_collar_feature(&meshes[index].name)
+            {
+                meshes[index].name = "Shaft collar".into();
+            }
             append_triangles(&mut meshes[index], mesh, local, &buffers)?;
         } else {
             let name = node.name().or(mesh.name()).map_or_else(name, str::to_owned);

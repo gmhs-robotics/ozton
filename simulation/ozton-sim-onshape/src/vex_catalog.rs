@@ -25,6 +25,8 @@ pub enum Component {
     Unknown,
 }
 
+mod collars;
+pub use collars::{collar_meshes, is_collar_feature};
 mod devices;
 mod mechanical;
 mod passive;

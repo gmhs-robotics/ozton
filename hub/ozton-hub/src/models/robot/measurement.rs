@@ -39,7 +39,7 @@ mod tests {
             .find(|p| p.label == "Match Loader Floaty")
             .unwrap();
         let mesh = assembly.meshes[part.mesh].as_ref().unwrap();
-        let sheet = in_frame(mesh.measurement, part.transform).sheet.unwrap();
+        let sheet = in_frame(mesh.measurement(), part.transform).sheet.unwrap();
         assert!((sheet.thickness_m - THICKNESS_0_070_IN_M).abs() < 1e-8);
         assert!((sheet.area_m2 - 0.02228774).abs() < 1e-6);
         let component = Polycarbonate {

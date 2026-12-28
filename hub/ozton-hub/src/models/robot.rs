@@ -187,7 +187,7 @@ impl RobotModel {
                         && matches!(kind, "Unidentified" | "Bracket" | "Plate")
                         && assembly.meshes[instance.mesh]
                             .as_ref()
-                            .is_some_and(|mesh| mesh.measurement.sheet.is_some())
+                            .is_some_and(|mesh| mesh.measurement().sheet.is_some())
                     {
                         "Clear sheet"
                     } else {
@@ -341,7 +341,7 @@ impl RobotModel {
         let to_drive = self.rebase * instance.transform;
         let center_local = (mesh.min + mesh.max) * 0.5;
         let center_drive = to_drive.transform_point3(center_local);
-        let measurement = measurement::in_frame(mesh.measurement, to_drive);
+        let measurement = measurement::in_frame(mesh.measurement(), to_drive);
         Some(RobotGeometryHit::Cad(PickedPart {
             detected_kind: self.label_kinds[idx],
             occurrence: instance.path.clone(),

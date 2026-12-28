@@ -320,6 +320,13 @@ impl<'a> Walker<'a> {
         };
         let key = path.join("/");
         let mesh = self.mesh_occurrences.get(path.as_slice()).copied();
+        let name = if crate::vex_catalog::is_collar_feature(&name)
+            && mesh.is_some_and(|index| self.meshes[index].name == "Shaft collar")
+        {
+            "Shaft collar".to_owned()
+        } else {
+            name
+        };
         let bounds = mesh.and_then(|index| self.meshes[index].aabb());
         let dimensions = i
             .dimensions
