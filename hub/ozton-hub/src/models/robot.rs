@@ -2,6 +2,7 @@
 use ozton_scene::articulation::Articulation;
 mod band_nets;
 mod glb;
+mod measurement;
 mod rubber_bands;
 mod simplify;
 
@@ -325,34 +326,7 @@ impl RobotModel {
         let to_drive = self.rebase * instance.transform;
         let center_local = (mesh.min + mesh.max) * 0.5;
         let center_drive = to_drive.transform_point3(center_local);
-        let scale_det = f64::from(glam::Mat3::from_mat4(to_drive).determinant().abs());
-        let volume_m3 = mesh.volume_m3 * scale_det;
-        let ext = (mesh.max - mesh.min).abs();
-        let axes = [
-            f64::from(
-                to_drive
-                    .transform_vector3(Vec3::new(ext.x, 0.0, 0.0))
-                    .length(),
-            ),
-            f64::from(
-                to_drive
-                    .transform_vector3(Vec3::new(0.0, ext.y, 0.0))
-                    .length(),
-            ),
-            f64::from(
-                to_drive
-                    .transform_vector3(Vec3::new(0.0, 0.0, ext.z))
-                    .length(),
-            ),
-        ];
-        let mut sorted = axes;
-        sorted.sort_by(f64::total_cmp);
-        let min_thickness_m = sorted[0].max(1e-4);
-        let planar_area_m2 = if volume_m3 > 1e-9 {
-            volume_m3 / min_thickness_m
-        } else {
-            (sorted[1] * sorted[2]).max(1e-6)
-        };
+        let measurement = measurement::in_frame(mesh.measurement, to_drive);
         Some(RobotGeometryHit::Cad(PickedPart {
             occurrence: instance.path.clone(),
             label: instance.label.clone(),
@@ -362,9 +336,9 @@ impl RobotModel {
                 f64::from(center_drive.y),
                 f64::from(center_drive.z),
             ],
-            volume_m3,
-            min_thickness_m,
-            planar_area_m2,
+            volume_m3: measurement.volume_m3,
+            min_thickness_m: measurement.sheet.map_or(0.0, |sheet| sheet.thickness_m),
+            planar_area_m2: measurement.sheet.map_or(0.0, |sheet| sheet.area_m2),
         }))
     }
 
