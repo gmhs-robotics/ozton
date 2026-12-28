@@ -125,17 +125,10 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         },
         PaletteItem {
             group: Group::Project,
-            glyph: "check",
-            title: "Save Project".into(),
-            subtitle: (!m.has_changes()).then(|| "No unsaved changes".into()),
-            command: Command::Action(Action::Save),
-        },
-        PaletteItem {
-            group: Group::Project,
-            glyph: "close",
-            title: "Close project".into(),
+            glyph: "link",
+            title: "Clone from GitHub…".into(),
             subtitle: None,
-            command: Command::Action(Action::CloseProject),
+            command: Command::CloneGitHub,
         },
         PaletteItem {
             group: Group::Project,

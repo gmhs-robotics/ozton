@@ -28,19 +28,18 @@ pub(crate) fn popup_button(
             let Some(owner) = hub.upgrade() else {
                 return menu;
             };
-            let items = build_items(owner.read(cx));
-            let keybindings = owner.read(cx).model.prefs.keybindings.clone();
+            let max_height = (window.viewport_size().height - px(18.)).max(px(0.));
+            let max_width = (window.viewport_size().width - px(16.)).max(px(0.));
+            let owner = owner.read(cx);
+            let keybindings = owner.model.prefs.keybindings.clone();
+            let items: Vec<_> = build_items(owner)
+                .into_iter()
+                .map(|item| item.resolve(owner))
+                .collect();
             for item in items {
-                menu = menu.item(item.into_popup(
-                    p,
-                    &|shortcut| keybindings.display_for(shortcut),
-                    hub.clone(),
-                    window,
-                    cx,
-                ));
+                menu = menu.item(item.into_popup(p, &keybindings, hub.clone(), window, cx));
             }
-            menu.scrollable(true)
-                .max_h((window.viewport_size().height - px(18.)).max(px(0.)))
+            menu.scrollable(true).max_w(max_width).max_h(max_height)
         })
         .on_open_change(move |open, _, cx| {
             if *open {
@@ -98,23 +97,25 @@ impl Hub {
     }
 
     pub(crate) fn project_menu_items(&self) -> Vec<MenuItem> {
-        [
-            ("Clone from GitHub…", Command::CloneGitHub),
-            ("New robot project…", Command::Action(Action::New)),
-            ("Open project folder…", Command::Action(Action::Open)),
-            ("Save Project", Command::Action(Action::Save)),
-            ("Close project", Command::Action(Action::CloseProject)),
-            ("Open recording…", Command::Action(Action::OpenRecording)),
-            ("Import recordings…", Command::Action(Action::Import)),
-            ("Export to Blender…", Command::ExportBlender(None)),
-            ("Export run report…", Command::Action(Action::Export)),
+        let home = if self.model.project.is_some() {
+            Command::Action(Action::CloseProject)
+        } else {
+            Command::Navigate(Page::Robot)
+        };
+        let home = command("Return to Start Screen", Some("home"), None, home);
+        if self.model.project.is_none() {
+            return vec![home];
+        }
+        vec![
+            command(
+                "Save Project",
+                Some("save"),
+                None,
+                Command::Action(Action::Save),
+            ),
+            MenuItem::Separator,
+            home,
         ]
-        .into_iter()
-        .map(|(label, value)| {
-            let enabled = value.enabled(self);
-            command(label, None, None, value).enabled(enabled)
-        })
-        .collect()
     }
 
     pub(crate) fn navigation_menu_items(&self) -> Vec<MenuItem> {
@@ -197,7 +198,12 @@ impl Hub {
             ("Controller (UI)", settings::SettingsSection::Controller),
             ("Keyboard", settings::SettingsSection::Keybindings),
         ] {
-            items.push(command(label, None, None, Command::OpenSettings(section)));
+            items.push(command(
+                label,
+                Some(section.icon()),
+                None,
+                Command::OpenSettings(section),
+            ));
         }
         items
     }

@@ -62,6 +62,7 @@ impl Hub {
                 let subtitle = item.subtitle.clone();
                 let glyph = item.glyph;
                 let shortcut = shortcut
+                    .or_else(|| item.command.shortcut(self))
                     .filter(|_| !self.using_gamepad())
                     .map(|action| self.model.prefs.keybindings.display_for(action));
                 kit_group = kit_group.item(

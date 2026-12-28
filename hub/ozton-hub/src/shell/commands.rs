@@ -8,6 +8,7 @@ use super::{command_palette::files::Purpose, Hub, Page};
 
 mod devices;
 mod sessions;
+mod shortcuts;
 pub(crate) use sessions::SessionCommand;
 mod field;
 pub(crate) use devices::{DeviceCommand, PairingValue};
@@ -183,6 +184,9 @@ impl Command {
             Self::RunBrainSlot | Self::StopBrainSlot => app.slot_port().is_ok(),
             Self::RefreshV5 => !app.v5.paused_for_io,
             Self::CompareRecordings => !app.recordings.busy(),
+            Self::ExportRecordingReport(id) => app.field.tabs.iter().any(|tab| {
+                tab.id == *id && matches!(tab.source, Source::Replay { loader: None, .. })
+            }),
             Self::ExportBlender(id) => {
                 !app.recordings.busy()
                     && app.field.tabs.iter().any(|tab| {
