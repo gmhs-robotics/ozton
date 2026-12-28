@@ -1,0 +1,35 @@
+[package]
+name = "drivetrain-28002a"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+# A package wildcard would also optimize build tools during cargo check.
+[profile.dev]
+opt-level = 3
+
+# Keep local crates fast to rebuild, including shared path dependencies.
+[profile.dev.package]
+drivetrain-28002a.opt-level = 0
+ozton.opt-level = 0
+ozton-diagnostics.opt-level = 0
+ozton-drivetrain.opt-level = 0
+ozton-game.opt-level = 0
+ozton-localization.opt-level = 0
+ozton-log.opt-level = 0
+ozton-macros.opt-level = 0
+ozton-math.opt-level = 0
+ozton-motion.opt-level = 0
+ozton-robot.opt-level = 0
+ozton-runtime.opt-level = 0
+ozton-tracking.opt-level = 0
+ozton-ui.opt-level = 0
+
+[features]
+default = []
+logging = ["ozton/logging"]
+
+[dependencies]
+ozton = { path = "../../robot/ozton" }

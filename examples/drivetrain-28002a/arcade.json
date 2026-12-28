@@ -1,0 +1,5 @@
+[
+  {"at_s": 0.5, "input": {"id": 0, "connected": true, "left_x": 0, "left_y": 85, "right_x": 0, "right_y": 0, "buttons": 0}},
+  {"at_s": 1.1, "input": {"id": 0, "connected": true, "left_x": 0, "left_y": 55, "right_x": 50, "right_y": 0, "buttons": 0}},
+  {"at_s": 1.7, "input": {"id": 0, "connected": true, "left_x": 0, "left_y": 0, "right_x": 0, "right_y": 0, "buttons": 0}}
+]

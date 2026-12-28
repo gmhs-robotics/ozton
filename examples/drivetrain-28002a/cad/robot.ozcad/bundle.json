@@ -1,0 +1,5522 @@
+{
+  "schema_version": 2,
+  "name": "Drivetrain 28002A",
+  "onshape": {
+    "url": "https://cad.onshape.com/documents/26fe68177a600b01c235a3c9/w/f653737bd8374b60075b91f8/e/d6ea4f60efd5a2aee846f824",
+    "document_id": "26fe68177a600b01c235a3c9",
+    "wvm_type": "m",
+    "wvm_id": "339e1f46b48bd435c54eef00",
+    "microversion": "339e1f46b48bd435c54eef00",
+    "element_id": "d6ea4f60efd5a2aee846f824"
+  },
+  "meshes_file": "meshes.glb",
+  "meshes_sha256": "6ea6a977c3d0764d222e301ceb92588a99a150fee87f0a425ff4101ce7d07906",
+  "meshes_bytes": 9341740,
+  "constraints": {
+    "onshape_origin_m": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "cad_to_z_up_quat_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "wheel_contact_z_onshape_m": -4.304583457537259e-05,
+    "default_drivetrain_origin": {
+      "position_in_onshape_m": [
+        -2.1913026948539027e-14,
+        0.006349998481325288,
+        -4.304583457537259e-05
+      ],
+      "yaw_in_onshape_rad": 0.0,
+      "manual_override": false
+    },
+    "total_mass_kg": 2.678831904553098,
+    "mass_breakdown": {
+      "vex_components_kg": 1.2419999999999998,
+      "aluminum_kg": 0.37627529974266555,
+      "steel_kg": 0.6493850629774246,
+      "plastics_and_gears_kg": 0.3613637860582002,
+      "custom_parts_kg": 0.04980775577480415,
+      "calculated_total_kg": 2.678831904553092,
+      "onshape_reported_kg": 2.564212708336795,
+      "onshape_mass_missing_count": 14
+    },
+    "com_onshape_m": [
+      5.534126567868916e-06,
+      -0.0019243997479107477,
+      0.0426719228147773
+    ],
+    "inertia_diag_kg_m2": [
+      0.022394568583895352,
+      0.05177780015848179,
+      0.07225483180782727
+    ],
+    "cad_bounds_min_onshape_m": [
+      -0.1939798004108848,
+      -0.19142450476989906,
+      0.0004926073274268139
+    ],
+    "cad_bounds_max_onshape_m": [
+      0.1939798000626945,
+      0.19142450416063894,
+      0.11112499984677257
+    ],
+    "bodies": [
+      {
+        "id": "chassis",
+        "name": "Chassis",
+        "is_chassis": true,
+        "mass_kg": 1.8333755175292725,
+        "com_local_m": [
+          8.086152358474554e-06,
+          -0.0023134319818880764,
+          0.04487957927519631
+        ],
+        "inertia_diag_kg_m2": [
+          0.014063459945912868,
+          0.030391803111054928,
+          0.043144883889618305
+        ],
+        "initial_pos_onshape_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [
+          {
+            "local_pos_m": [
+              -6.0797036571802465e-09,
+              0.018414999869031178,
+              0.09842500000025439
+            ],
+            "local_quat_xyzw": [
+              -0.4999999999999991,
+              -0.4999999999999999,
+              -0.49999999999999933,
+              0.5000000000000009
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.012699999846518038,
+                0.19050000607967374,
+                0.006984999869018793
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -3.2544645520160564e-09,
+              -0.15879045059904726,
+              0.022220000000000184
+            ],
+            "local_quat_xyzw": [
+              7.019978912675212e-17,
+              1.329231863486789e-16,
+              6.281829268184653e-16,
+              1.0000000000000027
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.19049999862909317,
+                0.0031799999997019768,
+                0.0031799999997019768
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -3.2544306971526993e-09,
+              0.06980954940095682,
+              0.022220000000000052
+            ],
+            "local_quat_xyzw": [
+              -0.7071067811865507,
+              -1.0763665880274221e-15,
+              1.7767696302835966e-15,
+              0.7071067811865489
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.19049999862909314,
+                0.0031799999997019763,
+                0.0031799999997019768
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              0.1847850001309723,
+              -6.079680814341515e-09,
+              0.041275000000051104
+            ],
+            "local_quat_xyzw": [
+              1.490068274148013e-15,
+              -0.7071067811865517,
+              -2.011542768698782e-16,
+              0.7071067811865509
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.012699999846518038,
+                0.19050000607967374,
+                0.006984999869018793
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              0.12844602386053566,
+              -6.65175448055777e-09,
+              0.04127500000005116
+            ],
+            "local_quat_xyzw": [
+              2.081720457180119e-16,
+              -3.3030145533661994e-18,
+              -0.7071067811865668,
+              0.7071067811865512
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.16509999334812162,
+                0.006984999869018791,
+                0.012699999846518038
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              0.09840622376680053,
+              -0.06350086725388934,
+              0.041275000000075134
+            ],
+            "local_quat_xyzw": [
+              -0.7071067811865217,
+              0.7071067811865901,
+              -1.4393463944510442e-14,
+              9.463266738395255e-15
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.028650011867284775,
+                0.03615000005811453,
+                0.016500012949109077
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              0.09840622376680344,
+              8.672541167810426e-07,
+              0.04127500000007559
+            ],
+            "local_quat_xyzw": [
+              1.5767779150924667e-16,
+              8.490156005751133e-15,
+              0.7071067811866102,
+              0.7071067811865016
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.028650011867284775,
+                0.03615000005811453,
+                0.016500012949109077
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              0.18478500013095672,
+              0.050799999529117075,
+              0.06667500000015267
+            ],
+            "local_quat_xyzw": [
+              -6.281829268184681e-16,
+              1.0000000000000022,
+              -4.0448715516429223e-16,
+              -6.99476260515474e-17
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.006984999869018792,
+                0.03810000047087669,
+                0.01269999984651804
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              0.12844602386049875,
+              0.05079999952923244,
+              0.06667500000015288
+            ],
+            "local_quat_xyzw": [
+              -4.297115455212989e-15,
+              1.000000000000011,
+              -4.0620620163651245e-16,
+              -2.3648107974602525e-16
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.006984999869018792,
+                0.03810000047087669,
+                0.01269999984651804
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              0.10269372449089965,
+              0.06034999979703239,
+              0.06667499983952237
+            ],
+            "local_quat_xyzw": [
+              -5.29849715716833e-17,
+              1.0363965897787364e-15,
+              0.9999999999999999,
+              -6.4065315787042085e-15
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.032212500460445874,
+                0.028500000014901158,
+                0.01269999984651804
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              1.7295163649394904e-09,
+              0.1651000000001205,
+              0.018237200000000103
+            ],
+            "local_quat_xyzw": [
+              1.0000000000000024,
+              3.037926864008003e-15,
+              -3.011754347808198e-16,
+              -5.188931685843367e-16
+            ],
+            "shape": {
+              "shape": "convex_points",
+              "points_m": [
+                [
+                  0.0018807093147188425,
+                  0.06572308391332626,
+                  0.00177800003439188
+                ],
+                [
+                  0.0018807093147188425,
+                  0.06572308391332626,
+                  0.0
+                ],
+                [
+                  0.0005019151140004396,
+                  0.0671662986278534,
+                  0.00177800003439188
+                ],
+                [
+                  0.0005019151140004396,
+                  0.0671662986278534,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.06909814476966858,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.06909814476966858,
+                  0.00177800003439188
+                ],
+                [
+                  0.13416102528572083,
+                  0.09763125330209732,
+                  0.0
+                ],
+                [
+                  0.13416102528572083,
+                  0.09763125330209732,
+                  0.00177800003439188
+                ],
+                [
+                  0.13362930715084076,
+                  0.09961562603712082,
+                  0.0
+                ],
+                [
+                  0.13362930715084076,
+                  0.09961562603712082,
+                  0.00177800003439188
+                ],
+                [
+                  0.13217665255069733,
+                  0.10106828808784485,
+                  0.0
+                ],
+                [
+                  0.13217665255069733,
+                  0.10106828808784485,
+                  0.00177800003439188
+                ],
+                [
+                  0.13019226491451263,
+                  0.10159999877214432,
+                  0.00177800003439188
+                ],
+                [
+                  0.13019226491451263,
+                  0.10159999877214432,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.09763125330209732,
+                  0.00177800003439188
+                ],
+                [
+                  0.0,
+                  0.09763125330209732,
+                  0.0
+                ],
+                [
+                  0.0005317116738297045,
+                  0.09961562603712082,
+                  0.00177800003439188
+                ],
+                [
+                  0.0005317116738297045,
+                  0.09961562603712082,
+                  0.0
+                ],
+                [
+                  0.001984375063329935,
+                  0.10106828808784485,
+                  0.00177800003439188
+                ],
+                [
+                  0.001984375063329935,
+                  0.10106828808784485,
+                  0.0
+                ],
+                [
+                  0.00396875012665987,
+                  0.10159999877214432,
+                  0.0
+                ],
+                [
+                  0.00396875012665987,
+                  0.10159999877214432,
+                  0.00177800003439188
+                ],
+                [
+                  0.13416102528572083,
+                  0.00396875012665987,
+                  0.00177800003439188
+                ],
+                [
+                  0.13416102528572083,
+                  0.00396875012665987,
+                  0.0
+                ],
+                [
+                  0.13362930715084076,
+                  0.001984375063329935,
+                  0.00177800003439188
+                ],
+                [
+                  0.13362930715084076,
+                  0.001984375063329935,
+                  0.0
+                ],
+                [
+                  0.13217665255069733,
+                  0.0005317116738297045,
+                  0.00177800003439188
+                ],
+                [
+                  0.13217665255069733,
+                  0.0005317116738297045,
+                  0.0
+                ],
+                [
+                  0.13019226491451263,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.13019226491451263,
+                  0.0,
+                  0.00177800003439188
+                ],
+                [
+                  0.10214629769325256,
+                  0.0,
+                  0.00177800003439188
+                ],
+                [
+                  0.10214629769325256,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.09119929373264313,
+                  0.002098687458783388,
+                  0.00177800003439188
+                ],
+                [
+                  0.09119929373264313,
+                  0.002098687458783388,
+                  0.0
+                ],
+                [
+                  0.08180462568998337,
+                  0.008097146637737751,
+                  0.00177800003439188
+                ],
+                [
+                  0.08180462568998337,
+                  0.008097146637737751,
+                  0.0
+                ]
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -0.1847849394868088,
+              1.5763919308797725e-07,
+              0.041274992520555935
+            ],
+            "local_quat_xyzw": [
+              1.0005318648677284e-07,
+              0.7071067821732991,
+              -2.1980700660722966e-07,
+              0.7071067801997586
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.012699999846518038,
+                0.19050000607967374,
+                0.006984999869018793
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -0.12844596596694854,
+              -1.1091687740494294e-07,
+              0.041275007648061746
+            ],
+            "local_quat_xyzw": [
+              0.7071069112471045,
+              -0.7071066511259941,
+              3.556615546511215e-08,
+              3.460328573108163e-08
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.16509999334812162,
+                0.006984999869018791,
+                0.012699999846518038
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -0.09840622376684414,
+              -0.06350086725388983,
+              0.0412750000000754
+            ],
+            "local_quat_xyzw": [
+              -1.5117515448741215e-14,
+              1.0271517339397783e-14,
+              -0.7071067811865047,
+              0.7071067811865906
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.028650011867284775,
+                0.03615000005811453,
+                0.016500012949109077
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -0.0984062237668474,
+              8.672541163053318e-07,
+              0.04127500000007563
+            ],
+            "local_quat_xyzw": [
+              0.7071067811865929,
+              0.7071067811865195,
+              -7.062643747321194e-16,
+              7.832895946132143e-15
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.028650011867284775,
+                0.03615000005811453,
+                0.016500012949109077
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -0.18478496967420158,
+              0.05079998471702563,
+              0.0666749668599556
+            ],
+            "local_quat_xyzw": [
+              -4.655836815771901e-07,
+              3.622776818357507e-08,
+              -5.901248595496194e-07,
+              0.9999999999997189
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.006984999869018792,
+                0.03810000047087669,
+                0.01269999984651804
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -0.1284459934037436,
+              0.050799984717141276,
+              0.06667496685995572
+            ],
+            "local_quat_xyzw": [
+              -4.655836823832933e-07,
+              3.6227767592936735e-08,
+              -5.901248632185641e-07,
+              0.9999999999997277
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.006984999869018792,
+                0.03810000047087669,
+                0.01269999984651804
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -0.10269372449094384,
+              0.06034999979703188,
+              0.06667500016073535
+            ],
+            "local_quat_xyzw": [
+              0.9999999999999998,
+              -4.0048221719922515e-15,
+              -8.395666140454937e-16,
+              8.837409237068886e-16
+            ],
+            "shape": {
+              "shape": "box",
+              "half_extents_m": [
+                0.032212500460445874,
+                0.028500000014901158,
+                0.01269999984651804
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          },
+          {
+            "local_pos_m": [
+              -1.7295611488622407e-09,
+              0.1651000000001205,
+              0.01645920000000009
+            ],
+            "local_quat_xyzw": [
+              8.790532847488988e-16,
+              -1.4441361457375036e-18,
+              1.000000000000005,
+              1.3972964802656673e-15
+            ],
+            "shape": {
+              "shape": "convex_points",
+              "points_m": [
+                [
+                  0.0018807093147188425,
+                  0.06572308391332626,
+                  0.00177800003439188
+                ],
+                [
+                  0.0018807093147188425,
+                  0.06572308391332626,
+                  0.0
+                ],
+                [
+                  0.0005019151140004396,
+                  0.0671662986278534,
+                  0.00177800003439188
+                ],
+                [
+                  0.0005019151140004396,
+                  0.0671662986278534,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.06909814476966858,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.06909814476966858,
+                  0.00177800003439188
+                ],
+                [
+                  0.13416102528572083,
+                  0.09763125330209732,
+                  0.0
+                ],
+                [
+                  0.13416102528572083,
+                  0.09763125330209732,
+                  0.00177800003439188
+                ],
+                [
+                  0.13362930715084076,
+                  0.09961562603712082,
+                  0.0
+                ],
+                [
+                  0.13362930715084076,
+                  0.09961562603712082,
+                  0.00177800003439188
+                ],
+                [
+                  0.13217665255069733,
+                  0.10106828808784485,
+                  0.0
+                ],
+                [
+                  0.13217665255069733,
+                  0.10106828808784485,
+                  0.00177800003439188
+                ],
+                [
+                  0.13019226491451263,
+                  0.10159999877214432,
+                  0.00177800003439188
+                ],
+                [
+                  0.13019226491451263,
+                  0.10159999877214432,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.09763125330209732,
+                  0.00177800003439188
+                ],
+                [
+                  0.0,
+                  0.09763125330209732,
+                  0.0
+                ],
+                [
+                  0.0005317116738297045,
+                  0.09961562603712082,
+                  0.00177800003439188
+                ],
+                [
+                  0.0005317116738297045,
+                  0.09961562603712082,
+                  0.0
+                ],
+                [
+                  0.001984375063329935,
+                  0.10106828808784485,
+                  0.00177800003439188
+                ],
+                [
+                  0.001984375063329935,
+                  0.10106828808784485,
+                  0.0
+                ],
+                [
+                  0.00396875012665987,
+                  0.10159999877214432,
+                  0.0
+                ],
+                [
+                  0.00396875012665987,
+                  0.10159999877214432,
+                  0.00177800003439188
+                ],
+                [
+                  0.13416102528572083,
+                  0.00396875012665987,
+                  0.00177800003439188
+                ],
+                [
+                  0.13416102528572083,
+                  0.00396875012665987,
+                  0.0
+                ],
+                [
+                  0.13362930715084076,
+                  0.001984375063329935,
+                  0.00177800003439188
+                ],
+                [
+                  0.13362930715084076,
+                  0.001984375063329935,
+                  0.0
+                ],
+                [
+                  0.13217665255069733,
+                  0.0005317116738297045,
+                  0.00177800003439188
+                ],
+                [
+                  0.13217665255069733,
+                  0.0005317116738297045,
+                  0.0
+                ],
+                [
+                  0.13019226491451263,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.13019226491451263,
+                  0.0,
+                  0.00177800003439188
+                ],
+                [
+                  0.10214629769325256,
+                  0.0,
+                  0.00177800003439188
+                ],
+                [
+                  0.10214629769325256,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.09119929373264313,
+                  0.002098687458783388,
+                  0.00177800003439188
+                ],
+                [
+                  0.09119929373264313,
+                  0.002098687458783388,
+                  0.0
+                ],
+                [
+                  0.08180462568998337,
+                  0.008097146637737751,
+                  0.00177800003439188
+                ],
+                [
+                  0.08180462568998337,
+                  0.008097146637737751,
+                  0.0
+                ]
+              ]
+            },
+            "friction": 0.35,
+            "restitution": 0.1,
+            "is_sensor": false,
+            "surface": {
+              "surface": "standard"
+            }
+          }
+        ],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "Mv1MrYIAu9SdYfghn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MST6TKjDeNnQ3A+Je"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MMOAHbVarmvfEMSUy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mou7Mg5RMbji+dbUp"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjiisY6dWJ2CfQ0dL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZehyJ9ChKY8eCzE6",
+            "MCKT2W4Rdcs0pnskQ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZehyJ9ChKY8eCzE6",
+            "Ms/PsPsiQxBmRtDdv"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZehyJ9ChKY8eCzE6",
+            "M1jx3sMCPb4UiTD1h"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MDFsQobf0enFBNiI5",
+            "MCKT2W4Rdcs0pnskQ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MDFsQobf0enFBNiI5",
+            "Ms/PsPsiQxBmRtDdv"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MDFsQobf0enFBNiI5",
+            "M1jx3sMCPb4UiTD1h"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYQ2jj9iWSFoVk8Gb"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MgpKEIVSyryGBcjMa"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MDrXjYBfV52LbJrsF"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MTRhj32D1OHFoUInM"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MAnPOV1rkWP8tyycd"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MF/fuCeTytyL0NMab"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MOwQJ+zVjlMnFOEAl"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqe0GAR1fW2rqqMS2"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "MQQcgrAZnBsD52on5"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "M9w2FgczPpJeJnS17"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "Me6a03VljEoF7Zs89"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "Ma+acazuC+3e9IJqb"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "MU3Nl6uPaSIvHzzqK"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "M5n+GtkOoj6tG3a8F"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "Ml6IXPHx/I83cgNj3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MBkeKvNPU2jEzjSuw"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MYNWlMtuDuLpwXI41"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "Mr90Y/VROaZzTQOFj"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MVe4ewe7jbXdd4/Zo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MchlYYEaTrWbztTmn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "M5n+GtkOoj6tG3a8F"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "Ml6IXPHx/I83cgNj3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MBkeKvNPU2jEzjSuw"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MYNWlMtuDuLpwXI41"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "Mr90Y/VROaZzTQOFj"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MVe4ewe7jbXdd4/Zo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MchlYYEaTrWbztTmn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "M5n+GtkOoj6tG3a8F"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "Ml6IXPHx/I83cgNj3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MBkeKvNPU2jEzjSuw"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MYNWlMtuDuLpwXI41"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "Mr90Y/VROaZzTQOFj"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MVe4ewe7jbXdd4/Zo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MchlYYEaTrWbztTmn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MWz2zcqI73jeBe84X"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MMOcKbGx3l5K5/oSX"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MdxxkmqmDbWOWwwrO"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MR3pMgzlKwvkEDASr"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MVDLOAlnd5ERYF8mC"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MQyRp2sXn4QM2gbTM"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MgKIsRMd6l43T2hnE"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MP+nnnaCKjjaldGUG"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MRSyAA8Mv3S9M002O"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MHnMMhNJHaXTEz6TE"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MzxezLzXtefNvp4Nn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MgtZN6R5SYf9d5LNh"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MDTv3Zql5HPwbvFJe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MzUXPy9BvdEv29XkL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MY+jCTd9GFGKDvXLH"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MP+nnnaCKjjaldGUG"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MRSyAA8Mv3S9M002O"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MHnMMhNJHaXTEz6TE"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MzxezLzXtefNvp4Nn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MgtZN6R5SYf9d5LNh"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MDTv3Zql5HPwbvFJe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MzUXPy9BvdEv29XkL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MY+jCTd9GFGKDvXLH"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MqBa9P6DFVcQBlvk+"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MEwO9UEoDkvsTSd++"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MPxkf3OYl7Rzcurq0"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MksOyfl+dBZegyK1P"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MNr1ap2gDYbjRXPnD"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "Mx7G4wVk1T1n7m28j"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MMoDdwE1XUmlpeqs4"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "M+0r5uB6VcOnX0hNF"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MOUZwAyGa1RfM+gBy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MlqM0KbCLQTlpBDjH"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "Mxwbf+8BlsMSp/4sE"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MFxURNUdAQy7n0lbP"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "M8JP9nezVKxXnqzqk"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MrNX2WfXsecBtQlgx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MRdapXifTTPzmGSEM"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "M42esF3irIlrSzEb8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MYLmwpjqSZQe4qtgC"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MsTtotCfKEDKiJV8d"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MvsR2kyxcECdIucss"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MUp3SmYoBSXbHto50"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MHNTesx9G87+MY4k7"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MA0OsNa7Z6zbYuueo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M105eUfRV6lu3i5dC"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MfzqZzf8E88/LyseL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MViChdKdxAGE7Pmrt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYSD7/EINKB8vhqWt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mu76KG5ZGWfzcGEAc"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjOcpL8Z2WlngO1VB"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mu3lGe2UCcVGvz5ec"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mj9jDVH1GgQN2BvDv"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mbm8C/fBBNuH3FoqV"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mz3NiAkK5z7CTsEy3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mi72HCBze8TU6A8GA"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MgLfcbJHY7IPhYtUv"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MRiDXutRRKEUWLCaG"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MVvvfeMjOLRvZecYy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MrrAPJgfilGUBXz2n"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M06cGirNyARBZjBLo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M+DysZqDQ8WHok6DK"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MPlqogDuioN9yP+Gl"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M46VjImWdcoOuJdRd"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZzq8HcAt8sg/g78s"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MCpzFU4K6AlCFHvAk"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MWpakZdeCgv5V88De"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M+LfQAto5yfh1Vtaq"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M2w//Cf82SOzQtQrd"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mem/zuaoEjJYC5NTO"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MB45r+d820hallw02"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MHx6Q+tcLhSuZguhH"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M6jk3g17DyzWpv6Yu"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MF1n/n96Hecbl3k6c"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M1fc5t3fll0IDX2e8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "M47go2xxf/mj2WN2B"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MALkc08FCzBVgNMoI"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MRurPW+tgEWOd0sUL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MDslrDb298hvmrfWF"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mou7Mg5RMbji+dbUp"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjiisY6dWJ2CfQ0dL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZehyJ9ChKY8eCzE6",
+            "MCKT2W4Rdcs0pnskQ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZehyJ9ChKY8eCzE6",
+            "Ms/PsPsiQxBmRtDdv"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZehyJ9ChKY8eCzE6",
+            "M1jx3sMCPb4UiTD1h"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MDFsQobf0enFBNiI5",
+            "MCKT2W4Rdcs0pnskQ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MDFsQobf0enFBNiI5",
+            "Ms/PsPsiQxBmRtDdv"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MDFsQobf0enFBNiI5",
+            "M1jx3sMCPb4UiTD1h"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYQ2jj9iWSFoVk8Gb"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MgpKEIVSyryGBcjMa"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MDrXjYBfV52LbJrsF"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MTRhj32D1OHFoUInM"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MAnPOV1rkWP8tyycd"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MF/fuCeTytyL0NMab"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MOwQJ+zVjlMnFOEAl"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqe0GAR1fW2rqqMS2"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "MQQcgrAZnBsD52on5"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "M9w2FgczPpJeJnS17"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "Me6a03VljEoF7Zs89"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "Ma+acazuC+3e9IJqb"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "MU3Nl6uPaSIvHzzqK"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "M5n+GtkOoj6tG3a8F"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "Ml6IXPHx/I83cgNj3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MBkeKvNPU2jEzjSuw"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MYNWlMtuDuLpwXI41"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "Mr90Y/VROaZzTQOFj"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MVe4ewe7jbXdd4/Zo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MchlYYEaTrWbztTmn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "M5n+GtkOoj6tG3a8F"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "Ml6IXPHx/I83cgNj3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MBkeKvNPU2jEzjSuw"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MYNWlMtuDuLpwXI41"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "Mr90Y/VROaZzTQOFj"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MVe4ewe7jbXdd4/Zo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MchlYYEaTrWbztTmn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "M5n+GtkOoj6tG3a8F"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "Ml6IXPHx/I83cgNj3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MBkeKvNPU2jEzjSuw"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MYNWlMtuDuLpwXI41"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "Mr90Y/VROaZzTQOFj"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MVe4ewe7jbXdd4/Zo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MchlYYEaTrWbztTmn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MWz2zcqI73jeBe84X"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MMOcKbGx3l5K5/oSX"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MdxxkmqmDbWOWwwrO"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MR3pMgzlKwvkEDASr"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MVDLOAlnd5ERYF8mC"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MQyRp2sXn4QM2gbTM"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MgKIsRMd6l43T2hnE"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MP+nnnaCKjjaldGUG"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MRSyAA8Mv3S9M002O"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MHnMMhNJHaXTEz6TE"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MzxezLzXtefNvp4Nn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MgtZN6R5SYf9d5LNh"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MDTv3Zql5HPwbvFJe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MzUXPy9BvdEv29XkL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MY+jCTd9GFGKDvXLH"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MP+nnnaCKjjaldGUG"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MRSyAA8Mv3S9M002O"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MHnMMhNJHaXTEz6TE"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MzxezLzXtefNvp4Nn"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MgtZN6R5SYf9d5LNh"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MDTv3Zql5HPwbvFJe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MzUXPy9BvdEv29XkL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MY+jCTd9GFGKDvXLH"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MqBa9P6DFVcQBlvk+"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MEwO9UEoDkvsTSd++"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MPxkf3OYl7Rzcurq0"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MksOyfl+dBZegyK1P"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MNr1ap2gDYbjRXPnD"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "Mx7G4wVk1T1n7m28j"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MMoDdwE1XUmlpeqs4"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "M+0r5uB6VcOnX0hNF"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MOUZwAyGa1RfM+gBy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MlqM0KbCLQTlpBDjH"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "Mxwbf+8BlsMSp/4sE"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MFxURNUdAQy7n0lbP"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "M8JP9nezVKxXnqzqk"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MrNX2WfXsecBtQlgx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MRdapXifTTPzmGSEM"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "M42esF3irIlrSzEb8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MYLmwpjqSZQe4qtgC"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MsTtotCfKEDKiJV8d"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MvsR2kyxcECdIucss"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MUp3SmYoBSXbHto50"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MHNTesx9G87+MY4k7"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MA0OsNa7Z6zbYuueo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M105eUfRV6lu3i5dC"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MfzqZzf8E88/LyseL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MViChdKdxAGE7Pmrt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYSD7/EINKB8vhqWt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mu76KG5ZGWfzcGEAc"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjOcpL8Z2WlngO1VB"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mu3lGe2UCcVGvz5ec"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mj9jDVH1GgQN2BvDv"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mbm8C/fBBNuH3FoqV"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mz3NiAkK5z7CTsEy3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mi72HCBze8TU6A8GA"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MgLfcbJHY7IPhYtUv"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MRiDXutRRKEUWLCaG"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MVvvfeMjOLRvZecYy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MrrAPJgfilGUBXz2n"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M06cGirNyARBZjBLo"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M+DysZqDQ8WHok6DK"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MPlqogDuioN9yP+Gl"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M46VjImWdcoOuJdRd"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZzq8HcAt8sg/g78s"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MCpzFU4K6AlCFHvAk"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MWpakZdeCgv5V88De"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M+LfQAto5yfh1Vtaq"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M2w//Cf82SOzQtQrd"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mem/zuaoEjJYC5NTO"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MB45r+d820hallw02"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MHx6Q+tcLhSuZguhH"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M6jk3g17DyzWpv6Yu"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MF1n/n96Hecbl3k6c"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M1fc5t3fll0IDX2e8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "M47go2xxf/mj2WN2B"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MALkc08FCzBVgNMoI"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MRurPW+tgEWOd0sUL"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MDslrDb298hvmrfWF"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MVl5Nen7i9eLhODt7",
+        "name": "Chassis <1> / Drivetrain Right <1> / 36:12T Compound <1> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.015718304149159836,
+        "com_local_m": [
+          0.0018531138457662337,
+          -9.198067609405514e-08,
+          -3.6047863808798136e-07
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          0.1462260237295549,
+          0.050800000000118195,
+          0.04127500000007449
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "MVl5Nen7i9eLhODt7"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "MHTZkt6NDbbM72lqR"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "MeAMYua7xWuHpCJuG"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "MfORaarFJSf79rV1m"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "Mol87sD5ZSOaDGaaR"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MlHjIP6rCd2zqfWJc",
+            "MCrVDDcoV7Rth3Z52"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MBLzPgpQeuZkSjJ7J_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <1> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.10626282987432342,
+        "com_local_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          0.1640060237295552,
+          -0.1206500015186768,
+          0.034881954165424806
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [
+          {
+            "local_pos_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_quat_xyzw": [
+              6.936123559885953e-15,
+              -0.7071067811865476,
+              0.0,
+              0.7071067811865475
+            ],
+            "shape": {
+              "shape": "cylinder",
+              "half_height_m": 0.011731217615306377,
+              "radius_m": 0.034925
+            },
+            "friction": 0.0,
+            "restitution": 0.05,
+            "is_sensor": false,
+            "surface": {
+              "surface": "anisotropic_wheel",
+              "kind": {
+                "kind": "omni"
+              },
+              "spin_axis_local": [
+                -1.0,
+                -9.809160008686267e-15,
+                -1.4083110094710392e-16
+              ],
+              "radius_m": 0.034925
+            }
+          }
+        ],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "M6wD3dSFUTJt66zLA"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MuXpCpdLjzAvlNtqS"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MZcBqN3FQme36vhYJ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MD2zJFSSnr+gACoYe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "M6oQFj6pd1AWhHuKt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MpGuDv6zDSEoG/AYy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MsvBhfkBGvmjuY5W8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MIkexeW0iYIZj6ntN"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MuC79xTjVCH05tuTx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "McA1Mvs7BRuOBfR7C"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "Mql+NYWMkSGhqBXc8"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MZAhnH6ws3jOyav0L_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <2> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.10626282987432342,
+        "com_local_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          0.1640060237295551,
+          0.13334999848132817,
+          0.034881954165424625
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [
+          {
+            "local_pos_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_quat_xyzw": [
+              6.936123559885522e-15,
+              -0.7071067811865476,
+              0.0,
+              0.7071067811865475
+            ],
+            "shape": {
+              "shape": "cylinder",
+              "half_height_m": 0.011731217615306377,
+              "radius_m": 0.034925
+            },
+            "friction": 0.0,
+            "restitution": 0.05,
+            "is_sensor": false,
+            "surface": {
+              "surface": "anisotropic_wheel",
+              "kind": {
+                "kind": "omni"
+              },
+              "spin_axis_local": [
+                -1.0,
+                -9.809160008685656e-15,
+                -1.408311009471039e-16
+              ],
+              "radius_m": 0.034925
+            }
+          }
+        ],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "M6wD3dSFUTJt66zLA"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MuXpCpdLjzAvlNtqS"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MZcBqN3FQme36vhYJ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MD2zJFSSnr+gACoYe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "M6oQFj6pd1AWhHuKt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MpGuDv6zDSEoG/AYy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MsvBhfkBGvmjuY5W8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MIkexeW0iYIZj6ntN"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MuC79xTjVCH05tuTx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "McA1Mvs7BRuOBfR7C"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "Mql+NYWMkSGhqBXc8"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <3> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.10626282987432342,
+        "com_local_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          0.16400602372955586,
+          -0.0317500015186748,
+          0.03488195416542475
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [
+          {
+            "local_pos_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_quat_xyzw": [
+              3.5395935451882145e-15,
+              -0.7071067811865476,
+              0.0,
+              0.7071067811865475
+            ],
+            "shape": {
+              "shape": "cylinder",
+              "half_height_m": 0.011731217615306377,
+              "radius_m": 0.034925
+            },
+            "friction": 0.0,
+            "restitution": 0.05,
+            "is_sensor": false,
+            "surface": {
+              "surface": "anisotropic_wheel",
+              "kind": {
+                "kind": "omni"
+              },
+              "spin_axis_local": [
+                -1.0,
+                -5.005741196893437e-15,
+                -1.4083110089828288e-16
+              ],
+              "radius_m": 0.034925
+            }
+          }
+        ],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "M6wD3dSFUTJt66zLA"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MuXpCpdLjzAvlNtqS"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MZcBqN3FQme36vhYJ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MD2zJFSSnr+gACoYe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "M6oQFj6pd1AWhHuKt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MpGuDv6zDSEoG/AYy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MsvBhfkBGvmjuY5W8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MIkexeW0iYIZj6ntN"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MuC79xTjVCH05tuTx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "McA1Mvs7BRuOBfR7C"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "Mql+NYWMkSGhqBXc8"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYkyeSIy0CTAmZ5Wd_MP8Uoo97VFTni4leM",
+        "name": "Chassis <1> / Drivetrain Right <1> / Idler <1> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.013408006150946675,
+        "com_local_m": [
+          4.565192887019022e-06,
+          -1.0783296871554437e-07,
+          -4.2259667070433567e-07
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          0.14495602372955482,
+          0.08890000000011944,
+          0.041275000000075085
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MP8Uoo97VFTni4leM"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MTi7haEW65nRvj7mQ"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MIKteBAH1H3x9k7RI",
+        "name": "Chassis <1> / Drivetrain Right <1> / 11W Motor <1> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.025580613985306658,
+        "com_local_m": [
+          0.0037469807417672453,
+          1.5338488284446348e-06,
+          2.2027169315748727e-07
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          0.14485602372961406,
+          -0.07619999999990434,
+          0.04127500000007678
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MNKdoPjDOxwtswJw3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MmP26svhuZDpX0Z5L"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MIKteBAH1H3x9k7RI"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MSjBo/Q4WJXPwdWjZ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MistqAljO1D5IF+XP"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MVj73bh/YxaNdgMle"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "M48yJqMOBRk3yOAON"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MJZVBkY+BDftvx7dx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MYi8nTbxUe8ZgTWmX",
+            "MtywqZxz+5A2hvLCN"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MIKteBAH1H3x9k7RI",
+        "name": "Chassis <1> / Drivetrain Right <1> / 11W Motor <2> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.025580613985306658,
+        "com_local_m": [
+          0.003746980741767244,
+          -1.5338488283721064e-06,
+          -2.2027169306020416e-07
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          0.14485602372961676,
+          0.012700000000132413,
+          0.04127500000007486
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MNKdoPjDOxwtswJw3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MmP26svhuZDpX0Z5L"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MIKteBAH1H3x9k7RI"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MSjBo/Q4WJXPwdWjZ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MistqAljO1D5IF+XP"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MVj73bh/YxaNdgMle"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "M48yJqMOBRk3yOAON"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MJZVBkY+BDftvx7dx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "Mqgxe0v8BmyU5jwKi",
+            "MtywqZxz+5A2hvLCN"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MFRZUN_ADAChNxthS",
+        "name": "Chassis <1> / Drivetrain Right <1> / 5.5W Motor <1> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.023652165618222688,
+        "com_local_m": [
+          -0.003190019263714427,
+          -6.118525593242792e-08,
+          1.6425485816740424e-06
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          0.160731023729498,
+          0.05080000488639515,
+          0.06667500000013031
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MPG6LWKUu8LYjXDqm"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MFRZUN+ADAChNxthS"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "M+6oKRC3HXETJZ/Jw"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MRJOyVdFAPODcQhzP"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "Mz2Grvo+Nn8RKJlzj"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MAJQNJ8twn0POJuzT"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "MI3FHTqKrMASCzOor",
+            "MGyBYLfOW87k8Cion",
+            "MKrfCadhlvDyvul0S"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MVl5Nen7i9eLhODt7",
+        "name": "Chassis <1> / Drivetrain Right <2> / 36:12T Compound <1> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.015718304149159836,
+        "com_local_m": [
+          -0.0018531138455070535,
+          -9.202732886644052e-08,
+          3.6044607769990813e-07
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          -0.14622602372959909,
+          0.05080000000011749,
+          0.04127500000007472
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "MVl5Nen7i9eLhODt7"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "MHTZkt6NDbbM72lqR"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "MeAMYua7xWuHpCJuG"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "MfORaarFJSf79rV1m"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "Mol87sD5ZSOaDGaaR"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MlHjIP6rCd2zqfWJc",
+            "MCrVDDcoV7Rth3Z52"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MBLzPgpQeuZkSjJ7J_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <1> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.10626282987432342,
+        "com_local_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          -0.16400602372959855,
+          -0.1206500015186776,
+          0.03488195416542515
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [
+          {
+            "local_pos_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_quat_xyzw": [
+              -4.21270425264428e-10,
+              0.7071067797719514,
+              0.0,
+              0.7071067826011437
+            ],
+            "shape": {
+              "shape": "cylinder",
+              "half_height_m": 0.011731217615306377,
+              "radius_m": 0.034925
+            },
+            "friction": 0.0,
+            "restitution": 0.05,
+            "is_sensor": false,
+            "surface": {
+              "surface": "anisotropic_wheel",
+              "kind": {
+                "kind": "omni"
+              },
+              "spin_axis_local": [
+                1.0,
+                5.957663500274905e-10,
+                4.001082056602012e-09
+              ],
+              "radius_m": 0.034925
+            }
+          }
+        ],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "M6wD3dSFUTJt66zLA"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MuXpCpdLjzAvlNtqS"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MZcBqN3FQme36vhYJ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MD2zJFSSnr+gACoYe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "M6oQFj6pd1AWhHuKt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MpGuDv6zDSEoG/AYy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MsvBhfkBGvmjuY5W8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MIkexeW0iYIZj6ntN"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "MuC79xTjVCH05tuTx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "McA1Mvs7BRuOBfR7C"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MBLzPgpQeuZkSjJ7J",
+            "MFmXf+Jiepgj+M1i5",
+            "Mql+NYWMkSGhqBXc8"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MZAhnH6ws3jOyav0L_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <2> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.10626282987432342,
+        "com_local_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          -0.1640060237295997,
+          0.1333499984813274,
+          0.03488195416542497
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [
+          {
+            "local_pos_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_quat_xyzw": [
+              -4.21270425264428e-10,
+              0.7071067797719514,
+              0.0,
+              0.7071067826011437
+            ],
+            "shape": {
+              "shape": "cylinder",
+              "half_height_m": 0.011731217615306377,
+              "radius_m": 0.034925
+            },
+            "friction": 0.0,
+            "restitution": 0.05,
+            "is_sensor": false,
+            "surface": {
+              "surface": "anisotropic_wheel",
+              "kind": {
+                "kind": "omni"
+              },
+              "spin_axis_local": [
+                1.0,
+                5.957663500274905e-10,
+                4.001082056602012e-09
+              ],
+              "radius_m": 0.034925
+            }
+          }
+        ],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "M6wD3dSFUTJt66zLA"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MuXpCpdLjzAvlNtqS"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MZcBqN3FQme36vhYJ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MD2zJFSSnr+gACoYe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "M6oQFj6pd1AWhHuKt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MpGuDv6zDSEoG/AYy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MsvBhfkBGvmjuY5W8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MIkexeW0iYIZj6ntN"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "MuC79xTjVCH05tuTx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "McA1Mvs7BRuOBfR7C"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MZAhnH6ws3jOyav0L",
+            "MFmXf+Jiepgj+M1i5",
+            "Mql+NYWMkSGhqBXc8"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <3> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.10626282987432342,
+        "com_local_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          -0.16400602372959966,
+          -0.03175000151867559,
+          0.034881954165425125
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [
+          {
+            "local_pos_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_quat_xyzw": [
+              -4.2127382179443593e-10,
+              0.7071067797719514,
+              0.0,
+              0.7071067826011437
+            ],
+            "shape": {
+              "shape": "cylinder",
+              "half_height_m": 0.011731217615306377,
+              "radius_m": 0.034925
+            },
+            "friction": 0.0,
+            "restitution": 0.05,
+            "is_sensor": false,
+            "surface": {
+              "surface": "anisotropic_wheel",
+              "kind": {
+                "kind": "omni"
+              },
+              "spin_axis_local": [
+                1.0,
+                5.957711534463023e-10,
+                4.001082056602012e-09
+              ],
+              "radius_m": 0.034925
+            }
+          }
+        ],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "M6wD3dSFUTJt66zLA"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MuXpCpdLjzAvlNtqS"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MaoCBudc+9SL4N1DO",
+            "MZcBqN3FQme36vhYJ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MD2zJFSSnr+gACoYe"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "M6oQFj6pd1AWhHuKt"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MpGuDv6zDSEoG/AYy"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MsvBhfkBGvmjuY5W8"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MIkexeW0iYIZj6ntN"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "MuC79xTjVCH05tuTx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "McA1Mvs7BRuOBfR7C"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MjDPN0o4cCaEM01SJ",
+            "MFmXf+Jiepgj+M1i5",
+            "Mql+NYWMkSGhqBXc8"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYkyeSIy0CTAmZ5Wd_MP8Uoo97VFTni4leM",
+        "name": "Chassis <1> / Drivetrain Right <2> / Idler <1> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.013408006150946675,
+        "com_local_m": [
+          -4.565192887018996e-06,
+          -1.0783296871560933e-07,
+          4.225966707043415e-07
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          -0.14495602372959923,
+          0.08890000000011876,
+          0.04127500000007531
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MP8Uoo97VFTni4leM"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYkyeSIy0CTAmZ5Wd",
+            "MTi7haEW65nRvj7mQ"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MIKteBAH1H3x9k7RI",
+        "name": "Chassis <1> / Drivetrain Right <2> / 11W Motor <1> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.025580613985306658,
+        "com_local_m": [
+          -0.0037469805420831366,
+          1.5313224831621475e-06,
+          -2.2623153594639353e-07
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          -0.14485602372965764,
+          -0.07619999999990504,
+          0.041275000000077
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MNKdoPjDOxwtswJw3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MmP26svhuZDpX0Z5L"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MIKteBAH1H3x9k7RI"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MSjBo/Q4WJXPwdWjZ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MistqAljO1D5IF+XP"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MVj73bh/YxaNdgMle"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "M48yJqMOBRk3yOAON"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MJZVBkY+BDftvx7dx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MYi8nTbxUe8ZgTWmX",
+            "MtywqZxz+5A2hvLCN"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MIKteBAH1H3x9k7RI",
+        "name": "Chassis <1> / Drivetrain Right <2> / 11W Motor <2> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.025580613985306658,
+        "com_local_m": [
+          -0.00374698054208312,
+          -1.531322483125969e-06,
+          2.2623153605911673e-07
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          -0.14485602372966078,
+          0.012700000000131715,
+          0.041275000000075085
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MNKdoPjDOxwtswJw3"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MmP26svhuZDpX0Z5L"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MIKteBAH1H3x9k7RI"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MSjBo/Q4WJXPwdWjZ"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MistqAljO1D5IF+XP"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MVj73bh/YxaNdgMle"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "M48yJqMOBRk3yOAON"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MJZVBkY+BDftvx7dx"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "Mqgxe0v8BmyU5jwKi",
+            "MtywqZxz+5A2hvLCN"
+          ]
+        ]
+      },
+      {
+        "id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MFRZUN_ADAChNxthS",
+        "name": "Chassis <1> / Drivetrain Right <2> / 5.5W Motor <1> / 36T High Strength Gear (276-7747) <1>",
+        "is_chassis": false,
+        "mass_kg": 0.023652165618222688,
+        "com_local_m": [
+          0.003190019358485246,
+          -6.496799409731607e-08,
+          2.1254605089927816e-06
+        ],
+        "inertia_diag_kg_m2": [
+          0.0005,
+          0.0005,
+          0.0005
+        ],
+        "initial_pos_onshape_m": [
+          -0.16073102372954212,
+          0.05080000488639437,
+          0.06667500000013055
+        ],
+        "initial_quat_onshape_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "colliders": [],
+        "occurrences": [
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MPG6LWKUu8LYjXDqm"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MFRZUN+ADAChNxthS"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "M+6oKRC3HXETJZ/Jw"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MRJOyVdFAPODcQhzP"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "Mz2Grvo+Nn8RKJlzj"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MAJQNJ8twn0POJuzT"
+          ],
+          [
+            "MjqCXfxNWu8VUst7C",
+            "ImH1dIsKSbxu2yzaG",
+            "MGyBYLfOW87k8Cion",
+            "MKrfCadhlvDyvul0S"
+          ]
+        ]
+      }
+    ],
+    "joints": [
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "name": "Chassis <1> / Drivetrain Right <1> / 36:12T Compound <1> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MlHjIP6rCd2zqfWJc/MbAuq2Cz+Hv1ujj2x",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MVl5Nen7i9eLhODt7",
+        "anchor_onshape_m": [
+          0.13860602372955488,
+          0.0508000000001181,
+          0.041275000000075154
+        ],
+        "axis_onshape": [
+          -1.0,
+          -3.516877408868264e-15,
+          9.33411032140383e-14
+        ],
+        "parent_anchor_m": [
+          0.13860602372955488,
+          0.0508000000001181,
+          0.041275000000075154
+        ],
+        "child_anchor_m": [
+          -0.007620000000000016,
+          -9.71445146547012e-17,
+          6.661338147750939e-16
+        ],
+        "axis_in_parent": [
+          -1.0,
+          -3.516877408868264e-15,
+          9.33411032140383e-14
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MBLzPgpQeuZkSjJ7J_MiD6pQpwDlQu7DN2I",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <1> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MBLzPgpQeuZkSjJ7J/MiD6pQpwDlQu7DN2I",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MBLzPgpQeuZkSjJ7J_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "anchor_onshape_m": [
+          0.13860602372955397,
+          -0.12064999999988825,
+          0.034925000000075285
+        ],
+        "axis_onshape": [
+          -1.0,
+          -9.809160008686267e-15,
+          -1.4083110094710392e-16
+        ],
+        "parent_anchor_m": [
+          0.13860602372955397,
+          -0.12064999999988825,
+          0.034925000000075285
+        ],
+        "child_anchor_m": [
+          -0.025400000000001227,
+          1.5187885532563783e-09,
+          4.3045834650479176e-05
+        ],
+        "axis_in_parent": [
+          -1.0,
+          -9.809160008686267e-15,
+          -1.4083110094710392e-16
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MZAhnH6ws3jOyav0L_MiD6pQpwDlQu7DN2I",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <2> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MZAhnH6ws3jOyav0L/MiD6pQpwDlQu7DN2I",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MZAhnH6ws3jOyav0L_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "anchor_onshape_m": [
+          0.13860602372955394,
+          0.1333500000001167,
+          0.03492500000007508
+        ],
+        "axis_onshape": [
+          -1.0,
+          -9.809160008685656e-15,
+          -1.408311009471039e-16
+        ],
+        "parent_anchor_m": [
+          0.13860602372955394,
+          0.1333500000001167,
+          0.03492500000007508
+        ],
+        "child_anchor_m": [
+          -0.02540000000000117,
+          1.5187885393785905e-09,
+          4.304583465045142e-05
+        ],
+        "axis_in_parent": [
+          -1.0,
+          -9.809160008685656e-15,
+          -1.408311009471039e-16
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <3> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MjDPN0o4cCaEM01SJ/MiD6pQpwDlQu7DN2I",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "anchor_onshape_m": [
+          0.13860602372955477,
+          -0.031749999999886334,
+          0.03492500000007526
+        ],
+        "axis_onshape": [
+          -1.0,
+          -5.005741196893437e-15,
+          -1.4083110089828288e-16
+        ],
+        "parent_anchor_m": [
+          0.13860602372955477,
+          -0.031749999999886334,
+          0.03492500000007526
+        ],
+        "child_anchor_m": [
+          -0.02540000000000109,
+          1.5187884630507575e-09,
+          4.304583465050693e-05
+        ],
+        "axis_in_parent": [
+          -1.0,
+          -5.005741196893437e-15,
+          -1.4083110089828288e-16
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu",
+        "name": "Chassis <1> / Drivetrain Right <1> / Idler <1> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MYkyeSIy0CTAmZ5Wd/MgNFM/r1Pi5R2L5Bu",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYkyeSIy0CTAmZ5Wd_MP8Uoo97VFTni4leM",
+        "anchor_onshape_m": [
+          0.13860602372955472,
+          0.08890000000011941,
+          0.041275000000075085
+        ],
+        "axis_onshape": [
+          -1.0,
+          -3.398380864192097e-15,
+          8.858608013260557e-17
+        ],
+        "parent_anchor_m": [
+          0.13860602372955472,
+          0.08890000000011941,
+          0.041275000000075085
+        ],
+        "child_anchor_m": [
+          -0.0063500000000001056,
+          -2.7755575615628914e-17,
+          0.0
+        ],
+        "axis_in_parent": [
+          -1.0,
+          -3.398380864192097e-15,
+          8.858608013260557e-17
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj",
+        "name": "Chassis <1> / Drivetrain Right <1> / 11W Motor <1> :: Revolute 1",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MYi8nTbxUe8ZgTWmX/MieWbKzDJGUqTGFSj",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MIKteBAH1H3x9k7RI",
+        "anchor_onshape_m": [
+          0.11145622372954636,
+          -0.07620086725389118,
+          0.0412750000000757
+        ],
+        "axis_onshape": [
+          -1.0,
+          1.1760508886047503e-13,
+          -3.435681765397714e-14
+        ],
+        "parent_anchor_m": [
+          0.11145622372954636,
+          -0.07620086725389118,
+          0.0412750000000757
+        ],
+        "child_anchor_m": [
+          -0.0333998000000677,
+          -8.67253986833183e-07,
+          -1.0755285551056204e-15
+        ],
+        "axis_in_parent": [
+          -1.0,
+          1.1760508886047503e-13,
+          -3.435681765397714e-14
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj",
+        "name": "Chassis <1> / Drivetrain Right <1> / 11W Motor <2> :: Revolute 1",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/Mqgxe0v8BmyU5jwKi/MieWbKzDJGUqTGFSj",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MIKteBAH1H3x9k7RI",
+        "anchor_onshape_m": [
+          0.11145622372954922,
+          0.012700867254118807,
+          0.041275000000075245
+        ],
+        "axis_onshape": [
+          -1.0,
+          -1.331802883429414e-13,
+          1.1612813226600217e-14
+        ],
+        "parent_anchor_m": [
+          0.11145622372954922,
+          0.012700867254118807,
+          0.041275000000075245
+        ],
+        "child_anchor_m": [
+          -0.03339980000006754,
+          8.67253986394298e-07,
+          3.8163916471489756e-16
+        ],
+        "axis_in_parent": [
+          -1.0,
+          -1.331802883429414e-13,
+          1.1612813226600217e-14
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38",
+        "name": "Chassis <1> / Drivetrain Right <1> / 5.5W Motor <1> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MGyBYLfOW87k8Cion/MzgQinlkb5rN+fi38",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MFRZUN_ADAChNxthS",
+        "anchor_onshape_m": [
+          0.11353122372945049,
+          0.05080000000011695,
+          0.06667500000012855
+        ],
+        "axis_onshape": [
+          -1.0,
+          -1.2973875422918965e-14,
+          -1.0596994849488588e-16
+        ],
+        "parent_anchor_m": [
+          0.11353122372945049,
+          0.05080000000011695,
+          0.06667500000012855
+        ],
+        "child_anchor_m": [
+          -0.047199800000047504,
+          -4.886278194560223e-09,
+          -1.762479051592436e-15
+        ],
+        "axis_in_parent": [
+          -1.0,
+          -1.2973875422918965e-14,
+          -1.0596994849488588e-16
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "name": "Chassis <1> / Drivetrain Right <2> / 36:12T Compound <1> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MlHjIP6rCd2zqfWJc/MbAuq2Cz+Hv1ujj2x",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MVl5Nen7i9eLhODt7",
+        "anchor_onshape_m": [
+          -0.13860602287520746,
+          0.05079999991753993,
+          0.04127499944550106
+        ],
+        "axis_onshape": [
+          1.0,
+          5.957726423100903e-10,
+          4.001175538536327e-09
+        ],
+        "parent_anchor_m": [
+          -0.13860602287520746,
+          0.05079999991753993,
+          0.04127499944550106
+        ],
+        "child_anchor_m": [
+          0.007620000854391629,
+          -8.257755590435067e-11,
+          -5.545736578294047e-10
+        ],
+        "axis_in_parent": [
+          1.0,
+          5.957726423100903e-10,
+          4.001175538536327e-09
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MBLzPgpQeuZkSjJ7J_MiD6pQpwDlQu7DN2I",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <1> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MBLzPgpQeuZkSjJ7J/MiD6pQpwDlQu7DN2I",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MBLzPgpQeuZkSjJ7J_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "anchor_onshape_m": [
+          -0.13860602274765385,
+          -0.12065000008246642,
+          0.03492499944550119
+        ],
+        "axis_onshape": [
+          1.0,
+          5.957663500274905e-10,
+          4.001082056602012e-09
+        ],
+        "parent_anchor_m": [
+          -0.13860602274765385,
+          -0.12065000008246642,
+          0.03492499944550119
+        ],
+        "child_anchor_m": [
+          0.025400000981944698,
+          1.4362111777632691e-09,
+          4.304528007603725e-05
+        ],
+        "axis_in_parent": [
+          1.0,
+          5.957663500274905e-10,
+          4.001082056602012e-09
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MZAhnH6ws3jOyav0L_MiD6pQpwDlQu7DN2I",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <2> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MZAhnH6ws3jOyav0L/MiD6pQpwDlQu7DN2I",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MZAhnH6ws3jOyav0L_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "anchor_onshape_m": [
+          -0.13860602289898094,
+          0.13334999991753854,
+          0.03492499944550098
+        ],
+        "axis_onshape": [
+          1.0,
+          5.957663500274905e-10,
+          4.001082056602012e-09
+        ],
+        "parent_anchor_m": [
+          -0.13860602289898094,
+          0.13334999991753854,
+          0.03492499944550098
+        ],
+        "child_anchor_m": [
+          0.025400000830618746,
+          1.4362111500076935e-09,
+          4.3045280076009496e-05
+        ],
+        "axis_in_parent": [
+          1.0,
+          5.957663500274905e-10,
+          4.001082056602012e-09
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <3> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MjDPN0o4cCaEM01SJ/MiD6pQpwDlQu7DN2I",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "anchor_onshape_m": [
+          -0.13860602280061918,
+          -0.0317500000824645,
+          0.03492499944550116
+        ],
+        "axis_onshape": [
+          1.0,
+          5.957711534463023e-10,
+          4.001082056602012e-09
+        ],
+        "parent_anchor_m": [
+          -0.13860602280061918,
+          -0.0317500000824645,
+          0.03492499944550116
+        ],
+        "child_anchor_m": [
+          0.025400000928980482,
+          1.4362110875576484e-09,
+          4.304528007603725e-05
+        ],
+        "axis_in_parent": [
+          1.0,
+          5.957711534463023e-10,
+          4.001082056602012e-09
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu",
+        "name": "Chassis <1> / Drivetrain Right <2> / Idler <1> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MYkyeSIy0CTAmZ5Wd/MgNFM/r1Pi5R2L5Bu",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYkyeSIy0CTAmZ5Wd_MP8Uoo97VFTni4leM",
+        "anchor_onshape_m": [
+          -0.1386060228979064,
+          0.08889999991754124,
+          0.04127499944550099
+        ],
+        "axis_onshape": [
+          1.0,
+          5.95772760806635e-10,
+          4.001082286019193e-09
+        ],
+        "parent_anchor_m": [
+          -0.1386060228979064,
+          0.08889999991754124,
+          0.04127499944550099
+        ],
+        "child_anchor_m": [
+          0.00635000083169282,
+          -8.257751427098725e-11,
+          -5.545743170243256e-10
+        ],
+        "axis_in_parent": [
+          1.0,
+          5.95772760806635e-10,
+          4.001082286019193e-09
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj",
+        "name": "Chassis <1> / Drivetrain Right <2> / 11W Motor <1> :: Revolute 1",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MYi8nTbxUe8ZgTWmX/MieWbKzDJGUqTGFSj",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MIKteBAH1H3x9k7RI",
+        "anchor_onshape_m": [
+          -0.11145622279953488,
+          -0.07620086732029414,
+          0.04127499955413019
+        ],
+        "axis_onshape": [
+          1.0,
+          5.958937642763597e-10,
+          4.001047840615458e-09
+        ],
+        "parent_anchor_m": [
+          -0.11145622279953488,
+          -0.07620086732029414,
+          0.04127499955413019
+        ],
+        "child_anchor_m": [
+          0.033399800930122764,
+          -8.673203891057524e-07,
+          -4.459468072592898e-10
+        ],
+        "axis_in_parent": [
+          1.0,
+          5.958937642763597e-10,
+          4.001047840615458e-09
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj",
+        "name": "Chassis <1> / Drivetrain Right <2> / 11W Motor <2> :: Revolute 1",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/Mqgxe0v8BmyU5jwKi/MieWbKzDJGUqTGFSj",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MIKteBAH1H3x9k7RI",
+        "anchor_onshape_m": [
+          -0.11145622285250326,
+          0.012700867187715846,
+          0.041274999554129735
+        ],
+        "axis_onshape": [
+          1.0,
+          5.956429788991563e-10,
+          4.001093810246339e-09
+        ],
+        "parent_anchor_m": [
+          -0.11145622285250326,
+          0.012700867187715846,
+          0.041274999554129735
+        ],
+        "child_anchor_m": [
+          0.03339980087715752,
+          8.671875841304022e-07,
+          -4.4594535009157e-10
+        ],
+        "axis_in_parent": [
+          1.0,
+          5.956429788991563e-10,
+          4.001093810246339e-09
+        ],
+        "damping": 0.0008
+      },
+      {
+        "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38",
+        "name": "Chassis <1> / Drivetrain Right <2> / 5.5W Motor <1> :: Revolute 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MGyBYLfOW87k8Cion/MzgQinlkb5rN+fi38",
+        "parent_body": "chassis",
+        "child_body": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MFRZUN_ADAChNxthS",
+        "anchor_onshape_m": [
+          -0.11353122297673057,
+          0.05079999993247776,
+          0.0666749995458808
+        ],
+        "axis_onshape": [
+          1.0,
+          5.957631853120763e-10,
+          4.001082091463164e-09
+        ],
+        "parent_anchor_m": [
+          -0.11353122297673057,
+          0.05079999993247776,
+          0.0666749995458808
+        ],
+        "child_anchor_m": [
+          0.04719980075281155,
+          -4.953916610261899e-09,
+          -4.542497489268271e-10
+        ],
+        "axis_in_parent": [
+          1.0,
+          5.957631853120763e-10,
+          4.001082091463164e-09
+        ],
+        "damping": 0.0008
+      }
+    ],
+    "gear_relations": [
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MdkBxgTH75stHqUg0",
+        "name": "Chassis <1> / Drivetrain Right <1> :: Gear 1",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MdkBxgTH75stHqUg0",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MBLzPgpQeuZkSjJ7J_MiD6pQpwDlQu7DN2I",
+        "ratio_b_per_a": 1.3333333333333333,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGS7fUGt_Z_E7vvv",
+        "name": "Chassis <1> / Drivetrain Right <1> :: Gear 2",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MGS7fUGt/Z/E7vvv/",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I",
+        "ratio_b_per_a": 1.3333333333333333,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_M3u0YJGbjFhYeqkmo",
+        "name": "Chassis <1> / Drivetrain Right <1> :: Gear 3",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/M3u0YJGbjFhYeqkmo",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj",
+        "ratio_b_per_a": 0.75,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MIS6weO4wuoeAozL4",
+        "name": "Chassis <1> / Drivetrain Right <1> :: Gear 4",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MIS6weO4wuoeAozL4",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "ratio_b_per_a": 1.0,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Ma24TuC0d_uKVKtWF",
+        "name": "Chassis <1> / Drivetrain Right <1> :: Gear 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/Ma24TuC0d+uKVKtWF",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu",
+        "ratio_b_per_a": 1.0,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MOuts00X5qyg5xnBq",
+        "name": "Chassis <1> / Drivetrain Right <1> :: Gear 6",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MOuts00X5qyg5xnBq",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MZAhnH6ws3jOyav0L_MiD6pQpwDlQu7DN2I",
+        "ratio_b_per_a": 1.3333333333333333,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MvlHSAwN64M31zuOH",
+        "name": "Chassis <1> / Drivetrain Right <1> :: Gear 7",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/MI3FHTqKrMASCzOor/MvlHSAwN64M31zuOH",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "ratio_b_per_a": 3.0,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MdkBxgTH75stHqUg0",
+        "name": "Chassis <1> / Drivetrain Right <2> :: Gear 1",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MdkBxgTH75stHqUg0",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MBLzPgpQeuZkSjJ7J_MiD6pQpwDlQu7DN2I",
+        "ratio_b_per_a": 1.3333333333333333,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGS7fUGt_Z_E7vvv",
+        "name": "Chassis <1> / Drivetrain Right <2> :: Gear 2",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MGS7fUGt/Z/E7vvv/",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I",
+        "ratio_b_per_a": 1.3333333333333333,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_M3u0YJGbjFhYeqkmo",
+        "name": "Chassis <1> / Drivetrain Right <2> :: Gear 3",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/M3u0YJGbjFhYeqkmo",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj",
+        "ratio_b_per_a": 0.75,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MIS6weO4wuoeAozL4",
+        "name": "Chassis <1> / Drivetrain Right <2> :: Gear 4",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MIS6weO4wuoeAozL4",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "ratio_b_per_a": 1.0,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Ma24TuC0d_uKVKtWF",
+        "name": "Chassis <1> / Drivetrain Right <2> :: Gear 5",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/Ma24TuC0d+uKVKtWF",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu",
+        "ratio_b_per_a": 1.0,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MOuts00X5qyg5xnBq",
+        "name": "Chassis <1> / Drivetrain Right <2> :: Gear 6",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MOuts00X5qyg5xnBq",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MZAhnH6ws3jOyav0L_MiD6pQpwDlQu7DN2I",
+        "ratio_b_per_a": 1.3333333333333333,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      },
+      {
+        "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MvlHSAwN64M31zuOH",
+        "name": "Chassis <1> / Drivetrain Right <2> :: Gear 7",
+        "onshape_feature_id": "MjqCXfxNWu8VUst7C/ImH1dIsKSbxu2yzaG/MvlHSAwN64M31zuOH",
+        "joint_a": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38",
+        "joint_b": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "ratio_b_per_a": 3.0,
+        "reverse_direction": false,
+        "efficiency": 0.92
+      }
+    ],
+    "rotational_dofs": [
+      {
+        "id": "dof_chain_0",
+        "root_joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "members": [
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+            "ratio_to_root": 1.0
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj",
+            "ratio_to_root": -1.0
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu",
+            "ratio_to_root": -1.0
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38",
+            "ratio_to_root": -0.3333333333333333
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I",
+            "ratio_to_root": 1.3333333333333333
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MZAhnH6ws3jOyav0L_MiD6pQpwDlQu7DN2I",
+            "ratio_to_root": 1.3333333333333333
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj",
+            "ratio_to_root": -1.0
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MBLzPgpQeuZkSjJ7J_MiD6pQpwDlQu7DN2I",
+            "ratio_to_root": 1.3333333333333333
+          }
+        ]
+      },
+      {
+        "id": "dof_chain_1",
+        "root_joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+        "members": [
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x",
+            "ratio_to_root": 1.0
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj",
+            "ratio_to_root": -1.0
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu",
+            "ratio_to_root": -1.0
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38",
+            "ratio_to_root": -0.3333333333333333
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I",
+            "ratio_to_root": 1.3333333333333333
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MZAhnH6ws3jOyav0L_MiD6pQpwDlQu7DN2I",
+            "ratio_to_root": 1.3333333333333333
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj",
+            "ratio_to_root": -1.0
+          },
+          {
+            "joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MBLzPgpQeuZkSjJ7J_MiD6pQpwDlQu7DN2I",
+            "ratio_to_root": 1.3333333333333333
+          }
+        ]
+      }
+    ],
+    "motors": [
+      {
+        "id": "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MP_nnnaCKjjaldGUG",
+        "name": "Chassis <1> / Drivetrain Right <1> / 11W Motor <1> / V5 Smart Motor (18:1) (276-4840) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MYi8nTbxUe8ZgTWmX",
+          "MP+nnnaCKjjaldGUG"
+        ],
+        "position_onshape_m": [
+          0.09840622376680053,
+          -0.06350086725388934,
+          0.041275000000075134
+        ],
+        "axis_onshape": [
+          -1.1974753548910668e-13,
+          -1.0,
+          7.051471909055052e-15
+        ],
+        "default_gearset": "green",
+        "is_5_5w": false,
+        "auto_revolute_joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj"
+      },
+      {
+        "id": "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MP_nnnaCKjjaldGUG",
+        "name": "Chassis <1> / Drivetrain Right <1> / 11W Motor <2> / V5 Smart Motor (18:1) (276-4840) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "Mqgxe0v8BmyU5jwKi",
+          "MP+nnnaCKjjaldGUG"
+        ],
+        "position_onshape_m": [
+          0.09840622376680344,
+          8.672541167810426e-07,
+          0.04127500000007559
+        ],
+        "axis_onshape": [
+          -1.302746896564785e-13,
+          1.0,
+          -1.1863023853902185e-14
+        ],
+        "default_gearset": "green",
+        "is_5_5w": false,
+        "auto_revolute_joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj"
+      },
+      {
+        "id": "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MFxURNUdAQy7n0lbP",
+        "name": "Chassis <1> / Drivetrain Right <1> / 5.5W Motor <1> / V5 Smart Motor (5.5W) (276-4842) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MGyBYLfOW87k8Cion",
+          "MFxURNUdAQy7n0lbP"
+        ],
+        "position_onshape_m": [
+          0.10269372449089965,
+          0.06034999979703239,
+          0.06667499983952237
+        ],
+        "axis_onshape": [
+          1.303510776179029e-14,
+          -1.0,
+          2.0727931793925587e-15
+        ],
+        "default_gearset": "exp",
+        "is_5_5w": true,
+        "auto_revolute_joint_id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38"
+      },
+      {
+        "id": "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MP_nnnaCKjjaldGUG",
+        "name": "Chassis <1> / Drivetrain Right <2> / 11W Motor <1> / V5 Smart Motor (18:1) (276-4840) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MYi8nTbxUe8ZgTWmX",
+          "MP+nnnaCKjjaldGUG"
+        ],
+        "position_onshape_m": [
+          -0.09840622376684414,
+          -0.06350086725388983,
+          0.0412750000000754
+        ],
+        "axis_onshape": [
+          1.2180623356036544e-13,
+          -1.0,
+          7.099169798196238e-15
+        ],
+        "default_gearset": "green",
+        "is_5_5w": false,
+        "auto_revolute_joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj"
+      },
+      {
+        "id": "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MP_nnnaCKjjaldGUG",
+        "name": "Chassis <1> / Drivetrain Right <2> / 11W Motor <2> / V5 Smart Motor (18:1) (276-4840) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "Mqgxe0v8BmyU5jwKi",
+          "MP+nnnaCKjjaldGUG"
+        ],
+        "position_onshape_m": [
+          -0.0984062237668474,
+          8.672541163053318e-07,
+          0.04127500000007563
+        ],
+        "axis_onshape": [
+          1.2502718163102887e-13,
+          1.0,
+          -1.1910721968103302e-14
+        ],
+        "default_gearset": "green",
+        "is_5_5w": false,
+        "auto_revolute_joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj"
+      },
+      {
+        "id": "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MFxURNUdAQy7n0lbP",
+        "name": "Chassis <1> / Drivetrain Right <2> / 5.5W Motor <1> / V5 Smart Motor (5.5W) (276-4842) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MGyBYLfOW87k8Cion",
+          "MFxURNUdAQy7n0lbP"
+        ],
+        "position_onshape_m": [
+          -0.10269372449094384,
+          0.06034999979703188,
+          0.06667500016073535
+        ],
+        "axis_onshape": [
+          -8.231688948909501e-15,
+          -1.0,
+          2.072793179661978e-15
+        ],
+        "default_gearset": "exp",
+        "is_5_5w": true,
+        "auto_revolute_joint_id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38"
+      }
+    ],
+    "wheels": [
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MBLzPgpQeuZkSjJ7J_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <1> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MBLzPgpQeuZkSjJ7J",
+          "MFmXf+Jiepgj+M1i5",
+          "M6wD3dSFUTJt66zLA"
+        ],
+        "center_onshape_m": [
+          0.1640060237295552,
+          -0.1206500015186768,
+          0.034881954165424806
+        ],
+        "spin_axis_onshape": [
+          -1.0,
+          -9.809160008686267e-15,
+          -1.4083110094710392e-16
+        ],
+        "radius_m": 0.034925,
+        "width_m": 0.023462435230612755,
+        "default_kind": {
+          "kind": "omni"
+        }
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MZAhnH6ws3jOyav0L_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <2> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MZAhnH6ws3jOyav0L",
+          "MFmXf+Jiepgj+M1i5",
+          "M6wD3dSFUTJt66zLA"
+        ],
+        "center_onshape_m": [
+          0.1640060237295551,
+          0.13334999848132817,
+          0.034881954165424625
+        ],
+        "spin_axis_onshape": [
+          -1.0,
+          -9.809160008685656e-15,
+          -1.408311009471039e-16
+        ],
+        "radius_m": 0.034925,
+        "width_m": 0.023462435230612755,
+        "default_kind": {
+          "kind": "omni"
+        }
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <3> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MjDPN0o4cCaEM01SJ",
+          "MFmXf+Jiepgj+M1i5",
+          "M6wD3dSFUTJt66zLA"
+        ],
+        "center_onshape_m": [
+          0.16400602372955586,
+          -0.0317500015186748,
+          0.03488195416542475
+        ],
+        "spin_axis_onshape": [
+          -1.0,
+          -5.005741196893437e-15,
+          -1.4083110089828288e-16
+        ],
+        "radius_m": 0.034925,
+        "width_m": 0.023462435230612755,
+        "default_kind": {
+          "kind": "omni"
+        }
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MBLzPgpQeuZkSjJ7J_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <1> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MBLzPgpQeuZkSjJ7J",
+          "MFmXf+Jiepgj+M1i5",
+          "M6wD3dSFUTJt66zLA"
+        ],
+        "center_onshape_m": [
+          -0.16400602372959855,
+          -0.1206500015186776,
+          0.03488195416542515
+        ],
+        "spin_axis_onshape": [
+          1.0,
+          5.957663500274905e-10,
+          4.001082056602012e-09
+        ],
+        "radius_m": 0.034925,
+        "width_m": 0.023462435230612755,
+        "default_kind": {
+          "kind": "omni"
+        }
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MZAhnH6ws3jOyav0L_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <2> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MZAhnH6ws3jOyav0L",
+          "MFmXf+Jiepgj+M1i5",
+          "M6wD3dSFUTJt66zLA"
+        ],
+        "center_onshape_m": [
+          -0.1640060237295997,
+          0.1333499984813274,
+          0.03488195416542497
+        ],
+        "spin_axis_onshape": [
+          1.0,
+          5.957663500274905e-10,
+          4.001082056602012e-09
+        ],
+        "radius_m": 0.034925,
+        "width_m": 0.023462435230612755,
+        "default_kind": {
+          "kind": "omni"
+        }
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <3> / Wheel + Gear <1> / 2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MjDPN0o4cCaEM01SJ",
+          "MFmXf+Jiepgj+M1i5",
+          "M6wD3dSFUTJt66zLA"
+        ],
+        "center_onshape_m": [
+          -0.16400602372959966,
+          -0.03175000151867559,
+          0.034881954165425125
+        ],
+        "spin_axis_onshape": [
+          1.0,
+          5.957711534463023e-10,
+          4.001082056602012e-09
+        ],
+        "radius_m": 0.034925,
+        "width_m": 0.023462435230612755,
+        "default_kind": {
+          "kind": "omni"
+        }
+      }
+    ],
+    "gears": [
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MVl5Nen7i9eLhODt7",
+        "name": "Chassis <1> / Drivetrain Right <1> / 36:12T Compound <1> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MlHjIP6rCd2zqfWJc",
+          "MVl5Nen7i9eLhODt7"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          0.1462260237295549,
+          0.050800000000118195,
+          0.04127500000007449
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MVl5Nen7i9eLhODt7",
+        "name": "Chassis <1> / Drivetrain Right <1> / 36:12T Compound <1> / 12T High Strength Gear (276-2251) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MlHjIP6rCd2zqfWJc",
+          "Mol87sD5ZSOaDGaaR"
+        ],
+        "series": "high_strength",
+        "teeth": 12,
+        "center_onshape_m": [
+          0.15892602372955492,
+          0.05080000000011814,
+          0.04127500000007327
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MBLzPgpQeuZkSjJ7J_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <1> / Wheel + Gear <1> / HS Gear (Configurable) <1> / 48T High Strength Gear V2 (276-7573) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MBLzPgpQeuZkSjJ7J",
+          "MFmXf+Jiepgj+M1i5",
+          "MaoCBudc+9SL4N1DO",
+          "MuXpCpdLjzAvlNtqS"
+        ],
+        "series": "high_strength",
+        "teeth": 48,
+        "center_onshape_m": [
+          0.14495602372955402,
+          -0.1206499999998882,
+          0.034925000000075285
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MZAhnH6ws3jOyav0L_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <2> / Wheel + Gear <1> / HS Gear (Configurable) <1> / 48T High Strength Gear V2 (276-7573) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MZAhnH6ws3jOyav0L",
+          "MFmXf+Jiepgj+M1i5",
+          "MaoCBudc+9SL4N1DO",
+          "MuXpCpdLjzAvlNtqS"
+        ],
+        "series": "high_strength",
+        "teeth": 48,
+        "center_onshape_m": [
+          0.144956023729554,
+          0.13335000000011676,
+          0.03492500000007508
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <1> / Wheel <3> / Wheel + Gear <1> / HS Gear (Configurable) <1> / 48T High Strength Gear V2 (276-7573) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MjDPN0o4cCaEM01SJ",
+          "MFmXf+Jiepgj+M1i5",
+          "MaoCBudc+9SL4N1DO",
+          "MuXpCpdLjzAvlNtqS"
+        ],
+        "series": "high_strength",
+        "teeth": 48,
+        "center_onshape_m": [
+          0.14495602372955482,
+          -0.0317499999998863,
+          0.03492500000007526
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYkyeSIy0CTAmZ5Wd_MP8Uoo97VFTni4leM",
+        "name": "Chassis <1> / Drivetrain Right <1> / Idler <1> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MYkyeSIy0CTAmZ5Wd",
+          "MP8Uoo97VFTni4leM"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          0.14495602372955482,
+          0.08890000000011944,
+          0.041275000000075085
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MIKteBAH1H3x9k7RI",
+        "name": "Chassis <1> / Drivetrain Right <1> / 11W Motor <1> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MYi8nTbxUe8ZgTWmX",
+          "MIKteBAH1H3x9k7RI"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          0.14485602372961406,
+          -0.07619999999990434,
+          0.04127500000007678
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MIKteBAH1H3x9k7RI",
+        "name": "Chassis <1> / Drivetrain Right <1> / 11W Motor <2> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "Mqgxe0v8BmyU5jwKi",
+          "MIKteBAH1H3x9k7RI"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          0.14485602372961676,
+          0.012700000000132413,
+          0.04127500000007486
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MFRZUN_ADAChNxthS",
+        "name": "Chassis <1> / Drivetrain Right <1> / 5.5W Motor <1> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "MI3FHTqKrMASCzOor",
+          "MGyBYLfOW87k8Cion",
+          "MFRZUN+ADAChNxthS"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          0.160731023729498,
+          0.05080000488639515,
+          0.06667500000013031
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MVl5Nen7i9eLhODt7",
+        "name": "Chassis <1> / Drivetrain Right <2> / 36:12T Compound <1> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MlHjIP6rCd2zqfWJc",
+          "MVl5Nen7i9eLhODt7"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          -0.14622602372959909,
+          0.05080000000011749,
+          0.04127500000007472
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MVl5Nen7i9eLhODt7",
+        "name": "Chassis <1> / Drivetrain Right <2> / 36:12T Compound <1> / 12T High Strength Gear (276-2251) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MlHjIP6rCd2zqfWJc",
+          "Mol87sD5ZSOaDGaaR"
+        ],
+        "series": "high_strength",
+        "teeth": 12,
+        "center_onshape_m": [
+          -0.15892602372959916,
+          0.05079999956619799,
+          0.04127499956615413
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MBLzPgpQeuZkSjJ7J_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <1> / Wheel + Gear <1> / HS Gear (Configurable) <1> / 48T High Strength Gear V2 (276-7573) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MBLzPgpQeuZkSjJ7J",
+          "MFmXf+Jiepgj+M1i5",
+          "MaoCBudc+9SL4N1DO",
+          "MuXpCpdLjzAvlNtqS"
+        ],
+        "series": "high_strength",
+        "teeth": 48,
+        "center_onshape_m": [
+          -0.14495602372959737,
+          -0.1206499999998889,
+          0.03492500000007551
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MZAhnH6ws3jOyav0L_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <2> / Wheel + Gear <1> / HS Gear (Configurable) <1> / 48T High Strength Gear V2 (276-7573) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MZAhnH6ws3jOyav0L",
+          "MFmXf+Jiepgj+M1i5",
+          "MaoCBudc+9SL4N1DO",
+          "MuXpCpdLjzAvlNtqS"
+        ],
+        "series": "high_strength",
+        "teeth": 48,
+        "center_onshape_m": [
+          -0.14495602372959857,
+          0.13335000000011604,
+          0.0349250000000753
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MFmXf_Jiepgj_M1i5_M6wD3dSFUTJt66zLA",
+        "name": "Chassis <1> / Drivetrain Right <2> / Wheel <3> / Wheel + Gear <1> / HS Gear (Configurable) <1> / 48T High Strength Gear V2 (276-7573) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MjDPN0o4cCaEM01SJ",
+          "MFmXf+Jiepgj+M1i5",
+          "MaoCBudc+9SL4N1DO",
+          "MuXpCpdLjzAvlNtqS"
+        ],
+        "series": "high_strength",
+        "teeth": 48,
+        "center_onshape_m": [
+          -0.14495602372959862,
+          -0.031749999999886994,
+          0.03492500000007548
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYkyeSIy0CTAmZ5Wd_MP8Uoo97VFTni4leM",
+        "name": "Chassis <1> / Drivetrain Right <2> / Idler <1> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MYkyeSIy0CTAmZ5Wd",
+          "MP8Uoo97VFTni4leM"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          -0.14495602372959923,
+          0.08890000000011876,
+          0.04127500000007531
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MIKteBAH1H3x9k7RI",
+        "name": "Chassis <1> / Drivetrain Right <2> / 11W Motor <1> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MYi8nTbxUe8ZgTWmX",
+          "MIKteBAH1H3x9k7RI"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          -0.14485602372965764,
+          -0.07619999999990504,
+          0.041275000000077
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MIKteBAH1H3x9k7RI",
+        "name": "Chassis <1> / Drivetrain Right <2> / 11W Motor <2> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "Mqgxe0v8BmyU5jwKi",
+          "MIKteBAH1H3x9k7RI"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          -0.14485602372966078,
+          0.012700000000131715,
+          0.041275000000075085
+        ]
+      },
+      {
+        "body_id": "body_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MFRZUN_ADAChNxthS",
+        "name": "Chassis <1> / Drivetrain Right <2> / 5.5W Motor <1> / 36T High Strength Gear (276-7747) <1>",
+        "occurrence": [
+          "MjqCXfxNWu8VUst7C",
+          "ImH1dIsKSbxu2yzaG",
+          "MGyBYLfOW87k8Cion",
+          "MFRZUN+ADAChNxthS"
+        ],
+        "series": "high_strength",
+        "teeth": 36,
+        "center_onshape_m": [
+          -0.16073102372954212,
+          0.05080000488639437,
+          0.06667500000013055
+        ]
+      }
+    ],
+    "sensors": []
+  },
+  "configuration": {
+    "mass_mode": "vex_and_onshape_hybrid",
+    "battery_model": {
+      "capacity_wh": 14.08,
+      "initial_soc": 1.0,
+      "internal_resistance_ohm": 0.065,
+      "idle_draw_a": 0.45,
+      "cutoff_v": 10.0,
+      "ambient_temp_c": 24.0
+    },
+    "start_poses": {
+      "default": {
+        "x_m": 1.2,
+        "y_m": 0.0,
+        "heading_rad": 0.0,
+        "field_id": "override_match",
+        "startup_touches": []
+      }
+    },
+    "include_brain": true,
+    "include_battery": true,
+    "include_device_mass": true
+  },
+  "hardware": {
+    "geometry": {
+      "left": "7.64 in",
+      "right": "7.64 in",
+      "rear": "7.79 in",
+      "front": "7.29 in",
+      "height": "4.41 in",
+      "tracking_origin": [
+        "0 in",
+        "0 in",
+        "0 in"
+      ]
+    },
+    "components": {
+      "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MFxURNUdAQy7n0lbP": {
+        "attachment": {
+          "kind": "cad"
+        },
+        "smart_port": 3,
+        "kind": "motor",
+        "gearset": "exp",
+        "label": "Left Front 5.5W"
+      },
+      "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MP_nnnaCKjjaldGUG": {
+        "attachment": {
+          "kind": "cad"
+        },
+        "smart_port": 1,
+        "kind": "motor",
+        "gearset": "blue",
+        "label": "Left Rear 11W"
+      },
+      "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MP_nnnaCKjjaldGUG": {
+        "attachment": {
+          "kind": "cad"
+        },
+        "smart_port": 2,
+        "kind": "motor",
+        "gearset": "blue",
+        "label": "Left Mid 11W"
+      },
+      "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MFxURNUdAQy7n0lbP": {
+        "attachment": {
+          "kind": "cad"
+        },
+        "smart_port": 6,
+        "kind": "motor",
+        "gearset": "exp",
+        "reversed": true,
+        "label": "Right Front 5.5W"
+      },
+      "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MP_nnnaCKjjaldGUG": {
+        "attachment": {
+          "kind": "cad"
+        },
+        "smart_port": 4,
+        "kind": "motor",
+        "gearset": "blue",
+        "reversed": true,
+        "label": "Right Rear 11W"
+      },
+      "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MP_nnnaCKjjaldGUG": {
+        "attachment": {
+          "kind": "cad"
+        },
+        "smart_port": 5,
+        "kind": "motor",
+        "gearset": "blue",
+        "reversed": true,
+        "label": "Right Mid 11W"
+      },
+      "surveyed:imu": {
+        "attachment": {
+          "kind": "surveyed",
+          "body": "chassis"
+        },
+        "smart_port": 10,
+        "kind": "inertial",
+        "label": "Chassis IMU",
+        "mount": {
+          "right": "0 in",
+          "forward": "0 in",
+          "up": "2 in",
+          "yaw": "0 deg"
+        }
+      }
+    }
+  },
+  "groups": {
+    "drivetrain": {
+      "label": "Drivetrain",
+      "members": [
+        {
+          "kind": "component",
+          "id": "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MFxURNUdAQy7n0lbP"
+        },
+        {
+          "kind": "component",
+          "id": "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MP_nnnaCKjjaldGUG"
+        },
+        {
+          "kind": "component",
+          "id": "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MP_nnnaCKjjaldGUG"
+        },
+        {
+          "kind": "component",
+          "id": "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MFxURNUdAQy7n0lbP"
+        },
+        {
+          "kind": "component",
+          "id": "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MP_nnnaCKjjaldGUG"
+        },
+        {
+          "kind": "component",
+          "id": "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MP_nnnaCKjjaldGUG"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MBLzPgpQeuZkSjJ7J_MiD6pQpwDlQu7DN2I"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MZAhnH6ws3jOyav0L_MiD6pQpwDlQu7DN2I"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MlHjIP6rCd2zqfWJc_MbAuq2Cz_Hv1ujj2x"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MBLzPgpQeuZkSjJ7J_MiD6pQpwDlQu7DN2I"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MZAhnH6ws3jOyav0L_MiD6pQpwDlQu7DN2I"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MjDPN0o4cCaEM01SJ_MiD6pQpwDlQu7DN2I"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYkyeSIy0CTAmZ5Wd_MgNFM_r1Pi5R2L5Bu"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MieWbKzDJGUqTGFSj"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MieWbKzDJGUqTGFSj"
+        },
+        {
+          "kind": "joint",
+          "id": "rev_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MzgQinlkb5rN_fi38"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MdkBxgTH75stHqUg0"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGS7fUGt_Z_E7vvv"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_M3u0YJGbjFhYeqkmo"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MIS6weO4wuoeAozL4"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Ma24TuC0d_uKVKtWF"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MOuts00X5qyg5xnBq"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MvlHSAwN64M31zuOH"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MdkBxgTH75stHqUg0"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGS7fUGt_Z_E7vvv"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_M3u0YJGbjFhYeqkmo"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MIS6weO4wuoeAozL4"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Ma24TuC0d_uKVKtWF"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MOuts00X5qyg5xnBq"
+        },
+        {
+          "kind": "gear_relation",
+          "id": "gear_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MvlHSAwN64M31zuOH"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,4 @@
+/.ozton/
+/runs/
+/target/
+/Cargo.lock
