@@ -52,21 +52,25 @@ cast_lossless = "deny"
 uninlined_format_args = "deny"
 semicolon_if_nothing_returned = "deny"
 
-[profile.dev.package."*"]
+# A package wildcard would also optimize build tools during cargo check.
+[profile.dev]
 opt-level = 3
 
-# Keep Ozton path dependencies outside this workspace at the dev optimization level.
-[profile.dev.package.ozton-game]
-opt-level = 0
-
-[profile.dev.package.ozton-log]
-opt-level = 0
-
-[profile.dev.package.ozton-math]
-opt-level = 0
-
-[profile.dev.package.ozton-robot]
-opt-level = 0
+# Keep local crates fast to rebuild, including shared path dependencies.
+[profile.dev.package]
+ozton.opt-level = 0
+ozton-diagnostics.opt-level = 0
+ozton-drivetrain.opt-level = 0
+ozton-game.opt-level = 0
+ozton-localization.opt-level = 0
+ozton-log.opt-level = 0
+ozton-macros.opt-level = 0
+ozton-math.opt-level = 0
+ozton-motion.opt-level = 0
+ozton-robot.opt-level = 0
+ozton-runtime.opt-level = 0
+ozton-tracking.opt-level = 0
+ozton-ui.opt-level = 0
 
 [profile.release]
 strip = true

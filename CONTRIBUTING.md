@@ -25,9 +25,17 @@ workspaces. Cargo puts V5 artifacts under `target/thumbv7a-vex-v5/`. Each Git
 worktree has its own outputs. Hub's simulated robot builds use the robot
 project's `.ozton/sim-target` to keep the executable separate from firmware.
 
-Dev builds keep source line information for backtraces and skip the incremental
-compilation cache. For a session that needs full debug info or incremental
-rebuilds, set `CARGO_PROFILE_DEV_DEBUG=2` or `CARGO_INCREMENTAL=1`, respectively.
+Dev builds keep source lines for backtraces. Only `ozton-hub` caches incremental
+compilation by default. Use `CARGO_INCREMENTAL=0` to save disk space or
+`CARGO_INCREMENTAL=1` to cache all local crates. For full debug info set
+`CARGO_PROFILE_DEV_DEBUG=2`.
+
+Each workspace optimizes third-party runtime dependencies at level 3. Cargo
+compiles build scripts, procedural macros and their dependencies at level 0.
+When adding a local crate, set its `opt-level = 0` in `[profile.dev.package]`
+in each workspace that uses it. A wildcard package override takes precedence
+over Cargo's build settings and makes even a clean `cargo check` optimize
+the build tools.
 
 `cargo clean` clears the shared checkout target directory. If an older checkout
 left a nested cache, clear that directory explicitly. For example, from the

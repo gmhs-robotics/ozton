@@ -10,15 +10,15 @@ version = "0.4.0"
 edition = "2024"
 
 [build-dependencies]
-thiserror = "2"
-toml = "0.8"
+thiserror = { version = "2", optional = true }
+toml = { version = "0.8", optional = true }
 
 [lints]
 workspace = true
 
 [dependencies]
 thiserror = { version = "2", default-features = false }
-ozton-log.workspace = true
+ozton-log = { workspace = true, optional = true }
 ozton-diagnostics = { workspace = true, optional = true }
 arrayvec = { workspace = true }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
@@ -29,8 +29,8 @@ vexide = { workspace = true, optional = true }
 
 [features]
 default = ["vex"]
-vex = ["dep:ozton-diagnostics", "dep:vexide", "dep:vex-sdk"]
-logging = ["ozton-diagnostics?/logging"]
+vex = ["dep:ozton-diagnostics", "dep:thiserror", "dep:toml", "dep:vexide", "dep:vex-sdk"]
+logging = ["dep:ozton-log", "ozton-diagnostics?/logging"]
 
 [package.metadata.docs.rs]
 targets = ["thumbv7a-vex-v5"]
