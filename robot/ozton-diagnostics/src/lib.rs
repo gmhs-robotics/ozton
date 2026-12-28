@@ -6,6 +6,9 @@ use std::{
     time::Duration,
 };
 
+mod channels;
+pub use channels::channel_enabled;
+
 pub mod profile;
 #[cfg(all(feature = "logging", target_os = "vexos"))]
 pub mod sd;
@@ -43,6 +46,11 @@ pub struct Journal {
 
 impl Journal {
     pub fn new(capacity: usize) -> Self {
+        let capacity = if cfg!(feature = "logging") {
+            capacity
+        } else {
+            0
+        };
         Self {
             events: VecDeque::with_capacity(capacity),
             capacity,
@@ -60,7 +68,7 @@ impl Journal {
 
     /// Store a valid row. Disabled journals and malformed labels return false.
     pub fn push(&mut self, event: Event) -> bool {
-        if !self.enabled() {
+        if !self.enabled() || !channel_enabled(event.kind) {
             return false;
         }
         if [event.kind, event.name]
@@ -90,6 +98,9 @@ impl Journal {
     /// Exports a snapshot to an SD file or serial writer after the robot stops.
     /// The buffer remains available if the sink fails.
     pub fn write_csv(&self, mut writer: impl Write) -> io::Result<()> {
+        if !self.enabled() {
+            return Ok(());
+        }
         writeln!(writer, "{CSV_HEADER}")?;
         if self.dropped > 0 {
             writeln!(writer, "1,0,journal,dropped,{},,,,", self.dropped)?;

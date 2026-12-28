@@ -6,9 +6,13 @@
 #[macro_export]
 macro_rules! log_event {
     ($level:ident, $source:expr, $($arg:tt)*) => {{
-        let level = $crate::serial::Level::$level;
-        if $crate::serial::enabled(level) {
-            $crate::serial::message(level, $crate::serial::now(), $source, format_args!($($arg)*));
+        if const { $crate::serial::enabled($crate::serial::Level::$level) } {
+            $crate::serial::message(
+                $crate::serial::Level::$level,
+                $crate::serial::now(),
+                $source,
+                format_args!($($arg)*),
+            );
         }
     }};
 }
@@ -27,14 +31,27 @@ macro_rules! log_event {
 #[cfg(feature = "logging")]
 #[macro_export]
 macro_rules! log_row {
-    ($level:ident, $kind:expr, $($arg:tt)*) => {{
-        if $crate::serial::recording_enabled() {
+    ($level:ident, $kind:literal, $($arg:tt)*) => {{
+        if const { $crate::channel_enabled($kind) } {
             $crate::serial::row(
                 $crate::serial::Level::$level,
                 $crate::serial::now(),
                 $kind,
                 format_args!($($arg)*),
             );
+        }
+    }};
+    ($level:ident, $kind:expr, $($arg:tt)*) => {{
+        match $kind {
+            kind if $crate::channel_enabled(kind) => {
+                $crate::serial::row(
+                    $crate::serial::Level::$level,
+                    $crate::serial::now(),
+                    kind,
+                    format_args!($($arg)*),
+                );
+            }
+            _ => {}
         }
     }};
 }
@@ -53,14 +70,27 @@ macro_rules! log_row {
 #[cfg(feature = "logging")]
 #[macro_export]
 macro_rules! log_fields {
-    ($level:ident, $kind:expr, $fields:expr) => {{
-        if $crate::serial::recording_enabled() {
+    ($level:ident, $kind:literal, $fields:expr) => {{
+        if const { $crate::channel_enabled($kind) } {
             $crate::serial::row_typed(
                 $crate::serial::Level::$level,
                 $crate::serial::now(),
                 $kind,
                 $fields,
             );
+        }
+    }};
+    ($level:ident, $kind:expr, $fields:expr) => {{
+        match $kind {
+            kind if $crate::channel_enabled(kind) => {
+                $crate::serial::row_typed(
+                    $crate::serial::Level::$level,
+                    $crate::serial::now(),
+                    kind,
+                    $fields,
+                );
+            }
+            _ => {}
         }
     }};
 }

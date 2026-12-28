@@ -17,7 +17,7 @@ pub enum Stage {
     LocalizationTick,
     LocalizationInterval,
 }
-#[cfg(feature = "logging")]
+#[cfg(feature = "log-profile")]
 const STAGES: [Stage; 12] = [
     Stage::Tracking,
     Stage::Localization,
@@ -32,12 +32,12 @@ const STAGES: [Stage; 12] = [
     Stage::LocalizationTick,
     Stage::LocalizationInterval,
 ];
-#[cfg(feature = "logging")]
+#[cfg(feature = "log-profile")]
 const BOUNDS: [u64; 12] = [
     10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000,
 ];
 
-#[cfg(feature = "logging")]
+#[cfg(feature = "log-profile")]
 #[derive(Clone, Copy)]
 struct Stats {
     count: u64,
@@ -47,7 +47,7 @@ struct Stats {
     histogram: [u64; BOUNDS.len() + 1],
 }
 
-#[cfg(feature = "logging")]
+#[cfg(feature = "log-profile")]
 impl Stats {
     const EMPTY: Self = Self {
         count: 0,
@@ -78,18 +78,18 @@ impl Stats {
     }
 }
 
-#[cfg(feature = "logging")]
+#[cfg(feature = "log-profile")]
 static STATS: std::sync::Mutex<[Stats; STAGES.len()]> =
     std::sync::Mutex::new([Stats::EMPTY; STAGES.len()]);
 
 /// Measure synchronous work, never hold a span across an await unless wall time is intended.
 #[must_use]
 pub struct Span {
-    #[cfg(feature = "logging")]
-    started: Option<std::time::Instant>,
-    #[cfg(feature = "logging")]
+    #[cfg(feature = "log-profile")]
+    started: std::time::Instant,
+    #[cfg(feature = "log-profile")]
     stage: Stage,
-    #[cfg(feature = "logging")]
+    #[cfg(feature = "log-profile")]
     budget: Duration,
 }
 
@@ -102,52 +102,45 @@ impl Span {
     /// Measure synchronous work against a caller-supplied deadline.
     #[inline]
     pub fn with_budget(stage: Stage, budget: Duration) -> Self {
-        #[cfg(not(feature = "logging"))]
+        #[cfg(not(feature = "log-profile"))]
         let _ = (stage, budget);
         Self {
-            #[cfg(feature = "logging")]
-            started: crate::serial::recording_enabled().then(std::time::Instant::now),
-            #[cfg(feature = "logging")]
+            #[cfg(feature = "log-profile")]
+            started: std::time::Instant::now(),
+            #[cfg(feature = "log-profile")]
             stage,
-            #[cfg(feature = "logging")]
+            #[cfg(feature = "log-profile")]
             budget,
         }
     }
 }
 
+#[cfg(feature = "log-profile")]
 impl Drop for Span {
     #[inline]
     fn drop(&mut self) {
-        #[cfg(feature = "logging")]
-        if let Some(started) = self.started {
-            record(self.stage, started.elapsed(), self.budget);
-        }
+        record(self.stage, self.started.elapsed(), self.budget);
     }
 }
 
 /// Record observed period or work against its own deadline.
 #[inline]
 pub fn record(stage: Stage, elapsed: Duration, budget: Duration) {
-    #[cfg(feature = "logging")]
-    if crate::serial::recording_enabled()
-        && let Ok(mut stats) = STATS.try_lock()
-    {
+    #[cfg(feature = "log-profile")]
+    if let Ok(mut stats) = STATS.try_lock() {
         stats[stage as usize].add(
             elapsed.as_micros().min(u128::from(u64::MAX)) as u64,
             budget.as_micros().min(u128::from(u64::MAX)) as u64,
         );
     }
-    #[cfg(not(feature = "logging"))]
+    #[cfg(not(feature = "log-profile"))]
     let _ = (stage, elapsed, budget);
 }
 
 /// Emit one summary per active stage, then start a new window.
 pub fn flush_summary() {
-    #[cfg(feature = "logging")]
+    #[cfg(feature = "log-profile")]
     {
-        if !crate::serial::recording_enabled() {
-            return;
-        }
         let snapshot = {
             let Ok(mut stats) = STATS.try_lock() else {
                 return;
