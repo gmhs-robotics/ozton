@@ -2,7 +2,6 @@
 //! preserves and tracks the registered pose across competition mode transitions.
 
 use std::{
-    cell::Cell,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -20,7 +19,7 @@ use crate::clock::sleep;
 pub struct LocalizationWorker {
     _task: Task<()>,
     #[cfg(feature = "logging")]
-    _diagnostics: Rc<dyn Fn(crate::diagnostics::Frame)>,
+    _diagnostics: Option<Rc<dyn Fn(crate::diagnostics::Frame)>>,
     mode_hook: Rc<dyn Fn(CompetitionMode)>,
 }
 
@@ -34,13 +33,14 @@ impl LocalizationWorker {
         Tracking<S>: TrackingSystem + ProvidesDriveEncoders,
     {
         let mut obs_buf = Vec::new();
-        let last_stamp = Rc::new(Cell::new(None::<Duration>));
+        #[cfg(feature = "logging")]
+        let last_stamp = crate::diagnostics::LOCALIZATION_ENABLED
+            .then(|| Rc::new(std::cell::Cell::new(None::<Duration>)));
 
         #[cfg(feature = "logging")]
-        let diagnostics = {
+        let diagnostics = last_stamp.clone().map(|stamp| {
             let tracking = tracking.clone();
             let localization = localization.clone();
-            let stamp = Rc::clone(&last_stamp);
             crate::diagnostics::register(move |frame| {
                 if !localization.is_active() {
                     return;
@@ -49,8 +49,7 @@ impl LocalizationWorker {
                     crate::diagnostics::report_localization(&localization, &tracking, frame);
                 }
             })
-        };
-        let _ = &last_stamp;
+        });
 
         let loc_mode = localization.clone();
         let mode_hook = Rc::new(move |mode: CompetitionMode| {
@@ -72,9 +71,12 @@ impl LocalizationWorker {
                     let _span = crate::profile::Span::new(crate::profile::Stage::Localization);
                     let _ = localization.update(sample, width);
                     #[cfg(feature = "logging")]
-                    if ozton_diagnostics::serial::recording_enabled() {
+                    if crate::diagnostics::LOCALIZATION_ENABLED
+                        && let Some(stamp) = &last_stamp
+                        && ozton_diagnostics::serial::recording_enabled()
+                    {
                         let time = ozton_diagnostics::serial::now();
-                        if crate::diagnostics::claim_drive_sample(&last_stamp, time) {
+                        if crate::diagnostics::claim_drive_sample(stamp, time) {
                             crate::diagnostics::report_localization(
                                 &localization,
                                 &tracking,

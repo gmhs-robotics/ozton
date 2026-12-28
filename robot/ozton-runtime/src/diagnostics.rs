@@ -1,6 +1,8 @@
 //! Component and hardware diagnostic rows.
 use std::time::Duration;
 
+#[cfg(feature = "logging")]
+use ozton_diagnostics::channel_enabled;
 use ozton_diagnostics::serial;
 pub use ozton_diagnostics::serial::FaultLog;
 #[cfg(feature = "logging")]
@@ -60,6 +62,10 @@ impl Frame {
     }
 }
 
+#[cfg(feature = "logging")]
+pub(crate) const LOCALIZATION_ENABLED: bool =
+    channel_enabled("TRACK") || channel_enabled("DRIVE") || channel_enabled("IMU");
+
 /// Automatically emit pose, drive encoder, and IMU rows for active localization.
 #[cfg(feature = "logging")]
 pub fn report_localization<
@@ -71,13 +77,19 @@ pub fn report_localization<
     frame: Frame,
 ) {
     use ozton_tracking::TrackingSystem;
-    if let Some(pose) = localization.pose() {
+    if const { channel_enabled("TRACK") }
+        && let Some(pose) = localization.pose()
+    {
         report_pose(frame, pose, localization.pose_trusted());
     }
-    tracking.with_selected_drive(|source| {
-        report_drive_feedback(frame, source.feedback(), source.wheels().diameter());
-    });
-    if let Some(sample) = tracking.diagnostic_orientation() {
+    if const { channel_enabled("DRIVE") } {
+        tracking.with_selected_drive(|source| {
+            report_drive_feedback(frame, source.feedback(), source.wheels().diameter());
+        });
+    }
+    if const { channel_enabled("IMU") }
+        && let Some(sample) = tracking.diagnostic_orientation()
+    {
         let (rate, acceleration) = tracking.imu_telemetry();
         report_imu(
             frame,
@@ -213,7 +225,9 @@ impl MotorSample {
 #[cfg(feature = "logging")]
 #[doc(hidden)]
 pub fn event(fields: std::fmt::Arguments<'_>) {
-    ozton_diagnostics::serial::event(vexide::time::user_uptime(), fields);
+    if const { channel_enabled("EVENT") } {
+        ozton_diagnostics::serial::event(vexide::time::user_uptime(), fields);
+    }
 }
 
 #[macro_export]
