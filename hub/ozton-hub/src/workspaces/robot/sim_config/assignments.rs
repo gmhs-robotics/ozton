@@ -44,7 +44,7 @@ fn motor_assignments_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) 
                     ui.strong("");
                     ui.end_row();
 
-                    for motor in &bundle.constraints.motors {
+                    for (index, motor) in bundle.constraints.motors.iter().enumerate() {
                         let existing = bundle.overrides.motor_assignments.get(&motor.id).cloned();
                         let is_manual_joint = existing
                             .as_ref()
@@ -65,8 +65,7 @@ fn motor_assignments_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) 
 
                         let watt = if motor.is_5_5w { "5.5W" } else { "11W" };
                         ui.weak(watt);
-                        ui.label(compact_cad_label(&motor.name))
-                            ;
+                        ui.label(format!("{} · {}", index + 1, ozton_sim_onshape::vex_catalog::part_label(&motor.name)));
 
                         let (badge, col) = if is_manual_joint {
                             ("Manual", p.yellow)

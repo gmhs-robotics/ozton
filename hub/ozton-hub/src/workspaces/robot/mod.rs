@@ -22,6 +22,8 @@ pub(crate) use state::{PickedCadPart, RobotInteraction, RobotSection, RobotSelec
 impl App {
     pub(crate) fn robot_property_tab(&self) -> Option<(&'static str, &'static str)> {
         match self.robot_ui.selection.as_ref()? {
+            RobotSelection::Multiple(_) => Some(("layers", "Selection")),
+            RobotSelection::Roller(_) => Some(("link", "Roller")),
             RobotSelection::CadPart(part) => Some(match part.kind(self.sim_config.bundle()) {
                 "Wheel" => ("circle", "Wheel Properties"),
                 "Motor" => ("tune", "Motor Properties"),
@@ -42,46 +44,51 @@ impl App {
         }
     }
 
-    pub(crate) fn selected_cad_occurrence(&self) -> Option<Vec<String>> {
-        match &self.robot_ui.selection {
-            Some(RobotSelection::CadPart(part)) => Some(
-                self.sim_config
-                    .bundle()
-                    .and_then(|bundle| object::wheel_at(bundle, &part.occurrence))
-                    .and_then(object::wheel_scope)
-                    .unwrap_or(&part.occurrence)
-                    .to_vec(),
-            ),
-            Some(RobotSelection::CadComponent(id)) => {
-                let constraints = &self.sim_config.bundle()?.constraints;
-                constraints
-                    .motors
-                    .iter()
-                    .find(|m| m.id == *id)
-                    .map(|m| m.occurrence.clone())
-                    .or_else(|| {
-                        constraints
-                            .sensors
-                            .iter()
-                            .find(|s| s.id == *id)
-                            .map(|s| s.occurrence.clone())
-                    })
-            }
-            Some(RobotSelection::ContactMaterial(occurrence)) => Some(occurrence.clone()),
-            Some(RobotSelection::Polycarbonate(id)) => self
-                .sim_config
-                .bundle()?
-                .overrides
-                .components
-                .polycarbonates
-                .get(id)
-                .map(|p| p.occurrence.clone()),
-            _ => None,
-        }
+    pub(crate) fn selected_cad_occurrences(&self) -> Vec<&[String]> {
+        self.robot_ui
+            .selected()
+            .iter()
+            .filter_map(|selection| match selection {
+                RobotSelection::CadPart(part) => {
+                    let scope = self
+                        .sim_config
+                        .bundle()
+                        .filter(|bundle| part.kind(Some(bundle)) == "Wheel")
+                        .and_then(|bundle| object::wheel_at(bundle, &part.occurrence))
+                        .and_then(object::wheel_scope);
+                    Some(scope.unwrap_or(&part.occurrence))
+                }
+                RobotSelection::CadComponent(id) => {
+                    let c = &self.sim_config.bundle()?.constraints;
+                    c.motors
+                        .iter()
+                        .find(|m| m.id == *id)
+                        .map(|m| m.occurrence.as_slice())
+                        .or_else(|| {
+                            c.sensors
+                                .iter()
+                                .find(|s| s.id == *id)
+                                .map(|s| s.occurrence.as_slice())
+                        })
+                }
+                RobotSelection::ContactMaterial(path) => Some(path.as_slice()),
+                RobotSelection::Polycarbonate(id) => self
+                    .sim_config
+                    .bundle()?
+                    .overrides
+                    .components
+                    .polycarbonates
+                    .get(id)
+                    .map(|p| p.occurrence.as_slice()),
+                _ => None,
+            })
+            .collect()
     }
     pub(crate) fn poll_robot_sim_config(&mut self) {
         if let Some(root) = self.root().map(Path::to_path_buf) {
             if let Some(spec) = self.sim_config.poll(&root, &mut self.feedback) {
+                self.robot_ui.clear_selection();
+                self.robot_ui.clear_modes();
                 let sim_running = self.field.sims().any(|sim| sim.running());
                 self.refresh_robot_sim(&root, spec, sim_running);
             }

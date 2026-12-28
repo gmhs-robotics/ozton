@@ -85,7 +85,7 @@ impl App {
             .flat_map(|b| b.anchors.iter().map(String::as_str))
             .collect();
         let mut pins = Vec::new();
-        for conn in &bundle.constraints.connectors {
+        for conn in super::sim_config::mate_connectors(&bundle.constraints.connectors) {
             let pos_3d = connector_drivetrain_pos(bundle, conn);
             let pt = scene::ground(pos_3d[0] as f32, pos_3d[1] as f32, pos_3d[2] as f32);
             if let Some((position, depth)) = project_point(matrix, rect, pt) {

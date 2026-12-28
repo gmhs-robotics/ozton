@@ -8,6 +8,7 @@ mod inventory_tests;
 mod measurement;
 mod rubber_bands;
 mod simplify;
+mod sprockets;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -250,16 +251,17 @@ impl RobotModel {
         let highlight = Color::new(0.26, 0.78, 1.0, 0.72);
         for (instance, label_kind) in self.assembly.instances.iter().zip(&self.label_kinds) {
             let mesh = &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu;
-            let unknown = crate::workspaces::robot::object::kind_with_fallback(
+            let kind = crate::workspaces::robot::object::kind_with_fallback(
                 appearance.bundle,
                 &instance.path,
                 label_kind,
-            ) == "Unidentified";
-            let tint = if appearance
-                .occurrence
-                .as_ref()
-                .is_some_and(|occ| !occ.is_empty() && instance.path.starts_with(occ))
-            {
+            );
+            let unknown = kind == "Unidentified";
+            let tint = if appearance.occurrences.iter().any(|occ| {
+                !occ.is_empty()
+                    && (instance.path == *occ
+                        || (kind == "Wheel" && instance.path.starts_with(occ)))
+            }) {
                 Some(if unknown {
                     Color::new(1.0, 0.02, 0.05, 0.95)
                 } else {
@@ -273,12 +275,17 @@ impl RobotModel {
             mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
         }
         for net in &self.band_nets {
-            let tint =
-                (appearance.band == Some((net.id.as_str(), net.legacy))).then_some(highlight);
+            let tint = appearance
+                .bands
+                .contains(&(net.id.as_str(), net.legacy))
+                .then_some(highlight);
             net.draw(world, Mat4::IDENTITY, None, tint);
         }
         for band in &self.rubber_bands {
-            let tint = (appearance.band == Some((band.id.as_str(), false))).then_some(highlight);
+            let tint = appearance
+                .bands
+                .contains(&(band.id.as_str(), false))
+                .then_some(highlight);
             band.draw(world, Mat4::IDENTITY, None, None, tint);
         }
     }

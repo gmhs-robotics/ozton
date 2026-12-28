@@ -45,6 +45,7 @@ pub struct SimConfigPanel {
     dirty: bool,
     band_editor: rubber_bands::Editor,
     band_pattern_editor: band_pattern::Editor,
+    roller: band_pattern::Editor,
     cable_editor: cables::Editor,
 }
 
@@ -238,11 +239,23 @@ impl SimConfigPanel {
         let spec = RubberBandSpec::default_for_spacing(RubberBandModel::OfficeDepot64Crepe, dist_m);
         let band = RubberBand::from_spec([a.id, b.id], spec);
         bands.insert(id.clone(), band);
+        self.revision += 1;
         self.dirty = true;
         let snapshot = bundle.clone();
         self.band_editor.select_band(&id, &snapshot);
         self.recompile(&snapshot);
         Ok(id)
+    }
+
+    pub(crate) fn start_roller(
+        &mut self,
+        model: &crate::models::RobotModel,
+        paths: [&[String]; 2],
+    ) -> Result<(), &'static str> {
+        let bundle = self.bundle.as_ref().ok_or("Load a CAD model first.")?;
+        let (guides, measured) = model.roller_guides(bundle, paths)?;
+        self.roller = band_pattern::Editor::roller(guides, measured);
+        Ok(())
     }
 
     pub fn select_rubber_band(&mut self, id: &str) {
@@ -345,10 +358,7 @@ impl SimConfigPanel {
         edited |= assignments::show(ui, bundle, p);
         edited |= device_bindings::brain_and_battery_ui(ui, bundle, p);
         edited |= device_bindings::sensor_overrides_ui(ui, bundle);
-        if previous != interaction.selection
-            && interaction.selection.is_some()
-            && interaction.connecting_from.is_none()
-        {
+        if previous != interaction.selection && interaction.selection.is_some() {
             interaction.set_section(super::RobotSection::Part);
         }
         if edited {
@@ -463,6 +473,14 @@ impl SimConfigPanel {
         self.status_msg = Some((true, "Saved robot model".into()));
         Ok(Some((self.spec.clone(), sim_running)))
     }
+}
+
+pub(super) fn mate_connectors(
+    points: &[CadConnector],
+) -> impl Iterator<Item = &CadConnector> + Clone {
+    points
+        .iter()
+        .filter(|point| !ozton_sim_onshape::sprocket::is_measured(point))
 }
 
 /// Compute a CAD mate connector's rest position `[right, forward, up]` in drivetrain coordinates.

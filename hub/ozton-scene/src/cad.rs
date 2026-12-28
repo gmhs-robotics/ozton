@@ -17,6 +17,8 @@ pub struct Instance {
     pub path: Vec<String>,
     pub nodes: Vec<usize>,
     pub label: String,
+    /// Full instance name for matching legacy part-owned CAD connectors.
+    pub owner: String,
     /// Source transparency before user or catalog finishes are applied.
     pub clear: bool,
 }
@@ -156,6 +158,7 @@ fn resolve(
                 path: path.clone(),
                 nodes: nodes.clone(),
                 label: clean_label,
+                owner: names[names.len().saturating_sub(path.len())..].join(" / "),
                 clear,
             });
         }

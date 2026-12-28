@@ -14,6 +14,7 @@ mod mass;
 mod math;
 mod mechanisms;
 mod project_import;
+pub mod sprocket;
 mod traversal;
 pub mod vex_catalog;
 

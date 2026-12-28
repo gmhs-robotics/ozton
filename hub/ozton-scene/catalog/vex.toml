@@ -1,6 +1,7 @@
 # Exact part numbers. Arrays identify individual CAD primitive finishes.
 [sku]
 "217-8004" = ["hub"]
+"276-6103" = ["steel"]
 "276-6101" = ["steel", "hub"]
 "276-2172" = ["black_nylon"]
 "276-3877" = ["gear"]
@@ -44,6 +45,8 @@
 # Shared kit number, two different bores.
 [alias]
 "shaft collar" = ["steel"]
+"vex shaft collar" = ["steel"]
+"vex steel shaft collar" = ["steel"]
 '2.75" anti-static omni-directional wheel (220mm travel)' = ["roller", "hub"]
 "1 x 2 x 1 x 30 aluminum c-channel" = ["aluminum"]
 "1 x 2 x 1 x 26 aluminum c-channel" = ["aluminum"]

@@ -54,8 +54,9 @@ impl Editor {
             .values()
             .flat_map(|b| b.anchors.iter().cloned())
             .collect();
-        let visible_anchors: Vec<CadConnector> = anchors
-            .iter()
+        let mates = super::mate_connectors(anchors);
+        let total = mates.clone().count();
+        let visible_anchors: Vec<CadConnector> = mates
             .filter(|c| {
                 !has_ozton
                     || interaction.show_all_cad_connectors
@@ -64,7 +65,7 @@ impl Editor {
             })
             .cloned()
             .collect();
-        let hidden_count = anchors.len().saturating_sub(visible_anchors.len());
+        let hidden_count = total - visible_anchors.len();
         let mut changed = false;
         let mut run_auto_connect = false;
 
@@ -78,49 +79,49 @@ impl Editor {
                 ui.weak(format!("· {} connectors", visible_anchors.len()));
             });
 
-            if anchors.len() < 2 {
-                ui.weak("Name Onshape mate connectors OZTON_BAND_<ID> on two bodies (same ID) to auto-connect on import.");
-                return;
-            }
-
-            run_auto_connect = pending_auto > 0
-                && ui.primary(format!(
-                    "Auto-connect {pending_auto} OZTON_BAND pair{}",
-                    if pending_auto == 1 { "" } else { "s" }
-                ));
-
-            if has_ozton && (hidden_count > 0 || interaction.show_all_cad_connectors) {
-                let toggle_label = if interaction.show_all_cad_connectors {
-                    "Showing all CAD connectors".to_owned()
-                } else {
-                    format!("Show all CAD connectors ({hidden_count} hidden)")
-                };
-                ui.toggle(&mut interaction.show_all_cad_connectors, toggle_label);
-            } else if !has_ozton {
-                ui.weak("Tip: name mate connectors OZTON_BAND_<ID> on two bodies to auto-connect on import.");
-            }
-
-            if let Some(from_id) = &interaction.connecting_from {
-                let from_name = anchor_label(anchors, from_id);
-                ui.colored_label(
-                    palette.accent,
-                    format!("Linking from {from_name} — click a mate connector on another body in the 3D viewport."),
-                );
-                if ui.button("Cancel link") {
-                    interaction.connecting_from = None;
-                    interaction.notice = None;
-                }
+            if total < 2 {
+                ui.weak("Add mate connectors on two bodies in CAD to create a tension band.");
             } else {
-                ui.toggle(&mut interaction.show_band_connectors, "Pick mate connectors in the viewport");
-                if interaction.show_band_connectors {
-                    ui.weak("Choose two mate connectors on different bodies.");
+                run_auto_connect = pending_auto > 0
+                    && ui.primary(format!(
+                        "Auto-connect {pending_auto} OZTON_BAND pair{}",
+                        if pending_auto == 1 { "" } else { "s" }
+                    ));
+
+                if has_ozton && (hidden_count > 0 || interaction.show_all_cad_connectors) {
+                    let toggle_label = if interaction.show_all_cad_connectors {
+                        "Showing all CAD connectors".to_owned()
+                    } else {
+                        format!("Show all CAD connectors ({hidden_count} hidden)")
+                    };
+                    ui.toggle(&mut interaction.show_all_cad_connectors, toggle_label);
+                } else if !has_ozton {
+                    ui.weak("Tip: name mate connectors OZTON_BAND_<ID> on two bodies to auto-connect on import.");
+                }
+
+                if let Some(from_id) = interaction.connecting_from() {
+                    let from_name = anchor_label(anchors, from_id);
+                    ui.colored_label(
+                        palette.accent,
+                        format!("Linking from {from_name} — click a mate connector on another body in the 3D viewport."),
+                    );
+                    if ui.button("Cancel link") {
+                        interaction.connectors.clear();
+                        interaction.notice = None;
+                    }
+                } else {
+                    ui.toggle(&mut interaction.show_band_connectors, "Pick mate connectors in the viewport");
+                    if interaction.show_band_connectors {
+                        ui.weak("Shift-click connectors on different bodies, then use the Add menu.");
+                    } else {
+                        interaction.connectors.clear();
+                    }
+                }
+
+                if let Some((ok, msg)) = &interaction.notice {
+                    ui.colored_label(if *ok { palette.green } else { palette.yellow }, msg);
                 }
             }
-
-            if let Some((ok, msg)) = &interaction.notice {
-                ui.colored_label(if *ok { palette.green } else { palette.yellow }, msg);
-            }
-
             if !bands.is_empty() {
                 ui.menu("Saved rubber bands", |ui| {
                     for (id, band) in bands.iter() {
@@ -149,7 +150,7 @@ impl Editor {
             }
 
 
-            if ui.button("Add rubber band") {
+            if total >= 2 && ui.button("Add rubber band") {
                 let id = next_id(bands);
                 let spec = RubberBandSpec::new(RubberBandModel::OfficeDepot64Crepe, 1, 1);
                 self.draft = Some((
@@ -161,6 +162,17 @@ impl Editor {
 
         });
 
+        if changed {
+            // A removed roller should leave no synthetic mounts behind.
+            bundle.constraints.connectors.retain(|point| {
+                !ozton_sim_onshape::sprocket::is_measured(point)
+                    || bands.values().any(|band| {
+                        band.route
+                            .as_ref()
+                            .is_some_and(|route| route.uses_connector(&point.id))
+                    })
+            });
+        }
         if run_auto_connect {
             let report = bundle.auto_connect_ozton_bands();
             if !report.connected.is_empty() {
@@ -264,9 +276,13 @@ fn anchor_label(anchors: &[CadConnector], id: &str) -> String {
                 "[{}] {} · {}",
                 tag.kind.short_label(),
                 tag.user_id,
-                anchor.owner
+                ozton_sim_onshape::vex_catalog::part_label(&anchor.owner)
             ),
-            None => format!("{} · {}", anchor.name, anchor.owner),
+            None => format!(
+                "{} · {}",
+                anchor.name,
+                ozton_sim_onshape::vex_catalog::part_label(&anchor.owner)
+            ),
         },
         None if id.is_empty() => "Choose a mate connector".into(),
         None => format!("Missing connector ({id})"),

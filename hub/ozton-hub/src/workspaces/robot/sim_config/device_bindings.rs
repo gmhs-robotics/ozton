@@ -43,11 +43,11 @@ pub(super) fn select_device(
         .collect();
 
     ui.menu("Smart Port devices", |ui| {
-        for (id, name, kind_tag, _) in items {
+        for (index, (id, name, kind_tag, _)) in items.into_iter().enumerate() {
             let port = bundle.hardware.components.get(&id).and_then(|part| part.smart_port)
                 .map_or_else(|| "Unwired".into(), |port| format!("P{port:02}"));
             let selected = matches!(&interaction.selection, Some(RobotSelection::CadComponent(current)) if current == &id);
-            if ui.action(true, selected, format!("{} · {kind_tag} · {port}", compact_cad_label(&name))) {
+            if ui.action(true, selected, format!("{} · {} · {kind_tag} · {port}", index + 1, ozton_sim_onshape::vex_catalog::part_label(&name))) {
                 interaction.selection = Some(RobotSelection::CadComponent(id));
             }
         }
@@ -234,7 +234,7 @@ pub(super) fn sensor_overrides_ui(ui: &mut Form, bundle: &mut RobotCadBundle) ->
                 };
                 let mut selected = effective.clone();
                 ui.row(|ui| {
-                    ui.label(compact_cad_label(&sensor.name));
+                    ui.label(ozton_sim_onshape::vex_catalog::part_label(&sensor.name));
                     ui.menu(
                         effective
                             .as_deref()

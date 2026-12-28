@@ -49,6 +49,33 @@ pub fn clean_display_name(raw: &str) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Operator-facing name. Preserve source paths separately for occurrence identity.
+pub fn part_label(raw: &str) -> String {
+    let clean = clean_display_name(raw);
+    let leaf = clean.rsplit(" / ").next().unwrap_or(&clean);
+    let base = leaf
+        .rsplit_once(" <")
+        .filter(|(_, n)| {
+            n.strip_suffix('>')
+                .is_some_and(|n| n.parse::<u32>().is_ok())
+        })
+        .map_or(leaf, |(name, _)| name);
+    if let Some(details) = base.strip_prefix("VersaHex 217-8004 ")
+        && !details.is_empty()
+    {
+        return format!("VersaHex Adapter (217-8004) {details}");
+    }
+    match base {
+        "276-6103" => "VEX Star Drive Shaft Collar (276-6103)",
+        "276-6101" => "VEX Star Drive Clamping Shaft Collar (276-6101)",
+        "228-3510" => "VEX Rubber Shaft Collar (228-3510)",
+        "217-8004" | "VersaHex 217-8004" => "VersaHex Adapter (217-8004)",
+        _ if base.eq_ignore_ascii_case("shaft collar") => "VEX Shaft Collar",
+        _ => base,
+    }
+    .to_owned()
+}
+
 fn normalized_lower(name: &str, part_number: &str) -> String {
     clean_display_name(&format!("{name} {part_number}")).to_ascii_lowercase()
 }

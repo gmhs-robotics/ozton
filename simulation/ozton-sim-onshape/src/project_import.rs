@@ -54,8 +54,14 @@ impl PreparedImport {
         };
 
         let built = bodies::build(&mut scene, doc, &meshes);
+        let bundle_dir = RobotCadBundle::bundle_dir_for_project(project_root);
+        let previous = load_previous(&bundle_dir, project_root)?;
+        let prior = previous.as_ref().filter(|old| {
+            old.manifest.onshape.document_id == source.document_id
+                && old.manifest.onshape.element_id == source.element_id
+        });
         let (constraints, mut report) =
-            mechanisms::extract_constraints(&mut scene, built, &name, &meshes);
+            mechanisms::extract_constraints(&mut scene, built, &name, &meshes, prior);
 
         let occurrences: HashSet<&[String]> = constraints
             .bodies
@@ -78,8 +84,6 @@ impl PreparedImport {
             ));
         }
 
-        let bundle_dir = RobotCadBundle::bundle_dir_for_project(project_root);
-        let previous = load_previous(&bundle_dir, project_root)?;
         let meshes_sha256 = format!("{:x}", Sha256::digest(&glb));
         let meshes_file = match &previous {
             Some(bundle) if bundle.manifest.meshes_sha256 == meshes_sha256 => {

@@ -1,8 +1,8 @@
 //! Separate Onshape Origin `(0, 0, 0)` reference vs. editable Drivetrain Origin inspector.
 
 use ozton_sim_core::RobotCadBundle;
+use ozton_sim_onshape::vex_catalog::part_label;
 
-use super::compact_cad_label;
 use crate::{
     theme::Palette,
     ui::form::units::{AngleUnit, LengthUnit},
@@ -57,7 +57,7 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bo
                     for wheel in &bundle.constraints.wheels {
                         let d = active.point_to_drivetrain(wheel.center_onshape_m);
                         ui.row(|ui| {
-                            ui.label(compact_cad_label(&wheel.name));
+                            ui.label(part_label(&wheel.name));
                             ui.monospace(format!(
                                 "({:+.2}, {:+.2}, {:+.2}) in",
                                 d[0] / 0.0254,

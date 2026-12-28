@@ -396,7 +396,7 @@ impl Hub {
                                 hub.move_camera(id, event, cx);
                                 hub.update_start_pose_pointer(id, event, cx);
                                 hub.update_sim_field_hover(id, event, cx);
-                                if id == 0 && hub.model.robot_ui.connecting_from.is_some() {
+                                if id == 0 && hub.model.robot_ui.connecting_from().is_some() {
                                     hub.model.robot_ui.pointer_in_viewport = hub
                                         .views
                                         .get(&0)
@@ -498,7 +498,7 @@ impl Hub {
             }))
     }
 
-    fn handle_robot_viewport_click(&mut self, position: Point<Pixels>, keep_placing: bool) {
+    fn handle_robot_viewport_click(&mut self, position: Point<Pixels>, shift: bool) {
         if self.model.robot_ui.placing_tag {
             let Some(hit) = self
                 .views
@@ -522,7 +522,7 @@ impl Hub {
                 let placed_id = tag.id;
                 project.set_robot_tags(tags);
                 self.model.dirty = true;
-                if !keep_placing {
+                if !shift {
                     self.model.robot_ui.placing_tag = false;
                 }
                 if let Some(view) = self.views.get_mut(&0) {
@@ -534,10 +534,7 @@ impl Hub {
             return;
         }
 
-        if self.model.robot_ui.connecting_from.is_some()
-            || self.model.deployment.busy()
-            || self.model.description.editing_device()
-        {
+        if self.model.deployment.busy() || self.model.description.editing_device() {
             return;
         }
 
@@ -556,7 +553,16 @@ impl Hub {
                 return;
             }
         };
-        self.inspect_robot_modification(selection);
+        let selection = if shift {
+            self.model.robot_ui.toggle(selection)
+        } else {
+            Some(selection)
+        };
+        if let Some(selection) = selection {
+            self.inspect_robot_modification(selection);
+        } else {
+            self.model.robot_ui.clear_selection();
+        }
     }
 
     pub(crate) fn inspect_robot_modification(
@@ -572,6 +578,7 @@ impl Hub {
         } else {
             RobotSection::Part
         };
+        interaction.notice = None;
         interaction.set_section(section);
         if let RobotSelection::RubberBand(id) = &selection {
             if interaction.selection.as_ref() != Some(&selection) {

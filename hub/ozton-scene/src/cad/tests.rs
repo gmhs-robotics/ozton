@@ -10,7 +10,7 @@ fn drivetrain_finishes_and_nested_collars() {
     let collars: Vec<_> = assembly
         .instances
         .iter()
-        .filter(|part| part.label == "Shaft collar")
+        .filter(|part| part.label == "VEX Steel Shaft Collar")
         .collect();
     assert_eq!(collars.len(), 14);
     assert!(
@@ -58,3 +58,26 @@ fn reordered_surfaces_preserve_hardware_finishes() {
     assert_eq!(motor[5], "cartridge_blue");
 }
 
+
+#[test]
+fn component_labels_keep_product_details_and_discard_occurrence_numbers() {
+    use ozton_sim_onshape::vex_catalog::{part_label, passive_kind};
+    assert_eq!(
+        part_label(r#"Toggle Mech Right <1> / 2" 30A Straight Flex Wheel (217-6353) <1>"#),
+        r#"2" 30A Straight Flex Wheel (217-6353)"#
+    );
+    assert_eq!(part_label("Part 2 <prototype>"), "Part 2 <prototype>");
+    assert_eq!(
+        part_label("276-6103"),
+        "VEX Star Drive Shaft Collar (276-6103)"
+    );
+    assert_eq!(
+        part_label("VersaHex 217-8004 modified - 1/4 in square <2>"),
+        "VersaHex Adapter (217-8004) modified - 1/4 in square"
+    );
+    for name in ["VersaHexAdapter", "Versa-Hex Adaptor"] {
+        let label = identity::label("Part 1", &[format!("{name} <2>")], false);
+        assert_eq!(label, name);
+        assert_eq!(passive_kind(&label), Some("VersaHex adapter"));
+    }
+}
