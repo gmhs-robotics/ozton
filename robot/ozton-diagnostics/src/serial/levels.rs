@@ -36,12 +36,12 @@ pub fn sd_enabled() -> bool {
 }
 
 #[doc(hidden)]
-pub fn enabled(_level: Level) -> bool {
-    recording_enabled()
+pub const fn enabled(level: Level) -> bool {
+    crate::channel_enabled("EVENT") || matches!(level, Level::Error | Level::Warn)
 }
 
 /// Logging is independent of the SD card; USB remains available without it.
-pub fn recording_enabled() -> bool {
+pub const fn recording_enabled() -> bool {
     true
 }
 
@@ -94,19 +94,34 @@ impl<T: fmt::Display> fmt::Display for Escaped<T> {
 
 #[doc(hidden)]
 pub fn message(level: Level, time: Duration, source: &str, message: fmt::Arguments<'_>) {
+    if enabled(level) {
+        emit_message(level, time, source, message);
+    }
+}
+
+pub(super) fn emit_message(
+    level: Level,
+    time: Duration,
+    source: &str,
+    message: fmt::Arguments<'_>,
+) {
     let source_field = Escaped(source);
     let message_field = Escaped(message);
-    row(
+    enqueue(
         level,
         time,
         "EVENT",
+        None,
         format_args!("source={source_field},message={message_field}"),
     );
 }
 
 #[doc(hidden)]
+#[inline(always)]
 pub fn row(level: Level, time: Duration, kind: &str, fields: fmt::Arguments<'_>) {
-    enqueue(level, time, kind, None, fields);
+    if crate::channel_enabled(kind) {
+        enqueue(level, time, kind, None, fields);
+    }
 }
 
 pub(super) fn enqueue(
@@ -116,29 +131,30 @@ pub(super) fn enqueue(
     sequence: Option<u64>,
     fields: fmt::Arguments<'_>,
 ) {
-    if recording_enabled() {
-        use fmt::Write as _;
-        static SCRATCH: std::sync::Mutex<(String, Vec<u8>)> =
-            std::sync::Mutex::new((String::new(), Vec::new()));
-        if let Ok(mut scratch) = SCRATCH.try_lock() {
-            let (text, packet) = &mut *scratch;
-            text.clear();
-            if text.write_fmt(fields).is_ok()
-                && super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok()
-            {
-                publish(packet, level.priority());
-            }
+    use fmt::Write as _;
+    static SCRATCH: std::sync::Mutex<(String, Vec<u8>)> =
+        std::sync::Mutex::new((String::new(), Vec::new()));
+    if let Ok(mut scratch) = SCRATCH.try_lock() {
+        let (text, packet) = &mut *scratch;
+        text.clear();
+        if text.write_fmt(fields).is_ok()
+            && super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok()
+        {
+            publish(packet, level.priority());
         }
     }
 }
 
 /// Emit an independently timestamped native typed row.
+#[inline(always)]
 pub fn row_typed<'a, I>(level: Level, time: Duration, kind: &str, fields: I)
 where
     I: IntoIterator<Item = (&'a str, ozton_log::Value<'a>)>,
     I::IntoIter: Clone,
 {
-    enqueue_typed(level, time, kind, None, fields);
+    if crate::channel_enabled(kind) {
+        enqueue_typed(level, time, kind, None, fields);
+    }
 }
 
 /// Native numeric path for high-rate telemetry.
@@ -152,9 +168,6 @@ pub(super) fn enqueue_typed<'a, I>(
     I: IntoIterator<Item = (&'a str, ozton_log::Value<'a>)>,
     I::IntoIter: Clone,
 {
-    if !recording_enabled() {
-        return;
-    }
     use ozton_log::{self as wire, Value};
     static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
     if let Ok(mut packet) = FRAME.try_lock() {
@@ -192,167 +205,11 @@ fn publish(packet: &[u8], priority: bool) {
     usb::enqueue(packet);
 }
 
-mod usb {
-    use std::{collections::VecDeque, sync::Mutex};
-
-    use ozton_log::{self as wire, Value};
-    const CAPACITY: usize = 64 * 1024;
-    struct Queue {
-        bytes: VecDeque<u8>,
-        #[cfg(not(all(feature = "sim", not(target_os = "vexos"))))]
-        scratch: Vec<u8>,
-        dropped: u64,
-    }
-    static QUEUE: Mutex<Queue> = Mutex::new(Queue {
-        bytes: VecDeque::new(),
-        #[cfg(not(all(feature = "sim", not(target_os = "vexos"))))]
-        scratch: Vec::new(),
-        dropped: 0,
-    });
-    impl Queue {
-        fn push(&mut self, frame: &[u8]) -> bool {
-            #[cfg(not(all(feature = "sim", not(target_os = "vexos"))))]
-            let frame = {
-                crate::transport::wrap(frame, &mut self.scratch);
-                self.scratch.as_slice()
-            };
-            if self.bytes.len() + frame.len() > CAPACITY {
-                return false;
-            }
-            self.bytes.extend(frame.iter().copied());
-            true
-        }
-    }
-    pub(super) fn enqueue(frame: &[u8]) {
-        if let Ok(mut queue) = QUEUE.try_lock() {
-            if queue.dropped != 0 {
-                let mut gap = Vec::new();
-                if wire::encode(
-                    &mut gap,
-                    "TELEMETRY_GAP",
-                    Some(super::now()),
-                    [("dropped_rows", Value::Unsigned(queue.dropped))],
-                )
-                .is_ok()
-                    && queue.push(&gap)
-                {
-                    queue.dropped = 0;
-                }
-            }
-            if !queue.push(frame) {
-                queue.dropped = queue.dropped.saturating_add(1);
-            }
-        }
-    }
-    #[cfg(all(feature = "sim", not(target_os = "vexos")))]
-    pub(super) fn flush() {
-        let Ok(mut queue) = QUEUE.try_lock() else {
-            return;
-        };
-        if queue.bytes.is_empty() {
-            return;
-        }
-        use std::io::Write;
-
-        let mut stdout = std::io::stdout().lock();
-        let bytes = queue.bytes.make_contiguous();
-        if let Ok(written) = stdout.write(bytes) {
-            queue.bytes.drain(..written);
-            let _ = stdout.flush();
-        }
-    }
-
-    #[cfg(not(all(feature = "sim", not(target_os = "vexos"))))]
-    pub(super) fn flush() {
-        if let Ok(mut queue) = QUEUE.try_lock() {
-            let bytes = queue.bytes.as_slices().0;
-            // Respect FIFO capacity. Never wait for a host or for buffer space.
-            #[cfg(target_os = "vexos")]
-            // SAFETY: querying channel 1 USB FIFO capacity has no memory safety preconditions.
-            let free = unsafe { vex_sdk::vexSerialWriteFree(1) }.max(0) as usize;
-            #[cfg(not(target_os = "vexos"))]
-            // SAFETY: host simulator (`vex-sdk-mock`) exports this C ABI symbol.
-            let free = {
-                unsafe extern "C" {
-                    fn vexSerialWriteFree(channel: u32) -> i32;
-                }
-                // SAFETY: querying channel 1 has no pointer or lifetime preconditions.
-                unsafe { vexSerialWriteFree(1) }.max(0) as usize
-            };
-            let len = bytes.len().min(free).min(4096);
-            if len == 0 {
-                return;
-            }
-            #[cfg(target_os = "vexos")]
-            let written = {
-                // SAFETY: `bytes.as_ptr()` is valid for `len` bytes.
-                unsafe { vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), len as u32) }
-            };
-            #[cfg(not(target_os = "vexos"))]
-            let written = {
-                unsafe extern "C" {
-                    fn vexSerialWriteChar(channel: u32, c: u8) -> i32;
-                }
-                let mut count = 0i32;
-                for &byte in &bytes[..len] {
-                    // SAFETY: writing one byte to USB channel 1 has no pointer preconditions.
-                    if unsafe { vexSerialWriteChar(1, byte) } < 0 {
-                        break;
-                    }
-                    count += 1;
-                }
-                count
-            };
-            if written > 0 {
-                queue.bytes.drain(..(written as usize).min(len));
-            }
-        }
-    }
-}
+mod samples;
+mod usb;
+pub use samples::{joint_position, robot_pose};
 
 /// Drain the bounded USB queue from the background diagnostics task.
 pub fn flush_usb() {
     usb::flush();
-}
-
-/// Record the robot's pose from one estimator update.
-pub fn robot_pose(
-    frame: super::Frame,
-    pose: ozton_log::RobotPose,
-    registered: bool,
-    trusted: bool,
-) {
-    if !recording_enabled() {
-        return;
-    }
-    use ozton_log::Value;
-    static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-    if let Ok(mut packet) = FRAME.try_lock()
-        && pose
-            .encode(
-                &mut packet,
-                frame.time,
-                [
-                    ("seq", Value::Unsigned(frame.sequence)),
-                    ("registered", Value::Bool(registered)),
-                    ("trusted", Value::Bool(trusted)),
-                ],
-            )
-            .is_ok()
-    {
-        publish(&packet, false);
-    }
-}
-
-/// Publish a measured mechanism coordinate to the same sinks as robot pose.
-pub fn joint_position(time: Duration, joint: ozton_log::JointPosition<'_>) {
-    if !recording_enabled() {
-        return;
-    }
-    static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-    if let Ok(mut packet) = FRAME.try_lock()
-        && joint.encode(&mut packet, time).is_ok()
-    {
-        publish(&packet, false);
-    }
 }
