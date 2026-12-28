@@ -1,17 +1,16 @@
 # Ozton Field Companion protocol v1
 
-The desktop Hub is an opt-in server. Direct Wi-Fi and USB tether connections use
-HTTPS on a specific private IPv4 address. Pair using the URL, bearer token and
-SHA-256 certificate fingerprint displayed by that listener. A new listener
-generates fresh pairing material. Loopback supports local HTTP testing. Tailscale
-can carry HTTP inside its encrypted tunnel on a verified local Tailscale address.
+The desktop Hub is an opt-in server. For Wi-Fi, USB tethering, and verified
+Tailscale IPv4 addresses, pair using the HTTPS origin, bearer token, and SHA-256
+certificate fingerprint displayed by the listener. Loopback supports local HTTP
+testing with manual credentials.
 
 The [pairing QR payload](pairing-qr.json) is UTF-8 JSON with `kind` set to
-`ozton-hub-pairing` and `version` set to 1. The URL identifies the listener
-origin and includes its port. The token has 48 lowercase hex characters. Private
-HTTPS includes the listener’s 64-character lowercase hex fingerprint. The
-fingerprint is omitted for verified Tailscale listeners. Loopback listeners
-display manual details only. Treat the QR as a credential for the running listener.
+`ozton-hub-pairing` and `version` set to 1. The URL includes the port. The token
+has 48 lowercase hex characters and the fingerprint has 64. Treat the QR as a
+credential. Hub can reuse the saved identity when reopening the same address.
+**Stop and forget** revokes it for all clients. **Forget Hub** on an iPhone
+removes only its local copy.
 
 Every request uses `Authorization: Bearer <token>`. Clients should accept
 additive fields, surface non-2xx responses, and discard old observations.
@@ -20,9 +19,27 @@ Endpoints are read-only with respect to robot hardware.
 | Method and route | Body | Success |
 | --- | --- | --- |
 | `GET /v1/status` | Empty | 200 with [status JSON](status.json) |
+| `GET /v1/sessions/{id}` | Empty | 200 with the current Field snapshot |
+| `GET /v1/batches/{id}/{offset}` | Empty | 200 with up to 32 run results |
 | `POST /v1/cameras/{id}/poses` | Raw OZLOG v5, 1–16 observations, up to 32 KiB | 204 |
 | `POST /v1/cameras/{id}/frame` | Optional upright JPEG with `X-Ozton-Sequence` | 204 |
 | `POST /v1/cameras/{id}/diagnostics` | JSON diagnostic batch up to 8 KiB | 204 |
+
+## Monitoring
+
+Use the IDs from `GET /v1/status`. Older servers may omit `batches`. A session
+snapshot follows the desktop cursor and contains `seconds`, `duration`, and
+nullable `pose` and `source`. A pose is `[x_m, y_m, heading_rad]`. A missing
+pose means no sample is available at that time.
+
+Batch summaries include `route`, `field`, `state`, `total`, `finished`, `passed`,
+and `failed`. Start with offset zero and advance by the number of results
+received. Each page lists runs in finish order. A null `success` means the
+run has no pass/fail verdict. Results belong to the open project and are held
+in memory. A missing batch, out-of-range offset, or unavailable session
+snapshot returns 404.
+
+## Camera publishers
 
 Use a fresh lowercase UUID for each publisher session. IDs accept 1–64 ASCII
 letters, digits, underscores or hyphens. Sequence numbers start at 1 and strictly
@@ -40,7 +57,7 @@ the FlatBuffers OZLOG v5 file header and an untimed `StreamSource` record with
 category `ExternalObservation` for stream 0. Write each optics observation as
 `CameraPose` with its exposure timestamp in Unix microseconds, sequence, field map
 identity, planar pose, and any available projection or viewpoint. Rust and Swift
-use bindings generated from [the shared FlatBuffers schema](../../../common/ozton-log/schema/ozlog.fbs). Send
+use bindings generated from [the shared FlatBuffers schema](../../../../common/ozton-log/schema/ozlog.fbs). Send
 observations in increasing sequence and exposure order. Hub validates the whole
 batch before appending it. A resend with the same observation values as the
 most recently accepted batch returns 204 without appending rows or refreshing
@@ -59,8 +76,8 @@ Use an independent `tag36h11` chassis tag ID in 200–255. The `lock_id` field
 carries a lowercase UUID for the current tag mount session. Its position is the robot origin from the
 surveyed tag mount. Heading is in [-π, π]. Confidence is a geometry quality
 score in [0, 1] and reprojection RMS is in full capture pixels. Omit the reference
-when a calibrated camera pose or matching tag pose is unavailable. Hub automatically
-writes the accepted native frames to the project's `runs/`.
+when a calibrated camera pose or matching tag pose is unavailable. During recording,
+Hub writes the accepted native frames to the project's `runs/`.
 
 ## Live field viewpoint
 

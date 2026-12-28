@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  Open-source VEX V5 robotics framework, native 3D desktop Hub, CAD-driven simulator, and offline iOS companion in Rust.
+  Open-source Rust framework for VEX V5, native 3D desktop Hub, CAD-driven simulator, and iPhone companion.
 </p>
 
 ```rust
@@ -60,8 +60,8 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 - **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion, autonomous route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
 - **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
 - **CAD-driven 3D simulator (`simulation/ozton-sim*`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, [cable-driven lifts and rubber bands](docs/src/content/docs/sim-components.mdx#route-a-cable-through-a-cascading-lift), and battery sag.
-- **Offline iPhone GPS scanner (`ios/`):** Solve VEX GPS wall-strip and robot AprilTag poses on-device with Metal and stream them to Hub over a private local QR-paired connection.
-- **One shared log format:** Brain SD card, Controller USB, simulator, and iPhone all write CRC-checked `OZLOG v5` binary recordings. Select additive `log-*` channels at build time. With none selected, Ozton compiles out the recorder.
+- **[Ozton for iPhone](docs/src/content/docs/ios.mdx)** scans VEX GPS strips and robot AprilTags offline. Pair with Hub to watch sessions, review simulation batches, print project tags, and share live poses.
+- **One shared log format:** Firmware and Hub use CRC-checked `OZLOG v5` recordings for Brain SD, Controller USB, simulator, and iPhone pose data. Select additive `log-*` channels at build time. With none selected, Ozton compiles out the recorder.
 
 ## Monorepo layout
 
