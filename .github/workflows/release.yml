@@ -32,11 +32,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        if: runner.os != 'macOS'
         with:
           python-version: '3.13'
       - name: Verify the release tag and locked desktop versions
         id: version
         run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export PATH="/opt/homebrew/bin:$PATH"
+          fi
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             if ! git merge-base --is-ancestor HEAD origin/main; then
               echo "::error::Release tags must point to commits on main."
@@ -181,6 +185,7 @@ jobs:
           path: dist
           merge-multiple: true
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        if: runner.os != 'macOS'
         with:
           python-version: '3.13'
       - name: Require and hash the exact set of release files
@@ -188,6 +193,9 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export PATH="/opt/homebrew/bin:$PATH"
+          fi
           python3 .github/scripts/release_assets.py "$VERSION" dist
           cd dist
           sha256sum --check --strict SHA256SUMS
@@ -221,15 +229,15 @@ jobs:
           MANIFEST: ${{ needs.checksums.outputs.manifest }}
         working-directory: dist
         run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export PATH="/opt/homebrew/bin:$PATH"
+          fi
           echo "$MANIFEST  SHA256SUMS" | sha256sum --check --strict
           sha256sum --check --strict SHA256SUMS
           assets=()
           while read -r _ asset; do
             assets+=("$asset")
           done < SHA256SUMS
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            export PATH="/opt/homebrew/bin:$PATH"
-          fi
           current_commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
           if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
             echo "::error::The release tag moved after the build."
