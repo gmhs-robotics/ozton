@@ -12,12 +12,15 @@ use crate::localizer::{
     DistanceReset, Localizer, MAX_RANGES, MotionObservations, PoseTrust, Update,
 };
 
+mod particles;
+
 const DETAIL_INTERVAL: Duration = Duration::from_millis(50);
 const WHEEL_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Default)]
 pub(super) struct Telemetry {
     sequence: u64,
+    particles: particles::Sampler,
     last_detail: Option<Duration>,
     last_wheels: Option<Duration>,
     last_reset: Option<&'static str>,
@@ -42,6 +45,9 @@ impl Telemetry {
             sequence: self.sequence,
             time: update.raw.time,
         };
+        if const { ozton_diagnostics::channel_enabled(ozton_log::mcl::KIND) } {
+            self.particles.record(frame, update, localizer);
+        }
         let pose = update.pose;
         let trust = localizer.pose_trust();
         use ozton_log::{PoseMethod, RobotPose};

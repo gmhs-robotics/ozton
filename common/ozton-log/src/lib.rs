@@ -12,6 +12,7 @@ pub use object::FieldObject;
 mod encode;
 mod field;
 mod joint;
+pub mod mcl;
 #[rustfmt::skip]
 #[allow(warnings, clippy::all, clippy::undocumented_unsafe_blocks, clippy::unwrap_used)]
 mod ozlog_generated;
