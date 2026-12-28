@@ -6,6 +6,7 @@ mod commands;
 mod controller;
 pub(crate) use commands::PreferenceCommand;
 mod diagnostics;
+mod graphics;
 mod keybindings;
 mod model;
 mod mouse;
@@ -15,6 +16,7 @@ mod sdk;
 mod sections;
 mod sidebar;
 mod tools_sections;
+mod world;
 
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -319,6 +321,7 @@ impl Hub {
             ),
             SettingsSection::Workspace => self.render_workspace_settings(p, w, cx),
             SettingsSection::Viewport => self.render_viewport_settings(p, cx),
+            SettingsSection::Graphics => self.graphics_settings(p, cx),
             SettingsSection::Controller => {
                 let width = ((vw - 2. * pad) / self.model.prefs.ui_scale()).min(1240.) - 2.;
                 let pane = width - sidebar::width(w).min(width * 0.38);
@@ -358,6 +361,7 @@ impl Hub {
                         hub.settings.capturing_shortcut = None;
                         hub.settings.shortcut_conflict = None;
                         hub.model.prefs.restore_device_defaults();
+                        hub.cancel_panorama();
                         hub.model.apply_viewport_prefs(true);
                         hub.mark_all_viewports_dirty();
                         hub.model.persist_preferences();

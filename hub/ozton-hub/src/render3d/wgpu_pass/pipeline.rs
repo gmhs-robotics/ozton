@@ -48,6 +48,22 @@ impl SceneRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -87,6 +103,58 @@ impl SceneRenderer {
             bind_group_layouts: &[Some(&uniform_bgl)],
             immediate_size: 0,
         });
+        let build = |samples| {
+            Self::pipelines(
+                device,
+                offscreen_format,
+                &uniform_bgl,
+                &tex_bgl,
+                &color_layout,
+                &color_shader,
+                samples,
+            )
+        };
+        let pipelines = [build(1), build(4)];
+        Self {
+            surfaces: crate::render3d::textures::surfaces(device, queue),
+            grain_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            }),
+            offscreen_format,
+            uniform_bgl,
+            tex_bgl,
+            sampler,
+            shadow: ShadowPipelines::new(device, SHADOW_SHADER),
+            pipelines,
+            panorama: None,
+            radiance: target::placeholder(device),
+            environment_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                address_mode_u: wgpu::AddressMode::Repeat,
+                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            }),
+            upscaler: None,
+            meshes: HashMap::new(),
+            textures: HashMap::new(),
+            targets: HashMap::new(),
+        }
+    }
+    fn pipelines(
+        device: &wgpu::Device,
+        offscreen_format: wgpu::TextureFormat,
+        uniform_bgl: &wgpu::BindGroupLayout,
+        tex_bgl: &wgpu::BindGroupLayout,
+        color_layout: &wgpu::PipelineLayout,
+        color_shader: &wgpu::ShaderModule,
+        samples: u32,
+    ) -> Pipelines {
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuVertex>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -169,15 +237,15 @@ impl SceneRenderer {
                                blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(&color_layout),
+                layout: Some(color_layout),
                 vertex: wgpu::VertexState {
-                    module: &color_shader,
+                    module: color_shader,
                     entry_point: Some(entry),
                     buffers,
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
-                    module: &color_shader,
+                    module: color_shader,
                     entry_point: Some(frag_entry),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: offscreen_format,
@@ -200,7 +268,7 @@ impl SceneRenderer {
                     bias: Default::default(),
                 }),
                 multisample: wgpu::MultisampleState {
-                    count: MSAA_SAMPLES,
+                    count: samples,
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
@@ -263,15 +331,15 @@ impl SceneRenderer {
         );
         let overlay_tri_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ozton-3d-overlay-tri"),
-            layout: Some(&color_layout),
+            layout: Some(color_layout),
             vertex: wgpu::VertexState {
-                module: &color_shader,
+                module: color_shader,
                 entry_point: Some("vs_dynamic"),
                 buffers: &dyn_buffers,
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                module: &color_shader,
+                module: color_shader,
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: offscreen_format,
@@ -294,7 +362,7 @@ impl SceneRenderer {
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState {
-                count: MSAA_SAMPLES,
+                count: samples,
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
@@ -308,7 +376,7 @@ impl SceneRenderer {
         });
         let lines_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ozton-3d-lines"),
-            layout: Some(&color_layout),
+            layout: Some(color_layout),
             vertex: wgpu::VertexState {
                 module: &line_shader,
                 entry_point: Some("vs_line"),
@@ -375,7 +443,7 @@ impl SceneRenderer {
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState {
-                count: MSAA_SAMPLES,
+                count: samples,
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
@@ -389,7 +457,7 @@ impl SceneRenderer {
         });
         let grid_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ozton-3d-grid"),
-            layout: Some(&color_layout),
+            layout: Some(color_layout),
             vertex: wgpu::VertexState {
                 module: &grid_shader,
                 entry_point: Some("vs_grid"),
@@ -429,7 +497,7 @@ impl SceneRenderer {
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState {
-                count: MSAA_SAMPLES,
+                count: samples,
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
@@ -443,7 +511,7 @@ impl SceneRenderer {
         });
         let tex_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ozton-3d-tex-layout"),
-            bind_group_layouts: &[Some(&uniform_bgl), Some(&tex_bgl)],
+            bind_group_layouts: &[Some(uniform_bgl), Some(tex_bgl)],
             immediate_size: 0,
         });
         let textured_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -499,7 +567,7 @@ impl SceneRenderer {
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState {
-                count: MSAA_SAMPLES,
+                count: samples,
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
@@ -507,21 +575,18 @@ impl SceneRenderer {
             cache: None,
         });
 
-        Self {
-            surfaces: crate::render3d::textures::surfaces(device, queue),
-            grain_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
-                address_mode_u: wgpu::AddressMode::Repeat,
-                address_mode_v: wgpu::AddressMode::Repeat,
-                min_filter: wgpu::FilterMode::Linear,
-                mag_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                ..Default::default()
-            }),
-            offscreen_format,
-            uniform_bgl,
-            tex_bgl,
-            sampler,
-            shadow: ShadowPipelines::new(device, SHADOW_SHADER),
+        let sky = make_color_pipe(
+            "Sky",
+            "vs_world",
+            "fs_world",
+            &[],
+            wgpu::PrimitiveTopology::TriangleList,
+            None,
+            false,
+            wgpu::BlendState::REPLACE,
+        );
+        Pipelines {
+            sky,
             tri_inst_double,
             tri_inst_cull,
             tri_inst_trans_double,
@@ -531,9 +596,6 @@ impl SceneRenderer {
             grid_pipe,
             lines_pipe,
             textured_pipe,
-            meshes: HashMap::new(),
-            textures: HashMap::new(),
-            targets: HashMap::new(),
         }
     }
 }

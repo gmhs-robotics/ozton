@@ -21,6 +21,7 @@ members = [
     "hub/ozton-mcp",
     "hub/ozton-scene",
     "hub/ozton-hub",
+    "hub/ozton-graphics",
     "tools/xtask",
 ]
 resolver = "2"

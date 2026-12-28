@@ -19,6 +19,7 @@ use crate::{
 
 #[derive(Default)]
 pub(crate) struct AppearanceUi {
+    pub(super) loading_world: Option<std::path::PathBuf>,
     pub(crate) dialog: Option<AppearanceDialog>,
 }
 
@@ -463,6 +464,7 @@ impl Hub {
                     .child(theme_grid),
             )
             .children(accent_card)
+            .child(self.world_settings(p, cx))
             .child(themes_folder_section)
     }
 }

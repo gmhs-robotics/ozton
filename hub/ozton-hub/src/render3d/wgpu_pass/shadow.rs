@@ -3,9 +3,9 @@ use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
 
-use super::{buffer::ResizableBuffer, CachedMesh, GpuVertex, InstanceRaw, MeshDraw, GL_TO_WGPU};
+use super::{buffer::ResizableBuffer, CachedMesh, GpuVertex, MeshDraw, GL_TO_WGPU};
 
-pub(super) const SHADOW_MAP_SIZE: u32 = 2048;
+type ShadowInstance = [[f32; 4]; 4];
 /// Matches `normalize(vec3(-0.52, 0.78, 0.36))` in `surface.wgsl` and `grid.wgsl`.
 const KEY_LIGHT_DIR_RAW: Vec3 = Vec3::new(-0.52, 0.78, 0.36);
 
@@ -73,7 +73,7 @@ impl ShadowPipelines {
             ],
         };
         let instance_layout = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<InstanceRaw>() as wgpu::BufferAddress,
+            array_stride: std::mem::size_of::<ShadowInstance>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
                 wgpu::VertexAttribute {
@@ -167,8 +167,7 @@ pub(super) struct ShadowTarget {
 }
 
 impl ShadowTarget {
-    pub(super) fn new(device: &wgpu::Device, pipelines: &ShadowPipelines) -> Self {
-        let size = SHADOW_MAP_SIZE.min(device.limits().max_texture_dimension_2d);
+    pub(super) fn new(device: &wgpu::Device, pipelines: &ShadowPipelines, size: u32) -> Self {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ozton-3d-shadow-map"),
             size: wgpu::Extent3d {
@@ -301,7 +300,7 @@ fn fit_bounds(min: Vec3, max: Vec3, map_size: u32) -> Option<ShadowFit> {
 pub(super) struct PreparedShadow {
     pub fit: ShadowFit,
     batches: Vec<(bool, u64, u32, u32)>,
-    instances: Vec<InstanceRaw>,
+    instances: Vec<ShadowInstance>,
 }
 
 impl PreparedShadow {
@@ -310,6 +309,8 @@ impl PreparedShadow {
         dyn_tris: &[GpuVertex],
         full_cad: bool,
         map_size: u32,
+        device: &wgpu::Device,
+        meshes: &mut HashMap<u64, CachedMesh>,
     ) -> Self {
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = Vec3::splat(f32::NEG_INFINITY);
@@ -337,7 +338,7 @@ impl PreparedShadow {
             };
         };
         let texel_world_m = fit.params[1];
-        let mut grouped: HashMap<(bool, u64), Vec<InstanceRaw>> = HashMap::new();
+        let mut grouped: HashMap<(bool, u64), Vec<ShadowInstance>> = HashMap::new();
         for (mesh, world, tint) in static_draws {
             if mesh.has_transparency || tint.is_some_and(|c| c.a < 0.99) {
                 continue;
@@ -350,16 +351,19 @@ impl PreparedShadow {
                             .iter()
                             .rev()
                             .find(|(err, _)| *err <= texel_world_m * 0.75)
-                            .map(|(_, level)| level.as_ref())
+                            .map(|(_, level)| level)
                     })
-                    .unwrap_or(mesh.as_ref())
+                    .unwrap_or(mesh)
             } else {
-                mesh.as_ref()
+                mesh
             };
             grouped
                 .entry((chosen.cull_back, chosen.id))
-                .or_default()
-                .push(InstanceRaw::from_model(*world, None));
+                .or_insert_with(|| {
+                    CachedMesh::ensure(device, meshes, chosen);
+                    Vec::new()
+                })
+                .push(world.to_cols_array_2d());
         }
         let mut keys: Vec<(bool, u64)> = grouped.keys().copied().collect();
         keys.sort_unstable();
@@ -384,53 +388,6 @@ impl PreparedShadow {
             fit,
             batches,
             instances,
-        }
-    }
-
-    pub(super) fn upload_missing_meshes(
-        device: &wgpu::Device,
-        static_draws: &[MeshDraw],
-        full_cad: bool,
-        texel_world_m: f32,
-        meshes: &mut HashMap<u64, CachedMesh>,
-    ) {
-        use wgpu::util::DeviceExt;
-        for (mesh, _, tint) in static_draws {
-            if mesh.has_transparency || tint.is_some_and(|c| c.a < 0.99) {
-                continue;
-            }
-            let chosen = if !full_cad {
-                mesh.detail
-                    .as_ref()
-                    .and_then(|d| {
-                        d.levels
-                            .iter()
-                            .rev()
-                            .find(|(err, _)| *err <= texel_world_m * 0.75)
-                            .map(|(_, level)| level)
-                    })
-                    .unwrap_or(mesh)
-            } else {
-                mesh
-            };
-            meshes.entry(chosen.id).or_insert_with(|| {
-                let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("ozton-static-vbuf"),
-                    contents: bytemuck::cast_slice(&chosen.vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-                let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("ozton-static-ibuf"),
-                    contents: bytemuck::cast_slice(&chosen.indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
-                CachedMesh {
-                    source: std::sync::Arc::downgrade(chosen),
-                    vbuf,
-                    ibuf,
-                    index_count: chosen.indices.len() as u32,
-                }
-            });
         }
     }
 

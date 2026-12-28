@@ -19,6 +19,7 @@ gpui-component = "=1.1.0"
 gpui-base = { version = "=1.1.0", default-features = false }
 gpui-kit-assets = "=1.1.0"
 wgpu = "31.0.1"
+ozton-graphics = { path = "../ozton-graphics" }
 pollster = "0.4"
 smallvec = "1"
 emath = "0.38"

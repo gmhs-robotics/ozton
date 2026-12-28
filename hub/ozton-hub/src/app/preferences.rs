@@ -30,6 +30,10 @@ pub(crate) struct Preferences {
     pub(crate) reverse_wheel_zoom: bool,
     pub(crate) default_orthographic: Option<bool>,
     pub(crate) show_preview_field: Option<bool>,
+    pub(crate) graphics: crate::render3d::Graphics,
+    pub(crate) world: crate::render3d::World,
+    pub(crate) exposure: i8,
+    pub(crate) panorama: Option<PathBuf>,
     pub(crate) render_high_quality: Option<bool>,
     pub(crate) render_detail: Option<bool>,
     pub(crate) render_reflections: Option<bool>,
@@ -182,6 +186,10 @@ impl Preferences {
             || self.reverse_wheel_zoom
             || !self.default_orthographic()
             || self.show_preview_field()
+            || self.graphics != Default::default()
+            || self.world != Default::default()
+            || self.exposure != 0
+            || self.panorama.is_some()
             || self.render_high_quality()
             || self.render_detail.is_some()
             || self.render_reflections.is_some()

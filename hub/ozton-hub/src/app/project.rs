@@ -39,31 +39,18 @@ impl App {
 
     pub(crate) fn apply_viewport_prefs(&mut self, reset_projection: bool) {
         let ortho = self.prefs.default_orthographic();
-        let effects = crate::render3d::Effects {
-            high_quality: self.prefs.render_high_quality(),
-            detail: self.prefs.render_detail(),
-            reflections: self.prefs.render_reflections(),
-            shadows: self.prefs.render_shadows(),
-            full_cad: self.prefs.render_full_cad(),
-        };
+        let effects = self.prefs.effects();
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        gpui_renderer_wgpu::shared_texture::set_present_mode(
+            self.prefs.graphics.sync.present_mode(),
+        );
         let stats = self.prefs.show_render_stats();
         self.preview_field = self.prefs.show_preview_field();
         self.field.default_orthographic = Some(ortho);
         self.field.show_statistics = stats;
         self.preview
             .apply_render_prefs(reset_projection.then_some(ortho), effects, stats);
-        // Field playback normally starts with the lightweight renderer. Carry
-        // explicit rendering choices into new sessions without raising that cost.
-        self.field.effects = crate::render3d::Effects {
-            high_quality: effects.high_quality,
-            detail: self.prefs.render_detail.unwrap_or(effects.high_quality),
-            reflections: self
-                .prefs
-                .render_reflections
-                .unwrap_or(effects.high_quality),
-            shadows: self.prefs.render_shadows.unwrap_or(effects.high_quality),
-            full_cad: effects.full_cad,
-        };
+        self.field.effects = effects;
         for tab in &mut self.field.tabs {
             tab.replay.apply_render_prefs(
                 reset_projection.then_some(ortho),

@@ -25,6 +25,9 @@ pub(crate) struct FrameStats {
 pub(crate) struct FrameCadence {
     last_frame: Option<Instant>,
     frame_seconds: Option<f64>,
+    window_start: Option<Instant>,
+    longest: Duration,
+    last_peak: Option<Duration>,
 }
 
 impl FrameCadence {
@@ -37,17 +40,50 @@ impl FrameCadence {
             .map(|last| now.duration_since(last))
             .filter(|interval| !interval.is_zero() && *interval < Self::IDLE_AFTER)
             .map(|interval| {
+                self.longest = self.longest.max(interval);
+                let start = self.window_start.get_or_insert(now);
+                if now.duration_since(*start) >= Duration::from_secs(1) {
+                    self.last_peak = Some(std::mem::take(&mut self.longest));
+                    *start = now;
+                }
                 let seconds = interval.as_secs_f64();
                 let weight = 1.0 - (-seconds / Self::SMOOTHING_SECONDS).exp();
                 let previous = self.frame_seconds.unwrap_or(seconds);
                 previous + weight * (seconds - previous)
             });
+        if self.frame_seconds.is_none() {
+            self.window_start = Some(now);
+            self.longest = Duration::ZERO;
+            self.last_peak = None;
+        }
         self.last_frame = Some(now);
+    }
+
+    pub(crate) fn peak(&self) -> Option<Duration> {
+        self.frame_seconds().and(self.last_peak)
     }
 
     pub(crate) fn frame_seconds(&self) -> Option<f64> {
         self.last_frame
             .filter(|last| last.elapsed() < Self::IDLE_AFTER)
             .and(self.frame_seconds)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peak_highlights_stalls_and_resets_after_idle() {
+        let mut cadence = FrameCadence::default();
+        let start = Instant::now();
+        for ms in [0, 250, 500, 600, 1000] {
+            cadence.record(start + Duration::from_millis(ms));
+        }
+        assert_eq!(cadence.peak(), Some(Duration::from_millis(400)));
+        cadence.record(start + Duration::from_secs(3));
+        assert!(cadence.peak().is_none());
+        assert!(cadence.frame_seconds().is_none());
     }
 }

@@ -22,6 +22,7 @@ enum Job {
 }
 #[derive(Default)]
 pub(crate) struct Scenes {
+    pub panorama: Option<std::sync::Arc<ozton_graphics::Panorama>>,
     sender: Option<Sender<Job>>,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     device: Option<wgpu::Device>,
@@ -138,6 +139,8 @@ impl Viewport {
         };
         let frame = Frame {
             target_key: id,
+            panorama: scenes.panorama.clone(),
+            output: size,
             size,
             scale_factor: scale_factor.max(1.0),
             pass,
@@ -188,6 +191,12 @@ impl Gpu {
         frame.size = frame
             .size
             .map(|v| ((v as f32 * factor).round() as u32).max(1));
+        frame.output = frame.size;
+        let scale = frame.pass.effects.scaling.ratio();
+        frame.size = frame
+            .output
+            .map(|v| ((v as f32 * scale).round() as u32).max(1));
+        frame.scale_factor *= factor * scale;
         let [w, h] = frame.size;
         let shadow_draws = frame
             .pass
