@@ -17,7 +17,11 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
             D::StartListener,
             !listening,
         ),
-        ("Stop iPhone companion listener", D::StopListener, listening),
+        (
+            "Stop listener and forget all iPhones",
+            D::StopListener,
+            listening,
+        ),
         ("Show iPhone pairing code", D::ShowPairingCode, listening),
         (
             "Hide iPhone pairing code",

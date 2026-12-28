@@ -51,9 +51,9 @@ impl Hub {
         rows.push(self.iphone_publishers_row(p, cx).into_any_element());
         rows.push(self.iphone_combined_array_row(p, cx).into_any_element());
 
-        SectionBlock::new("Field tracking", p)
+        SectionBlock::new("Ozton on iPhone", p)
             .description(format!(
-                "Pair up to {MAX_CAMERAS} iPhones for field tracking and synchronized recording."
+                "Watch sessions and batches, print tags or sync up to {MAX_CAMERAS} cameras. Hub remembers the network across launches."
             ))
             .rows(rows)
             .into_div()
@@ -166,7 +166,7 @@ impl Hub {
                         Button::Destructive
                             .component("devices-stop-listener", true, p)
                             .child(icon("stop", p.on_danger))
-                            .child("Stop Listener")
+                            .child("Stop and forget")
                             .on_click(cx.listener(|hub, _, window, cx| {
                                 hub.dispatch(
                                     Command::Device(DeviceCommand::StopListener),

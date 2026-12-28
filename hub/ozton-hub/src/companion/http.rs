@@ -15,6 +15,7 @@ use axum::{
     Json, Router,
 };
 use image::{ImageFormat, ImageReader, Limits};
+use ozton_sim_opt::batch::progress;
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
@@ -39,6 +40,8 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
     };
     Router::new()
         .route("/v1/status", get(status))
+        .route("/v1/sessions/{id}", get(session))
+        .route("/v1/batches/{id}/{offset}", get(batch))
         .route("/v1/cameras/{id}/frame", post(frame))
         .route("/v1/cameras/{id}/poses", post(super::poses::ingest))
         .route("/v1/cameras/{id}/diagnostics", post(super::journal::ingest))
@@ -68,12 +71,43 @@ async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
         "schema_version": 1,
         "field_map": crate::field_map::field_map().identity,
         "sessions": data.sessions,
+        "batches": data.runs_dir.as_deref().and_then(std::path::Path::parent).map(progress::summaries).unwrap_or_default(),
         "robot_tag": data.robot_tag
     });
     if !data.robot_tags.is_empty() {
         payload["robot_tags"] = serde_json::json!(data.robot_tags);
     }
     Json(payload)
+}
+
+async fn session(
+    State(state): State<Connection>,
+    Path(id): Path<u64>,
+) -> Result<Json<super::FieldSnapshot>, StatusCode> {
+    let data = state.data.lock().expect("companion data lock poisoned");
+    data.sessions
+        .iter()
+        .find(|s| s.id == id)
+        .and_then(|s| s.frame)
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn batch(
+    State(state): State<Connection>,
+    Path((id, offset)): Path<(String, usize)>,
+) -> Result<Json<Vec<progress::Run>>, StatusCode> {
+    let runs = state
+        .data
+        .lock()
+        .expect("companion data lock poisoned")
+        .runs_dir
+        .clone();
+    runs.as_deref()
+        .and_then(std::path::Path::parent)
+        .and_then(|project| progress::results(project, &id, offset))
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
 }
 
 async fn frame(

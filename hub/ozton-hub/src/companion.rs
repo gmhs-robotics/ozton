@@ -2,6 +2,7 @@
 mod cameras;
 pub(crate) mod fusion;
 mod http;
+mod identity;
 mod journal;
 mod pairing;
 mod pose_wire;
@@ -12,13 +13,13 @@ mod tls;
 
 use std::{
     collections::BTreeMap,
-    fmt::Write,
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
+pub(crate) use identity::{forget, saved_address};
 pub(crate) use pairing::PairingCode;
 pub(crate) use reference::RobotReference;
 use serde::{Deserialize, Serialize};
@@ -150,6 +151,16 @@ pub(crate) struct SessionStatus {
     pub id: u64,
     pub title: String,
     pub kind: &'static str,
+    #[serde(skip)]
+    pub frame: Option<FieldSnapshot>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub(crate) struct FieldSnapshot {
+    pub seconds: f64,
+    pub duration: f64,
+    pub pose: Option<[f32; 3]>,
+    pub source: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -184,15 +195,9 @@ impl Listener {
     }
 
     fn bind(address: SocketAddr, runs_dir: Option<PathBuf>) -> Result<Self, crate::HubError> {
-        let direct = matches!(address.ip(), std::net::IpAddr::V4(ip) if ip.is_private());
-        if !direct {
+        let direct = !address.ip().is_loopback();
+        if !matches!(address.ip(), std::net::IpAddr::V4(ip) if ip.is_private()) {
             check_address(address)?;
-        }
-        let mut random = [0; 24];
-        getrandom::fill(&mut random)?;
-        let mut token = String::with_capacity(random.len() * 2);
-        for byte in random {
-            write!(token, "{byte:02x}")?;
         }
         let listener = if direct {
             tls::bind(address)
@@ -200,9 +205,9 @@ impl Listener {
             TcpListener::bind(address)
         }?;
         let address = listener.local_addr()?;
-        let identity = direct
-            .then(|| tls::Identity::generate(address))
-            .transpose()?;
+        let (pairing, fresh) = identity::Pairing::open(address)?;
+        let identity = direct.then(|| pairing.identity()).transpose()?;
+        let token = pairing.token.clone();
         let certificate_fingerprint = identity.as_ref().map(|tls| tls.fingerprint().to_owned());
         listener.set_nonblocking(true)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -238,14 +243,18 @@ impl Listener {
                     }
                 });
             })?;
-        Ok(Self {
+        let running = Self {
             address,
             token,
             certificate_fingerprint,
             data,
             stop: Some(stop),
             worker: Some(worker),
-        })
+        };
+        if fresh && direct {
+            pairing.save()?;
+        }
+        Ok(running)
     }
 
     pub fn cameras(&self) -> BTreeMap<String, Camera> {
@@ -405,12 +414,14 @@ impl Drop for Listener {
     }
 }
 
+pub(crate) fn tailscale_range(ip: Ipv4Addr) -> bool {
+    ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1])
+}
+
 fn check_address(address: SocketAddr) -> Result<(), crate::HubError> {
     let allowed = match address.ip() {
         ip if ip.is_loopback() => true,
-        std::net::IpAddr::V4(ip)
-            if ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]) =>
-        {
+        std::net::IpAddr::V4(ip) if tailscale_range(ip) => {
             std::process::Command::new("tailscale")
                 .args(["ip", "-4"])
                 .output()
@@ -426,3 +437,6 @@ fn check_address(address: SocketAddr) -> Result<(), crate::HubError> {
         "Use this host’s private Wi-Fi, USB tether, Tailscale IPv4, or loopback address".into()
     })
 }
+
+#[cfg(test)]
+mod tests;

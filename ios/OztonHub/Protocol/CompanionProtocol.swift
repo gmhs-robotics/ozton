@@ -93,10 +93,6 @@ enum CompanionProtocol {
         return url
     }
 
-    static func statusURL(baseURL: URL) -> URL {
-        baseURL.appending(path: "v1/status")
-    }
-
     static func frameURL(baseURL: URL, cameraID: String) throws(CompanionError) -> URL {
         let validID = try validateCameraID(cameraID)
         return baseURL.appending(path: "v1/cameras/\(validID)/frame")

@@ -11,6 +11,7 @@ use std::{
 };
 
 mod completion;
+pub mod progress;
 pub use completion::rollout_duration;
 mod goal;
 use ozton_analysis::log;
@@ -124,6 +125,7 @@ fn run_batch(
         ));
     }
 
+    let progress = progress::Progress::start(cfg);
     let spec =
         SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
     let binary = build_host_sim_binary(&cfg.project_root)?;
@@ -185,6 +187,7 @@ fn run_batch(
                     robot_spec: Some(&spec),
                 };
                 rollout::run_rollout(&req, profiles, require_draft_support, false)
+                    .inspect(|outcome| progress.record(index, outcome))
             })
             .collect::<Result<Vec<_>, OptError>>()
     })?;

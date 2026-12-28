@@ -15,7 +15,7 @@ use hyper_util::{
 };
 use rcgen::{CertificateParams, DnType, ExtendedKeyUsagePurpose, KeyPair, KeyUsagePurpose};
 use rustls::{
-    pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
+    pki_types::{CertificateDer, PrivateKeyDer},
     ServerConfig,
 };
 use sha2::{Digest, Sha256};
@@ -38,13 +38,7 @@ pub(super) struct Identity {
 }
 
 impl Identity {
-    pub(super) fn generate(address: SocketAddr) -> io::Result<Self> {
-        let ip = private_ipv4(address.ip())?;
-        let (certificate, key) = certificate(ip).map_err(io::Error::other)?;
-        Self::with_certificate(address, certificate, key)
-    }
-
-    fn with_certificate(
+    pub(super) fn with_certificate(
         address: SocketAddr,
         certificate: CertificateDer<'static>,
         key: PrivateKeyDer<'static>,
@@ -91,7 +85,7 @@ impl Identity {
 
 fn private_ipv4(ip: IpAddr) -> io::Result<Ipv4Addr> {
     match ip {
-        IpAddr::V4(ip) if ip.is_private() => Ok(ip),
+        IpAddr::V4(ip) if ip.is_private() || super::tailscale_range(ip) => Ok(ip),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Use this host’s specific private IPv4 address for direct companion access",
@@ -99,24 +93,20 @@ fn private_ipv4(ip: IpAddr) -> io::Result<Ipv4Addr> {
     }
 }
 
-fn certificate(
-    ip: Ipv4Addr,
-) -> Result<(CertificateDer<'static>, PrivateKeyDer<'static>), rcgen::Error> {
+pub(super) fn certificate(address: SocketAddr) -> Result<(Vec<u8>, Vec<u8>), rcgen::Error> {
+    let ip = address.ip();
     let key = KeyPair::generate()?;
     let mut params = CertificateParams::new(vec![ip.to_string()])?;
     let now = time::OffsetDateTime::now_utc();
     params.not_before = now - time::Duration::days(1);
-    params.not_after = now + time::Duration::days(365);
+    params.not_after = now + time::Duration::days(3650);
     params
         .distinguished_name
         .push(DnType::CommonName, "Ozton Hub Companion");
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let certificate = params.self_signed(&key)?;
-    Ok((
-        certificate.der().clone(),
-        PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
-    ))
+    Ok((certificate.der().to_vec(), key.serialize_der()))
 }
 
 async fn serve_connections(

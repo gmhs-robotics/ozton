@@ -79,7 +79,7 @@ impl Hub {
                             div()
                                 .text_size(ui_px(11.5))
                                 .text_color(p.dim)
-                                .child("Access remains valid until this listener stops."),
+                                .child("Keep this code private. Stop and forget revokes access for all phones."),
                         )
                         .child(
                             div().pt_1().child(

@@ -142,7 +142,7 @@ actor CompanionDiagnosticSpool {
 
     private static func identity(for configuration: CompanionConfiguration, key: SymmetricKey) -> Data {
         // Hash a length-delimited encoding so interchangeable separators in a token or
-        // URL cannot conflate distinct pairings. The bearer and fingerprint stay in memory.
+        // URL cannot conflate distinct pairings. The spool never stores the bearer or fingerprint.
         var hmac = HMAC<SHA256>(key: key)
         for field in [
             Data(configuration.baseURL.absoluteString.utf8),

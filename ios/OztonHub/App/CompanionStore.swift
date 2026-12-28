@@ -17,7 +17,7 @@ enum ConnectionState: Equatable, Sendable {
         case .connecting: "Connecting…"
         case .connected: "Connected"
         case .authorizationFailed: "Auth Failed"
-        case .error: "Error"
+        case .error: "Offline"
         }
     }
 
@@ -252,6 +252,7 @@ final class CompanionStore {
 
     func connect() async {
         disconnect()
+        pairingNotice = nil
         let generation = connectionGeneration
 
         let configuration: CompanionConfiguration
@@ -291,6 +292,8 @@ final class CompanionStore {
 
     func restoreHub() {
         guard let saved = HubPairing.load() else { return }
+        disconnect(clearToken: true)
+        pairingNotice = nil
         hasSavedPairing = true
         hubURLInput = saved.baseURL.absoluteString
         activeConfiguration = saved
@@ -638,7 +641,7 @@ final class CompanionStore {
         let generation = connectionGeneration
         do {
             let status = try await client.fetchStatus(configuration: configuration)
-            guard connectionGeneration == generation else { return false }
+            guard !Task.isCancelled, connectionGeneration == generation else { return false }
             let wasConnected = isConnected
             let previousHubTags = syncedHubRobotTags
             schemaVersion = status.schemaVersion
@@ -673,7 +676,7 @@ final class CompanionStore {
             return false
         } catch let error as CompanionError {
             guard connectionGeneration == generation else { return false }
-            if case .rateLimitedLocally = error, connectionState != .connecting {
+            if case .rateLimitedLocally = error {
                 return isConnected
             }
             let message = error.errorDescription ?? "Unable to reach Hub."

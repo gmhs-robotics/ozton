@@ -48,10 +48,10 @@ impl Hub {
                 Ok(message) => self.model.succeed(message),
                 Err(error) => self.model.fail(error),
             },
-            DeviceCommand::StopListener => {
-                field.stop_companion_listener();
-                self.model.notify("Companion listener stopped");
-            }
+            DeviceCommand::StopListener => match field.stop_companion_listener() {
+                Ok(()) => self.model.notify("Companion stopped and pairings removed"),
+                Err(error) => self.model.fail(error),
+            },
             DeviceCommand::ShowPairingCode => {
                 if let Err(error) = field.ensure_pairing_code() {
                     self.model.fail(error);

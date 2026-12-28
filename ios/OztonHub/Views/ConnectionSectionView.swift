@@ -46,7 +46,7 @@ struct ConnectionSectionView: View {
                 Button("Reconnect") { Task { await store.connect() } }
             }
 
-            if store.hasSavedPairing {
+            if store.hasSavedPairing || store.pairingNotice != nil {
                 Button("Forget Hub", role: .destructive) { store.forgetHub() }
             }
             if let notice = store.pairingNotice { Text(notice) }
