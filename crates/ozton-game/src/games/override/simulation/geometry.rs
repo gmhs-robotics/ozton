@@ -29,29 +29,29 @@ fn housing() -> &'static [SharedShape] {
 impl GoalSpec {
     #[expect(
         clippy::expect_used,
-        reason = "The stock goal base has positive thickness and width."
+        reason = "each stock riser is a solid octagonal prism"
     )]
     pub(crate) fn stock_collider(&self) -> ColliderBuilder {
         // The three goals share one molded housing at different riser heights.
         let at = Pose::from_translation(Vector::Z * self.riser_m);
         let mut parts: Vec<_> = housing().iter().map(|wall| (at, wall.clone())).collect();
-        // The bottom plate is elevated above the foot of the housing.
-        let base = self.riser_m + GOAL_BASE_TOP_M;
-        let half = self.housing_half_m;
-        let corner = half * (PI / 8.).tan();
-        let mut vertices = Vec::new();
-        for z in [0., base] {
-            for x in [-1., 1.] {
-                for y in [-1., 1.] {
-                    vertices.push(Vector::new(x * half, y * corner, z));
-                    vertices.push(Vector::new(x * corner, y * half, z));
+        if self.riser_m > 0. {
+            let half = self.housing_half_m;
+            let corner = half * (PI / 8.).tan();
+            let mut vertices = Vec::new();
+            for z in [0., self.riser_m] {
+                for x in [-1., 1.] {
+                    for y in [-1., 1.] {
+                        vertices.push(Vector::new(x * half, y * corner, z));
+                        vertices.push(Vector::new(x * corner, y * half, z));
+                    }
                 }
             }
+            parts.push((
+                Pose::IDENTITY,
+                SharedShape::convex_hull(&vertices).expect("solid riser"),
+            ));
         }
-        parts.push((
-            Pose::IDENTITY,
-            SharedShape::convex_hull(&vertices).expect("solid goal base"),
-        ));
         let [x, y] = self.center_m;
         ColliderBuilder::compound(parts).translation(Vector::new(x, y, 0.))
     }

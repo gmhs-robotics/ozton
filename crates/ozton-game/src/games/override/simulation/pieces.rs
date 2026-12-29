@@ -95,37 +95,30 @@ fn pin_shape(radial: f64, axial: f64) -> SharedShape {
 )]
 fn cup_shape(radial: f64, axial: f64) -> SharedShape {
     let divider = stack::CUP_DIVIDER_HALF_THICKNESS_M;
+    let radial = radial * stack::CUP_PANEL_SCALE;
     let mut shapes = vec![(
         Pose::from_parts(Vector::ZERO, Rotation::from_rotation_x(FRAC_PI_2)),
-        SharedShape::cylinder(divider * axial, stack::CUP_WALL_OUTER_RADIUS_M * radial),
+        SharedShape::cylinder(divider * axial, stack::CUP_WALL_INNER_RADIUS_M * radial),
     )];
     const SIDES: usize = stack::CUP_WALL_SEGMENTS;
     let step = TAU / SIDES as f64;
-    let mut vertices = Vec::new();
-    for angle in [-step / 2., step / 2.] {
-        let (y, x) = angle.sin_cos();
-        for (z, inner, outer) in [
-            (
-                divider,
-                stack::CUP_WALL_INNER_RADIUS_M,
-                stack::CUP_WALL_OUTER_RADIUS_M,
-            ),
-            (
-                stack::CUP_HALF_LENGTH_M,
-                stack::CUP_RIM_INNER_RADIUS_M,
-                stack::CUP_RADIUS_M,
-            ),
-        ] {
-            for r in [inner, outer] {
+    for i in 0..SIDES {
+        let mut vertices = Vec::new();
+        for j in [i, i + 1] {
+            let (y, x) = ((j as f64 - 0.5) * step).sin_cos();
+            let waist = stack::CUP_WAIST_M[j % SIDES];
+            for (z, r) in [
+                (0., waist),
+                (divider, stack::CUP_WALL_INNER_RADIUS_M),
+                (stack::CUP_HALF_LENGTH_M, stack::CUP_RIM_INNER_RADIUS_M),
+                (stack::CUP_HALF_LENGTH_M, stack::CUP_RADIUS_M),
+            ] {
                 vertices.push(Vector::new(x * r * radial, y * r * radial, z * axial));
             }
         }
-    }
-    let wedge = SharedShape::convex_hull(&vertices).expect("nondegenerate CAD cup wall");
-    for i in 0..SIDES {
+        let wedge = SharedShape::convex_hull(&vertices).expect("nondegenerate CAD cup wall");
         for flip in [0., PI] {
-            let rotation =
-                Rotation::from_rotation_z(i as f64 * step) * Rotation::from_rotation_x(flip);
+            let rotation = Rotation::from_rotation_y(flip);
             shapes.push((Pose::from_parts(Vector::ZERO, rotation), wedge.clone()));
         }
     }

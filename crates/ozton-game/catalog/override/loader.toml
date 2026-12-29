@@ -1,4 +1,5 @@
 cad = ["loader_body_clear", "loader_rail_mount"]
 y = 1.4926
-stroke = 0.21
+# Appendix A, Loader Specifications. The lower lip rises from 82.5 to 301 mm.
+stroke = 0.2185
 carriage_mass_kg = 0.5

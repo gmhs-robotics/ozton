@@ -1,6 +1,9 @@
 //! Pack the static field and loader contact meshes in Z-up coordinates for the host simulator.
 use super::*;
 
+#[path = "loader_panels.rs"]
+mod loader_panels;
+
 pub(super) fn compile(field: &Export, fixtures: &Export, out: &Path) -> Result<(), Error> {
     let mut data = Vec::new();
     let mut code = String::new();
@@ -18,7 +21,6 @@ pub(super) fn compile(field: &Export, fixtures: &Export, out: &Path) -> Result<(
             &mut code,
             name,
             perimeter.iter().copied(),
-            None,
             |triangle| {
                 let [x, _, z] = triangle
                     .into_iter()
@@ -28,18 +30,8 @@ pub(super) fn compile(field: &Export, fixtures: &Export, out: &Path) -> Result<(
             },
         )?;
     }
-    // Target the simulator contact tolerance (0.1 mm) in metre-space.
-    const LOADER_ERROR_M: f32 = 0.0001;
-    for name in ["loader_body", "loader_rail"] {
-        pack(
-            &mut data,
-            &mut code,
-            name,
-            fixtures.group(name),
-            Some(LOADER_ERROR_M),
-            |_| true,
-        )?;
-    }
+    loader_panels::rail(fixtures, &mut code)?;
+    loader_panels::chute(fixtures, &mut code)?;
     fs::write(out.join("collision.bin"), data)?;
     fs::write(out.join("collision.rs"), code)?;
     Ok(())
@@ -50,14 +42,12 @@ fn pack<'a>(
     code: &mut String,
     name: &str,
     meshes: impl Iterator<Item = &'a Mesh>,
-    error_m: Option<f32>,
     include: impl Fn([Point; 3]) -> bool,
 ) -> Result<(), Error> {
     let start = data.len();
     let mut indices = Vec::new();
     for mesh in meshes {
-        // Weld position-identical vertices split for rendering normals. Reduce
-        // each CAD part independently, keeping open edges and small components.
+        // Weld position-identical vertices split for rendering normals.
         let vertices: Vec<_> = mesh
             .points
             .iter()
@@ -77,22 +67,6 @@ fn pack<'a>(
         let (count, remap) = meshopt::generate_vertex_remap(&vertices, Some(&faces));
         let mut vertices = meshopt::remap_vertex_buffer(&vertices, count, &remap);
         let mut faces = meshopt::remap_index_buffer(Some(&faces), count, &remap);
-        if let Some(error) = error_m {
-            // Preserve open edges and penalize long, thin replacement triangles
-            // that can cut across the thin walls of the chute.
-            use meshopt::SimplifyOptions as Options;
-            faces = meshopt::simplify_decoder(
-                &faces,
-                &vertices,
-                0,
-                error,
-                Options::ErrorAbsolute | Options::LockBorder | Options::Regularize,
-                None,
-            );
-        }
-        if faces.is_empty() {
-            return Err(format!("empty collision part in {name}").into());
-        }
         let used = meshopt::optimize_vertex_fetch_in_place(&mut faces, &mut vertices);
         let offset = u32::try_from((data.len() - start) / 12)
             .map_err(|_| "collision mesh exceeds u32 indices")?;

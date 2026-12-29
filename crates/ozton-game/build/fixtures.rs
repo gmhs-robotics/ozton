@@ -19,11 +19,11 @@ pub(super) fn goals(export: &Export, goal: &mut Table, out: &Path) -> Result<(),
     }
     // Fit the shared octagonal proxy to the widest mid-height section of
     // the upper assembly, independent of the riser or tag orientation.
-    // The bottom of the proxy is a solid sheet. Use the thickness of
-    // the broad horizontal faces in the base of the alliance goal, which has no riser.
+    // The base is annular. Only custom goals use the nominal plate thickness.
     let [under, over] = alliance.plate(|p| p[1] < a / 2., |p| p[1])?;
+    let bore: Vec<[f64; 2]> = goal.remove("bore_mm").ok_or("missing bore")?.try_into()?;
     if std::env::var_os("CARGO_FEATURE_SIMULATION").is_some() {
-        goal_sections(alliance, over, out)?;
+        goal_sections(alliance, bore, out)?;
     }
     let radius = radial_range(alliance.slice(1, a / 2.))?[1];
     let upper = 2. * radius * (std::f64::consts::PI / 8.).cos();
@@ -112,23 +112,40 @@ pub(super) fn loader(export: &Export, loader: &mut Table, span: f64) -> Result<(
 
 // Cut the common housing into vertical radial profiles. Adjacent cuts bound
 // one convex wedge, keeping the tapered bore open without the internal ribs.
-fn goal_sections(mesh: &Mesh, base: f64, out: &Path) -> Result<(), Error> {
+fn goal_sections(mesh: &Mesh, mut bore: Vec<[f64; 2]>, out: &Path) -> Result<(), Error> {
+    for [height, radius] in &mut bore {
+        *height *= 0.001;
+        *radius *= 0.001;
+        if !mesh.points.iter().any(|[x, y, z]| {
+            (*y - *height).abs() < 0.00001 && (x.hypot(*z) - *radius).abs() < 0.00001
+        }) {
+            return Err(format!("goal ring {height} {radius} does not match CAD").into());
+        }
+    }
     // Four sectors per face of the octagonal housing.
     const SECTORS: usize = 32;
-    let mut code = format!("const GOAL_BASE_TOP_M: f64 = {base:?};\n");
+    let mut code = String::new();
     code.push_str("const GOAL_SECTIONS: &[&[[f64; 3]]] = &[\n");
     for i in 0..SECTORS {
         let (sin, cos) = (std::f64::consts::TAU * i as f64 / SECTORS as f64).sin_cos();
-        let mut points = Vec::new();
+        // Tangent planes preserve a circular opening at arbitrary pin yaw.
+        let apothem = (std::f64::consts::PI / SECTORS as f64).cos();
+        let mut points: Vec<_> = bore
+            .iter()
+            .map(|&[h, r]| [cos * r / apothem, sin * r / apothem, h])
+            .collect();
         for [a, b] in mesh.plane_segments(|[x, _, z]| x * sin + z * cos) {
-            // Clip at the top of the solid bottom plate.
-            for ([x, y, z], q) in [(a, b), (b, a)] {
-                if y > base + MICRON && x * cos - z * sin > 0. {
-                    points.push([x, -z, y]);
-                    if q[1] <= base + MICRON {
-                        let t = ((base - y) / (q[1] - y)).min(1.);
-                        points.push([x + t * (q[0] - x), -z - t * (q[2] - z), base]);
-                    }
+            // Include the full socket down to the mounting surface. The
+            // broad horizontal CAD faces belong to the feet outside the bore.
+            for [x, y, z] in [a, b] {
+                let height = y.clamp(0., bore.last().ok_or("missing rim")?[0]);
+                let outside = bore.windows(2).any(|w| {
+                    let [[a, u], [b, v]] = [w[0], w[1]];
+                    (a..=b).contains(&height)
+                        && (x * cos - z * sin) * apothem >= u + (height - a) * (v - u) / (b - a)
+                });
+                if outside {
+                    points.push([x, -z, y.max(0.)]);
                 }
             }
         }

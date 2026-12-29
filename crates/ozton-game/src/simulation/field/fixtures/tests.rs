@@ -36,11 +36,24 @@ fn built_in_override_installs_solid_support_and_cad_obstacles() {
     assert_eq!(floors[0].1.compute_aabb().maxs.z, 0.);
     for (_, collider) in world.colliders.iter() {
         if (OBSTACLE..GOAL).contains(&collider.user_data) {
-            assert!(collider.shape().as_trimesh().is_some());
+            let obstacle = &field.static_obstacles[(collider.user_data - OBSTACLE) as usize];
+            match obstacle.shape {
+                ObstacleShape::Mesh { .. } => assert!(collider.shape().as_compound().is_some()),
+                _ => assert!(collider.shape().as_trimesh().is_some()),
+            }
         } else if (GOAL..TOGGLE_BASE).contains(&collider.user_data) {
             assert!(collider.shape().as_compound().is_some());
         }
     }
+}
+
+#[test]
+fn stock_pieces_use_the_measured_toggle_pair_on_flex_wheels() {
+    use ozton_rigid_body::materials::friction_between;
+
+    let piece = crate::simulation::field::setup::PieceMaterial::default();
+    let grip = |surface| friction_between(ContactMaterial::SILICONE, surface);
+    assert_eq!(grip(piece.material), grip(surfaces::TOGGLE));
 }
 
 #[test]
@@ -100,6 +113,9 @@ fn starting_pieces_touch_their_floor_cup_or_goal_support() {
     let mut placed = 0;
     for (piece, shape) in field.pieces.iter().zip(&pieces) {
         let support = if let Some(i) = piece.nested_in {
+            // Divider centres of the concentric Stack.step assembly, in metres.
+            let spacing = piece.pos_m[2] - field.pieces[i].pos_m[2];
+            assert!((spacing - 0.085_298).abs() < 0.001, "{spacing}");
             &pieces[i]
         } else if let Some(i) = field
             .goals
@@ -107,6 +123,8 @@ fn starting_pieces_touch_their_floor_cup_or_goal_support() {
             .position(|g| piece.pos_m[..2] == g.center_m)
         {
             placed += 1;
+            // The underside of the pin flange reaches into the flared lip.
+            assert!(piece.pos_m[2] - field.goals[i].top_m < 0.010);
             fixture(GOAL + i as u128)
         } else {
             fixture(FLOOR)
@@ -131,8 +149,19 @@ fn loader_chute_preserves_cad_clearance() {
 
     use crate::catalog::loader;
 
-    let chute = cad::LOADER_BODY.shape(Vector::ONE);
+    let chute = cad::chute();
     let middle = Vector::Z * (loader::TOP / 2.);
+    let rail = cad::rail();
+    let rear = rail
+        .cast_local_ray(&Ray::new(middle, -Vector::Y), loader::TOP, false)
+        .unwrap();
+    // At the centerline the guide is 2.5 mm stock, distinct from the
+    // sliding chute's 3 mm sheet. The guide backs onto the perimeter.
+    let guide_thickness = crate::portable::HALF_SPAN_M - loader::X - rear;
+    assert!(
+        (guide_thickness - 0.0025).abs() < CONTACT_TOLERANCE_M,
+        "{guide_thickness}"
+    );
     for (direction, clearance) in [
         (Vector::X, loader::HALF_WIDTH),
         (-Vector::X, loader::HALF_WIDTH),
@@ -142,7 +171,10 @@ fn loader_chute_preserves_cad_clearance() {
         let hit = chute
             .cast_local_ray(&ray, clearance + loader::SHEET_THICKNESS, false)
             .unwrap();
-        assert!((hit - clearance).abs() < CONTACT_TOLERANCE_M);
+        assert!(
+            (hit - clearance).abs() < CONTACT_TOLERANCE_M,
+            "{direction:?} measured {hit} expected {clearance}"
+        );
     }
 }
 
@@ -156,9 +188,13 @@ fn goal_housings_meet_their_bases_and_leave_the_bore_open() {
         let collider = goal.stock_collider().build();
         let shape = collider.shape();
         let down = Ray::new(Vector::Z * goal.top_m, -Vector::Z);
-        let depth = shape.cast_local_ray(&down, goal.top_m, false).unwrap();
-        let base = goal.top_m - depth;
-        assert!(base > goal.riser_m);
+        let depth = shape.cast_local_ray(&down, goal.top_m, false);
+        let base = goal.riser_m;
+        if base == 0. {
+            assert!(depth.is_none());
+        } else {
+            assert!((goal.top_m - depth.unwrap() - base).abs() < CONTACT_TOLERANCE_M);
+        }
         let radius_at = |height| {
             shape
                 .cast_local_ray(

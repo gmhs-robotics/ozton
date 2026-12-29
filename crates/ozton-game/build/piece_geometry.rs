@@ -5,7 +5,7 @@ use super::*;
 mod pin;
 
 // Each hollow end uses this many convex wedges. Nesting must use the same apothem.
-const CUP_WALL_SEGMENTS: usize = 8;
+const CUP_WALL_SEGMENTS: usize = 12;
 const CUP: [&str; 2] = ["cup_lower", "cup_upper"];
 const PIN: [&str; 2] = ["pin_lower", "pin_upper"];
 
@@ -37,16 +37,45 @@ fn assemble([lower, upper]: [&Mesh; 2], pin: [&Mesh; 2]) -> Result<String, Error
             .copied()
             .filter(|p| (p[1].abs() - cup_half).abs() < MICRON),
     )?;
-    let [bore, wall] = radial_range(
-        lower
-            .slice(1, -cup_half / 2.)
-            .chain(upper.slice(1, cup_half / 2.)),
-    )?;
+    // Sample the wall at the divider. Using the mid-height section here
+    // fills the waist and changes both the taper and the contact on rollers.
+    let [_, wall] = radial_range(lower.slice(1, -divider).chain(upper.slice(1, divider)))?;
+    // The centre hole ends at the divider. Follow the outside of the
+    // raised collar, which guides the tip of the pin into the socket.
+    let bore = lower
+        .points
+        .iter()
+        .chain(&upper.points)
+        .filter(|p| p[1].abs() > divider + MICRON)
+        .map(|[x, _, z]| x.hypot(*z))
+        .min_by(f64::total_cmp)
+        .ok_or("missing cup collar")?;
     if bore >= wall || wall >= outer || inner >= outer || bore >= inner {
         return Err("expected a hollow cup flaring out toward the rim".into());
     }
     if divider >= cup_half {
         return Err("cup divider covers the opening".into());
+    }
+    // The waist has three raised lobes. Sampling each radial edge of
+    // the wall leaves the spaces between them available to intake rollers.
+    let mut waist = [0.; CUP_WALL_SEGMENTS];
+    for (i, radius) in waist.iter_mut().enumerate() {
+        let angle = (i as f64 - 0.5) * std::f64::consts::TAU / CUP_WALL_SEGMENTS as f64;
+        let (sin, cos) = angle.sin_cos();
+        *radius = upper
+            .plane_segments(|[x, _, z]| x * sin + z * cos)
+            .filter_map(|[a, b]| {
+                let t = (divider - a[1]) / (b[1] - a[1]);
+                (0. ..=1.).contains(&t).then(|| {
+                    let at = |i: usize| a[i] + t * (b[i] - a[i]);
+                    at(0) * cos - at(2) * sin
+                })
+            })
+            .max_by(f64::total_cmp)
+            .ok_or("missing cup waist")?;
+        if *radius <= bore {
+            return Err("cup wall inside collar".into());
+        }
     }
     let [lower, upper] = pin;
     let pin_half = half_length(lower, upper)?;
@@ -64,6 +93,10 @@ fn assemble([lower, upper]: [&Mesh; 2], pin: [&Mesh; 2]) -> Result<String, Error
     let sections = pin::sections([lower, upper], pin_half, tilt, support)?;
     // A wedge's flat face is closer to the axis than its corners.
     let apothem = (std::f64::consts::PI / CUP_WALL_SEGMENTS as f64).cos();
+    // Split the radial approximation error evenly between a panel's
+    // midpoint and corners. Use the very same surface for release checks.
+    let scale = 2. / (1. + apothem);
+    let apothem = apothem * scale;
     let offset = sections
         .iter()
         .map(|vertices| {
@@ -76,6 +109,7 @@ fn assemble([lower, upper]: [&Mesh; 2], pin: [&Mesh; 2]) -> Result<String, Error
         .fold(0.0, f64::max);
     let mut code = constants(&[
         ("CUP_DIVIDER_HALF_THICKNESS_M", divider),
+        ("CUP_PANEL_SCALE", scale),
         ("CUP_WALL_INNER_RADIUS_M", bore),
         ("CUP_WALL_OUTER_RADIUS_M", wall),
         ("CUP_HALF_LENGTH_M", cup_half),
@@ -91,6 +125,10 @@ fn assemble([lower, upper]: [&Mesh; 2], pin: [&Mesh; 2]) -> Result<String, Error
     writeln!(
         code,
         "pub const CUP_WALL_SEGMENTS: usize = {CUP_WALL_SEGMENTS};"
+    )?;
+    writeln!(
+        code,
+        "pub const CUP_WAIST_M: [f64; CUP_WALL_SEGMENTS] = {waist:?};"
     )?;
     writeln!(code, "pub const CUP_NODES: [&str; 2] = {CUP:?};")?;
     writeln!(code, "pub const PIN_NODES: [&str; 2] = {PIN:?};")?;

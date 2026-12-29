@@ -2,3 +2,7 @@
 cad = ["goal_alliance_alliance", "goal_short_goal", "goal_tall_goal"]
 near_offset_m = 0.5981
 far_offset_m = 1.1961
+
+# Height and inner radius (mm) of the circular edges in goal_alliance_alliance.
+# Use the design rings. Chords of the display mesh intrude into the pin clearance.
+bore_mm = [[0.0,17.72], [17.044,18.02], [18.935,18.23], [74.913,30.05], [76.297,31.13], [76.768,36.27], [77.5,37.0], [82.032,39.61], [82.532,40.48]]

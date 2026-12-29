@@ -22,11 +22,11 @@ impl StaticObstacleSpec {
         let builder = match &self.shape {
             ObstacleShape::Primitive(shape) => collider(shape, at),
             ObstacleShape::Mesh { mesh } => {
-                let cad = match mesh {
-                    ObstacleMesh::LoaderBody => &cad::LOADER_BODY,
-                    ObstacleMesh::LoaderRail => &cad::LOADER_RAIL,
+                let shape = match mesh {
+                    ObstacleMesh::LoaderBody => cad::chute(),
+                    ObstacleMesh::LoaderRail => cad::rail(),
                 };
-                ColliderBuilder::new(cad.shape(Vector::ONE)).position(at)
+                ColliderBuilder::new(shape).position(at)
             }
         };
         builder.restitution(self.restitution)
