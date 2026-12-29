@@ -148,3 +148,20 @@ fn side_feed_clears_the_raised_gap_and_leads_with_the_pin_on_both_walls() {
         assert!((delta.length() - 0.085_298).abs() < 0.001);
     }
 }
+
+#[test]
+fn resting_pieces_sleep_while_an_unsupported_cup_keeps_falling() {
+    let mut world = PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
+    // Two unstacked cups beside the first perimeter stack.
+    let [flying, resting] = [1, 2].map(|i| world.engine.pieces[i]);
+    let mut start = world.engine.sim.bodies[flying].translation();
+    start.z += 1.;
+    world.engine.sim.bodies[flying].set_translation(start, true);
+    let delay = rapier3d_f64::prelude::RigidBodyActivation::default_time_until_sleep();
+    world.step(delay * 0.5, true);
+    world.finish_step();
+    let bodies = &world.engine.sim.bodies;
+    assert!(!bodies[flying].is_sleeping());
+    assert!(bodies[flying].translation().z < start.z - 0.25);
+    assert!(bodies[resting].is_sleeping());
+}
