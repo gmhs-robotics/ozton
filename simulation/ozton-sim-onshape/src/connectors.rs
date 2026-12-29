@@ -26,11 +26,7 @@ pub(crate) fn extract(scene: &Scene<'_>, built: &BuiltBodies) -> Vec<CadConnecto
             if part.path != path || feature.data.id.is_empty() {
                 return None;
             }
-            let name = if data.name.trim().is_empty() {
-                feature.data.name.trim()
-            } else {
-                data.name.trim()
-            };
+            let name = feature.name();
             if name.is_empty() {
                 return None;
             }

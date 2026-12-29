@@ -13,6 +13,7 @@ pub mod geometry;
 mod mass;
 mod math;
 mod mechanisms;
+mod port_mates;
 mod project_import;
 pub mod sprocket;
 mod traversal;

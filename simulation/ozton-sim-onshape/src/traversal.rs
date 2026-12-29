@@ -46,6 +46,15 @@ pub(crate) struct Feature<'a> {
 }
 
 impl Feature<'_> {
+    pub fn name(&self) -> &str {
+        let name = self.data.feature_data.name.trim();
+        if name.is_empty() {
+            self.data.name.trim()
+        } else {
+            name
+        }
+    }
+
     pub fn kind(&self) -> String {
         let f = self.data;
         let d = &f.feature_data;

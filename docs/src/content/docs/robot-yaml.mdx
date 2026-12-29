@@ -10,6 +10,8 @@ For CAD-backed robots, keep the model in the `cad/robot.ozcad/` folder. `bundle.
 
 In Hub, import an assembly under **Robot setup → Simulation**. Use **Brain Smart Ports** to assign a port directly to a recognized CAD occurrence, then click **Save Robot Model**. The **Hardware** tab edits survey measurements and device settings in the same model. Component IDs stay stable when labels or ports change. Each robot has its own Brain and Smart Ports.
 
+To assign a port from CAD, create a part-owned mate connector in the Onshape **Assembly** on a recognized V5 motor or sensor. Name it `OZTON_PORT_7` to assign Brain Smart Port 7. Use any port from 1 through 21. You can also name an assembly mate if exactly one of its endpoints is a recognized device. Import fills in new assignments and reports conflicts. Saved assignments take precedence on reimport, so use **Brain Smart Ports** to change a port already saved in the project.
+
 This excerpt shows a CAD motor, a surveyed IMU attached to the chassis, and an organizational group. Use IDs from your own model.
 
 ```json
