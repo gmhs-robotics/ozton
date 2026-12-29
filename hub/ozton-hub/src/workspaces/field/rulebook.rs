@@ -4,7 +4,7 @@ mod manual;
 mod panel;
 
 use gpui::{prelude::*, *};
-use ozton_sim_core::field::judging::{Decision, Finding};
+use ozton_simulator::field::judging::{Decision, Finding};
 
 use crate::{
     shell::{Hub, Page},

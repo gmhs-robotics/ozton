@@ -250,7 +250,7 @@ impl Hub {
     fn live_override_details(
         &self,
         id: u64,
-    ) -> Option<ozton_sim_core::games::override_game::wire::Details> {
+    ) -> Option<ozton_simulator::games::override_game::wire::Details> {
         let tab = self.model.field.tabs.iter().find(|t| t.id == id)?;
         let Source::Simulation(sim) = &tab.source else {
             return None;
@@ -336,7 +336,7 @@ impl Hub {
                 let end = hit
                     .target
                     .loader_end()
-                    .unwrap_or(ozton_sim_core::games::override_game::loaders::Loader::North);
+                    .unwrap_or(ozton_simulator::games::override_game::loaders::Loader::North);
                 if controllable && (event.click_count >= 2 || event.modifiers.shift) {
                     self.dispatch(
                         Command::SimField(id, SimFieldCommand::ToggleLift(end)),

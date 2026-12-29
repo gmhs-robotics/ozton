@@ -856,7 +856,7 @@ version = "0.4.0"
 dependencies = [
  "gltf",
  "ozton-math",
- "ozton-physics",
+ "ozton-rigid-body",
  "rapier3d-f64",
  "serde",
  "serde_json",
@@ -922,7 +922,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-physics"
+name = "ozton-rigid-body"
 version = "0.1.0"
 dependencies = [
  "libm",
@@ -943,6 +943,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozton-robot-model"
+version = "0.1.0"
+dependencies = [
+ "glam 0.29.3",
+ "gltf",
+ "libm",
+ "ozton-game",
+ "ozton-rigid-body",
+ "ozton-robot",
+ "rapier3d-f64",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "ozton-runtime"
 version = "0.4.0"
 dependencies = [
@@ -960,22 +978,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-sim-core"
+name = "ozton-simulator"
 version = "0.1.0"
 dependencies = [
  "glam 0.29.3",
- "gltf",
  "libm",
  "ozton-game",
  "ozton-log",
- "ozton-physics",
- "ozton-robot",
+ "ozton-rigid-body",
+ "ozton-robot-model",
  "rapier3d-f64",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
- "toml",
  "uds_windows",
 ]
 
@@ -1626,7 +1642,7 @@ dependencies = [
  "cc",
  "fast_image_resize",
  "libc",
- "ozton-sim-core",
+ "ozton-simulator",
  "png",
  "rustix",
  "serde_json",

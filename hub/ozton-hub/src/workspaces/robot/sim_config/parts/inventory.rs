@@ -2,8 +2,8 @@
 //! Individual accessories retain their own paths even under a wheel assembly.
 use std::collections::{BTreeMap, HashSet};
 
-use ozton_sim_core::RobotCadBundle;
-use ozton_sim_onshape::vex_catalog::{part_label, products::Product};
+use ozton_onshape_import::vex_catalog::{part_label, products::Product};
+use ozton_robot_model::RobotCadBundle;
 
 use crate::{models::RobotModel, workspaces::robot::object};
 

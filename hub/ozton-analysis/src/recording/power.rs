@@ -2,7 +2,7 @@
 use std::{io, time::Duration};
 
 use ozton_log::{encode_in, Value};
-use ozton_sim_core::SimHardwareStats;
+use ozton_simulator::SimHardwareStats;
 
 use super::PHYSICS_STREAM;
 

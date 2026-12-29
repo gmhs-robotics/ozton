@@ -63,7 +63,7 @@ impl Replay {
         session: Option<&Session>,
         cfg: &scene::Config,
         robot: &models::RobotModel,
-        live: Option<&ozton_sim_core::protocol::LiveScene>,
+        live: Option<&ozton_simulator::protocol::LiveScene>,
     ) {
         self.draw_robot_stage(rect, cfg, Some(robot));
         if let Some(live) = live {

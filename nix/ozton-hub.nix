@@ -14,7 +14,7 @@ let
   icon = ../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png;
   source = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../README.md ../LICENSE-APACHE.md ../LICENSE-MIT.md ../rust-toolchain.toml ../tools/xtask ../crates/onshape-api ../hub ../simulation ../common ../robot ../examples/drivetrain-28002a ../examples/first_robot.rs ../examples/field_swift.rs ../docs/public/assets/lockup.svg ../docs/public/assets/lockup-light.svg icon ];
+    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../README.md ../LICENSE-APACHE.md ../LICENSE-MIT.md ../rust-toolchain.toml ../tools/xtask ../crates ../hub ../simulation ../robot ../examples/drivetrain-28002a ../examples/first_robot.rs ../examples/field_swift.rs ../docs/public/assets/lockup.svg ../docs/public/assets/lockup-light.svg icon ];
   };
   sdk = rustPlatform.buildRustPackage {
     pname = "ozton-project-sdk";

@@ -107,8 +107,8 @@ impl Hub {
                     };
                     hub.settings.checking_tools = true;
                     let task = cx.background_executor().spawn(async move {
-                        let result =
-                            ozton_sim_opt::check_toolchain(&root).unwrap_or_else(|e| e.to_string());
+                        let result = ozton_simulation_runner::check_toolchain(&root)
+                            .unwrap_or_else(|e| e.to_string());
                         (root, result)
                     });
                     cx.spawn(async move |hub, cx| {

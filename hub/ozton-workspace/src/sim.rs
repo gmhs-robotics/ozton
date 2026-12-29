@@ -1,15 +1,14 @@
-//! General-purpose headless 3D physics simulator runner, batch sweep,
-//! Onshape CAD robot spec import, and competition field registry helpers.
+//! Headless simulation sessions, batch runs, and competition field selection.
 
 mod catalog;
 use std::{collections::BTreeMap, path::Path};
 
-pub use catalog::{fields, import_onshape};
-use ozton_sim_core::{FieldRegistry, SimRng, SimRobotSpec};
-use ozton_sim_opt::{
+pub use catalog::fields;
+use ozton_simulation_runner::{
     build_host_sim_binary, run_parallel_batch, run_single_rollout, BatchRolloutConfig,
     SingleRolloutRequest,
 };
+use ozton_simulator::{FieldRegistry, SimRng, SimRobotSpec};
 use serde_json::{json, Value};
 
 fn resolve_field_id(
@@ -18,7 +17,7 @@ fn resolve_field_id(
     route: &str,
     field: Option<&str>,
 ) -> Result<String, crate::WorkspaceError> {
-    let game = ozton_sim_core::games::ProjectGame::read(root)?;
+    let game = ozton_simulator::games::ProjectGame::read(root)?;
     let start = spec
         .start_poses
         .get(route)
@@ -69,7 +68,7 @@ pub fn run_with_options(
     seed: u64,
     options: Options,
 ) -> Result<Value, crate::WorkspaceError> {
-    ozton_sim_opt::batch::rollout_duration(duration_s)?;
+    ozton_simulation_runner::batch::rollout_duration(duration_s)?;
     let seed = if seed == 0 {
         SimRng::DEFAULT_SEED
     } else {

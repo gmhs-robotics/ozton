@@ -5,7 +5,6 @@ on:
     paths:
       - 'hub/**'
       - 'tools/xtask/**'
-      - 'crates/onshape-api/**'
       - '.cargo/config.toml'
       - 'nix/ozton-hub.nix'
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
@@ -21,13 +20,12 @@ on:
       - 'rust-toolchain.toml'
       - 'flake.nix'
       - 'robot/**'
-      - 'common/**'
+      - 'crates/**'
       - 'simulation/**'
   pull_request:
     paths:
       - 'hub/**'
       - 'tools/xtask/**'
-      - 'crates/onshape-api/**'
       - '.cargo/config.toml'
       - 'nix/ozton-hub.nix'
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
@@ -37,7 +35,7 @@ on:
       - 'docs/public/assets/lockup*.svg'
       - 'examples/drivetrain-28002a/**'
       - 'robot/**'
-      - 'common/**'
+      - 'crates/**'
       - 'simulation/**'
       - '.github/workflows/robot-hub.yml'
       - '.github/actions/**'
@@ -68,7 +66,7 @@ jobs:
       - run: cargo xtask themes --check
       - run: cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --check
       - run: cargo check --workspace --all-targets --locked
-      - run: cargo check --manifest-path simulation/ozton-sim/Cargo.toml --all-targets --locked
+      - run: cargo check --manifest-path simulation/vex-sdk-mock/Cargo.toml --all-targets --locked
 
   windows:
     runs-on: windows-2025
@@ -83,12 +81,12 @@ jobs:
           workspaces: |
             . -> target
             robot -> target
-            simulation/ozton-sim -> target
+            simulation/vex-sdk-mock -> target
           cache-bin: 'false'
       # rust-cache prunes each directory using that workspace's dependency list.
-      - run: cargo check --manifest-path simulation/ozton-sim/Cargo.toml --all-targets --locked
+      - run: cargo check --manifest-path simulation/vex-sdk-mock/Cargo.toml --all-targets --locked
         env:
-          CARGO_TARGET_DIR: simulation/ozton-sim/target
+          CARGO_TARGET_DIR: simulation/vex-sdk-mock/target
       - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
         env:
           CARGO_TARGET_DIR: robot/target

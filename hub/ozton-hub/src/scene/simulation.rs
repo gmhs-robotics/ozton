@@ -12,8 +12,8 @@ pub(crate) fn draw_sim(
     dynamic_pieces: Option<&[DynamicPiece]>,
     truth_3d: Option<TruthPose3D>,
     estimate: Option<Pose>,
-    bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
-    score: Option<&ozton_sim_core::ScoreRecord>,
+    bodies: Option<&std::collections::BTreeMap<String, ozton_simulator::protocol::BodyPose>>,
+    score: Option<&ozton_simulator::ScoreRecord>,
     colliding: bool,
 ) {
     if let Some(session) = s {

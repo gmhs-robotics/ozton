@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use ozton_sim_core::{
+use ozton_simulator::{
     games::{GameUi, ProjectGame},
     ScoreRecord,
 };

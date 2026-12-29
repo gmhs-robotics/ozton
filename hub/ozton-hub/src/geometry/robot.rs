@@ -9,7 +9,7 @@ use std::{
 };
 
 use ozton_analysis::project::CadJoint;
-use ozton_sim_core::SimRobotSpec;
+use ozton_simulator::SimRobotSpec;
 
 use crate::{app::feedback::Feedback, models::RobotModel};
 

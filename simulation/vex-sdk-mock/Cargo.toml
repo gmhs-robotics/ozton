@@ -1,0 +1,49 @@
+[workspace]
+
+[package]
+name = "vex-sdk-mock"
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Physics-backed VEX V5 SDK simulator for running Ozton robot binaries on host."
+publish = false
+
+[lib]
+name = "vex_sdk_mock"
+path = "src/lib.rs"
+
+# A package wildcard would also optimize build tools during cargo check.
+[profile.dev]
+opt-level = 3
+
+# Keep local crates fast to rebuild, including shared path dependencies.
+[profile.dev.package]
+ozton-game.opt-level = 0
+ozton-log.opt-level = 0
+ozton-math.opt-level = 0
+ozton-rigid-body.opt-level = 0
+ozton-robot.opt-level = 0
+ozton-robot-model.opt-level = 0
+ozton-simulator.opt-level = 0
+vex-sdk-mock.opt-level = 0
+
+[dependencies]
+cap-std = "4"
+cap-fs-ext = "4"
+vex-sdk = "0.29.0"
+ozton-simulator = { path = "../ozton-simulator" }
+serde_json = "1"
+ab_glyph = "0.2"
+fast_image_resize = "=6.1.0"
+png = "0.18"
+time = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_IO"] }
+
+[build-dependencies]
+cc = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["fs", "event"] }

@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use ozton_sim_core::{
+use ozton_simulator::{
     games::override_game::{
         loaders::{Loader, Status},
         wire::Details,

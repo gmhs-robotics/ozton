@@ -30,14 +30,14 @@ pub(super) fn draw_field_maybe_dynamic(
 }
 pub(super) fn draw_moving_fixtures(
     assets: &crate::models::Assets,
-    score: Option<&ozton_sim_core::ScoreRecord>,
+    score: Option<&ozton_simulator::ScoreRecord>,
 ) {
     assets.draw_moving(score);
 }
 
 /// Render the historical solver witness, even when the robot has moved on.
-pub(crate) fn draw_judgments(findings: &[ozton_sim_core::field::judging::Finding]) {
-    use ozton_sim_core::field::judging::Decision::*;
+pub(crate) fn draw_judgments(findings: &[ozton_simulator::field::judging::Finding]) {
+    use ozton_simulator::field::judging::Decision::*;
     let mut mesh = Mesh {
         vertices: Vec::new(),
         indices: Vec::new(),
@@ -134,7 +134,7 @@ pub(crate) fn draw_judgments(findings: &[ozton_sim_core::field::judging::Finding
 }
 
 fn draw_box(
-    envelope: ozton_sim_core::field::judging::Envelope,
+    envelope: ozton_simulator::field::judging::Envelope,
     [x, y, z]: [f64; 3],
     tint: Color,
     width: f32,

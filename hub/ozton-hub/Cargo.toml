@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 ozton-mcp = { path = "../ozton-mcp" }
-ozton-log = { path = "../../common/ozton-log" }
+ozton-log = { path = "../../crates/ozton-log" }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "font-kit"] }
 gpui-component = "=1.1.0"
@@ -60,11 +60,12 @@ subtle = "2"
 ozton-scene = { path = "../ozton-scene" }
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-workspace = { path = "../ozton-workspace" }
-ozton-robot = { path = "../../common/ozton-robot" }
+ozton-robot = { path = "../../crates/ozton-robot" }
 ozton-diagnostics = { path = "../../robot/ozton-diagnostics" }
-ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
-ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
-ozton-sim-opt = { path = "../../simulation/ozton-sim-opt" }
+ozton-robot-model = { path = "../../crates/ozton-robot-model" }
+ozton-simulator = { path = "../../simulation/ozton-simulator" }
+ozton-onshape-import = { path = "../../crates/ozton-onshape-import" }
+ozton-simulation-runner = { path = "../../simulation/ozton-simulation-runner" }
 ozton-v5 = { path = "../ozton-v5" }
 meshopt = "0.7.0"
 qrcode = { version = "0.15", default-features = false }

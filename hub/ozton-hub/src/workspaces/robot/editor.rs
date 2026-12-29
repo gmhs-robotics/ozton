@@ -2,7 +2,7 @@
 use std::path::Path;
 
 use ozton_analysis::project::Project;
-use ozton_sim_core::CadModelSpec;
+use ozton_robot_model::CadModelSpec;
 
 use crate::Form;
 
@@ -20,7 +20,7 @@ impl Editor {
         ui.strong("Game");
         ui.enabled(can_change_game, |ui| {
             ui.row(|ui| {
-                for &game in ozton_sim_core::games::GAMES {
+                for &game in ozton_simulator::games::GAMES {
                     changed |= ui.choice(&mut p.game, game, game.title());
                 }
             })

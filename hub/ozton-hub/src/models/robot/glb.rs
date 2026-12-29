@@ -2,7 +2,7 @@
 use std::{collections::BTreeMap, path::Path, sync::OnceLock};
 
 use ozton_scene::cad::{chain, chain::ViewportMesh, Variant};
-use ozton_sim_core::components::polycarbonate::{measure_mesh, MeshMeasurement};
+use ozton_simulator::components::polycarbonate::{measure_mesh, MeshMeasurement};
 
 use crate::{
     models::gpu::{GpuMesh, GpuVertex},

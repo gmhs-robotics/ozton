@@ -21,7 +21,7 @@ use std::{
 
 use ozton_analysis::project::CadJoint;
 use ozton_log::JointPosition;
-use ozton_sim_core::{protocol::BodyPose, SimRobotSpec};
+use ozton_simulator::{protocol::BodyPose, SimRobotSpec};
 
 use self::glb::Assembly;
 use super::gpu::GpuMesh;

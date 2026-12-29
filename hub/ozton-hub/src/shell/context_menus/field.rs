@@ -1,7 +1,7 @@
 //! Target-aware context menus and View dropdown builders for 3D Field viewports.
 
 use gpui::{Pixels, Point};
-use ozton_sim_core::games::override_game::{
+use ozton_simulator::games::override_game::{
     loaders::{DropPlan, Lift, Loader, Status},
     wire::{Details, ToggleState},
     Goal, GoalKind, LoaderId, ToggleId,

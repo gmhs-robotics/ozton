@@ -1,7 +1,7 @@
 //! Hub bindings only. The simulator reads the device independently.
 use std::collections::BTreeMap;
 
-use ozton_sim_core::protocol::btn;
+use ozton_simulator::protocol::btn;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

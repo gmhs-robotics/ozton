@@ -5235,7 +5235,8 @@ dependencies = [
  "nalgebra",
  "ozton-log",
  "ozton-robot",
- "ozton-sim-core",
+ "ozton-robot-model",
+ "ozton-simulator",
  "ozton-v5",
  "semver",
  "serde",
@@ -5263,7 +5264,7 @@ dependencies = [
  "glam 0.29.3",
  "gltf",
  "ozton-math",
- "ozton-physics",
+ "ozton-rigid-body",
  "rapier3d-f64",
  "serde",
  "serde_json",
@@ -5314,11 +5315,12 @@ dependencies = [
  "ozton-graphics",
  "ozton-log",
  "ozton-mcp",
+ "ozton-onshape-import",
  "ozton-robot",
+ "ozton-robot-model",
  "ozton-scene",
- "ozton-sim-core",
- "ozton-sim-onshape",
- "ozton-sim-opt",
+ "ozton-simulation-runner",
+ "ozton-simulator",
  "ozton-v5",
  "ozton-workspace",
  "pdf_oxide",
@@ -5383,7 +5385,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-physics"
+name = "ozton-onshape-import"
+version = "0.1.0"
+dependencies = [
+ "gltf",
+ "hex",
+ "onshape-api",
+ "ozton-robot",
+ "ozton-robot-model",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.26",
+]
+
+[[package]]
+name = "ozton-rigid-body"
 version = "0.1.0"
 dependencies = [
  "libm",
@@ -5404,6 +5422,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozton-robot-model"
+version = "0.1.0"
+dependencies = [
+ "glam 0.29.3",
+ "gltf",
+ "libm",
+ "ozton-game",
+ "ozton-rigid-body",
+ "ozton-robot",
+ "rapier3d-f64",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.26",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "ozton-scene"
 version = "0.1.0"
 dependencies = [
@@ -5413,8 +5449,9 @@ dependencies = [
  "ozton-analysis",
  "ozton-game",
  "ozton-log",
- "ozton-sim-core",
- "ozton-sim-onshape",
+ "ozton-onshape-import",
+ "ozton-robot-model",
+ "ozton-simulator",
  "serde",
  "serde_json",
  "thiserror 2.0.26",
@@ -5422,55 +5459,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-sim-core"
-version = "0.1.0"
-dependencies = [
- "glam 0.29.3",
- "gltf",
- "libm",
- "ozton-game",
- "ozton-log",
- "ozton-physics",
- "ozton-robot",
- "rapier3d-f64",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.26",
- "toml 0.8.23",
- "uds_windows",
-]
-
-[[package]]
-name = "ozton-sim-onshape"
-version = "0.1.0"
-dependencies = [
- "gltf",
- "hex",
- "onshape-api",
- "ozton-robot",
- "ozton-sim-core",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.26",
-]
-
-[[package]]
-name = "ozton-sim-opt"
+name = "ozton-simulation-runner"
 version = "0.1.0"
 dependencies = [
  "cargo_metadata",
  "ozton-analysis",
  "ozton-log",
- "ozton-sim-core",
+ "ozton-simulator",
  "rayon",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.26",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "ozton-simulator"
+version = "0.1.0"
+dependencies = [
+ "glam 0.29.3",
+ "libm",
+ "ozton-game",
+ "ozton-log",
+ "ozton-rigid-body",
+ "ozton-robot-model",
+ "rapier3d-f64",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.26",
+ "uds_windows",
 ]
 
 [[package]]
@@ -5498,10 +5517,11 @@ version = "0.1.0"
 dependencies = [
  "onshape-api",
  "ozton-analysis",
+ "ozton-onshape-import",
  "ozton-robot",
- "ozton-sim-core",
- "ozton-sim-onshape",
- "ozton-sim-opt",
+ "ozton-robot-model",
+ "ozton-simulation-runner",
+ "ozton-simulator",
  "schemars 1.2.3",
  "serde",
  "serde_json",

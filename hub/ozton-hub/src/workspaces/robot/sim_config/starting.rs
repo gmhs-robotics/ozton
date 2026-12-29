@@ -1,4 +1,5 @@
-use ozton_sim_core::{components::ComponentProfiles, JointKind, PhysicsWorld};
+use ozton_robot_model::{components::ComponentProfiles, JointKind};
+use ozton_simulator::PhysicsWorld;
 
 use super::{mpsc, Form, SimConfigPanel};
 mod drag;

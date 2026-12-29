@@ -2,7 +2,7 @@ use Op::*;
 
 use super::*;
 pub(super) fn edit(
-    game: ozton_sim_core::games::ProjectGame,
+    game: ozton_simulator::games::ProjectGame,
     ui: &mut Form,
     op: &mut Op,
     field: Option<&FieldSpec>,

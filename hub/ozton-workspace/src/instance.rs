@@ -10,7 +10,7 @@ use std::{
 };
 
 use ozton_analysis::log::Session;
-use ozton_sim_core::local_socket::{UnixListener, UnixStream};
+use ozton_simulator::local_socket::{UnixListener, UnixStream};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 

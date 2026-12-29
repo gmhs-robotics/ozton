@@ -17,14 +17,14 @@ repository = "https://github.com/gmhs-robotics/ozton"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-ozton-log = { version = "0.5.0", path = "../common/ozton-log" }
+ozton-log = { version = "0.5.0", path = "../crates/ozton-log" }
 arrayvec = { version = "0.7", default-features = false }
 vexide = "=0.9.0-beta.1"
 ozton-diagnostics = { version = "0.4.0", path = "ozton-diagnostics", default-features = false }
 ozton-drivetrain = { version = "0.4.0", path = "ozton-drivetrain", default-features = false }
-ozton-game = { version = "0.4.0", path = "../common/ozton-game", default-features = false }
+ozton-game = { version = "0.4.0", path = "../crates/ozton-game", default-features = false }
 ozton-localization = { version = "0.4.0", path = "ozton-localization", default-features = false }
-ozton-math = { version = "0.4.0", path = "../common/ozton-math", default-features = false }
+ozton-math = { version = "0.4.0", path = "../crates/ozton-math", default-features = false }
 ozton-motion = { version = "0.4.0", path = "ozton-motion", default-features = false }
 ozton-runtime = { version = "0.4.0", path = "ozton-runtime", default-features = false }
 ozton-ui = { version = "0.4.0", path = "ozton-ui", default-features = false }

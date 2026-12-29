@@ -8,7 +8,7 @@
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 use gpui::{prelude::*, *};
-use ozton_sim_core::protocol::DISPLAY_WIDTH;
+use ozton_simulator::protocol::DISPLAY_WIDTH;
 
 use crate::{
     brain_screen::{BrainScreen, MAX_PIXEL_SCALE},

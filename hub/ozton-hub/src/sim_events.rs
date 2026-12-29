@@ -1,11 +1,11 @@
 pub use ozton_scene::simulation::*;
-use ozton_sim_core::MatchMode;
+use ozton_simulator::MatchMode;
 
 use crate::{log::Session, scene::FieldLayout};
 
 pub fn field_layout(id: &str) -> Option<FieldLayout> {
     Some(mode_layout(
-        ozton_sim_core::FieldRegistry::builtin(id)?.mode,
+        ozton_simulator::FieldRegistry::builtin(id)?.mode,
     ))
 }
 fn mode_layout(mode: MatchMode) -> FieldLayout {
@@ -51,7 +51,7 @@ pub fn competition_score_at(
     session: &Session,
     t: f64,
     layout: Option<crate::scene::FieldLayout>,
-) -> Option<ozton_sim_core::ScoreRecord> {
+) -> Option<ozton_simulator::ScoreRecord> {
     let score = sim_score_at(session, t)?;
     let recorded = field_layout(&score.field_id).unwrap_or_else(|| mode_layout(score.mode));
     (recorded != crate::scene::FieldLayout::Empty && layout.is_none_or(|l| l == recorded))

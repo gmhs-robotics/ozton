@@ -3,7 +3,7 @@ use ozton_robot::{
     calibration::{Electrical, Feedforward, Motor},
     MotorKind,
 };
-use ozton_sim_core::MotorGearset;
+use ozton_robot_model::MotorGearset;
 
 use super::{fit::Sample, Data, Run};
 

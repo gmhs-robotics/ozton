@@ -15,9 +15,9 @@ pub(crate) enum HubError {
     #[error(transparent)]
     Serial(#[from] vex_v5_serial::serial::SerialError),
     #[error(transparent)]
-    Game(#[from] ozton_sim_core::GameError),
+    Game(#[from] ozton_simulator::GameError),
     #[error(transparent)]
-    Optimization(#[from] ozton_sim_opt::OptError),
+    SimulationRun(#[from] ozton_simulation_runner::RunError),
     #[error(transparent)]
     Address(#[from] std::net::AddrParseError),
     #[error(transparent)]
@@ -39,13 +39,15 @@ pub(crate) enum HubError {
     #[error(transparent)]
     Workspace(#[from] ozton_workspace::WorkspaceError),
     #[error(transparent)]
-    Simulation(#[from] ozton_sim_core::SimulationError),
+    Simulation(#[from] ozton_simulator::SimulationError),
     #[error(transparent)]
-    Spec(#[from] ozton_sim_core::SpecError),
+    Spec(#[from] ozton_robot_model::SpecError),
+    #[error(transparent)]
+    Model(#[from] ozton_robot_model::ModelError),
     #[error(transparent)]
     Description(#[from] ozton_robot::DescriptionError),
     #[error(transparent)]
-    Import(#[from] ozton_sim_onshape::ImportError),
+    Import(#[from] ozton_onshape_import::ImportError),
     #[error(transparent)]
     V5(#[from] ozton_v5::V5Error),
     #[error(transparent)]

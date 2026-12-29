@@ -111,7 +111,7 @@ pub(super) fn chassis_3d(
     p: TruthPose3D,
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
-    bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
+    bodies: Option<&std::collections::BTreeMap<String, ozton_simulator::protocol::BodyPose>>,
     centers: bool,
 ) -> Mat4 {
     let world = p.world_transform();

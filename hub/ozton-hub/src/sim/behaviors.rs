@@ -10,7 +10,7 @@ mod preview;
 mod profiles;
 mod session;
 mod spatial;
-use ozton_sim_core::{behavior::*, field::judging::Phase, FieldSpec};
+use ozton_simulator::{behavior::*, field::judging::Phase, FieldSpec};
 pub(crate) use palette::palette;
 pub(crate) use session::Session;
 
@@ -33,7 +33,7 @@ pub(crate) struct Editor {
     pub notice: String,
     pub route: String,
     routes: Vec<String>,
-    starts: std::collections::BTreeMap<String, ozton_sim_core::spec::StartPoseSpec>,
+    starts: std::collections::BTreeMap<String, ozton_simulator::spec::StartPoseSpec>,
     links: Vec<String>,
     field: Option<(String, FieldSpec)>,
     pub view: graph::View,

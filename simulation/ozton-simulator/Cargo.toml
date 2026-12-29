@@ -1,0 +1,27 @@
+[package]
+name = "ozton-simulator"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Executes the robot and field simulation, behavior profiles, and live session protocol."
+publish = false
+
+[dependencies]
+glam = "0.29"
+libm.workspace = true
+ozton-log = { path = "../../crates/ozton-log", features = ["geometry"] }
+rapier3d-f64 = { version = "0.36", features = ["enhanced-determinism", "serde-serialize"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tempfile = "3"
+ozton-game = { path = "../../crates/ozton-game", features = ["simulation"] }
+ozton-rigid-body = { path = "../../crates/ozton-rigid-body" }
+ozton-robot-model = { path = "../../crates/ozton-robot-model" }
+
+[lints.rust]
+warnings = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2.1"

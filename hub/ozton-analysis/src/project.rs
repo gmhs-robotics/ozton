@@ -71,7 +71,7 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibration: Option<ozton_robot::calibration::Calibration>,
     #[serde(default)]
-    pub game: ozton_sim_core::games::ProjectGame,
+    pub game: ozton_simulator::games::ProjectGame,
     pub schema_version: u32,
     pub name: String,
     #[serde(default, skip_serializing_if = "FirmwareSettings::is_default")]

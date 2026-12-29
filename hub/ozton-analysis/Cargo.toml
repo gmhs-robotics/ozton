@@ -14,8 +14,9 @@ nalgebra = "0.35"
 getrandom = "0.4"
 thiserror = "2"
 cargo_metadata = "0.23.1"
-ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
-ozton-log = { path = "../../common/ozton-log" }
+ozton-robot-model = { path = "../../crates/ozton-robot-model" }
+ozton-simulator = { path = "../../simulation/ozton-simulator" }
+ozton-log = { path = "../../crates/ozton-log" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -25,7 +26,7 @@ sha2.workspace = true
 dirs = "6"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 
-ozton-robot = { path = "../../common/ozton-robot" }
+ozton-robot = { path = "../../crates/ozton-robot" }
 ozton-v5 = { path = "../ozton-v5" }
 semver = "1"
 toml_edit.workspace = true

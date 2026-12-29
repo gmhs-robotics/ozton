@@ -2,7 +2,7 @@
 
 use std::{path::Path, sync::mpsc, thread};
 
-use ozton_sim_onshape::{ImportError, PreparedImport};
+use ozton_onshape_import::{ImportError, PreparedImport};
 use ozton_workspace::onshape::{self, OnshapeRef};
 
 use super::SimConfigPanel;
@@ -19,6 +19,19 @@ pub(crate) enum ImportCommand {
 }
 
 impl SimConfigPanel {
+    pub(in crate::workspaces::robot) fn cad_import_ui(&mut self, ui: &mut Form, root: &Path) {
+        self.ensure_loaded(root);
+        let p = ui.p;
+        ui.panel(|ui| {
+            ui.strong("Onshape CAD assembly");
+            if let Some((ok, msg)) = &self.status_msg {
+                ui.colored_label(if *ok { p.green } else { p.red }, msg);
+            }
+            self.import_ui(ui);
+            self.report_ui(ui, p);
+        });
+    }
+
     pub(crate) fn import_enabled(&self, command: ImportCommand) -> bool {
         self.import_rx.is_none()
             && match command {
@@ -27,7 +40,7 @@ impl SimConfigPanel {
             }
     }
 
-    pub(super) fn import_ui(&mut self, ui: &mut Form) {
+    fn import_ui(&mut self, ui: &mut Form) {
         let busy = self.import_rx.is_some();
         ui.enabled(!busy, |ui| {
             ui.row(|ui| {
@@ -60,7 +73,7 @@ impl SimConfigPanel {
         }
     }
 
-    pub(super) fn report_ui(&self, ui: &mut Form, p: Palette) {
+    fn report_ui(&self, ui: &mut Form, p: Palette) {
         if let Some(bundle) = &self.bundle {
             let m = &bundle.manifest;
             let sha_short = &m.meshes_sha256[..m.meshes_sha256.len().min(12)];

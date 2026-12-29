@@ -70,7 +70,7 @@ impl SimConfigPanel {
                 let edited = if kind == "Clear sheet" {
                     ui.label(format!(
                         "Clear sheet · {:.3}\" thick",
-                        part.min_thickness_m / ozton_sim_core::spec::INCH_M
+                        part.min_thickness_m / ozton_robot_model::spec::INCH_M
                     ));
                     if ui.button("Use polycarbonate") {
                         materials::create_sheet(bundle, &part);

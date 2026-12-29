@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn subtitle(game: ozton_sim_core::games::ProjectGame, op: &Op) -> String {
+pub(super) fn subtitle(game: ozton_simulator::games::ProjectGame, op: &Op) -> String {
     match op {
         During { phase } => format!("During {phase:?}"),
         GameItem { item } => game

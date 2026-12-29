@@ -1,6 +1,6 @@
 # Contributing to Ozton
 
-This repository contains the VEX V5 framework (`robot/`), desktop tools (`hub/`), simulation and physics (`simulation/`), shared libraries (`common/`), the iOS companion (`ios/`), and the docs site (`docs/`), which houses the branding guide and assets.
+This repository contains the VEX V5 framework (`robot/`), desktop tools (`hub/`), simulation and physics (`simulation/`), shared libraries (`crates/`), the iOS companion (`ios/`), and the docs site (`docs/`), which houses the branding guide and assets.
 
 ## Development setup
 
@@ -74,7 +74,7 @@ cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 ```sh
 cargo check --locked --workspace --all-targets
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo check --locked --manifest-path simulation/ozton-sim/Cargo.toml --all-targets
+cargo check --locked --manifest-path simulation/vex-sdk-mock/Cargo.toml --all-targets
 ```
 
 ### Native Windows development
@@ -95,7 +95,7 @@ cargo run --locked -p ozton-hub
 
 For firmware builds from Hub, select the direct Cargo build option.
 For host simulation, keep the Ozton source checkout available and set
-`OZTON_SIM_SDK_PATH` to its `simulation/ozton-sim` folder if discovery fails.
+`OZTON_SIM_SDK_PATH` to its `simulation/vex-sdk-mock` folder if discovery fails.
 
 Windows local sockets have a 107-byte UTF-8 path limit. If your Windows profile
 path exceeds it, set `OZTON_RUNTIME_DIR` to the same short, private directory for

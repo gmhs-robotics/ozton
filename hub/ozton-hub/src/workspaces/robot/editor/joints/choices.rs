@@ -57,7 +57,7 @@ pub(super) fn load(
         let name = node.name().unwrap_or("Unnamed node");
         if occurrences {
             if let Some(ids) =
-                ozton_sim_onshape::resolve_node_occurrence(&node, !occurrence.is_empty())
+                ozton_onshape_import::resolve_node_occurrence(&node, !occurrence.is_empty())
             {
                 let part = ids.last().expect("nonempty occurrence");
                 labels.insert(

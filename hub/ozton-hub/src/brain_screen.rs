@@ -1,7 +1,7 @@
 //! Simulator LCD at the shared timeline cursor.
 use std::{cell::RefCell, sync::Arc};
 
-use ozton_sim_core::protocol::{ScreenPlane, DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH};
+use ozton_simulator::protocol::{ScreenPlane, DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH};
 
 use crate::{log::Session, render3d::*, scene, sim_events};
 

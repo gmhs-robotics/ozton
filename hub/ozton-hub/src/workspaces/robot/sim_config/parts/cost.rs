@@ -2,7 +2,7 @@
 //! User prices live in desktop preferences, never in the assembly or simulation.
 use std::collections::BTreeMap;
 
-use ozton_sim_onshape::vex_catalog::products::{
+use ozton_onshape_import::vex_catalog::products::{
     prices::{Contents, Offer},
     Product,
 };

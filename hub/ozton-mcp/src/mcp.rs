@@ -113,7 +113,7 @@ fn invoke(
     client: &str,
     backend: &mut Backend,
 ) -> CallToolResult {
-    let name = request.name.as_ref();
+    let name = ozton_workspace::commands::canonical_name(&request.name);
     let tool = tools().find_map(|(candidate, tool)| (candidate == name).then_some(tool));
     let label = if tool.is_some() || name == "diagnostics_path" {
         name

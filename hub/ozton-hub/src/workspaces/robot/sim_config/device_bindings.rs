@@ -1,7 +1,7 @@
 //! Brain, battery, and interactive V5 Smart Port assignments for CAD components.
 
 use ozton_robot::MotorKind;
-use ozton_sim_core::{BatteryModelSpec, CadSensorKind, RobotCadBundle};
+use ozton_robot_model::{BatteryModelSpec, CadSensorKind, RobotCadBundle};
 
 use crate::{
     theme::Palette,
@@ -46,7 +46,7 @@ pub(super) fn select_device(
             let port = bundle.hardware.components.get(&id).and_then(|part| part.smart_port)
                 .map_or_else(|| "Unwired".into(), |port| format!("P{port:02}"));
             let selected = matches!(&interaction.selection, Some(RobotSelection::CadComponent(current)) if current == &id);
-            if ui.action(true, selected, format!("{} · {} · {kind_tag} · {port}", index + 1, ozton_sim_onshape::vex_catalog::part_label(&name))) {
+            if ui.action(true, selected, format!("{} · {} · {kind_tag} · {port}", index + 1, ozton_onshape_import::vex_catalog::part_label(&name))) {
                 interaction.selection = Some(RobotSelection::CadComponent(id));
             }
         }
@@ -119,7 +119,7 @@ pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) ->
                                 .components
                                 .entry(id.clone())
                                 .or_insert_with(|| {
-                                    ozton_sim_core::HardwareComponent::unwired_cad(
+                                    ozton_robot_model::HardwareComponent::unwired_cad(
                                         ozton_robot::DeviceKind::Motor,
                                         Some(gs),
                                     )

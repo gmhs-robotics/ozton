@@ -3,7 +3,7 @@ use std::sync::{
     Arc, Mutex,
 };
 
-use ozton_sim_core::protocol::LiveScene;
+use ozton_simulator::protocol::LiveScene;
 
 /// The viewport requests a sample when drawing and uses the latest completed
 /// response. Slow IPC can coalesce requests without blocking the renderer.

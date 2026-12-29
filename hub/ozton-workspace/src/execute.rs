@@ -13,7 +13,7 @@ pub fn execute(
     snapshot: Option<&HubSnapshot>,
     read_only: bool,
 ) -> Result<Value, WorkspaceError> {
-    let name = request.name.as_str();
+    let name = crate::commands::canonical_name(&request.name);
     if name.starts_with("hub_") {
         return Err("This action requires an approved writable Hub session".into());
     }

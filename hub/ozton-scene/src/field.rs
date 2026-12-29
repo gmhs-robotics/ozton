@@ -1,6 +1,6 @@
 //! Bridge compiled game scenes to the host material library.
 pub use ozton_game::simulation::games::scene::*;
-use ozton_sim_core::games::ProjectGame;
+use ozton_simulator::games::ProjectGame;
 mod piece;
 pub use piece::Piece;
 

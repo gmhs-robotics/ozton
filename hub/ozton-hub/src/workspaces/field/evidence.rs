@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use gpui::{prelude::*, *};
-use ozton_sim_core::field::judging::Decision;
+use ozton_simulator::field::judging::Decision;
 
 use super::viewport;
 use crate::{scene, shell::Hub, theme::Palette, ui as controls, workspaces::robot::project_point};

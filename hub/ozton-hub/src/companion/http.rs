@@ -15,7 +15,7 @@ use axum::{
     Json, Router,
 };
 use image::{ImageFormat, ImageReader, Limits};
-use ozton_sim_opt::batch::progress;
+use ozton_simulation_runner::batch::progress;
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 

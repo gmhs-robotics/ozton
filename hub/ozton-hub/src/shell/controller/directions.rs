@@ -1,7 +1,7 @@
 //! One directional event per step, shared by controls, menus and text entry.
 use std::time::{Duration, Instant};
 
-use ozton_sim_core::protocol::{btn, ControllerInput};
+use ozton_simulator::protocol::{btn, ControllerInput};
 
 pub(super) const DIRECTIONS: u16 = btn::UP | btn::DOWN | btn::LEFT | btn::RIGHT;
 const FIRST_REPEAT: Duration = Duration::from_millis(360);

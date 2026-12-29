@@ -112,7 +112,7 @@ The referee implements deterministic checks from the [Override v2.2 manual](http
 
 Rule callouts point to the affected robot part, scoring object, or field fixture in the 3D view. A zone entry shows the zone boundary and a vertical projection from the intersecting part to its clipped footprint. An autonomous-line contact highlights the painted line's relevant edge. A toggle scored neutral at a scoring cutoff shows the reason at the toggle. Use **Robot → Inspection** for the starting-size check. The cyan box shows the allowed size and the finding-colored box shows the measured robot envelope.
 
-Each season module in `common/ozton-game/src/games` supplies its field layouts, referee, and robot inspection. Register its `Season` implementation in `GAMES` to expose its layouts, controls, score panel, behavior items and CAD scene. Games can implement `Season::field_settings` to edit per-simulator display options with `GameUi`. Return live actions from `field_controls` with a stable ID, position in field metres, label and game command. The Hub projects each action through the same camera as its field frame. Use `select_control` to update the inspector selection. The simulator still validates each command.
+Each season module in `crates/ozton-game/src/games` supplies its field layouts, referee, and robot inspection. Register its `Season` implementation in `GAMES` to expose its layouts, controls, score panel, behavior items and CAD scene. Games can implement `Season::field_settings` to edit per-simulator display options with `GameUi`. Return live actions from `field_controls` with a stable ID, position in field metres, label and game command. The Hub projects each action through the same camera as its field frame. Use `select_control` to update the inspector selection. The simulator still validates each command.
 
 Recordings identify the game independently of the open project. If the game is unavailable, Hub can still read match totals and referee findings. The referee records positions, outlines, and sizing envelopes with its findings, so the Hub can draw evidence from any registered game using the same 3D overlay.
 
@@ -216,7 +216,7 @@ The single-robot referee estimates standard event scores. It flags situations th
 
 ### Adding a game
 
-Create a sibling of `override` under `common/ozton-game/src/games`. Implement `ozton_game::Game` to define the mode, initial layout, observations and score. Implement `ozton_game::Referee` for match history. Call `observe` once per physics step and `adjudicate` on a fresh score for display or recording. Start each run with `new_referee`.
+Create a sibling of `override` under `crates/ozton-game/src/games`. Implement `ozton_game::Game` to define the mode, initial layout, observations and score. Implement `ozton_game::Referee` for match history. Call `observe` once per physics step and `adjudicate` on a fresh score for display or recording. Start each run with `new_referee`.
 
 With the `simulation` feature enabled, implement `CompetitionField` to connect the game to Hub and register its layouts in `ProjectGame`. The existing recording format uses Override's pieces and score breakdown. Provide an adapter for different data and rendering support for new fixtures. Give convex zones stable IDs. The engine measures projections and contacts each physics step and checks release clearance before committing actions. Unscored fields can use the defaults.
 

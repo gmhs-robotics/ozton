@@ -9,7 +9,7 @@ use std::{
 };
 
 use ozton_analysis::project::{Config, Project};
-use ozton_sim_core::{games::ProjectGame, SimRobotSpec};
+use ozton_simulator::{games::ProjectGame, SimRobotSpec};
 use robot::{RobotAsset, RobotCache, RobotLoad};
 
 use crate::{app::feedback::Feedback, log, models};

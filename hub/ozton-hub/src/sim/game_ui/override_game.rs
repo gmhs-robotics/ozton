@@ -1,6 +1,6 @@
 //! Native Override inspector. Selection edits a draft, never a live field command.
 use gpui::{prelude::*, *};
-use ozton_sim_core::games::override_game::{
+use ozton_simulator::games::override_game::{
     controls::{drop_blocker, loader_buttons_enabled, release_options, sync_pin},
     loaders::{Controls, DropPlan, Entry, Lift, Loader},
     wire::Details,

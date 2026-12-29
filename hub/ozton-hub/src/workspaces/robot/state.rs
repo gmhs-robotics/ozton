@@ -129,7 +129,7 @@ pub(crate) struct PickedCadPart {
 }
 
 impl PickedCadPart {
-    pub fn kind(&self, bundle: Option<&ozton_sim_core::RobotCadBundle>) -> &'static str {
+    pub fn kind(&self, bundle: Option<&ozton_robot_model::RobotCadBundle>) -> &'static str {
         super::object::kind_with_fallback(bundle, &self.occurrence, self.detected_kind)
     }
 }

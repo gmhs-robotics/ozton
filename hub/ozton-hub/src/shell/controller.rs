@@ -8,7 +8,7 @@ mod routing;
 mod tabs;
 use gpui::{prelude::*, *};
 use keys::send_key;
-use ozton_sim_core::protocol::{btn, ControllerInput};
+use ozton_simulator::protocol::{btn, ControllerInput};
 
 use super::{commands::Command, input::InputSource, Hub, Source};
 use crate::{

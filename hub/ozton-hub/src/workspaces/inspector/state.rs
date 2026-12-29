@@ -174,7 +174,7 @@ fn scope_section(
 pub(super) fn render_state_tab(
     s: &Session,
     t: f64,
-    score: Option<&ozton_sim_core::ScoreRecord>,
+    score: Option<&ozton_simulator::ScoreRecord>,
     sim: Option<&SimStatus>,
     preview: Option<Div>,
     state: &mut StateUiState,

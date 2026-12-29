@@ -1,5 +1,5 @@
 //! Edit an ordered route without committing partially selected connectors.
-use ozton_sim_core::{
+use ozton_robot_model::{
     components::mechanical::cable::{Cable, LinearSlide},
     CadConnector, RobotCadBundle, SimRobotSpec,
 };
@@ -118,7 +118,7 @@ impl Editor {
             };
             for entry in &points[1..points.len() - 1] {
                 line.pulleys
-                    .push(ozton_sim_core::components::mechanical::cable::Pulley {
+                    .push(ozton_robot_model::components::mechanical::cable::Pulley {
                         entry: entry.clone(),
                         ..Default::default()
                     });

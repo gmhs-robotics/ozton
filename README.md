@@ -60,7 +60,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 - **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion and route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
 - **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
 - **[Calibration](docs/src/content/docs/hub.mdx#calibrate-a-robot)** pairs simulator and physical OZLOG runs with optional iPhone robot-tag observations. Review the fitted models, save them with the project and rebuild firmware with `Hardware::calibration()`.
-- **CAD-driven 3D simulator (`simulation/ozton-sim*`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, [cable-driven lifts and rubber bands](docs/src/content/docs/sim-components.mdx#route-a-cable-through-a-cascading-lift), and battery sag.
+- **CAD-driven 3D simulator (`simulation/`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, [cable-driven lifts and rubber bands](docs/src/content/docs/sim-components.mdx#route-a-cable-through-a-cascading-lift), and battery sag.
 - **[Ozton for iPhone](docs/src/content/docs/ios.mdx)** scans VEX GPS strips and robot AprilTags offline. Pair with Hub to watch sessions, review simulation batches, print project tags, and share live poses.
 - **One shared log format:** Firmware and Hub use CRC-checked `OZLOG v5` recordings for Brain SD, Controller USB, simulator, and iPhone pose data. Select additive `log-*` channels at build time. With none selected, Ozton compiles out the recorder.
 
@@ -69,12 +69,12 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | Path | Role |
 | --- | --- |
 | [`robot/`](robot/) | VEX V5 workspace with the public `ozton` firmware package |
-| [`common/`](common/) | Shared math, game definitions, robot model, and telemetry format |
+| [`crates/`](crates/) | Shared math, game definitions, robot models, Onshape import, and telemetry |
 | [`hub/ozton-hub/`](hub/ozton-hub/) | Native 3D desktop workspace (`GPUI` + `wgpu`) |
 | [`hub/ozton-workspace/`](hub/ozton-workspace/) | Project, simulation and recording backend with local IPC |
 | [`hub/ozton-mcp/`](hub/ozton-mcp/) | Streamable HTTP MCP server |
 | [`simulation/`](simulation/) | Rapier 3D simulator, contact physics, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
-| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`common/ozton-robot/`](common/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
+| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`crates/ozton-robot/`](crates/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
 | [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
 | [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
 | [`docs/`](docs/) | Public documentation website (Astro), [branding](docs/src/content/docs/branding.md), |

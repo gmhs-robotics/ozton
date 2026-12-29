@@ -52,7 +52,7 @@ impl SimConfigPanel {
                             .unwrap();
                         ties.insert(
                             id.clone(),
-                            ozton_sim_core::components::ZipTie {
+                            ozton_robot_model::components::ZipTie {
                                 anchors: [points[0].clone(), points[1].clone()],
                                 width_m: interaction.tie_width_m,
                                 thickness_m: interaction.tie_thickness_m,

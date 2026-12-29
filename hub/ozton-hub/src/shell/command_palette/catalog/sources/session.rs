@@ -1,4 +1,4 @@
-use ozton_sim_core::SimFidelity;
+use ozton_simulator::SimFidelity;
 
 use super::{action, Command, Group, Hub, MenuItem, Source};
 use crate::{

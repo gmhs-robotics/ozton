@@ -21,7 +21,7 @@ impl Piece {
 }
 
 impl Piece {
-    pub fn from_spec(index: usize, p: &ozton_sim_core::field::GamePieceSpec) -> Self {
+    pub fn from_spec(index: usize, p: &ozton_simulator::field::GamePieceSpec) -> Self {
         let [x_m, y_m, z_m] = p.pos_m.map(|v| v as f32);
         let [x, y, z, w] = p.quat_xyzw.map(|v| v as f32);
         Piece {

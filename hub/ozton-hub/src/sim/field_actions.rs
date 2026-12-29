@@ -1,5 +1,5 @@
 //! Live actions supplied by the recorded game, plus direct Override field controls and shortcuts.
-use ozton_sim_core::{
+use ozton_simulator::{
     games::{
         override_game::{
             controls::{drop_blocker, sync_pin},

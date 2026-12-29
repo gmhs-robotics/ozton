@@ -25,7 +25,7 @@ pub fn manifest_for(path: &Path) -> PathBuf {
 pub fn metadata_value(p: &Project, path: &Path) -> Result<Value, crate::AnalysisError> {
     let mut value = serde_json::to_value(p)?;
     let root = path.parent().unwrap_or(Path::new("."));
-    if ozton_sim_core::project_description_path(root).is_file() {
+    if ozton_robot_model::project_description_path(root).is_file() {
         if let Some(root_obj) = value.as_object_mut() {
             for key in ["drive", "ports", "geometry_measured"] {
                 root_obj.remove(key);
@@ -62,8 +62,8 @@ pub fn load(path: &Path) -> Result<Project, crate::AnalysisError> {
 }
 
 fn attach_description(root: &Path, p: &mut Project) -> Result<(), crate::AnalysisError> {
-    if ozton_sim_core::project_description_path(root).is_file() {
-        let robot = ozton_sim_core::load_project_description(root)?;
+    if ozton_robot_model::project_description_path(root).is_file() {
+        let robot = ozton_robot_model::load_project_description(root)?;
         apply_description(p, &robot)?;
     }
     Ok(())
@@ -80,7 +80,7 @@ pub fn read_scene(path: &Path) -> Result<Config, crate::AnalysisError> {
         } else {
             path.parent().unwrap_or(Path::new("."))
         };
-        if ozton_sim_core::project_description_path(root).is_file() {
+        if ozton_robot_model::project_description_path(root).is_file() {
             return Ok(load(root)?.scene);
         }
     }

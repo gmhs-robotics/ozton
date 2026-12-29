@@ -1,4 +1,4 @@
-use ozton_sim_core::{spec::SolverQuality, SimFidelity};
+use ozton_simulator::{spec::SolverQuality, SimFidelity};
 
 use super::{Form, Sim};
 

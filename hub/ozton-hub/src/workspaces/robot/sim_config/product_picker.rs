@@ -1,6 +1,6 @@
 //! Catalog identity is editable without touching physics, motor wiring or CAD labels.
-use ozton_sim_core::{spec::CadPartAssignment, RobotCadBundle};
-use ozton_sim_onshape::vex_catalog::products::{self, Product};
+use ozton_onshape_import::vex_catalog::products::{self, Product};
+use ozton_robot_model::{spec::CadPartAssignment, RobotCadBundle};
 
 use crate::{
     workspaces::robot::{object, PickedCadPart},

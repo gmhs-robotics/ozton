@@ -109,14 +109,14 @@ pub(crate) struct Telemetry {
 }
 
 impl Telemetry {
-    pub fn score(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreRecord> {
+    pub fn score(&self, replay: &Replay) -> Option<ozton_simulator::ScoreRecord> {
         if !replay.scoring {
             return None;
         }
         self.field_state(replay)
     }
 
-    pub fn field_state(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreRecord> {
+    pub fn field_state(&self, replay: &Replay) -> Option<ozton_simulator::ScoreRecord> {
         if !self.simulator {
             return None;
         }
@@ -128,7 +128,7 @@ impl Telemetry {
     pub fn sample_viewport(
         &self,
         replay: &Replay,
-    ) -> Option<Arc<ozton_sim_core::protocol::LiveScene>> {
+    ) -> Option<Arc<ozton_simulator::protocol::LiveScene>> {
         if self.streaming && replay.follow_live {
             return self.viewport.as_ref()?.sample();
         }

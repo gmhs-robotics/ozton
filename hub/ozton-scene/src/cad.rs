@@ -65,7 +65,7 @@ fn resolve(
     component_materials: &BTreeMap<Vec<String>, String>,
 ) -> Result<Assembly, crate::SceneError> {
     let lib = crate::materials::library()?;
-    let collars = ozton_sim_onshape::vex_catalog::collar_meshes(doc);
+    let collars = ozton_onshape_import::vex_catalog::collar_meshes(doc);
     let scene = doc
         .default_scene()
         .or_else(|| doc.scenes().next())
@@ -83,7 +83,7 @@ fn resolve(
         if !visited.insert(node.index()) {
             return Err("GLB scene contains a cycle or shared node".into());
         }
-        if let Some(ids) = ozton_sim_onshape::resolve_node_occurrence(&node, !path.is_empty()) {
+        if let Some(ids) = ozton_onshape_import::resolve_node_occurrence(&node, !path.is_empty()) {
             path = ids;
         }
         nodes.push(node.index());

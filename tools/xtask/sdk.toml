@@ -1,15 +1,16 @@
 # Standalone workspaces in exclude ship alongside the shared workspace.
 members = [
-    "common/ozton-game",
-    "common/ozton-log",
-    "common/ozton-math",
-    "simulation/ozton-physics",
-    "common/ozton-robot",
-    "simulation/ozton-sim-core",
+    "crates/ozton-game",
+    "crates/ozton-log",
+    "crates/ozton-math",
+    "crates/ozton-rigid-body",
+    "crates/ozton-robot",
+    "crates/ozton-robot-model",
+    "simulation/ozton-simulator",
 ]
-exclude = ["robot", "simulation/ozton-sim"]
+exclude = ["robot", "simulation/vex-sdk-mock"]
 include = [
-    "common/parameters.rs",
+    "crates/parameters.rs",
     "examples/first_robot.rs",
     "examples/drivetrain-28002a/.cargo/config.toml",
     "examples/drivetrain-28002a/.cargo/sim/Cargo.lock",

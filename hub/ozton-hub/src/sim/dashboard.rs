@@ -1,4 +1,4 @@
-use ozton_sim_core::SimHardwareStats;
+use ozton_simulator::SimHardwareStats;
 
 use super::{
     field_control::{session, SimulationCommand},

@@ -1,4 +1,4 @@
-use ozton_sim_core::{competition::MatchTiming, MatchMode, SimFidelity};
+use ozton_simulator::{competition::MatchTiming, MatchMode, SimFidelity};
 
 use super::{
     field_control::{session, SimulationCommand},

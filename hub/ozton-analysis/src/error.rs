@@ -7,9 +7,9 @@ pub enum AnalysisError {
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
-    Simulation(#[from] ozton_sim_core::SimulationError),
+    Simulation(#[from] ozton_simulator::SimulationError),
     #[error(transparent)]
-    Spec(#[from] ozton_sim_core::SpecError),
+    Spec(#[from] ozton_robot_model::SpecError),
     #[error(transparent)]
     Description(#[from] ozton_robot::DescriptionError),
     #[error(transparent)]

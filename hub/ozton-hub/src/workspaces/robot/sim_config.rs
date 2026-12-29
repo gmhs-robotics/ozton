@@ -5,14 +5,13 @@ use std::{
     sync::mpsc,
 };
 
+use ozton_onshape_import::{ImportReport, PreparedImport};
 use ozton_robot::Robot;
-use ozton_sim_core::{
+use ozton_robot_model::{
     components::mechanical::rubber_band::{RubberBand, RubberBandModel, RubberBandSpec},
-    field::judging::Finding,
-    games::ProjectGame,
     CadConnector, RobotCadBundle, SimRobotSpec,
 };
-use ozton_sim_onshape::{ImportReport, PreparedImport};
+use ozton_simulator::{field::judging::Finding, games::ProjectGame};
 
 use crate::{workspaces::robot::RobotInteraction, Form};
 
@@ -367,26 +366,14 @@ impl SimConfigPanel {
         }
     }
 
-    /// CAD import & Physics parameters section.
-    pub fn cad_and_physics_ui(&mut self, ui: &mut Form, root: &Path, sim_running: bool) {
+    pub fn physics_ui(&mut self, ui: &mut Form, root: &Path, sim_running: bool) {
         self.ensure_loaded(root);
-        let p = ui.p;
-
-        ui.panel(|ui| {
-            ui.strong("Onshape CAD assembly");
-            if let Some((ok, msg)) = &self.status_msg {
-                ui.colored_label(if *ok { p.green } else { p.red }, msg);
-            }
-            self.import_ui(ui);
-            self.report_ui(ui, p);
-        });
-
         if self.import_rx.is_some() {
             return;
         }
         if let Some(bundle) = &mut self.bundle {
             if let Some(err) = &self.compile_error {
-                ui.colored_label(p.yellow, format!("Bundle validation: {err}"));
+                ui.colored_label(ui.p.yellow, format!("Bundle validation: {err}"));
             }
             if physics_ui::show(ui, bundle) | assignments::gear_relations_ui(ui, bundle) {
                 self.dirty = true;
@@ -446,7 +433,10 @@ impl SimConfigPanel {
                         });
                     bundle.hardware.components.insert(
                         id.clone(),
-                        ozton_sim_core::HardwareComponent::from_device(attachment, device.clone()),
+                        ozton_robot_model::HardwareComponent::from_device(
+                            attachment,
+                            device.clone(),
+                        ),
                     );
                 }
             }
@@ -478,7 +468,7 @@ pub(super) fn mate_connectors(
 ) -> impl Iterator<Item = &CadConnector> + Clone {
     points
         .iter()
-        .filter(|point| !ozton_sim_onshape::sprocket::is_measured(point))
+        .filter(|point| !ozton_onshape_import::sprocket::is_measured(point))
 }
 
 /// Compute a CAD mate connector's rest position `[right, forward, up]` in drivetrain coordinates.

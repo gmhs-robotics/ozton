@@ -1,7 +1,7 @@
 //! Exercise the same identities and mesh levels as the Robot viewport, without a GPU.
 use std::{collections::BTreeMap, path::Path};
 
-use ozton_sim_core::RobotCadBundle;
+use ozton_simulator::RobotCadBundle;
 
 use super::RobotModel;
 use crate::workspaces::robot::object;

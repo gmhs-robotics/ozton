@@ -18,7 +18,7 @@ impl GpuMesh {
         body_view: Mat4,
         local_mesh: Mat4,
         tint: Option<render3d::Color>,
-        patches: impl Iterator<Item = &'a ozton_sim_core::protocol::TreadPatch> + Clone,
+        patches: impl Iterator<Item = &'a ozton_simulator::protocol::TreadPatch> + Clone,
     ) {
         let normal_to_body = local_mesh.inverse().transpose();
         render3d::record_triangles(self.data.indices.iter().map(|&index| {

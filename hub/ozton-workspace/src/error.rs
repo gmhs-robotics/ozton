@@ -1,15 +1,15 @@
 #[derive(Debug, thiserror::Error)]
 pub enum WorkspaceError {
     #[error(transparent)]
-    Game(#[from] ozton_sim_core::GameError),
+    Game(#[from] ozton_simulator::GameError),
     #[error(transparent)]
-    Optimization(#[from] ozton_sim_opt::OptError),
+    SimulationRun(#[from] ozton_simulation_runner::RunError),
     #[error(transparent)]
-    Spec(#[from] ozton_sim_core::SpecError),
+    Spec(#[from] ozton_robot_model::SpecError),
     #[error(transparent)]
     Description(#[from] ozton_robot::DescriptionError),
     #[error(transparent)]
-    Import(#[from] ozton_sim_onshape::ImportError),
+    Import(#[from] ozton_onshape_import::ImportError),
 
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -18,7 +18,7 @@ pub enum WorkspaceError {
     #[error(transparent)]
     Analysis(#[from] ozton_analysis::AnalysisError),
     #[error(transparent)]
-    Simulation(#[from] ozton_sim_core::SimulationError),
+    Simulation(#[from] ozton_simulator::SimulationError),
     #[error("{0}")]
     InvalidRequest(String),
 }

@@ -1,7 +1,7 @@
 //! Manual overrides for motor -> revolute mate assignments, explicit gear relations,
 //! and wheel / omniwheel roller friction surfaces.
 
-use ozton_sim_core::{GearRelationOverride, RobotCadBundle};
+use ozton_robot_model::{GearRelationOverride, RobotCadBundle};
 
 pub(super) mod treads;
 use super::compact_cad_label;
@@ -13,7 +13,7 @@ pub(super) fn shaft_ui(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) -> 
         .constraints
         .sensors
         .iter()
-        .find(|s| s.id == id && s.kind == ozton_sim_core::CadSensorKind::Rotation);
+        .find(|s| s.id == id && s.kind == ozton_robot_model::CadSensorKind::Rotation);
     let overrides = &mut bundle.overrides;
     let (automatic, assigned) = if let Some(m) = motor {
         (

@@ -75,7 +75,7 @@ impl Editor {
                 .unwrap_or_default(),
         );
     }
-    pub fn layout(&self) -> &'static ozton_sim_core::games::Layout {
+    pub fn layout(&self) -> &'static ozton_simulator::games::Layout {
         let game = self.game;
         let start = self
             .starts

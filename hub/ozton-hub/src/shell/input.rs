@@ -1,6 +1,6 @@
 //! The main window owns input modality and the focus/driver boundary.
 //! Each source uses the same GPUI controls and Hub command dispatch.
-use ozton_sim_core::protocol::{btn, ControllerInput};
+use ozton_simulator::protocol::{btn, ControllerInput};
 
 use super::*;
 

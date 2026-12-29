@@ -49,7 +49,7 @@ fn read<T: DeserializeOwned>(path: &str) -> T {
 }
 
 pub fn compile(out: &Path) {
-    let finishes: BTreeMap<String, Finish> = read("../../common/ozton-game/catalog/finishes.toml");
+    let finishes: BTreeMap<String, Finish> = read("../../crates/ozton-game/catalog/finishes.toml");
     let rules: Ruleset = read("catalog/vex.toml");
     let mut generated = String::from("static LIBRARY: Library = Library { finishes: &[\n");
     for (index, (name, f)) in finishes.iter().enumerate() {

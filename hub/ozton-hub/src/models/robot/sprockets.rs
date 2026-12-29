@@ -1,9 +1,9 @@
 //! Resolve explicitly placed groove pairs first, then measure the selected CAD rims.
-use ozton_sim_core::{
+use ozton_onshape_import::sprocket::{named_pairs, Sprocket};
+use ozton_simulator::{
     components::mechanical::rubber_band::net::{SprocketGrooves, CAD_TOLERANCE_M},
     CadConnector, RobotCadBundle,
 };
-use ozton_sim_onshape::sprocket::{named_pairs, Sprocket};
 
 use super::RobotModel;
 

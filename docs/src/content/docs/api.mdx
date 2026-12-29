@@ -46,10 +46,12 @@ cargo doc -p ozton --no-deps --open
 | `ozton-analysis` | Binary log decoder, tracking metrics, and project manager |
 | `ozton-robot` | `robot.yaml` parser, validator, and SI unit types |
 | `ozton-v5` | V5 USB/Controller serial, differential upload, and slot control |
-| `ozton-sim-core` | Rapier 3D physics world, components, sensors, and field layouts |
-| `ozton-sim-onshape` | Onshape REST importer, mate extractor, and VEX part recognizer |
-| `ozton-sim-opt` | Parallel batch runner and recording codec |
-| `ozton-sim` | Host V5 SDK C ABI bridge (`vex-sdk-mock`) |
+| `ozton-robot-model` | CAD bundles, hardware catalog, device models, and robot specifications |
+| `ozton-rigid-body` | Shared collision geometry, material data, and contact parameters |
+| `ozton-simulator` | Steps the robot and field, runs behavior profiles, and defines the live protocol |
+| `ozton-onshape-import` | Converts Onshape assemblies, mates, and recognized VEX parts into robot CAD bundles |
+| `ozton-simulation-runner` | Host firmware builds, headless runs, batch sweeps, and run reports |
+| `vex-sdk-mock` | Host implementation of the V5 SDK calls used by robot firmware |
 
 ## Companion & design
 

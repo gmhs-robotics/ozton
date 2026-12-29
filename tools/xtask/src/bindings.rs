@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 
 pub fn generate(check: bool) -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let log = root.join("common/ozton-log");
+    let log = root.join("crates/ozton-log");
     let manifest = fs::read_to_string(log.join("Cargo.toml"))?.parse::<DocumentMut>()?;
     let version = manifest["dependencies"]["flatbuffers"]
         .as_str()

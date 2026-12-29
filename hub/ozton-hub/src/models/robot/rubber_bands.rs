@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use ozton_sim_core::{
+use ozton_simulator::{
     components::mechanical::rubber_band::{LoopGeometry, RubberBandModel},
     protocol::BodyPose,
     SimRobotSpec,

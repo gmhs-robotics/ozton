@@ -1,4 +1,4 @@
-use ozton_sim_core::{
+use ozton_robot_model::{
     components::mechanical::cable::{Cable, Pulley, Rope},
     CadConstraints,
 };

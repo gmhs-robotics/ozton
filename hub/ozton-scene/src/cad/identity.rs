@@ -1,5 +1,5 @@
 //! Only inherit assembly names for anonymous features of recognized components.
-use ozton_sim_onshape::vex_catalog::{
+use ozton_onshape_import::vex_catalog::{
     is_catalog_wheel, is_collar_feature, part_label, passive_kind,
 };
 

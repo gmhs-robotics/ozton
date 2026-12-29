@@ -1,5 +1,5 @@
 use gpui::Context;
-use ozton_sim_core::games::{
+use ozton_simulator::games::{
     override_game::{
         loaders::{DropPlan, Lift, Loader, Pin},
         LoaderId,

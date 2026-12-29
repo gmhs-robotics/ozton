@@ -1,7 +1,7 @@
 //! Outbound simulator commands and resumable frame writes.
 use std::io::{ErrorKind, Write};
 
-use ozton_sim_core::{
+use ozton_simulator::{
     protocol::{
         encode_frame, ControllerInput, SimSpeed, CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT,
         CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH,
@@ -32,7 +32,7 @@ impl SimCommand {
                 encode_frame(CMD_SET_COMP, &[(flags & 0xFF) as u8])
             }
             SimCommand::GameAction(id) => {
-                encode_frame(ozton_sim_core::protocol::CMD_GAME_ACTION, id.as_bytes())
+                encode_frame(ozton_simulator::protocol::CMD_GAME_ACTION, id.as_bytes())
             }
             SimCommand::Touch(x, y) => {
                 let [xl, xh] = x.to_le_bytes();
@@ -53,15 +53,15 @@ impl SimCommand {
                 encode_frame(CMD_LOAD_PARAMS, &json)
             }
             SimCommand::LoadBehaviors(json) => {
-                encode_frame(ozton_sim_core::protocol::CMD_LOAD_BEHAVIORS, &json)
+                encode_frame(ozton_simulator::protocol::CMD_LOAD_BEHAVIORS, &json)
             }
             SimCommand::Recharge => {
-                encode_frame(ozton_sim_core::protocol::CMD_RECHARGE_BATTERY, &[])
+                encode_frame(ozton_simulator::protocol::CMD_RECHARGE_BATTERY, &[])
             }
-            SimCommand::Cool => encode_frame(ozton_sim_core::protocol::CMD_COOL_MOTORS, &[]),
+            SimCommand::Cool => encode_frame(ozton_simulator::protocol::CMD_COOL_MOTORS, &[]),
             SimCommand::Fidelity(value) => {
                 let json = serde_json::to_vec(&value).ok()?;
-                encode_frame(ozton_sim_core::protocol::CMD_SET_FIDELITY, &json)
+                encode_frame(ozton_simulator::protocol::CMD_SET_FIDELITY, &json)
             }
             SimCommand::ResetWorld => encode_frame(CMD_RESET_WORLD, &[]),
             Self::Quit => encode_frame(CMD_QUIT, &[]),

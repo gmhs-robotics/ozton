@@ -1,5 +1,5 @@
 //! Driver-facing field control. Timed runs belong to the simulated field switch.
-use ozton_sim_core::competition::MatchStage;
+use ozton_simulator::competition::MatchStage;
 
 use super::{behaviors, ipc, Form, Path, SdCard, Sim, SimMode};
 use crate::{
@@ -24,7 +24,7 @@ pub(crate) enum SimulationCommand {
     ResetField,
     Recharge,
     Cool,
-    SetFidelity(ozton_sim_core::SimFidelity),
+    SetFidelity(ozton_simulator::SimFidelity),
 }
 
 pub(super) fn session(id: u64, command: SimulationCommand) -> Command {
@@ -72,7 +72,7 @@ impl Sim {
             }
             let label = if !timed {
                 "Start practice"
-            } else if self.practice.format == ozton_sim_core::MatchMode::HeadToHead {
+            } else if self.practice.format == ozton_simulator::MatchMode::HeadToHead {
                 "Start match"
             } else {
                 "Start skills"
@@ -137,7 +137,7 @@ impl Sim {
         root: Option<&Path>,
         build_blocked: bool,
     ) -> bool {
-        use ozton_sim_core::competition;
+        use ozton_simulator::competition;
 
         match command {
             SimulationCommand::Start | SimulationCommand::StartDriver
@@ -147,7 +147,7 @@ impl Sim {
                     return false;
                 };
                 if matches!(command, SimulationCommand::StartDriver) {
-                    self.select_event(ozton_sim_core::MatchMode::Practice);
+                    self.select_event(ozton_simulator::MatchMode::Practice);
                 }
                 let timing = self.practice.timing;
                 if self.mode == SimMode::Match && timing.driver_s == 0 && timing.autonomous_s == 0 {
@@ -161,7 +161,7 @@ impl Sim {
                 };
                 match super::demo::binary(root) {
                     Ok(binary) => {
-                        self.select_event(ozton_sim_core::MatchMode::Practice);
+                        self.select_event(ozton_simulator::MatchMode::Practice);
                         self.start(root, Some(binary));
                     }
                     Err(error) => self.last_error = Some(error.to_string()),
