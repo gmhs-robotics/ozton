@@ -24,6 +24,7 @@ pub(crate) struct Pane {
     pub drag: Option<gestures::CameraDrag>,
     pub placement_hover: Option<crate::scene::PlacementPart>,
     pub placement_drag: Option<gestures::PlacementDrag>,
+    pub piece_drag: bool,
     pub sim_hover: Option<crate::scene::FieldPickTarget>,
     pub sim_selected: Option<crate::scene::FieldPickTarget>,
     pub sim_popover_open: bool,

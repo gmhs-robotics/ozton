@@ -111,6 +111,19 @@ fn zero_offset(offset: &[f64; 3]) -> bool {
 }
 
 impl DropPlan {
+    /// Keep the already selected piece first when adding the other piece.
+    pub fn select_pieces(&mut self, pin: Option<Pin>, cup: bool) {
+        if pin.is_some() && cup {
+            match (self.pin.is_some(), self.cup) {
+                (true, false) => self.pin_below = true,
+                (false, true) => self.pin_below = false,
+                _ => {}
+            }
+        }
+        self.pin = pin;
+        self.cup = cup;
+    }
+
     pub(super) fn velocity(
         &self,
         fitted: Option<[f64; 3]>,

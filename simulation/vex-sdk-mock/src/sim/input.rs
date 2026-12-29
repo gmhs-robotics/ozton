@@ -110,6 +110,7 @@ impl SimWorld {
                     self.update_competition();
                 }
                 HubCommand::SampleScene => sample_scene = true,
+                HubCommand::PieceDrag(action) => self.physics.drag_piece(action),
                 HubCommand::GameAction(id) => self.game_action(&id),
                 HubCommand::Touch(x, y) => {
                     self.touch_queue.push_back(PendingTouch {

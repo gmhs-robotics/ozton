@@ -82,7 +82,7 @@ pub(super) fn sequence_item(ui: &mut dyn GameUi, value: &mut serde_json::Value) 
     }
     ui.toggle(&mut plan.color_up, "Color up");
     ui.toggle(&mut plan.gray_up, "Gray up");
-    ui.toggle(&mut plan.pin_below, "Pin below cup");
+    drop_order(ui, &mut plan);
     ui.row(&mut |ui| {
         ui.choice(&mut plan.entry, Entry::Top, "Top");
         ui.choice(&mut plan.entry, Entry::Back, "Raised side gap");
@@ -124,8 +124,8 @@ pub(crate) fn stack_label(item: &serde_json::Value) -> String {
     let cup = p
         .cup
         .then(|| format!("Cup {}", if p.gray_up { "↑" } else { "↓" }));
-    let order = if p.pin_below { [cup, pin] } else { [pin, cup] };
-    order.into_iter().flatten().collect::<Vec<_>>().join(" / ")
+    let order = if p.pin_below { [pin, cup] } else { [cup, pin] };
+    order.into_iter().flatten().collect::<Vec<_>>().join(" → ")
 }
 
 pub(super) fn adjust_stack(item: &mut serde_json::Value, action: &str) {
@@ -155,4 +155,14 @@ pub(super) fn adjust_stack(item: &mut serde_json::Value, action: &str) {
         _ => return,
     }
     *item = serde_json::json!(p);
+}
+
+pub(super) fn drop_order(ui: &mut dyn GameUi, plan: &mut DropPlan) {
+    if plan.pin.is_some() && plan.cup {
+        ui.label("Drop order · first → last");
+        ui.row(&mut |ui| {
+            ui.choice(&mut plan.pin_below, true, "Pin → Cup");
+            ui.choice(&mut plan.pin_below, false, "Cup → Pin");
+        });
+    }
 }

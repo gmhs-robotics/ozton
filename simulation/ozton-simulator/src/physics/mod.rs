@@ -14,6 +14,7 @@ mod flex;
 mod interfaces;
 mod judging;
 mod mechanics;
+mod piece_drag;
 mod posing;
 pub use posing::JointPreview;
 mod placement;

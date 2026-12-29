@@ -181,7 +181,13 @@ pub(super) fn loader_popover(
         .gap_2()
         .child(header)
         .child(station_switch)
-        .child(lift_bar);
+        .child(lift_bar)
+        .child(
+            div()
+                .text_size(ui_px(11.))
+                .text_color(p.muted)
+                .child("Ctrl+drag a pin or cup to clear a jam."),
+        );
 
     if pending > 0 {
         content = content.child(

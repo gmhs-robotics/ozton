@@ -69,7 +69,8 @@ pub(crate) fn station_name(loader: Loader, west: bool) -> String {
 
 pub(crate) fn plan_summary(plan: &DropPlan) -> String {
     match (plan.pin, plan.cup) {
-        (Some(pin), true) => format!("{pin:?} pin + cup"),
+        (Some(pin), true) if plan.pin_below => format!("{pin:?} pin → Cup"),
+        (Some(pin), true) => format!("Cup → {pin:?} pin"),
         (Some(pin), false) => format!("{pin:?} pin"),
         (None, true) => "Cup".into(),
         (None, false) => "plan".into(),
@@ -377,6 +378,14 @@ impl Sim {
         }
         if let Some(result) = &report.last_action {
             ui.weak(result);
+        }
+    }
+}
+
+impl Sim {
+    pub(crate) fn drag_piece(&self, action: ozton_simulator::protocol::PieceDrag) {
+        if let Some(bridge) = &self.bridge {
+            bridge.send(SimCommand::PieceDrag(action));
         }
     }
 }
