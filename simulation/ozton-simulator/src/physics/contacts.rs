@@ -52,32 +52,12 @@ impl PhysicsWorld {
             let wheel_rb = &self.engine.sim.bodies[entry.body];
             let wheel_pose = *wheel_rb.position();
             let wheel_com = wheel_rb.center_of_mass();
-            let wheel_mass = wheel_rb.mass().max(0.02);
+
             let wheel_rot = wheel_pose.rotation;
             let a_world = (wheel_rot * entry.spin_axis_local).normalize_or(Vector::X);
 
             let wheel_ii = wheel_rb.mass_properties().effective_world_inv_inertia;
             let inv_i_body_ax = (wheel_ii * a_world).dot(a_world);
-            let i_body_ax = if inv_i_body_ax > 1e-12 {
-                1.0 / inv_i_body_ax
-            } else {
-                0.001
-            };
-            // Rotor inertia was already added to the Rapier body during assembly.
-            let i_spin = i_body_ax.max(1e-9);
-
-            let (sys_inv_mass, parent_com, parent_ii) = if let Some(ph) = entry.parent_body {
-                let pb = &self.engine.sim.bodies[ph];
-                let total_m = (pb.mass() + wheel_mass).max(0.05);
-                (
-                    1.0 / total_m,
-                    pb.center_of_mass(),
-                    pb.mass_properties().effective_world_inv_inertia,
-                )
-            } else {
-                (1.0 / wheel_mass, wheel_com, wheel_ii)
-            };
-
             let mut max_wheel_slip = 0.0_f64;
             for Patch {
                 other_body_h,
@@ -92,58 +72,27 @@ impl PhysicsWorld {
                 &self.engine.sim.narrow_phase,
                 self.field_impl.as_ref(),
             ) {
-                let v_a = self.engine.sim.bodies[entry.body].velocity_at_point(p_world);
-                let (v_b, other_inv_mass, other_com, other_ii, other_is_dynamic) =
-                    if let Some(oh) = other_body_h {
-                        let ob = &self.engine.sim.bodies[oh];
-                        if ob.is_dynamic() {
-                            (
-                                ob.velocity_at_point(p_world),
-                                1.0 / ob.mass().max(0.01),
-                                ob.center_of_mass(),
-                                ob.mass_properties().effective_world_inv_inertia,
-                                true,
-                            )
-                        } else {
-                            (
-                                Vector::ZERO,
-                                0.0,
-                                Vector::ZERO,
-                                AngularInertia::zero(),
-                                false,
-                            )
-                        }
-                    } else {
-                        (
-                            Vector::ZERO,
-                            0.0,
-                            Vector::ZERO,
-                            AngularInertia::zero(),
-                            false,
-                        )
-                    };
-
-                let v_rel = v_a - v_b;
+                let bodies = &self.engine.sim.bodies;
+                let wheel = &bodies[entry.body];
+                let other = other_body_h.map(|h| &bodies[h]);
+                let v_rel = wheel.velocity_at_point(p_world)
+                    - other.map_or(Vector::ZERO, |b| b.velocity_at_point(p_world));
                 let a_proj = a_world - n * a_world.dot(n);
                 let a_proj_len = a_proj.length();
 
                 let r_w = p_world - wheel_com;
-                let r_p = p_world - parent_com;
-                let r_b = p_world - other_com;
-
-                let eff_k = |u: Vector| -> f64 {
-                    let spin_arm = r_w.cross(u).dot(a_world);
-                    let k_spin = (spin_arm * spin_arm) / i_spin;
-                    let rpu = r_p.cross(u);
-                    let k_parent_rot = (parent_ii * rpu).cross(r_p).dot(u).max(0.0);
-                    let k_other = if other_is_dynamic {
-                        let rbu = r_b.cross(u);
-                        other_inv_mass + (other_ii * rbu).cross(r_b).dot(u).max(0.0)
-                    } else {
-                        0.0
+                // Rapier has already solved the hinges. Until the next solve the
+                // impulse acts on the two free bodies, including off-axis rotation.
+                let eff_k = |u: Vector| {
+                    let inverse_mass = |b: &RigidBody| {
+                        let m = b.mass_properties();
+                        let arm = (p_world - b.center_of_mass()).cross(u);
+                        u.dot(m.effective_inv_mass * u)
+                            + arm.dot(m.effective_world_inv_inertia * arm)
                     };
-                    (sys_inv_mass + k_spin + k_parent_rot + k_other).max(1e-6)
+                    (inverse_mass(wheel) + other.map_or(0., inverse_mass)).max(1e-6)
                 };
+                let other_is_dynamic = other.is_some_and(RigidBody::is_dynamic);
 
                 let (j_tan, slip_along) = if a_proj_len < 1e-4 {
                     let v_t = v_rel - n * v_rel.dot(n);
@@ -194,15 +143,15 @@ impl PhysicsWorld {
                         && !other_is_dynamic
                         && params.contact_scrub_radius_m > 0.0
                     {
-                        let w_n = wb_mut.angvel().dot(n);
-                        if w_n.abs() > 1e-4 {
-                            let scrub_cap = params.contact_scrub_radius_m * traction_load;
-                            let scrub_imp = -(scrub_cap * libm::tanh(w_n / 0.35)) * n;
-                            if let Some(ph) = entry.parent_body {
-                                self.engine.sim.bodies[ph].apply_torque_impulse(scrub_imp, true);
-                            } else {
-                                wb_mut.apply_torque_impulse(scrub_imp, true);
-                            }
+                        let target = entry.parent_body.unwrap_or(entry.body);
+                        let body = &mut self.engine.sim.bodies[target];
+                        let w_n = body.angvel().dot(n);
+                        let inv_i = n.dot(body.mass_properties().effective_world_inv_inertia * n);
+                        if inv_i > 0. {
+                            let cap = params.contact_scrub_radius_m * traction_load;
+                            let impulse =
+                                (cap * libm::tanh(w_n / 0.35)).abs().min(w_n.abs() / inv_i);
+                            body.apply_torque_impulse(-w_n.signum() * impulse * n, true);
                         }
                     }
 

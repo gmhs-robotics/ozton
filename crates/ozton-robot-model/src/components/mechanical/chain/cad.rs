@@ -1,13 +1,11 @@
 //! Match a roller loop to exactly two sprockets and their revolute joints.
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
-
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 
 use super::{Drive, Route, recover};
-use crate::{JointKind, SimRobotSpec, spec::resolve_node_occurrence};
+use crate::{
+    JointKind, SimRobotSpec,
+    spec::parts::{Part, pose},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
@@ -59,50 +57,15 @@ fn rollers(mesh: gltf::Mesh<'_>, bytes: &[u8]) -> Option<Route> {
 }
 
 impl Run {
-    pub(crate) fn detect(spec: &SimRobotSpec, path: &Path) -> Vec<Self> {
-        let Some(cad) = &spec.cad else { return vec![] };
-        let Ok(doc) = gltf::Gltf::open(path) else {
-            return vec![];
-        };
-        let Some(bytes) = &doc.blob else {
-            return vec![];
-        };
-        let Some(scene) = doc.default_scene().or_else(|| doc.scenes().next()) else {
-            return vec![];
-        };
-        let bodies: HashMap<_, _> = cad
-            .body_occurrences
-            .iter()
-            .flat_map(|(id, paths)| paths.iter().map(move |path| (path, id.as_str())))
-            .collect();
-        let pose = |p: [f64; 3], q: [f64; 4]| {
-            Mat4::from_rotation_translation(
-                Quat::from_array(q.map(|x| x as f32)),
-                Vec3::from_array(p.map(|x| x as f32)),
-            )
-        };
-        let base = pose(cad.translation_m, cad.rotation_xyzw);
-        let mut stack: Vec<_> = scene.nodes().map(|n| (n, base, vec![])).collect();
-        let mut visited = HashSet::new();
+    pub(crate) fn detect(spec: &SimRobotSpec, parts: &[Part<'_>], bytes: &[u8]) -> Vec<Self> {
         let mut loops = vec![];
         let mut wheels = vec![];
-        while let Some((node, parent, mut path)) = stack.pop() {
-            if !visited.insert(node.index()) {
-                return vec![];
-            }
-            if let Some(ids) = resolve_node_occurrence(&node, !path.is_empty()) {
-                path = ids;
-            }
-            let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
-            stack.extend(node.children().map(|n| (n, world, path.clone())));
-            let Some(mesh) = node.mesh() else { continue };
-            let Some(&body) = bodies.get(&path) else {
-                continue;
-            };
-            let label = mesh.name().or(node.name()).unwrap_or_default();
+        for part in parts {
+            let (label, body, world) = (part.label, part.body, part.world);
+            let mesh = part.mesh.clone();
             if label.contains("276-2172") {
                 if let Some(route) = rollers(mesh, bytes) {
-                    loops.push((path, body, world, route));
+                    loops.push((part.path.clone(), body, world, route));
                 }
             } else if label.contains("Sprocket") {
                 let Some(teeth) = label

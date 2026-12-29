@@ -51,7 +51,7 @@ impl SolverQuality {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SimFidelity {
-    /// Use a 250 Hz contact solve and coarser flexible spans. The SDK and motors stay at 1 kHz.
+    /// Use an adaptive 250–1000 Hz contact solve and coarser flexible spans. The SDK and motors stay at 1 kHz.
     pub fast_dynamics: bool,
     pub solver_quality: SolverQuality,
     pub chain_tension: bool,
@@ -105,7 +105,7 @@ impl SimFidelity {
         }
     }
 
-    /// Number of world contact updates per simulated second.
+    /// Minimum number of world contact updates per simulated second.
     pub const fn contact_hz(self) -> usize {
         if self.fast_dynamics { 250 } else { 1000 }
     }

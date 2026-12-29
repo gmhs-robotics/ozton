@@ -50,8 +50,15 @@ impl RobotCadBundle {
             }
         }
         crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)?;
-        let mut runs =
-            crate::components::mechanical::chain::Run::detect(&spec, &self.meshes_path());
+        let mut runs = Vec::new();
+        if let Some(cad) = &spec.cad
+            && let Ok(doc) = gltf::Gltf::open(self.meshes_path())
+            && let Some(bytes) = &doc.blob
+        {
+            let parts = crate::spec::parts::parts(cad, &doc);
+            crate::spec::fasteners::refine(&mut spec.bodies, &parts, bytes);
+            runs = crate::components::mechanical::chain::Run::detect(&spec, &parts, bytes);
+        }
         // Explicitly disabled mates and custom ratios take precedence over
         // a geometric match. Keep those original colliders and constraints.
         runs.retain(|run| {

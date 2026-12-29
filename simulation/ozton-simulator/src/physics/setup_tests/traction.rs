@@ -1,0 +1,86 @@
+use rapier3d_f64::prelude::Vector;
+
+use super::*;
+
+#[test]
+fn a_powered_wheel_against_a_stop_stays_grounded() {
+    let mut robot = drivetrain();
+    robot.physics.fidelity = SimFidelity::driving();
+    // Place two pins outboard of the first wheel, opposite one another on
+    // the same orbit. Either direction must hit a stop before half a turn.
+    let wheel = robot
+        .bodies
+        .iter()
+        .find(|b| {
+            b.colliders
+                .iter()
+                .any(|c| matches!(c.surface, ColliderSurface::AnisotropicWheel { .. }))
+        })
+        .unwrap();
+    let (index, joint) = robot
+        .joints
+        .iter()
+        .enumerate()
+        .find(|(_, j)| j.child_body == wheel.id)
+        .unwrap();
+    let mut pin = wheel.colliders[0].clone();
+    pin.shape = ColliderShape::Sphere { radius_m: 0.004 };
+    pin.surface = ColliderSurface::Standard;
+    let origin = Vector::from(joint.parent_anchor_m) + Vector::X * 0.08;
+    for (id, side) in [(&joint.parent_body, 1.), (&joint.child_body, -1.)] {
+        let b = robot.bodies.iter_mut().find(|b| b.id == *id).unwrap();
+        let pose = world::pose(b.initial_pos_local_m, b.initial_quat_xyzw);
+        pin.local_pos_m = pose
+            .inverse_transform_point(origin + Vector::Y * 0.02 * side)
+            .to_array();
+        pin.occurrence = vec![id.clone()];
+        b.colliders.push(pin.clone());
+    }
+    let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    for m in &w.robot.motors {
+        let motor = &mut w.motors[usize::from(m.port - 1)];
+        motor.mode = crate::motor::MotorControlMode::Voltage;
+        motor.target_voltage_mv = motor.voltage_limit_mv;
+    }
+    for _ in 0..1000 {
+        w.step(0.001, false);
+        assert!(w.chassis.z_m.abs() < 0.01, "{:?}", w.chassis);
+        assert!(w.joints[index].position.abs() < std::f64::consts::PI);
+    }
+    assert!(
+        w.joints[index].position.abs() > 2.5,
+        "{:?}",
+        w.joints[index]
+    );
+}
+
+#[test]
+fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
+    let mut robot = drivetrain();
+    robot.physics.fidelity = SimFidelity::driving();
+    let mut world = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    world.step(0.1, true);
+    // Preserve the actual support manifolds and isolate a small sideways slip.
+    for wheel in &mut world.robot_physics.wheel_colliders {
+        wheel.kind = crate::WheelSurfaceKind::Traction;
+        wheel.rollers = None;
+    }
+    for (_, body) in world.engine.sim.bodies.iter_mut() {
+        if body.is_dynamic() {
+            body.set_linvel(Vector::X * 0.001, true);
+            body.set_angvel(Vector::ZERO, true);
+        }
+    }
+    let energy = |w: &PhysicsWorld| {
+        w.engine
+            .sim
+            .bodies
+            .iter()
+            .map(|(_, b)| b.kinetic_energy())
+            .sum::<f64>()
+    };
+    let before = energy(&world);
+    world.step_contact_surfaces(0.004);
+    let after = energy(&world);
+    assert!(after < before, "{before} -> {after}");
+}

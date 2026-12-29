@@ -42,9 +42,17 @@ impl Sim {
         ui.enabled(editable, |ui| {
             ui.heading("Solver");
             ui.toggle(&mut f.fast_dynamics, "Fast dynamics");
+            let cadence = if f.fast_dynamics {
+                format!(
+                    "{}–{}",
+                    f.contact_hz(),
+                    SimFidelity::realistic().contact_hz()
+                )
+            } else {
+                f.contact_hz().to_string()
+            };
             ui.weak(format!(
-                "{} Hz · {} segments per band span",
-                f.contact_hz(),
+                "{cadence} Hz · {} segments per band span",
                 f.band_segments()
             ));
             if *f == SimFidelity::fast_auton() {
@@ -94,23 +102,33 @@ impl Sim {
 
 // Relative cost classes describe the work enabled, never sampled utilization.
 fn impact(ui: &mut Form, f: SimFidelity) {
-    let passes = f.solver_quality.iterations() * f.contact_hz();
-    let level = if f.extra_contact_pass
+    let low = cost(f, f.contact_hz());
+    let high = cost(f, SimFidelity::realistic().contact_hz());
+    let estimate = if low == high {
+        low.to_owned()
+    } else {
+        format!("{low}–{high}")
+    };
+    crate::theme::inspector_row(ui, "Estimated CPU", &estimate, true);
+}
+
+fn cost(f: SimFidelity, hz: usize) -> &'static str {
+    let passes = f.solver_quality.iterations() * hz;
+    if f.extra_contact_pass
         || f.extra_stabilization
         || f.link_collisions
         || passes > SolverQuality::Standard.iterations() * SimFidelity::realistic().contact_hz()
     {
-        2
+        "High"
     } else if !f.fast_dynamics
         || passes > SolverQuality::Low.iterations() * SimFidelity::realistic().contact_hz()
         || !f.contact_recycling
         || !f.contact_clustering
     {
-        1
+        "Medium"
     } else {
-        0
-    };
-    crate::theme::inspector_row(ui, "Estimated CPU", ["Low", "Medium", "High"][level], true);
+        "Low"
+    }
 }
 
 #[cfg(test)]
