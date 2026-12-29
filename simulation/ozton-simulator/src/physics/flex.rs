@@ -91,7 +91,7 @@ impl Treads {
                     continue;
                 }
                 let b = &sim.colliders[other];
-                for manifold in pair.manifolds() {
+                for manifold in pair.solver_manifolds() {
                     let n = if first {
                         manifold.data.normal
                     } else {

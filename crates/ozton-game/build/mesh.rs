@@ -146,6 +146,13 @@ impl Export {
         Ok(Self { path, meshes })
     }
 
+    pub fn group<'a>(&'a self, root: &'a str) -> impl Iterator<Item = &'a Mesh> {
+        self.meshes.iter().filter_map(move |(name, mesh)| {
+            (name == root || name.strip_prefix(root).is_some_and(|s| s.starts_with('_')))
+                .then_some(mesh)
+        })
+    }
+
     pub fn get(&self, name: &str) -> Result<&Mesh, Error> {
         self.meshes
             .get(name)

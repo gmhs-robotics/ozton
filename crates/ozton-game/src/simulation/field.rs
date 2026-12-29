@@ -42,10 +42,24 @@ pub struct StaticObstacleSpec {
     pub id: String,
     pub pos_m: [f64; 3],
     pub quat_xyzw: [f64; 4],
-    pub shape: ColliderShape,
+    pub shape: ObstacleShape,
     #[serde(default)]
     pub material: crate::simulation::ContactMaterial,
     pub restitution: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum ObstacleShape {
+    Primitive(ColliderShape),
+    Mesh { mesh: ObstacleMesh },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ObstacleMesh {
+    LoaderBody,
+    LoaderRail,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

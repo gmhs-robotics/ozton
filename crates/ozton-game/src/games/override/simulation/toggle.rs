@@ -51,6 +51,11 @@ impl ToggleSpec {
         Rotation::from_rotation_z(y.atan2(x))
     }
 
+    pub(crate) fn cad_mount(&self) -> ColliderBuilder {
+        ColliderBuilder::new(super::cad::TOGGLE_MOUNT.shape(Vector::ONE))
+            .position(Pose::from_parts(Vector::from(self.center_m), self.frame()))
+    }
+
     pub(crate) fn seats(&self) -> [ColliderBuilder; 2] {
         // A seat is parallel to the resting face of the triangular bar.
         let seat = self.frame() * Rotation::from_rotation_x(-FRAC_PI_6);
@@ -75,7 +80,10 @@ impl ToggleSpec {
         clippy::expect_used,
         reason = "The triangular section must form a solid before the hinge can be installed."
     )]
-    pub(crate) fn builders(&self) -> (RigidBodyBuilder, ColliderBuilder, GenericJointBuilder) {
+    pub(crate) fn builders(
+        &self,
+        use_cad: bool,
+    ) -> (RigidBodyBuilder, ColliderBuilder, GenericJointBuilder) {
         let frame = self.frame();
         let center = Vector::from(self.center_m);
         let axis = frame * Vector::X;
@@ -111,6 +119,13 @@ impl ToggleSpec {
             Vector::new(axial, transverse, transverse),
             frame,
         );
+        let collider = if use_cad {
+            ColliderBuilder::new(super::cad::TOGGLE_BAR.shape(Vector::ONE))
+                .rotation(Vector::Z * self.hinge_axis[1].atan2(self.hinge_axis[0]))
+        } else {
+            ColliderBuilder::round_convex_hull(&vertices, ROUND * scale)
+                .expect("nondegenerate toggle bar")
+        };
         (
             // The axle slides and rotates against the seats during impacts.
             // Keep 62.5 µs solver substeps on this contact island at 1 kHz.
@@ -120,9 +135,7 @@ impl ToggleSpec {
                     center,
                     Rotation::from_axis_angle(axis, angle),
                 )),
-            ColliderBuilder::round_convex_hull(&vertices, ROUND * scale)
-                .expect("nondegenerate toggle bar")
-                .mass_properties(inertia),
+            collider.mass_properties(inertia),
             joint,
         )
     }

@@ -24,6 +24,16 @@ impl PhysicsWorld {
                     .gravity_scale(0.)
                     .soft_ccd_prediction(self.engine.ccd_prediction),
             );
+            let guide = spec.guide.and_then(|index| {
+                sim.colliders.iter().find_map(|(h, c)| {
+                    (tag(c) == world::OBSTACLE + index as u128).then_some((h, *c.position()))
+                })
+            });
+            if let Some((handle, at)) = guide {
+                sim.colliders
+                    .set_parent(handle, Some(ground), &mut sim.bodies);
+                sim.colliders[handle].set_position_wrt_parent(at);
+            }
             let handles: Vec<_> = sim
                 .colliders
                 .iter()
@@ -53,6 +63,7 @@ impl PhysicsWorld {
                     .local_anchor1(center)
                     .local_anchor2(center)
                     .limits([0., spec.travel_m])
+                    .contacts_enabled(false)
                     .motor_position(0., w * w, 2. * w)
                     .motor_max_force(spec.max_force_n),
             );
