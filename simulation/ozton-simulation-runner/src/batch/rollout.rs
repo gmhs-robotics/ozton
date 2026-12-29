@@ -40,13 +40,13 @@ pub(super) fn next_unique_tag() -> u64 {
 /// Run a single headless simulation rollout against a pre-built robot binary.
 pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, RunError> {
     let profiles = Library::load(req.project_root)?;
-    run_rollout(req, &profiles, false, true)
+    run_rollout(req, &profiles, None, true)
 }
 
 pub(super) fn run_rollout(
     req: &SingleRolloutRequest<'_>,
     profiles: &Library,
-    require_draft_support: bool,
+    draft_start: Option<ozton_simulator::launch::Start>,
     project_card: bool,
 ) -> Result<RolloutOutcome, RunError> {
     use ozton_simulator::local_socket::{UnixListener, UnixStream, temp_root};
@@ -115,6 +115,9 @@ pub(super) fn run_rollout(
     settings.set("OZTON_SIM_SEED", req.seed.to_string());
     settings.set("OZTON_SIM_DURATION_S", duration_s.to_string());
 
+    if let Some(start) = draft_start {
+        settings.set_start(start);
+    }
     if let Some((dx, dy, dh)) = req.pose_jitter {
         settings.set("OZTON_SIM_POSE_JITTER", format!("{dx:.6},{dy:.6},{dh:.6}"));
     }
@@ -311,7 +314,7 @@ pub(super) fn run_rollout(
                 }
                 MSG_TRUTH => {
                     if let Some(snap) = TruthSnapshot::decode(body) {
-                        if require_draft_support && !draft_ready {
+                        if draft_start.is_some() && !draft_ready {
                             break 'capture;
                         }
                         // End on a fixed simulation timestamp, independent of CPU speed
@@ -380,7 +383,7 @@ pub(super) fn run_rollout(
     let _ = child.wait();
     let sync_result = log_writer.map_or(Ok(()), |mut writer| writer.sync());
     capture_result.and(sync_result)?;
-    if require_draft_support && !draft_ready {
+    if draft_start.is_some() && !draft_ready {
         return Err(RunError::Sim(
             "Update the project SDK to test the in-memory behavior draft.".into(),
         ));
