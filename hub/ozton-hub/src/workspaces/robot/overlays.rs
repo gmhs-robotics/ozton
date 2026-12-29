@@ -184,30 +184,18 @@ impl App {
             self.robot_ui.section,
             RobotSection::Parts | RobotSection::Pose
         ) {
-            let p = &spec.components;
-            for cable in p.cables.values() {
-                if let Ok(path) =
-                    ozton_robot_model::components::mechanical::cable::CablePath::new(cable, spec)
-                {
-                    path.segments(
-                        |id| {
-                            poses
-                                .get(id)
-                                .map(|p| (p.translation.to_array(), p.rotation.to_array()))
-                        },
-                        |a, b| {
-                            line(
-                                Vec3::from(a.map(|v| v as f32)),
-                                Vec3::from(b.map(|v| v as f32)),
-                            )
-                        },
-                    );
+            let mut guide =
+                |slide: &ozton_robot_model::components::mechanical::cable::LinearSlide| {
+                    if let (Some(a), Some(b)) = (anchor(&slide.lower), anchor(&slide.upper)) {
+                        line(a, b);
+                    }
+                };
+            if self.robot_ui.section == RobotSection::Parts && self.sim_config.editing_route() {
+                if let Some(slide) = self.sim_config.draft_slide() {
+                    guide(slide);
                 }
-            }
-            for slide in p.slides.values() {
-                if let (Some(a), Some(b)) = (anchor(&slide.lower), anchor(&slide.upper)) {
-                    line(a, b);
-                }
+            } else if self.robot_ui.adding.is_none() {
+                spec.components.slides.values().for_each(guide);
             }
         }
         result

@@ -1,4 +1,4 @@
-//! Pull a free end in a temporary orthographic view of the selected supports.
+//! Pull a free end in the Robot viewport.
 use glam::{Mat4, Quat, Vec3};
 use ozton_robot_model::{
     components::mechanical::cable::{
@@ -9,15 +9,15 @@ use ozton_robot_model::{
 };
 
 use super::project_point;
-use crate::{
-    render3d::{Camera, Camera3D, Projection},
-    scene, App, HubError,
-};
+use crate::{scene, workspaces::robot::focus::Frame, App, HubError};
 
 pub(crate) struct Drawing {
     profiles: Vec<Vec<Vec3>>,
     occurrences: Vec<Vec<String>>,
-    camera: Camera3D,
+    pub(crate) frame: Frame,
+    pub(crate) paused: bool,
+    pub(crate) align_requested: bool,
+    pub(crate) start: Option<String>,
     pull: Option<Pull>,
 }
 
@@ -70,30 +70,38 @@ impl Drawing {
                     .collect(),
             );
         }
-        let mut normal = axis.unwrap_or(Vec3::X).normalize();
+        // Point-only strings have no axle. Look across the narrower horizontal
+        // dimension so distinct anchors do not collapse in the side view.
+        let lo = centers
+            .iter()
+            .copied()
+            .reduce(Vec3::min)
+            .ok_or("Select two points.")?;
+        let hi = centers.iter().copied().reduce(Vec3::max).unwrap();
+        let span = hi - lo;
+        let mut normal = axis
+            .unwrap_or(if span.x > span.z { Vec3::Z } else { Vec3::X })
+            .normalize();
         if normal.dot(Vec3::ONE) < 0. {
             normal = -normal;
         }
-        let up = if normal.y.abs() > 0.99 {
-            -Vec3::Z
-        } else {
-            Vec3::Y
-        };
-        let target = centers.iter().copied().sum::<Vec3>() / centers.len() as f32;
+        let target = (lo + hi) * 0.5;
         let extent = centers
             .iter()
             .map(|c| (*c - target).cross(normal).length())
             .fold(0., f32::max);
-        let camera = Camera3D {
-            target,
-            position: target + normal,
-            up,
-            projection: Projection::Orthographics,
-            fovy: ((extent + radius) * 2.5).max(0.04),
-            ..Default::default()
-        };
         Ok(Self {
-            camera,
+            frame: Frame {
+                center: target,
+                normal,
+                // Leave enough depth for supports that overlap in projection.
+                radius: (extent + radius)
+                    .max(span.dot(normal.abs()) * 0.25)
+                    .max(0.016),
+            },
+            paused: false,
+            align_requested: true,
+            start: None,
             occurrences,
             profiles,
             pull: None,
@@ -104,20 +112,27 @@ impl Drawing {
         self.occurrences.iter().map(Vec::as_slice).collect()
     }
 
-    pub(crate) fn camera(&self, rect: emath::Rect) -> Camera3D {
-        let aspect = rect.width() / rect.height();
-        Camera3D {
-            aspect: Some(aspect),
-            fovy: self.camera.fovy / aspect.min(1.),
-            ..self.camera
+    pub(super) fn step(&self) -> &'static str {
+        if self.start.is_some() {
+            "3 / 3   Route string"
+        } else {
+            "2 / 3   Choose start"
         }
     }
 
+    pub(crate) fn restart(&mut self) {
+        self.pull = None;
+        self.start = None;
+        self.paused = false;
+    }
+
     pub(super) fn hint(&self) -> &'static str {
-        if self.pull.is_none() {
-            "Click the start node"
+        if self.paused {
+            "Paused · Space to resume"
+        } else if self.pull.is_none() {
+            "Click a start point"
         } else {
-            "Pull around the outlines, then click the end node"
+            "Sweep around supports · Click an endpoint · Space to pause"
         }
     }
 
@@ -150,20 +165,14 @@ impl Drawing {
         lines
     }
 
-    pub(crate) fn pointer(&mut self, rect: emath::Rect, at: emath::Pos2) {
-        if !rect.contains(at) {
+    pub(crate) fn pointer(&mut self, matrix: Mat4, rect: emath::Rect, at: emath::Pos2) {
+        if self.paused || !rect.contains(at) {
             return;
         }
-        let matrix = self.camera(rect).matrix();
         let Some(pull) = &mut self.pull else { return };
-        let delta = at - rect.center();
-        let z = matrix.project_point3(self.camera.target).z;
-        let p = matrix.inverse().project_point3(Vec3::new(
-            2. * delta.x / rect.width(),
-            -2. * delta.y / rect.height(),
-            z,
-        ));
-        pull.move_to([p.x, -p.z, p.y].map(f64::from));
+        if let Some(p) = self.frame.unproject(matrix, rect, at) {
+            pull.move_to([p.x, -p.z, p.y].map(f64::from));
+        }
     }
 }
 
@@ -176,11 +185,18 @@ impl App {
         }
         let spec = self.sim_config.preview_spec().ok_or("Load CAD first.")?;
         if let Some(pull) = &mut drawing.pull {
+            if drawing.paused {
+                return Err("Resume drawing first.".into());
+            }
+            if drawing.start.as_deref() == Some(id) {
+                return Err("Choose a different endpoint.".into());
+            }
             let line = pull.finish(spec, id)?;
-            self.sim_config.add_string(line)?;
+            self.sim_config.finish_string(line, ui.redrawing)?;
             ui.clear_modes();
         } else {
             drawing.pull = Some(Pull::new(spec, &ui.connectors, id)?);
+            drawing.start = Some(id.to_owned());
         }
         Ok(())
     }

@@ -27,6 +27,17 @@ pub(super) struct Editor {
     draft: Option<(String, RubberBand)>,
 }
 
+impl super::SimConfigPanel {
+    pub(in crate::workspaces::robot) fn selected_band(&self, id: &str) -> Option<&RubberBand> {
+        self.band_editor
+            .draft
+            .as_ref()
+            .filter(|(name, _)| name == id)
+            .map(|(_, band)| band)
+            .or_else(|| self.bundle()?.overrides.components.rubber_bands.get(id))
+    }
+}
+
 impl Editor {
     pub(super) fn select_band(&mut self, id: &str, bundle: &RobotCadBundle) {
         if let Some(band) = bundle.overrides.components.rubber_bands.get(id) {

@@ -375,7 +375,9 @@ impl Hub {
     pub(crate) fn gestures(&self, id: u64, focus: &FocusHandle, cx: &mut Context<Self>) -> Div {
         let mut area = div().absolute().inset_0().size_full().track_focus(focus);
         if let Some(pane) = self.views.get(&id) {
-            if pane.placement_drag.is_some() {
+            if pane.hovered_string.is_some() {
+                area = area.cursor_pointer();
+            } else if pane.placement_drag.is_some() {
                 area = area.cursor_grabbing();
             } else if pane.placement_hover.is_some() {
                 area = area.cursor_grab();
@@ -413,11 +415,23 @@ impl Hub {
                                 hub.update_start_pose_pointer(id, event, cx);
                                 hub.update_sim_field_hover(id, event, cx);
                                 if id == 0 {
+                                    if let Some(pane) = hub.views.get(&0) {
+                                        let hover = pane
+                                            .local_pos(event.position)
+                                            .and_then(|pt| pane.strings.hit(pt));
+                                        if hover != pane.hovered_string.as_deref() {
+                                            cx.notify();
+                                        }
+                                    }
                                     if let (Some(drawing), Some(view)) =
                                         (hub.model.robot_ui.drawing.as_mut(), hub.views.get(&0))
                                     {
-                                        if let Some(at) = view.local_pos(event.position) {
-                                            drawing.pointer(view.local_rect(), at);
+                                        if let (None, Some(matrix), Some(at)) = (
+                                            event.pressed_button,
+                                            view.matrix,
+                                            view.local_pos(event.position),
+                                        ) {
+                                            drawing.pointer(matrix, view.local_rect(), at);
                                             cx.notify();
                                         }
                                     }
@@ -545,6 +559,30 @@ impl Hub {
         use crate::{
             shell::context_menus::hit_test::RobotHitTarget, workspaces::robot::RobotSelection,
         };
+        if self.model.robot_ui.adding.is_none() && !shift && !self.model.sim_config.importing() {
+            if let Some(id) = self
+                .views
+                .get(&0)
+                .and_then(|pane| pane.strings.hit(pane.local_pos(position)?))
+            {
+                self.model.robot_ui.clear_modes();
+                self.model.robot_ui.clear_selection();
+                self.model
+                    .robot_ui
+                    .set_section(crate::workspaces::robot::RobotSection::Parts);
+                self.model.sim_config.edit_string(id);
+                self.model.field.inspector_open = Some(true);
+                return;
+            }
+        }
+        if matches!(
+            self.model.robot_ui.adding,
+            Some(Addition::Guide | Addition::Band)
+        ) || (self.model.robot_ui.section == crate::workspaces::robot::RobotSection::Parts
+            && self.model.sim_config.editing_route())
+        {
+            return;
+        }
         let target = self.hit_test_robot_viewport(Some(position));
         if self.model.robot_ui.adding == Some(Addition::Tags) {
             if let RobotHitTarget::CadPart {

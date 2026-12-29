@@ -137,11 +137,8 @@ impl Replay {
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return None;
         }
-        let camera = if let Some(drawing) = appearance.routing {
-            let camera = drawing.camera(rect);
-            scene::set_camera_scale(camera.position, Some(camera.fovy));
-            set_camera(&camera, self.effects);
-            camera
+        let camera = if let Some(frame) = appearance.focus.and_then(|f| f.frame) {
+            self.robot_camera(rect, frame.center, frame.radius)
         } else if show_field {
             let camera = self.build_camera(rect, self.pan, 1.0, true);
             self.set_scene_camera(&camera);
@@ -174,18 +171,24 @@ impl Replay {
             },
             models::RobotModel::bounds,
         );
-        let vertical = super::HALF_FOV;
-        let aspect = (rect.width() / rect.height()).max(0.1);
-        let radius = (max - min).length() * 0.5;
-        let horizontal = (vertical.tan() * aspect).atan();
-        let distance = radius / vertical.min(horizontal).sin();
-        let scale = (distance / super::FIELD_FIT_MARGIN).max(0.1) / DEFAULT_CAMERA_DISTANCE;
-        let center = (min + max) * 0.5;
-        let camera = self.build_camera(rect, center + self.pan * scale, scale, false);
-        self.set_scene_camera(&camera);
+        let camera = self.robot_camera(rect, (min + max) * 0.5, (max - min).length() * 0.5);
         if self.gizmos().grid {
             draw_robot_grid();
         }
+        camera
+    }
+
+    fn robot_camera(&self, rect: emath::Rect, center: Vec3, radius: f32) -> Camera3D {
+        let vertical = super::HALF_FOV;
+        let aspect = (rect.width() / rect.height()).max(0.1);
+
+        let horizontal = (vertical.tan() * aspect).atan();
+        let distance = radius / vertical.min(horizontal).sin();
+        let scale = (distance / super::FIELD_FIT_MARGIN).max(0.1) / DEFAULT_CAMERA_DISTANCE;
+
+        let camera = self.build_camera(rect, center + self.pan * scale, scale, false);
+        self.set_scene_camera(&camera);
+
         camera
     }
 

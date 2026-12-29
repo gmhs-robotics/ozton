@@ -1,3 +1,4 @@
+use gpui::prelude::*;
 use ozton_robot_model::{
     components::mechanical::cable::{Cable, Pulley, Rope},
     CadConstraints,
@@ -29,8 +30,10 @@ fn optional<T: Default>(ui: &mut Form, label: &str, value: &mut Option<T>) {
     }
 }
 
-pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable) {
-    material(ui, &mut line.rope);
+pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable, query: &mut String) {
+    material(ui, &mut line.rope, query);
+    ui.separator();
+    ui.strong("Route");
     let points = &cad.connectors;
     let before = line.start.clone();
     pick(ui, points, "Start", &mut line.start);
@@ -69,7 +72,7 @@ pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable) {
         if before != line.end {
             line.end_tie = None;
         }
-        ui.weak("Only selected spacers can catch this string. Change a connector to move it to another depth.");
+
         return;
     }
     let mut remove = None;
@@ -115,24 +118,56 @@ pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable) {
     }
 }
 
-fn material(ui: &mut Form, rope: &mut Rope) {
-    let mut custom = matches!(rope, Rope::Custom { .. });
-    ui.row(|ui| {
-        ui.choice(&mut custom, false, "80 lb monofilament");
-        ui.choice(&mut custom, true, "Custom rope");
-    });
-    if !custom {
-        *rope = Rope::Monofilament80lb;
-        ui.weak("0.889 mm nylon · estimated stiffness · 356 N rated");
+fn material(ui: &mut Form, rope: &mut Rope, query: &mut String) {
+    const NAME: &str = "80 lb monofilament";
+    ui.text(query, "Search string type…");
+    let imported = *rope != Rope::Monofilament80lb;
+    if imported {
+        ui.weak("Imported material retained until you select a replacement.");
+    }
+    if !matches_material(query) {
+        ui.weak("No matches. Material unchanged.");
         return;
     }
-    let (mut diameter_m, mut young_modulus_pa, mut breaking_force_n) = rope.properties();
-    millimeters(ui, "Diameter", &mut diameter_m);
-    quantity(ui, "Young’s modulus", &mut young_modulus_pa, 1e-6, "MPa");
-    quantity(ui, "Breaking force", &mut breaking_force_n, 1.0, "N");
-    *rope = Rope::Custom {
-        diameter_m,
-        young_modulus_pa,
-        breaking_force_n,
-    };
+    let p = ui.p;
+    let (diameter, _, force) = Rope::Monofilament80lb.properties();
+    if ui.custom_action(NAME, |id, _| {
+        gpui::div()
+            .id(id)
+            .w_full()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(p.panel))
+            .flex()
+            .flex_col()
+            .child(
+                gpui::div()
+                    .text_color(if imported { p.text } else { p.accent })
+                    .child(NAME),
+            )
+            .child(gpui::div().text_color(p.dim).child(format!(
+                "{:.3} mm nylon · {force:.0} N rated",
+                diameter * 1000.
+            )))
+    }) {
+        *rope = Rope::Monofilament80lb;
+        query.clear();
+    }
+}
+
+fn matches_material(query: &str) -> bool {
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| "80lb monofilament nylon".contains(word))
+}
+
+#[test]
+fn search_by_rating_or_name() {
+    for query in ["", "80 lb", "80LB mono", "nylon"] {
+        assert!(matches_material(query));
+    }
+    assert!(!matches_material("custom"));
 }

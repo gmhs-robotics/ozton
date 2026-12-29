@@ -132,9 +132,17 @@ Each closed loop runs along two opposite grooves and returns across both outside
 
 1. Make each stage a separate rigid body. Add named Onshape **Mate connectors** at the endpoints and on the axes of the spacers at the depth where the line runs. Reimport the assembly.
 2. Open **Shift+A → Mechanisms → Linear guide**. Pick the lower and upper stops on the frame and a carriage pin on stage 1. Click **Finish**, then **Apply**. Repeat with stops on stage 1 and a pin on stage 2. The pin’s projection along the rail sets its travel. Hub preserves the lateral offset and orientation.
-3. Choose **Shift+A → Rigging → String**. Select both ends and every spacer the line can touch, in any order. Choose **Draw string**. The other parts fade and the view looks along the spacer axis. Each round support has an outline. Click the winch tie hole, sweep around the side of the drum you want, move over the upper spacer and back down, then click the stage 1 anchor. Press **Esc** to discard a drawing. Open the new string in **Parts** to enable **Wind on a drum**, choose its revolute joint and enter the winding radius. Positive rotation winds in line unless you reverse it. Choose **Fit to path** for zero initial slack or enter the measured unstretched length outside the drum. Click **Apply**.
+3. Choose **Shift+A → Rigging → String**. Select both ends and every spacer the line can touch, in any order. Choose **Draw string**. The other parts fade and the view looks along the spacer axis. Each round support has an outline. Click the winch tie hole, sweep around the side of the drum you want, move over the upper spacer and back down, then click the stage 1 anchor. Press **Esc** to discard a drawing. In the inspector, enable **Wind on a drum**, choose its revolute joint and enter the winding radius. Positive rotation winds in line unless you reverse it. Choose **Fit to path** for zero initial slack or enter the measured unstretched length outside the drum. Click **Apply**.
 4. Add a second continuous line from a low frame tie, over a **moving pulley on stage 1**, down to a tie on stage 2. Leave the drum off. With parallel vertical spans and a taut line, raising stage 1 by 50 mm raises stage 2 by about 100 mm relative to the frame, less any additional stretch.
 5. To assist the lift, add a rubber band from the top of the frame to the carriage using its measured force curve. **Save** and start a new run. Compare cable tension with and without the band. Too much assistance can lift the carriage faster than the drum winds and create slack.
+
+### Edit a string in Robot
+
+Click a string in the viewport or choose it in **Parts**. **Redraw** reuses the current points. **Edit points** lets you add or remove supports first. The two endpoint clicks set the ties. Redrawing keeps the cut length and drum settings. Check the initial slack or stretch before choosing **Apply**, then **Save** the project. **Cancel** discards the draft.
+
+Use the usual zoom, pan and orbit controls while drawing. **Side view** realigns the view with the supports. Press **Space** to pause or resume the free end and **Backspace** to restart from the same points. Finishing or cancelling a drawing restores the previous view.
+
+In the string, rubber band, roller and guide editors, **Other parts** lets you show, dim or hide surrounding CAD. This only changes the viewport. The simulator still uses the full assembly.
 
 ### How the string follows the spacers
 
@@ -156,7 +164,7 @@ This is a repeatable failure scenario. Measure the release settings on your own 
 
 ### Choose the line
 
-**80 lb monofilament** uses a [0.035 in (0.889 mm) diameter and 80 lb rating](https://www.sportsmans.com/fishing-gear-supplies/fishing-line/berkley-trilene-big-game-monofilament-fishing-line/p/1779893) (about 356 N). The 1.94 GPa modulus is an estimate from a [study of thinner nylon fishing line](https://ejournal.unib.ac.id/kumparan_fisika/article/view/12046). For **Custom rope**, enter diameter, effective Young’s modulus and breaking force. To estimate the modulus in the working range, divide the change in tension by cross-sectional area and by the change in strain. Measure breaking force with your knots and terminations.
+**80 lb monofilament** uses a [0.035 in (0.889 mm) diameter and 80 lb rating](https://www.sportsmans.com/fishing-gear-supplies/fishing-line/berkley-trilene-big-game-monofilament-fishing-line/p/1779893) (about 356 N). The 1.94 GPa modulus is an estimate from a [study of thinner nylon fishing line](https://ejournal.unib.ac.id/kumparan_fisika/article/view/12046). The string search currently offers only this preset. Opening an older project preserves its material unless you select a replacement.
 
 The line only pulls when stretched. Axial stiffness is modulus times circular cross-sectional area divided by unstretched length outside the drum. Reaching the breaking force permanently removes tension for the run.
 

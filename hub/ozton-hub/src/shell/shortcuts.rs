@@ -97,6 +97,29 @@ impl Hub {
         if self.model.modal_open() {
             return;
         }
+        if id == 0 && !key.modifiers.modified() {
+            if let Some(drawing) = self.model.robot_ui.drawing.as_mut() {
+                let handled = match key.key.as_str() {
+                    "backspace" => {
+                        drawing.restart();
+                        true
+                    }
+                    "space" if drawing.start.is_some() => {
+                        if !event.is_held {
+                            drawing.paused ^= true;
+                        }
+                        true
+                    }
+                    _ => false,
+                };
+                if handled {
+                    self.model.robot_ui.notice = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+            }
+        }
         if self
             .model
             .prefs
@@ -325,6 +348,9 @@ impl Hub {
                 && self.context_menu.is_none()
                 && !m.palette_open
             {
+                if m.robot_ui.adding.is_none() {
+                    m.sim_config.close_route();
+                }
                 m.robot_ui.clear_selection();
                 m.robot_ui.clear_modes();
             }
