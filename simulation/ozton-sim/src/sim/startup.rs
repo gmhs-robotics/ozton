@@ -149,7 +149,11 @@ impl SimWorld {
                 .get(key)
                 .is_some_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
         };
+        let auto_start = resolve_auto_start(game);
         let mut fidelity = physics.robot.physics.fidelity;
+        if matches!(auto_start, Some((_, RunMode::Driver))) {
+            fidelity = fidelity.for_driver();
+        }
         if env_flag("OZTON_SIM_NO_THERMAL") {
             fidelity.thermal_simulation = false;
         }
@@ -188,7 +192,6 @@ impl SimWorld {
                 .expect("invalid OZTON_SIM_DURATION_S")
         });
         let verbose = settings().get("OZTON_SIM_VERBOSE").is_some();
-        let auto_start = resolve_auto_start(game);
         let mut ipc = IpcClient::connect();
 
         let behavior = super::behavior::Session::load(&cwd, route, seed);

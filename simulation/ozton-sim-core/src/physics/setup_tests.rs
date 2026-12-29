@@ -96,69 +96,39 @@ fn a_hinge_does_not_disable_contact_between_its_links() {
             .to_array();
         b.colliders.push(shape);
     }
-    let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 42).unwrap();
-    let seats: Vec<_> = slots
-        .iter()
-        .map(|(id, i)| w.engine.sim.bodies[w.robot_physics.links[id]].colliders()[i + 1])
-        .collect();
-    assert!(w.robot_physics.fits.contains(seats[0], seats[1]));
-    let handles: Vec<_> = slots
-        .iter()
-        .map(|(id, i)| w.engine.sim.bodies[w.robot_physics.links[id]].colliders()[*i])
-        .collect();
-    w.step(0.001, true);
-    assert!(
-        w.engine
-            .sim
-            .narrow_phase
-            .contact_pairs_with(handles[0])
-            .any(|p| (p.collider1 == handles[1] || p.collider2 == handles[1])
-                && p.has_any_active_contact())
-    );
+    // Rotate the entire assembly so both the world and chassis broad phases
+    // must keep the off-axis contact in either solver mode.
+    for fidelity in [SimFidelity::realistic(), SimFidelity::driving()] {
+        robot.physics.fidelity = fidelity;
+        let mut w = PhysicsWorld::new(
+            robot.clone(),
+            "empty",
+            (0., 0., std::f64::consts::FRAC_PI_4),
+            42,
+        )
+        .unwrap();
+        let seats: Vec<_> = slots
+            .iter()
+            .map(|(id, i)| w.engine.sim.bodies[w.robot_physics.links[id]].colliders()[i + 1])
+            .collect();
+        assert!(w.robot_physics.fits.contains(seats[0], seats[1]));
+        let handles: Vec<_> = slots
+            .iter()
+            .map(|(id, i)| w.engine.sim.bodies[w.robot_physics.links[id]].colliders()[*i])
+            .collect();
+        w.step(1.0 / fidelity.contact_hz() as f64, true);
+        assert!(
+            w.engine
+                .sim
+                .narrow_phase
+                .contact_pairs_with(handles[0])
+                .any(|p| (p.collider1 == handles[1] || p.collider2 == handles[1])
+                    && p.has_any_active_contact())
+        );
+    }
 }
 
-#[test]
-fn routed_loop_installs_two_deformable_spans_and_records_them() {
-    use crate::components::mechanical::rubber_band::{
-        RubberBandModel,
-        net::{RubberBandNet, SprocketGrooves},
-    };
-    let mut robot = drivetrain();
-    let rotor = robot.joints[0].child_body.clone();
-    let cad = robot.cad.as_mut().unwrap();
-    let sprockets = [0., 0.15].map(|x| {
-        let owner = format!("sprocket-{x}");
-        let grooves = [-0.03, 0.03].map(|z| {
-            let id = format!("{owner}-{z}");
-            cad.connectors.push(crate::CadConnector {
-                id: id.clone(),
-                name: id.clone(),
-                body_id: rotor.clone(),
-                owner: owner.clone(),
-                position_body_m: [x, 0.5, z],
-            });
-            id
-        });
-        SprocketGrooves { grooves, teeth: 30 }
-    });
-    let net = RubberBandNet {
-        sprockets,
-        model: RubberBandModel::OfficeDepot64Crepe,
-        count: 1,
-        shaft_clearance_m: 0.005,
-    };
-    let band = net.generate_bands(&cad.connectors).unwrap().remove(0);
-    robot.components.rubber_bands.insert("roller".into(), band);
-    let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
-    w.step(0.001, true);
-    let poses = w.body_poses();
-    let points = poses
-        .values()
-        .find_map(|p| p.rubber_band_loops.get("roller"))
-        .unwrap();
-    assert!(points.len() > 4 && points.len().is_multiple_of(2));
-    assert!(points.iter().flatten().all(|v| v.is_finite()));
-}
+mod driving;
 
 #[test]
 fn clamp_uses_both_mounts_and_rejects_missing_dimensions() {

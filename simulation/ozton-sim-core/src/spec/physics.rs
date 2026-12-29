@@ -1,8 +1,7 @@
 use super::*;
 use crate::engineering::chassis;
 
-/// Rapier solver substeps per SDK tick, also used for shaft impulse sweeps.
-/// The collision and device update cadence stays fixed across settings.
+/// Rapier solver substeps per collision update.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SolverQuality {
@@ -52,6 +51,8 @@ impl SolverQuality {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SimFidelity {
+    /// Use a 250 Hz contact solve and coarser flexible spans. The SDK and motors stay at 1 kHz.
+    pub fast_dynamics: bool,
     pub solver_quality: SolverQuality,
     pub chain_tension: bool,
     pub link_collisions: bool,
@@ -85,6 +86,7 @@ impl Default for SimFidelity {
 impl SimFidelity {
     pub const fn realistic() -> Self {
         Self {
+            fast_dynamics: false,
             solver_quality: SolverQuality::Standard,
             chain_tension: true,
             link_collisions: false,
@@ -103,14 +105,41 @@ impl SimFidelity {
         }
     }
 
+    /// Number of world contact updates per simulated second.
+    pub const fn contact_hz(self) -> usize {
+        if self.fast_dynamics { 250 } else { 1000 }
+    }
+
+    /// Each turn and attachment is retained when lowering the span resolution.
+    pub const fn band_segments(self) -> usize {
+        if self.fast_dynamics { 6 } else { 12 }
+    }
+
+    /// Interactive practice with the full motor, battery and sensor models.
+    pub const fn driving() -> Self {
+        Self {
+            fast_dynamics: true,
+            solver_quality: SolverQuality::Passes(std::num::NonZeroU8::new(10).unwrap()),
+            ..Self::realistic()
+        }
+    }
+
+    /// Respect custom robot settings when choosing a practice default.
+    pub fn for_driver(self) -> Self {
+        if self == Self::realistic() {
+            Self::driving()
+        } else {
+            self
+        }
+    }
+
     pub const fn fast_auton() -> Self {
         Self {
-            solver_quality: SolverQuality::Low,
             chain_tension: false,
             roller_inertia: false,
             thermal_simulation: false,
             battery_simulation: false,
-            ..Self::realistic()
+            ..Self::driving()
         }
     }
 }

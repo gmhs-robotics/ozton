@@ -13,9 +13,9 @@ use crate::GamePieceSpec;
 
 pub(crate) fn integration_parameters() -> IntegrationParameters {
     // Rapier pads each broad-phase bound by 4% of the characteristic length.
-    // Use a wheel-sized part (4 mm padding) instead of a human (40 mm).
+    // Use a one-inch part (1 mm padding) to limit refits and candidate pairs.
     // Positions, predictive contacts and velocity limits stay in SI units.
-    const PART_LENGTH_M: f64 = 0.1;
+    const PART_LENGTH_M: f64 = 0.0254;
     let mut parameters = IntegrationParameters {
         length_unit: PART_LENGTH_M,
         dt: super::PHYSICS_TICK.as_secs_f64(),
@@ -40,6 +40,8 @@ pub(super) use crate::field::fixtures::{FLOOR, GOAL, OBSTACLE, PIECE, TOGGLE_BAS
 pub(super) struct PhysicsScene {
     pub sim: rapier3d_f64::prelude::PhysicsWorld,
     pub pieces: Vec<RigidBodyHandle>,
+    pub pending_dt_s: f64,
+    bounds: super::bounds::Bounds,
     pub toggles: Vec<RigidBodyHandle>,
 }
 
@@ -62,8 +64,16 @@ impl PhysicsScene {
     }
 
     pub(super) fn step(&mut self, dt: f64, robot: &super::robot::RobotPhysics) {
+        self.bounds.update(&self.sim, robot, dt);
         self.sim.integration_parameters.dt = dt;
-        self.sim.step_with_events(&MaterialHooks { robot, dt }, &());
+        self.sim.step_with_events(
+            &MaterialHooks {
+                robot,
+                dt,
+                bounds: &self.bounds,
+            },
+            &(),
+        );
     }
 
     pub(super) fn insert_piece(

@@ -1,0 +1,86 @@
+use super::*;
+
+#[test]
+fn contact_cadence_keeps_sdk_time_and_flushes_partial_updates() {
+    let mut robot = drivetrain();
+    robot.physics.fidelity = SimFidelity::driving();
+    let pose = (0., 0., 0.);
+    let mut w = PhysicsWorld::new(robot, "empty", pose, 1).unwrap();
+    w.step(0.0035, true);
+    assert!((w.sim_time_s - 0.0035).abs() < 1e-12);
+    assert!((w.engine.pending_dt_s - w.sim_time_s).abs() < 1e-12);
+    w.step(0.001, true);
+    assert_eq!(w.engine.sim.integration_parameters.dt, 0.004);
+    assert!((w.engine.pending_dt_s - 0.0005).abs() < 1e-12);
+    w.set_fidelity(SimFidelity::realistic());
+    assert!((w.engine.sim.integration_parameters.dt - 0.0005).abs() < 1e-12);
+    assert_eq!(w.engine.pending_dt_s, 0.);
+    assert!((w.sim_time_s - 0.0045).abs() < 1e-12);
+    w.step(0.002, true);
+    assert_eq!(w.engine.sim.integration_parameters.dt, 0.001);
+    w.set_fidelity(SimFidelity::driving());
+    w.step(0.003, true);
+    w.reset_world(pose);
+    assert_eq!(w.engine.pending_dt_s, 0.);
+    assert!(w.robot.physics.fidelity.fast_dynamics);
+}
+
+fn samples(w: &PhysicsWorld) -> Vec<[f32; 3]> {
+    w.body_poses()
+        .values()
+        .find_map(|p| p.rubber_band_loops.get("roller").cloned())
+        .unwrap()
+}
+
+#[test]
+fn routed_loop_installs_two_deformable_spans_and_records_them() {
+    use crate::components::mechanical::rubber_band::{
+        RubberBandModel,
+        net::{RubberBandNet, SprocketGrooves},
+    };
+    let mut robot = drivetrain();
+    let rotor = robot.joints[0].child_body.clone();
+    let cad = robot.cad.as_mut().unwrap();
+    let sprockets = [0., 0.15].map(|x| {
+        let owner = format!("sprocket-{x}");
+        let grooves = [-0.03, 0.03].map(|z| {
+            let id = format!("{owner}-{z}");
+            cad.connectors.push(crate::CadConnector {
+                id: id.clone(),
+                name: id.clone(),
+                body_id: rotor.clone(),
+                owner: owner.clone(),
+                position_body_m: [x, 0.5, z],
+            });
+            id
+        });
+        SprocketGrooves { grooves, teeth: 30 }
+    });
+    let net = RubberBandNet {
+        sprockets,
+        model: RubberBandModel::OfficeDepot64Crepe,
+        count: 1,
+        shaft_clearance_m: 0.005,
+    };
+    let band = net.generate_bands(&cad.connectors).unwrap().remove(0);
+    robot.components.rubber_bands.insert("roller".into(), band);
+    let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    w.step(0.001, true);
+    let count = w.engine.sim.colliders.len();
+    for quality in [
+        SimFidelity::driving(),
+        SimFidelity::realistic(),
+        SimFidelity::driving(),
+    ] {
+        let old = samples(&w);
+        let ends = |p: &[[f32; 3]]| [p[0], p[p.len() / 2 - 1], p[p.len() / 2], p[p.len() - 1]];
+        w.set_fidelity(quality);
+        let points = samples(&w);
+        assert_eq!(points.len(), if quality.fast_dynamics { 14 } else { 26 });
+        assert_eq!(ends(&points), ends(&old));
+        assert_eq!(w.engine.sim.colliders.len(), count);
+        assert_eq!(w.engine.sim.soft_bodies.len(), 1);
+        w.step(0.012, true);
+        assert!(samples(&w).iter().flatten().all(|v| v.is_finite()));
+    }
+}

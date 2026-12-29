@@ -3,8 +3,9 @@ use std::time::Duration;
 
 use super::PhysicsWorld;
 
-/// Maximum interval between collision passes, also the SDK clock tick.
+/// SDK, motor and device tick. Interactive physics groups four ticks per collision solve.
 pub const PHYSICS_TICK: Duration = Duration::from_millis(1);
+const DRIVING_INTERVAL_S: f64 = 1.0 / crate::SimFidelity::driving().contact_hz() as f64;
 
 impl PhysicsWorld {
     /// Advance the 3D Rapier physics world, explicit gear network, anisotropic wheel contacts,
@@ -21,34 +22,68 @@ impl PhysicsWorld {
                 m.target_velocity_rpm = 0;
             }
         }
-        // Rapier subdivides constraint solving internally. Repeating the full
-        // pipeline here also repeats collision detection and all device work.
+        // Motor impulses, electrical loads and sensor sampling stay on the
+        // firmware clock. Only the expensive world solve runs at a lower rate.
         let steps = (dt_s / PHYSICS_TICK.as_secs_f64()).ceil() as usize;
         let dt = dt_s / steps as f64;
         for _ in 0..steps {
-            self.step_mechanics(dt);
-            self.robot_physics
-                .step_rubber_bands(&mut self.engine.sim.soft_bodies);
-            for cable in self.robot_physics.cables.values_mut() {
-                cable.step(
-                    &mut self.engine.sim.bodies,
-                    &self.robot_physics.joint_positions,
-                    dt,
-                );
+            // Standalone clients may submit partial ticks. End exactly at
+            // the next contact boundary even when a tick straddles it.
+            let until = DRIVING_INTERVAL_S - self.engine.pending_dt_s;
+            if self.robot.physics.fidelity.fast_dynamics && dt > until + f64::EPSILON {
+                self.device_tick(until);
+                self.device_tick(dt - until);
+            } else {
+                self.device_tick(dt);
             }
-            self.engine.step(dt, &self.robot_physics);
-            self.robot_physics.flex.solve(&mut self.engine.sim, dt);
-            self.step_contact_surfaces(dt);
-            self.solve_chain_contacts(dt);
-            for cable in self.robot_physics.cables.values() {
-                cable.solve_contacts(&mut self.engine.sim, dt);
-            }
-            self.read_chassis();
-            self.read_field();
+        }
+    }
+
+    fn device_tick(&mut self, dt: f64) {
+        self.step_mechanics(dt);
+        self.engine.pending_dt_s += dt;
+        let solve = !self.robot.physics.fidelity.fast_dynamics
+            || self.engine.pending_dt_s + f64::EPSILON >= DRIVING_INTERVAL_S;
+        if solve {
+            self.solve_contacts();
+        }
+        self.read_joints();
+        self.step_power(dt);
+        self.sim_time_s += dt;
+        self.sample_sensors(dt);
+        if solve {
+            self.observe_game();
+        }
+    }
+
+    fn solve_contacts(&mut self) {
+        let dt = std::mem::take(&mut self.engine.pending_dt_s);
+        self.robot_physics
+            .step_rubber_bands(&mut self.engine.sim.soft_bodies);
+        for cable in self.robot_physics.cables.values_mut() {
+            cable.step(
+                &mut self.engine.sim.bodies,
+                &self.robot_physics.joint_positions,
+                dt,
+            );
+        }
+        self.engine.step(dt, &self.robot_physics);
+        self.robot_physics.flex.solve(&mut self.engine.sim, dt);
+        self.step_contact_surfaces(dt);
+        self.solve_chain_contacts(dt);
+        for cable in self.robot_physics.cables.values() {
+            cable.solve_contacts(&mut self.engine.sim, dt);
+        }
+        self.read_chassis();
+        self.read_field();
+    }
+
+    /// Resolve any partial contact interval before taking a final snapshot
+    /// or changing physics settings. No additional simulation time elapses.
+    pub fn finish_step(&mut self) {
+        if self.engine.pending_dt_s > 0.0 {
+            self.solve_contacts();
             self.read_joints();
-            self.step_power(dt);
-            self.sim_time_s += dt;
-            self.sample_sensors(dt);
             self.observe_game();
         }
     }

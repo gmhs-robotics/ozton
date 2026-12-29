@@ -16,6 +16,7 @@ impl PhysicsWorld {
         for _ in 0..ticks {
             world.step(super::PHYSICS_TICK.as_secs_f64(), true);
         }
+        world.finish_step();
         let mut result = world.robot.components.clone();
         for b in &world.robot.bodies {
             if b.is_chassis

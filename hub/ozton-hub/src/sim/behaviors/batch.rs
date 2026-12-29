@@ -4,12 +4,13 @@ use ozton_sim_core::competition::MatchTiming;
 use ozton_sim_opt::{batch::run_batch_with_fidelity, BatchReport, BatchRolloutConfig};
 
 use super::{
-    super::{field_control, Sim, SimMode},
+    super::{field_control, quality, Sim, SimMode},
     *,
 };
 use crate::shell::commands::Command;
 
 pub(in crate::sim) struct Sweep {
+    quality: Option<quality::Preset>,
     count: usize,
     seconds: f64,
     jitter_mm: f64,
@@ -20,6 +21,7 @@ pub(in crate::sim) struct Sweep {
 impl Default for Sweep {
     fn default() -> Self {
         Self {
+            quality: None,
             count: 4,
             seconds: 60.,
             jitter_mm: 0.,
@@ -79,6 +81,9 @@ impl Sim {
                     "regulation"
                 }
             ));
+            let presets =
+                std::iter::once((None, "Session".into())).chain(quality::Preset::options());
+            ui.select("Test physics", &mut sweep.quality, presets);
             ui.number(&mut sweep.count, Some(1..=100), "seeds");
             let duration = if let Some(t) = timing {
                 let length = match_duration(t);
@@ -158,6 +163,7 @@ impl Sim {
 
         let field_id = self.effective_field_id().to_owned();
         let timing = (self.mode == SimMode::Match).then_some(self.practice.timing);
+        let session_quality = self.fidelity();
         let sweep = &mut self.behaviors.batch;
         let duration_s = timing.map_or(sweep.seconds, match_duration);
         let cfg = BatchRolloutConfig {
@@ -176,7 +182,9 @@ impl Sim {
             timing,
         };
         let profiles = editor.draft().clone();
-        let fidelity = self.practice.fidelity;
+        let fidelity = sweep
+            .quality
+            .map_or(session_quality, quality::Preset::physics);
         let (tx, rx) = mpsc::channel();
         sweep.running = Some(rx);
         sweep.report = None;
