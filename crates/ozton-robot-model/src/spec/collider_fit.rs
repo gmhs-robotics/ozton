@@ -7,7 +7,7 @@
 use rapier3d_f64::{
     math::Vector,
     parry::transformation::{
-        convex_hull,
+        try_convex_hull,
         vhacd::{VHACD, VHACDParameters},
     },
 };
@@ -40,8 +40,14 @@ pub fn fit_custom_mesh_colliders(
     }
 
     let pts: Vec<Vector> = vertices.iter().copied().map(Vector::from).collect();
-    let (hull_verts, hull_tris) = convex_hull(&pts);
-    let hull_vol = closed_mesh_volume(&hull_verts, &hull_tris);
+    let (hull_verts, hull_tris) = try_convex_hull(&pts).ok()?;
+    let hull_vol =
+        rapier3d_f64::parry::mass_properties::details::trimesh_signed_volume_and_center_of_mass(
+            &hull_verts,
+            &hull_tris,
+        )
+        .0
+        .abs();
     if !hull_vol.is_finite() || hull_vol <= 1e-12 {
         return None;
     }
@@ -120,24 +126,6 @@ fn thin_axis_normalization(pts: &[Vector]) -> (Vector, Vector) {
     };
     let s = Vector::new(axis_scale(ext.x), axis_scale(ext.y), axis_scale(ext.z));
     (s, Vector::new(1.0 / s.x, 1.0 / s.y, 1.0 / s.z))
-}
-
-fn closed_mesh_volume(verts: &[Vector], tris: &[[u32; 3]]) -> f64 {
-    let Some(&origin) = verts.first() else {
-        return 0.0;
-    };
-    let mut sum6 = 0.0;
-    for t in tris {
-        let (Some(&a), Some(&b), Some(&c)) = (
-            verts.get(t[0] as usize),
-            verts.get(t[1] as usize),
-            verts.get(t[2] as usize),
-        ) else {
-            continue;
-        };
-        sum6 += (a - origin).dot((b - origin).cross(c - origin));
-    }
-    sum6.abs() / 6.0
 }
 
 /// Greedily retain the most geometrically extreme vertices of a convex hull so GJK stays tiny

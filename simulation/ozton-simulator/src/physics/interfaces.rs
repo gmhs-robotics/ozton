@@ -22,6 +22,7 @@ impl Fits {
         sim: &mut PhysicsWorld,
         robot: &SimRobotSpec,
         links: &BTreeMap<String, RigidBodyHandle>,
+        installed: &[(ColliderHandle, usize, usize)],
     ) -> Self {
         let mut fits = Self::default();
         if robot.cad.is_none() {
@@ -58,27 +59,15 @@ impl Fits {
             .map(|[a, b]| (a.as_slice(), b.as_slice()))
             .collect();
         let mut boxes = Vec::new();
-        for (i, link) in robot.bodies.iter().enumerate() {
-            let Some(h) = links.get(&link.id) else {
-                continue;
-            };
-            let shapes = link.colliders.iter().enumerate().filter(|(_, c)| {
-                !robot
-                    .cad
-                    .iter()
-                    .flat_map(|cad| &cad.chain_runs)
-                    .any(|r| r.carrier == link.id && r.occurrence == c.occurrence)
-            });
-            for ((j, _), &c) in shapes.zip(sim.bodies[*h].colliders()) {
-                boxes.push((
-                    sim.colliders[c]
-                        .compute_aabb()
-                        .loosened(super::CONTACT_TOLERANCE_M),
-                    c,
-                    i,
-                    j,
-                ));
-            }
+        for &(c, i, j) in installed {
+            boxes.push((
+                sim.colliders[c]
+                    .compute_aabb()
+                    .loosened(super::CONTACT_TOLERANCE_M),
+                c,
+                i,
+                j,
+            ));
         }
         boxes.sort_by(|a, b| a.0.mins.x.total_cmp(&b.0.mins.x));
         for (idx, &(bounds, a, i, u)) in boxes.iter().enumerate() {

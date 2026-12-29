@@ -55,6 +55,30 @@ pub(super) fn structural_colliders(
         bulk.contact_material()
     };
 
+    if matches!(kind, Some("Screw" | "Bolt"))
+        && let Some(mesh) = p.mesh.map(|idx| &meshes[idx])
+        && let Some(sections) = ozton_robot_model::spec::fastener_profile(
+            mesh.vertices
+                .iter()
+                .map(|v| glam::DVec3::from(*v).as_vec3()),
+        )
+    {
+        return sections
+            .into_iter()
+            .map(|(z, shape)| ColliderSpec {
+                local_pos_m: point(local, [0., 0., f64::from(z)]),
+                local_quat_xyzw: quat(local),
+                shape,
+                material: Some(material),
+                restitution: cad::STRUCTURE_RESTITUTION,
+                is_sensor: false,
+                surface: ColliderSurface::Standard,
+                occurrence: p.path.clone(),
+                optically_clear: false,
+            })
+            .collect();
+    }
+
     if (round_stock || matches!(p.component, Component::Gear(..)))
         && let Some(mesh) = p.mesh.map(|i| &meshes[i])
         && let Some(bounds) = mesh.aabb()

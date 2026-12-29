@@ -168,15 +168,24 @@ impl PhysicsWorld {
             .resize_with(robot.hinges.len(), Default::default);
         for (i, hinge) in robot.hinges.iter().enumerate() {
             let (position, velocity) = if let Some(h) = hinge {
-                let parent = &self.engine.sim.bodies[h.parent];
-                let child = &self.engine.sim.bodies[h.child];
-                let inverse = parent.position().rotation.inverse();
-                let rel = inverse * child.position().rotation * h.inverse_reference;
-                let angular = inverse * (child.angvel() - parent.angvel());
-                (
-                    unwrap(hinge_angle(rel, h.axis), robot.joint_positions[i]),
-                    angular.dot(h.axis),
-                )
+                if let Some(link) = h.native {
+                    let mb = &self.engine.sim.multibody_joints[link.multibody];
+                    let joint = mb.link(link.id).unwrap();
+                    (
+                        joint.joint.coords()[rapier3d_f64::prelude::JointAxis::AngX as usize],
+                        mb.joint_velocity(joint)[0],
+                    )
+                } else {
+                    let parent = &self.engine.sim.bodies[h.parent];
+                    let child = &self.engine.sim.bodies[h.child];
+                    let inverse = parent.position().rotation.inverse();
+                    let rel = inverse * child.position().rotation * h.inverse_reference;
+                    let angular = inverse * (child.angvel() - parent.angvel());
+                    (
+                        unwrap(hinge_angle(rel, h.axis), robot.joint_positions[i]),
+                        angular.dot(h.axis),
+                    )
+                }
             } else {
                 (0., 0.)
             };

@@ -8,7 +8,7 @@
 //!
 //! Pitch geometry validates reciprocal ratios, but never creates new gear relations.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use ozton_robot_model::{
     CadBatterySpec, CadBrainSpec, CadConstraints, CadGearMeta, CadGearRelation, CadMotorSpec,
@@ -344,7 +344,7 @@ pub(crate) fn extract_constraints(
     }
 
     mesh::resolve_ratios(&mut gear_relations, &joints, &gears, &mut scene.warnings);
-    let rotational_dofs = compute_rotational_dofs(&joints, &gear_relations);
+    let rotational_dofs = compute_rotational_dofs(&joints, &gear_relations, &mut scene.warnings);
     // 6. Report any genuinely unmated rigid bodies (NEVER auto-weld them!).
     let reachable = reachable_bodies(&built.bodies, &joints);
     for (idx, body) in built.bodies.iter().enumerate() {
@@ -466,13 +466,14 @@ fn resolve_pair(
 fn compute_rotational_dofs(
     joints: &[CadRevoluteJoint],
     relations: &[CadGearRelation],
+    warnings: &mut Vec<String>,
 ) -> Vec<RotationalDofChain> {
     let idx_by_id: BTreeMap<&str, usize> = joints
         .iter()
         .enumerate()
         .map(|(i, j)| (j.id.as_str(), i))
         .collect();
-    let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); joints.len()];
+    let mut graph = ozton_robot_model::spec::shafts::ShaftGraph::new(joints.len());
     for r in relations {
         let (Some(&a), Some(&b)) = (
             idx_by_id.get(r.joint_a.as_str()),
@@ -480,45 +481,33 @@ fn compute_rotational_dofs(
         ) else {
             continue;
         };
-        let signed = if r.reverse_direction {
-            r.ratio_b_per_a
-        } else {
-            -r.ratio_b_per_a
+        let kind = ozton_robot_model::ConnectionKind::GearRelation {
+            ratio_b_per_a: r.ratio_b_per_a,
+            reverse_direction: r.reverse_direction,
         };
-        if signed.is_finite() && signed.abs() > 1e-9 {
-            adj[a].push((b, signed));
-            adj[b].push((a, 1.0 / signed));
+        if let Some(ratio) = kind.signed_ratio_b_per_a() {
+            graph.connect(a, b, ratio, r.efficiency);
         }
     }
-    let mut visited = vec![false; joints.len()];
-    let mut chains = Vec::new();
-    for seed in 0..joints.len() {
-        if visited[seed] {
-            continue;
-        }
-        let mut q = VecDeque::new();
-        let mut members = Vec::new();
-        visited[seed] = true;
-        q.push_back((seed, 1.0_f64));
-        while let Some((cur, rho)) = q.pop_front() {
-            members.push(RotationalDofMember {
-                joint_id: joints[cur].id.clone(),
-                ratio_to_root: rho,
-            });
-            for &(nxt, edge) in &adj[cur] {
-                if !visited[nxt] {
-                    visited[nxt] = true;
-                    q.push_back((nxt, rho * edge));
-                }
-            }
-        }
-        chains.push(RotationalDofChain {
-            id: format!("dof_chain_{}", chains.len()),
-            root_joint_id: joints[seed].id.clone(),
-            members,
-        });
-    }
-    chains
+    let Some(groups) = graph.groups() else {
+        warnings.push("Conflicting gear ratios in CAD. Check mate directions and ratios before enabling these drives.".into());
+        return vec![];
+    };
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(i, group)| RotationalDofChain {
+            id: format!("dof_chain_{i}"),
+            root_joint_id: joints[group[0].index].id.clone(),
+            members: group
+                .into_iter()
+                .map(|m| RotationalDofMember {
+                    joint_id: joints[m.index].id.clone(),
+                    ratio_to_root: m.ratio,
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 fn reachable_bodies(

@@ -63,7 +63,13 @@ impl PhysicsScene {
         e
     }
 
-    pub(super) fn step(&mut self, dt: f64, robot: &super::robot::RobotPhysics) {
+    pub(super) fn step(
+        &mut self,
+        dt: f64,
+        robot: &super::robot::RobotPhysics,
+        parts: Option<&crate::field::setup::FieldComponents>,
+        wheel_slip: bool,
+    ) {
         self.bounds.update(&self.sim, robot, dt);
         self.sim.integration_parameters.dt = dt;
         self.sim.step_with_events(
@@ -71,6 +77,8 @@ impl PhysicsScene {
                 robot,
                 dt,
                 bounds: &self.bounds,
+                parts,
+                wheel_slip,
             },
             &(),
         );

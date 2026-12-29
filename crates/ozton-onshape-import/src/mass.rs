@@ -259,12 +259,10 @@ impl Mass {
     }
 
     pub fn transform(self, t: Matrix) -> Self {
-        let tensor = std::array::from_fn(|n| {
-            let (i, j) = (n / 3, n % 3);
-            (0..9)
-                .map(|k| t[4 * i + k / 3] * self.tensor[k] * t[4 * j + k % 3])
-                .sum()
-        });
+        // R I Rᵀ works for both rigid rotations and mirrored CAD occurrences.
+        let basis = glam::DMat3::from_cols(rot(t, X).into(), rot(t, Y).into(), rot(t, Z).into());
+        let tensor = (basis * glam::DMat3::from_cols_array(&self.tensor) * basis.transpose())
+            .to_cols_array();
         Self {
             com: point(t, self.com),
             tensor,
@@ -277,18 +275,39 @@ impl Mass {
     }
 
     pub fn combine(items: &[Self]) -> Self {
-        let kg = items.iter().map(|p| p.kg).sum::<f64>().max(1e-9);
-        let com = items
+        use rapier3d_f64::{math::Matrix as Inertia, prelude::MassProperties};
+        let total: MassProperties = items
             .iter()
-            .fold([0.0; 3], |s, p| add(s, scale(p.com, p.kg / kg)));
-        let mut tensor = [0.0; 9];
-        for p in items {
-            let d = sub(p.com, com);
-            for (k, v) in tensor.iter_mut().enumerate() {
-                let r2 = if k % 4 == 0 { dot(d, d) } else { 0.0 };
-                *v += p.tensor[k] + p.kg * (r2 - d[k / 3] * d[k % 3]);
-            }
+            .map(|item| {
+                MassProperties::with_inertia_matrix(
+                    item.com.into(),
+                    item.kg,
+                    Inertia::from_cols_array(&item.tensor),
+                )
+            })
+            .sum();
+        Self {
+            kg: total.mass(),
+            com: total.local_com.to_array(),
+            tensor: total.reconstruct_inertia_matrix().to_cols_array(),
         }
-        Self { kg, com, tensor }
+    }
+}
+
+#[test]
+fn rotated_and_offset_parts_keep_body_frame_inertia() {
+    let part = Mass {
+        kg: 2.,
+        com: X,
+        tensor: diagonal([1., 2., 3.]),
+    };
+    let a = part.transform(frame(Y, scale(X, -1.), Z, [0.; 3]));
+    let b = part.transform(frame(scale(Y, -1.), X, Z, [0.; 3]));
+    assert_eq!(a.com, Y);
+    let combined = Mass::combine(&[a, b]);
+    assert_eq!(combined.kg, 4.);
+    assert_eq!(combined.com, [0.; 3]);
+    for (v, expected) in combined.diag().into_iter().zip([8., 2., 10.]) {
+        assert!((v - expected).abs() < 1e-10, "{v} vs {expected}");
     }
 }

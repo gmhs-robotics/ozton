@@ -80,7 +80,34 @@ fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
             .sum::<f64>()
     };
     let before = energy(&world);
-    world.step_contact_surfaces(0.004);
+    world.step(0.004, true);
     let after = energy(&world);
+    let floor_friction = |w: &PhysicsWorld| {
+        let sim = &w.engine.sim;
+        let mut mu = Vec::new();
+        for wheel in &w.robot_physics.wheel_colliders {
+            for pair in sim.narrow_phase.contact_pairs_with(wheel.collider) {
+                if [pair.collider1, pair.collider2]
+                    .into_iter()
+                    .any(|h| contact_materials::tag(&sim.colliders[h]) == world::FLOOR)
+                {
+                    mu.extend(
+                        pair.manifolds()
+                            .iter()
+                            .filter(|m| !m.data.solver_contacts.is_empty())
+                            .map(|m| m.data.friction),
+                    );
+                }
+            }
+        }
+        assert!(!mu.is_empty());
+        mu
+    };
+    assert!(floor_friction(&world).iter().all(|mu| *mu > 0.));
+    let mut fidelity = world.robot.physics.fidelity;
+    fidelity.wheel_slip = false;
+    world.set_fidelity(fidelity);
+    world.step(0.004, true);
+    assert!(floor_friction(&world).iter().all(|mu| *mu == 0.));
     assert!(after < before, "{before} -> {after}");
 }

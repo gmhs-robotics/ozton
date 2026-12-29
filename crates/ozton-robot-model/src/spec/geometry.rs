@@ -67,16 +67,9 @@ impl DrivetrainOrigin {
 }
 
 pub fn quat_mul(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
-    let q = [
-        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-    ];
-    let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
-        .sqrt()
-        .max(1e-12);
-    [q[0] / n, q[1] / n, q[2] / n, q[3] / n]
+    (glam::DQuat::from_array(a) * glam::DQuat::from_array(b))
+        .normalize()
+        .to_array()
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -125,18 +118,11 @@ impl FootprintSpec {
 
 /// Quaternion rotating local +Z `[0, 0, 1]` onto unit vector `target`.
 pub fn quat_from_z_to(target: [f64; 3]) -> [f64; 4] {
-    let dot = target[2].clamp(-1.0, 1.0);
-    if dot > 0.999_999 {
-        return identity_quat();
-    }
-    if dot < -0.999_999 {
-        return [1.0, 0.0, 0.0, 0.0];
-    }
-    let cx = -target[1];
-    let cy = target[0];
-    let w = 1.0 + dot;
-    let n = (cx * cx + cy * cy + w * w).sqrt().max(1e-12);
-    [cx / n, cy / n, 0.0, w / n]
+    glam::DQuat::from_rotation_arc(
+        glam::DVec3::Z,
+        glam::DVec3::from(target).normalize_or(glam::DVec3::Z),
+    )
+    .to_array()
 }
 
 pub(crate) fn identity_quat() -> [f64; 4] {

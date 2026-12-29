@@ -1,5 +1,4 @@
 //! Physics primitives shared by field definitions and the robot solver.
-use core::f64::consts::FRAC_PI_2;
 
 use rapier3d_f64::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -40,26 +39,16 @@ pub fn pose(p: [f64; 3], q: [f64; 4]) -> Pose {
     Pose::from_parts(p.into(), rot)
 }
 
-pub fn collider(shape: &ColliderShape, mut at: Pose) -> ColliderBuilder {
-    let c = match *shape {
-        ColliderShape::Box {
-            half_extents_m: [x, y, z],
-        } => ColliderBuilder::cuboid(x.max(1e-4), y.max(1e-4), z.max(1e-4)),
-        ColliderShape::Cylinder {
-            half_height_m,
-            radius_m,
-        } => {
-            at.rotation *= Rotation::from_rotation_x(FRAC_PI_2);
-            ColliderBuilder::cylinder(half_height_m.max(1e-4), radius_m.max(1e-4))
-        }
-        ColliderShape::Sphere { radius_m } => ColliderBuilder::ball(radius_m.max(1e-4)),
-        ColliderShape::ConvexPoints { ref points_m } => {
-            let points: Vec<_> = points_m.iter().copied().map(Vector::from).collect();
-            ColliderBuilder::convex_hull(&points)
-                .unwrap_or_else(|| ColliderBuilder::cuboid(0.05, 0.05, 0.05))
-        }
-    };
-    c.position(at)
+mod shapes;
+pub use shapes::{HullCache, collider};
+
+/// Inverse mass for a unit load and its moment about the center of mass.
+pub fn inverse_mass(body: &RigidBody, force: Vector, torque: Vector) -> f64 {
+    let m = body.mass_properties();
+    force.dot(m.effective_inv_mass * force) + torque.dot(m.effective_world_inv_inertia * torque)
+}
+pub fn point_inverse_mass(body: &RigidBody, point: Vector, dir: Vector) -> f64 {
+    inverse_mass(body, dir, (point - body.center_of_mass()).cross(dir))
 }
 
 pub fn hinge_angle(q: Rotation, axis: Vector) -> f64 {
@@ -78,4 +67,26 @@ pub fn quat_to_ypr(q: Rotation) -> (f64, f64, f64) {
     let pitch = libm::asin(sinp);
     let roll = libm::atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y));
     (yaw, pitch, roll)
+}
+
+#[test]
+fn point_response_matches_rapier_on_locked_and_free_axes() {
+    let mut world = PhysicsWorld::default();
+    let (handle, _) = world.insert(
+        RigidBodyBuilder::dynamic()
+            .enabled_translations(true, false, true)
+            .enabled_rotations(false, true, true),
+        ColliderBuilder::cuboid(0.4, 0.2, 0.1).mass(2.),
+    );
+    let body = &mut world.bodies[handle];
+    body.recompute_mass_properties_from_colliders(&world.colliders);
+    let point = Vector::new(0.2, 0.1, 0.);
+    for dir in [Vector::X, Vector::Y, Vector::Z, -Vector::X] {
+        let mut v = RigidBodyVelocity::default();
+        v.apply_impulse_at_point(body.mass_properties(), dir, point);
+        let response = v.velocity_at_point(point, body.center_of_mass()).dot(dir);
+        assert!((point_inverse_mass(body, point, dir) - response).abs() < 1e-12);
+        v.apply_impulse_at_point(body.mass_properties(), -dir, point);
+        assert!(v.is_zero());
+    }
 }

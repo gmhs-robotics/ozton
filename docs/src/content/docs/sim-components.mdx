@@ -8,6 +8,10 @@ In Ozton’s simulator, each bolted assembly shares one rigid physics body, whil
 
 Ozton compiles its simulator material and component catalogs from TOML when you build Hub. Saved projects refer to materials by stable string IDs. Keep an ID when updating its properties so existing projects resolve to the same material.
 
+Rapier solves rigid gear ratios directly when all shafts share a multibody. A shaft carrying a deformable band uses an impulse joint so its attachment can transfer load. Ozton synchronizes gear trains that cross these joints and handles backlash and chain slack separately. A closed loop of rigid gears must agree on both ratio and direction.
+
+On a disabled robot, the motor model resists back-driving passively. A selected hold mode cannot power the shaft while disabled. For a counterwinch to restrain a lift, route the line to its drum and check when it goes taut. A slack or missing line transmits no torque.
+
 ## Supported VEX gear & wheel families
 
 | Family | Sizes | Notes |
@@ -33,7 +37,7 @@ This approximation omits individual spoke buckling and lateral bulging. Friction
 
 Each collider has a surface material. Omni and traction wheels infer their tread material from the wheel type. A custom field can set `floor_material` and `wall_material`, and robot colliders and static obstacles accept `material`. Available materials include `eva_foam`, `omniwheel_rubber`, `traction_rubber`, `aluminum`, `steel`, `acetal`, `nylon`, `polycarbonate`, `acrylic`, and `field_plastic`.
 
-Wheel and rigid-body contacts use the same pair lookup. When a pair has no entry, Ozton estimates peak and sliding friction by taking the geometric mean of the corresponding reference coefficients. This is the friction combination rule used by Box2D. [Box2D friction documentation](https://box2d.org/documentation/md_simulation.html)
+Rapier resolves rigid traction wheel friction when wheel slip is enabled. Ozton models the separate rolling directions of omniwheels and the compression of flex treads. Wheel and rigid-body contacts use the same pair lookup. When a pair has no entry, Ozton estimates peak and sliding friction by taking the geometric mean of the corresponding reference coefficients. This is the friction combination rule used by Box2D. [Box2D friction documentation](https://box2d.org/documentation/md_simulation.html)
 
 The VEX foam and omniwheel rubber pair uses a breakaway coefficient of 0.7137 from an incline test with four 4-inch omni wheels. Its sliding coefficient of about 0.612 is an estimate. The test also reported 0.6717 for a chassis with two omni wheels and two high-traction tires. That result measures the combined setup and depends on the load carried by each tire. [VEX Forum measurements](https://www.vexforum.com/t/anyone-have-friction-coefficient-of-vex-wheels/19261/19)
 

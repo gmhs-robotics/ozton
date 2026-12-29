@@ -1,11 +1,6 @@
-//! Anisotropic wheel & omniwheel roller contact friction solver.
-//!
-//! Normal support impulses (`J_n`) come strictly from Rapier's 3D contact solver; this module
-//! computes directional tangential friction directly on active contact manifolds:
-//! - Longitudinal (`t_roll`): Stribeck rubber traction driving the robot forward/reverse and turning.
-//! - Lateral (`t_lat`): low-friction free-spinning omniwheel roller rolling resistance + viscous
-//!   roller bearing drag for `WheelSurfaceKind::Omni` (so lateral pushing glides smoothly), vs.
-//!   high rubber lateral grip for `WheelSurfaceKind::Traction`.
+//! Rapier resolves normal support and ordinary rigid wheel friction.
+//! Omniwheel rollers and the explicit no-slip mode need directional impulses.
+//! All wheels report slip and apply rolling resistance on loaded patches.
 
 use rapier3d_f64::prelude::*;
 
@@ -28,6 +23,11 @@ pub(super) struct AnisotropicCollider {
     pub last_slip_mps: f64,
 }
 
+impl AnisotropicCollider {
+    pub(super) fn rigid_friction(&self, wheel_slip: bool) -> bool {
+        wheel_slip && self.kind == WheelSurfaceKind::Traction
+    }
+}
 impl PhysicsWorld {
     /// Solve anisotropic wheel & omniwheel roller contacts directly on Rapier's active manifolds.
     pub(super) fn step_contact_surfaces(&mut self, dt: f64) {
@@ -84,17 +84,17 @@ impl PhysicsWorld {
                 // Rapier has already solved the hinges. Until the next solve the
                 // impulse acts on the two free bodies, including off-axis rotation.
                 let eff_k = |u: Vector| {
-                    let inverse_mass = |b: &RigidBody| {
-                        let m = b.mass_properties();
-                        let arm = (p_world - b.center_of_mass()).cross(u);
-                        u.dot(m.effective_inv_mass * u)
-                            + arm.dot(m.effective_world_inv_inertia * arm)
-                    };
+                    let inverse_mass =
+                        |b: &RigidBody| ozton_rigid_body::point_inverse_mass(b, p_world, u);
                     (inverse_mass(wheel) + other.map_or(0., inverse_mass)).max(1e-6)
                 };
                 let other_is_dynamic = other.is_some_and(RigidBody::is_dynamic);
 
-                let (j_tan, slip_along) = if a_proj_len < 1e-4 {
+                let (j_tan, slip_along) = if entry.rigid_friction(fidelity.wheel_slip) {
+                    // Rapier has already resolved the tangential and twist constraints.
+                    let roll = a_proj.cross(n).normalize_or_zero();
+                    (Vector::ZERO, v_rel.dot(roll))
+                } else if a_proj_len < 1e-4 {
                     let v_t = v_rel - n * v_rel.dot(n);
                     let speed = v_t.length();
                     if speed > 1e-6 {

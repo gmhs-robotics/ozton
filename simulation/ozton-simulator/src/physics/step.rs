@@ -41,6 +41,7 @@ impl PhysicsWorld {
 
     fn device_tick(&mut self, dt: f64) {
         self.step_mechanics(dt);
+        self.robot_physics.project(&mut self.engine.sim);
         self.engine.pending_dt_s += dt;
         let solve = !self.robot.physics.fidelity.fast_dynamics
             || self.engine.pending_dt_s + f64::EPSILON >= DRIVING_INTERVAL_S
@@ -70,6 +71,13 @@ impl PhysicsWorld {
             let body = &sim.bodies[handle];
             ccd.max_point_velocity(body.vels(), body.mass_properties().max_extent()) * horizon
                 > prediction
+        }) || self.robot_physics.rubber_bands.values().any(|band| {
+            // A moving span can cross a gap even when both anchors are still.
+            sim.soft_bodies
+                .get(band.handle())
+                .expect("installed band")
+                .particle_velocities()
+                .any(|v| v.length_squared() * horizon * horizon > prediction * prediction)
         })
     }
 
@@ -84,13 +92,23 @@ impl PhysicsWorld {
                 dt,
             );
         }
-        self.engine.step(dt, &self.robot_physics);
+        if !self.robot_physics.cables.is_empty() {
+            self.robot_physics.project(&mut self.engine.sim);
+        }
+        self.engine.step(
+            dt,
+            &self.robot_physics,
+            self.field_impl.components(),
+            self.robot.physics.fidelity.wheel_slip,
+        );
+        self.robot_physics.capture(&self.engine.sim);
         self.robot_physics.flex.solve(&mut self.engine.sim, dt);
         self.step_contact_surfaces(dt);
         self.solve_chain_contacts(dt);
         for cable in self.robot_physics.cables.values() {
             cable.solve_contacts(&mut self.engine.sim, dt);
         }
+        self.robot_physics.project(&mut self.engine.sim);
         self.read_chassis();
         self.read_field();
     }

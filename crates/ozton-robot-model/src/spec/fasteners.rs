@@ -47,7 +47,7 @@ pub(super) fn refine(bodies: &mut [BodySpec], parts: &[Part<'_>], bytes: &[u8]) 
                 return None;
             }
             let reader = primitive.reader(|b| (b.index() == 0).then_some(bytes));
-            profile(reader.read_positions()?.map(Vec3::from))
+            fastener_profile(reader.read_positions()?.map(Vec3::from))
         });
         let Some(sections) = profile else { continue };
         let colliders = sections.each_ref().map(|(z, shape)| {
@@ -61,7 +61,7 @@ pub(super) fn refine(bodies: &mut [BodySpec], parts: &[Part<'_>], bytes: &[u8]) 
     }
 }
 
-fn profile(points: impl Iterator<Item = Vec3>) -> Option<[(f32, ColliderShape); 2]> {
+pub fn fastener_profile(points: impl Iterator<Item = Vec3>) -> Option<[(f32, ColliderShape); 2]> {
     // Onshape stock screws put the bearing face at z=0 and the thread on -Z.
     // Require the widest rim on that face. Other conventions retain their box.
     let mut tip = 0f32;
@@ -122,7 +122,7 @@ mod tests {
         let points = rings.into_iter().flat_map(|(z, r)| {
             [Vec3::X, Vec3::Y, Vec3::NEG_X, Vec3::NEG_Y].map(move |axis| axis * r + Vec3::Z * z)
         });
-        let [(_, shaft), (_, head)] = profile(points).unwrap();
+        let [(_, shaft), (_, head)] = fastener_profile(points).unwrap();
         assert!(matches!(shaft, ColliderShape::Cylinder { radius_m, .. } if radius_m < 0.0021));
         let head = ozton_rigid_body::collider(&head, Pose::IDENTITY).build();
         let intersects = |gap| {

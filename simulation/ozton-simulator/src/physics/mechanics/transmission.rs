@@ -14,11 +14,10 @@ impl PhysicsWorld {
         let shafts = &mut net.shafts;
         shafts.clear();
         for t in &net.trains {
-            let mut inertia = 0.;
+            let inertia = t.inertia;
             let mut applied = 0.;
             for j in &t.joints {
                 let step = &net.steps[j.index];
-                inertia += step.inertia * j.rho * j.rho;
                 applied += (step.effort * dt + step.impulse) * j.rho;
             }
             shafts.push(Shaft {

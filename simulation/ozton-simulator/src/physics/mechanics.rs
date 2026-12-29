@@ -1,10 +1,9 @@
-//! Explicit revolute-joint & gear-relation mechanical train solver.
-//!
-//! Motors drive ONLY their explicitly assigned revolute joints; torque and motion propagate
-//! through explicit Onshape relations and recovered closed sprocket drives into
-//! Rapier rigid bodies, with generalized momentum-conserving velocity & phase synchronization.
+//! Motors and encoders share one projection of each signed shaft train.
+//! Rapier couples joints within an articulation. Drives with clearance and
+//! trains split across articulations need separate transmission impulses.
 
 use core::f64::consts::TAU;
+mod coupling;
 mod encoders;
 mod network;
 mod transmission;
@@ -16,6 +15,7 @@ use crate::components::gear::GearMesh;
 #[derive(Clone, Debug)]
 struct TrainMotor {
     port: u8,
+    joint: usize,
     /// `omega_motor / omega_root`
     rho: f64,
     efficiency: f64,
@@ -31,6 +31,9 @@ struct TrainJoint {
 
 #[derive(Clone, Debug)]
 struct GearTrain {
+    // Only split trains need a separate bearing and explicit ratio projection.
+    bearing: Option<rapier3d_f64::prelude::ImpulseJointHandle>,
+    inertia: f64,
     root_pos: f64,
     root_vel: f64,
     motors: Vec<TrainMotor>,
@@ -56,7 +59,7 @@ pub(super) struct MechanicalNetwork {
     endpoints: Vec<(usize, f64)>,
     shafts: Vec<transmission::Shaft>,
     trains: Vec<GearTrain>,
-    springs: Vec<(usize, crate::components::spring::Spring)>,
+    pub(super) springs: Vec<(usize, crate::components::spring::Spring)>,
     meshes: Vec<GearMesh>,
     chains: Vec<ChainConstraint>,
     /// Unassigned motors (not yet mated to any revolute joint) spin free rotor shafts.
@@ -74,43 +77,18 @@ impl PhysicsWorld {
         let fidelity = params.fidelity;
         let eff_scale = (params.transmission_efficiency / 0.90).clamp(0.45, 1.15);
 
+        self.robot_physics
+            .mechanics
+            .step_free_motors(&mut self.motors, battery_v, dt, fidelity);
         let steps = &mut self.robot_physics.mechanics.steps;
-        for (step, hinge) in steps.iter_mut().zip(&self.robot_physics.hinges) {
-            *step = JointStep {
-                inertia: hinge
-                    .as_ref()
-                    .map_or(1e-3, |h| h.inertia(&self.engine.sim.bodies)),
-                ..Default::default()
-            };
+        for step in steps.iter_mut() {
+            step.effort = 0.;
+            step.impulse = 0.;
         }
 
-        // 1. Free-spinning unassigned motors (if any).
-        for (port, pos_rad, vel_radps) in &mut self.robot_physics.mechanics.unassigned_motors {
-            let m = &mut self.motors[usize::from(*port - 1)];
-            let i_rotor = m.rotor_inertia();
-            let tau_mech = i_rotor / m.back_emf_damping().max(1e-9);
-            let rpm = *vel_radps * (60.0 / TAU);
-            let torque = m.compute_loaded_torque_with_fidelity(
-                rpm,
-                battery_v,
-                dt,
-                tau_mech,
-                fidelity.thermal_simulation,
-                fidelity.motor_current_limit,
-            );
-            let loss = if fidelity.drag_and_stiction {
-                0.001 * *vel_radps + 0.004 * libm::tanh(*vel_radps / 1.5)
-            } else {
-                0.0
-            };
-            *vel_radps = (*vel_radps + ((torque - loss) / i_rotor) * dt).clamp(-200.0, 200.0);
-            *pos_rad += *vel_radps * dt;
-        }
-
-        // 2. Solve every explicit coupled gear train using live Rapier reduced inertias so internal
-        //    sync impulses strictly conserve generalized momentum (sum_i sync_imp_i * rho_i == 0).
-        for train in &mut self.robot_physics.mechanics.trains {
-            let w_sum = train.synchronize(&self.joints, |i| steps[i].inertia);
+        // Reflect shaft loads through signed ratios for the motor model.
+        for train in &self.robot_physics.mechanics.trains {
+            let w_sum = train.inertia;
             if w_sum <= 1e-12 {
                 continue;
             }
@@ -148,16 +126,19 @@ impl PhysicsWorld {
                 } else {
                     1.0 / eff.max(0.5)
                 };
-                q_motor += m_tau * tm.rho * power_eff.min(1.0);
+                if train.bearing.is_none() {
+                    // Apply torque only at the actual motor. Rapier transmits
+                    // the load through the coupled joint coordinates.
+                    steps[tm.joint].effort += m_tau * power_eff.min(1.);
+                } else {
+                    q_motor += m_tau * tm.rho * power_eff.min(1.0);
+                }
             }
 
-            let q_loss = if fidelity.drag_and_stiction {
-                params.bearing_stiction_nm * libm::tanh(train.root_vel / 1.5)
-            } else {
-                0.0
-            };
-            let q_net = q_motor - q_loss;
-
+            if train.bearing.is_none() {
+                continue;
+            }
+            // Split trains span different Rapier trees or impulse joints.
             for tj in &train.joints {
                 let live_i = steps[tj.index].inertia;
                 if tj.rho.abs() < 1e-9 {
@@ -165,7 +146,7 @@ impl PhysicsWorld {
                 }
                 let w = live_i * tj.rho * tj.rho;
                 let share = w / w_sum;
-                let j_eff = (q_net * share) / tj.rho;
+                let j_eff = (q_motor * share) / tj.rho;
                 steps[tj.index].effort += j_eff * tj.efficiency.clamp(0.4, 1.0);
 
                 if train.joints.len() > 1 {
@@ -180,21 +161,9 @@ impl PhysicsWorld {
         }
 
         for &(i, spring) in &self.robot_physics.mechanics.springs {
-            let inertia = steps[i].inertia;
             let state = &self.joints[i];
-            steps[i].impulse += spring.impulse(state.position, state.velocity, inertia, dt);
-        }
-
-        // 3. Passive joint damping & spring stiffness.
-        for (j_idx, (spec, state)) in self.robot.joints.iter().zip(&self.joints).enumerate() {
-            if spec.damping > 0.0 {
-                let live_i = steps[j_idx].inertia;
-                let decay = 1.0 - libm::exp(-(spec.damping / live_i.max(1e-7)) * dt);
-                steps[j_idx].impulse -= live_i * state.velocity * decay;
-            }
-            if spec.stiffness > 0.0 {
-                steps[j_idx].effort -= spec.stiffness * (state.position - spec.home_position);
-            }
+            steps[i].impulse +=
+                spring.impulse(state.position, state.velocity, steps[i].inertia, dt);
         }
 
         if !self.robot_physics.mechanics.meshes.is_empty()
@@ -203,7 +172,7 @@ impl PhysicsWorld {
             self.transmit_impulses(dt);
         }
 
-        // 4. Apply equal-and-opposite torque impulses to both bodies.
+        // Apply equal-and-opposite torque impulses to both bodies.
         for (step, hinge) in self
             .robot_physics
             .mechanics
