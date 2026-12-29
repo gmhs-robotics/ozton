@@ -118,7 +118,7 @@ fn editor(
         ui.seg(&mut plan.entry, Entry::Top, "Top");
         ui.seg(&mut plan.entry, Entry::Back, "Side gap");
     });
-    release_options(ui, plan);
+    release_options(ui, plan, c);
     let reason = drop_blocker(plan, c);
     let p = ui.p;
     let pressed = ui.enabled(reason.is_none(), |ui| {

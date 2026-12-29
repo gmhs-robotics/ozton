@@ -58,7 +58,7 @@ pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: 
             ui.choice(&mut p.entry, Entry::Top, "Top");
             ui.choice(&mut p.entry, Entry::Back, "Raised side gap");
         });
-        release_options(ui, p);
+        release_options(ui, p, c);
         let blocked = drop_blocker(p, c);
         let enabled = blocked.is_none();
         let label = blocked.unwrap_or_else(|| format!("Drop × {}", p.quantity));
@@ -95,7 +95,17 @@ pub fn drop_blocker(p: &DropPlan, c: &Controls) -> Option<String> {
     (p.quantity > available).then(|| format!("Only {available} available"))
 }
 
-pub fn release_options(ui: &mut dyn GameUi, p: &mut DropPlan) {
+pub fn release_options(ui: &mut dyn GameUi, p: &mut DropPlan, c: &Controls) {
+    if ui.action(true, false, "Pin-first side throw") {
+        let preset = DropPlan::side_feed(c.west);
+        *p = DropPlan {
+            loader: p.loader,
+            pin: p.pin.or(preset.pin),
+            color_up: p.color_up,
+            gray_up: p.gray_up,
+            ..preset
+        };
+    }
     if let Some(pin) = p.pin.filter(|pin| *pin != Pin::Yellow) {
         ui.toggle(&mut p.color_up, &format!("{pin:?} end up"));
     }

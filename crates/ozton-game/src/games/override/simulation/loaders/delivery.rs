@@ -111,6 +111,32 @@ fn zero_offset(offset: &[f64; 3]) -> bool {
 }
 
 impl DropPlan {
+    /// Editable hand release, shared by the Field inspector and behavior editor.
+    /// Aim along the steep guide (about 21° from vertical). The cup center
+    /// starts toward the operator so the leading pin clears the front sheet.
+    /// The hand position and speed are estimates, never imposed after release.
+    pub fn side_feed(west: bool) -> Self {
+        let tilt_deg: f64 = 21.;
+        let (inward, down) = tilt_deg.to_radians().sin_cos();
+        let time_s = 0.1;
+        let travel = 0.95 * time_s;
+        Self {
+            pin: Some(if west { Pin::Red } else { Pin::Blue }),
+            cup: true,
+            pin_below: true,
+            entry: Entry::Back,
+            tilt_deg: if west { -tilt_deg } else { tilt_deg },
+            inward_m: -0.036,
+            curve: Some(Flight {
+                time_s,
+                inward_m: inward * travel,
+                north_m: 0.,
+                down_m: down * travel + 0.5 * ozton_rigid_body::GRAVITY * time_s * time_s,
+            }),
+            ..Self::default()
+        }
+    }
+
     /// Keep the already selected piece first when adding the other piece.
     pub fn select_pieces(&mut self, pin: Option<Pin>, cup: bool) {
         if pin.is_some() && cup {

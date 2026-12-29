@@ -19,10 +19,16 @@ pub(super) static NODE: ItemNode = ItemNode {
     },
     default_item,
     starter: |west| {
-        let first = default_item(west);
-        let mut second = first.clone();
-        adjust_stack(&mut second, "Cup");
-        vec![first, second]
+        use crate::override_game::LoaderId;
+        let station = if west {
+            LoaderId::WestNorth
+        } else {
+            LoaderId::EastNorth
+        };
+        (
+            station.zone_id(),
+            serde_json::json!(DropPlan::side_feed(west)),
+        )
     },
     adjust: adjust_stack,
     describe: stack_label,

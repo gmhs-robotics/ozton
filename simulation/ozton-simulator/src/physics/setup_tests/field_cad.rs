@@ -115,3 +115,36 @@ fn moving_a_starting_cup_wakes_its_pin() {
     assert!(!body.is_sleeping());
     assert!(body.translation().z > start.z + CONTACT_TOLERANCE_M);
 }
+
+#[test]
+fn side_feed_clears_the_raised_gap_and_leads_with_the_pin_on_both_walls() {
+    use crate::games::override_game::loaders::DropPlan;
+
+    for (alliance, west) in [(Alliance::Blue, false), (Alliance::Red, true)] {
+        let mut world =
+            PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
+        world.alliance = alliance;
+        world.set_competition(0, None);
+        world
+            .game_action(r#"{"loader":"north","lift":"up"}"#)
+            .unwrap();
+        world.step(0.5, false);
+        world.finish_step();
+        let count = world.pieces.len();
+        let plan = DropPlan::side_feed(west);
+        world
+            .game_action(&serde_json::to_string(&plan).unwrap())
+            .unwrap();
+        assert_eq!(world.pieces.len(), count + 2);
+        let cup = &world.pieces[count];
+        let pin = &world.pieces[count + 1];
+        let direction = if west { 1. } else { -1. };
+        assert!(pin.pos_m[2] < cup.pos_m[2]);
+        assert!(direction * (pin.pos_m[0] - cup.pos_m[0]) > 0.);
+        assert_eq!(pin.vel_mps, cup.vel_mps);
+        assert!(direction * pin.vel_mps[0] > 0. && pin.vel_mps[2] < 0.);
+        let delta = rapier3d_f64::prelude::Vector::from(pin.pos_m)
+            - rapier3d_f64::prelude::Vector::from(cup.pos_m);
+        assert!((delta.length() - 0.085_298).abs() < 0.001);
+    }
+}

@@ -13,11 +13,11 @@ pub(super) fn picker(ui: &mut Form, plan: &mut DropPlan, c: &Controls) {
         for &(pin, count) in &c.pins {
             let selected = plan.pin == Some(pin);
             if item(ui, Some(pin), count, selected, plan.color_up) {
-                plan.pin = (!selected).then_some(pin);
+                plan.select_pieces((!selected).then_some(pin), plan.cup);
             }
         }
         if item(ui, None, c.cups, plan.cup, plan.gray_up) {
-            plan.cup = !plan.cup;
+            plan.select_pieces(plan.pin, !plan.cup);
         }
     });
 }
