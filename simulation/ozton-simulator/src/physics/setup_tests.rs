@@ -120,6 +120,11 @@ fn a_hinge_does_not_disable_contact_between_its_links() {
             .iter()
             .map(|(id, i)| w.engine.sim.bodies[w.robot_physics.links[id]].colliders()[*i])
             .collect();
+        // The complete bore mates to the seat even when the channel's
+        // convex decomposition splits the hole across several colliders.
+        assert!(w.robot_physics.fits.contains(seats[0], handles[1]));
+        assert!(w.robot_physics.fits.contains(handles[0], seats[1]));
+        assert!(!w.robot_physics.fits.contains(handles[0], handles[1]));
         w.step(
             PHYSICS_TICK.as_secs_f64() * fidelity.resolution().contacts.interval_ms() as f64,
             true,

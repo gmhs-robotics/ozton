@@ -57,6 +57,24 @@ impl Sampling {
     }
 }
 impl PhysicsWorld {
+    /// Tare the shaft at command time, including before the first port report.
+    pub fn set_rotation_position_cdeg(&mut self, port: u8, cdeg: i32) {
+        let Some(rot) = self.sensors.rotations.get_mut(&port) else {
+            return;
+        };
+        for device in &mut self.robot_physics.sensors.devices {
+            if device.port == port
+                && let Sensor::Rotation(i, encoder) = &mut device.sensor
+            {
+                device.link.flush();
+                let raw = encoder.position_cdeg(self.joints[*i].position);
+                rot.offset_cdeg = f64::from(cdeg) - if rot.reverse { -raw } else { raw };
+                rot.position_cdeg = cdeg;
+                break;
+            }
+        }
+    }
+
     pub(super) fn sample_sensors(&mut self, dt: f64) {
         if !self.brain.is_powered {
             return;
@@ -151,4 +169,52 @@ impl PhysicsWorld {
             d.link.deliver(now, d.port, &mut self.sensors);
         }
     }
+}
+
+#[test]
+fn rotation_tare_uses_live_shaft_and_discards_older_reports() {
+    use crate::{
+        components::smart_port::SmartPort,
+        spec::{SensorKind, SensorSpec},
+    };
+    let mut robot = super::setup_tests::drivetrain();
+    let id = "shaft".to_owned();
+    let joint_id = robot.joints[0].id.clone();
+    robot.sensors.clear();
+    robot.sensors.push(SensorSpec {
+        id: id.clone(),
+        name: id.clone(),
+        port: 21,
+        body_id: "chassis".into(),
+        mount_m: [0.; 3],
+        mount_rpy_rad: [0.; 3],
+        reversed: true,
+        kind: SensorKind::Rotation {
+            joint_id,
+            revs_per_rad: 1. / std::f64::consts::TAU,
+        },
+    });
+    robot.components.smart_ports.insert(
+        id,
+        SmartPort {
+            latency_ms: 5,
+            ..Default::default()
+        },
+    );
+    let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    w.joints[0].position = std::f64::consts::FRAC_PI_2;
+    w.set_rotation_position_cdeg(21, 0);
+    assert_eq!(w.sensors.rotations[&21].offset_cdeg, 9000.);
+    let sample = |w: &mut PhysicsWorld, ms| {
+        w.sim_time_s = f64::from(ms) / 1000.;
+        w.sample_sensors(0.001);
+    };
+    sample(&mut w, 10);
+    w.joints[0].position = std::f64::consts::PI;
+    w.set_rotation_position_cdeg(21, 123);
+    for ms in [15, 20, 25] {
+        sample(&mut w, ms);
+        assert_eq!(w.sensors.rotations[&21].position_cdeg, 123);
+    }
+    assert_eq!(w.sensors.rotations[&21].timestamp_ms, 20);
 }

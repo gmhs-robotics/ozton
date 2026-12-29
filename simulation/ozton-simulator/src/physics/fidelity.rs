@@ -43,6 +43,14 @@ impl super::world::PhysicsScene {
         } else {
             super::world::integration_parameters()
         };
+        // Four accumulated motor ticks require another pressure solve to
+        // keep loaded channel flanges apart. At shorter interactive intervals
+        // use Rapier's default sweep count with more frequent pose updates.
+        params.num_internal_pgs_iterations = if resolution.contacts.interval_ms() == 4 {
+            super::world::integration_parameters().num_internal_pgs_iterations
+        } else {
+            settings.num_internal_pgs_iterations
+        };
         params.static_contact_softness = settings.static_contact_softness;
         configure_band_contacts(params);
         params.max_ccd_substeps = if grouped {

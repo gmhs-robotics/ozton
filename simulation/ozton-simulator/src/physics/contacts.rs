@@ -1,5 +1,5 @@
 //! Rapier resolves normal support and ordinary rigid wheel friction.
-//! Omniwheel rollers and the explicit no-slip mode need directional impulses.
+//! Finite-inertia rollers and the explicit no-slip mode need directional impulses.
 //! All wheels report slip and apply rolling resistance on loaded patches.
 
 use rapier3d_f64::prelude::*;
@@ -25,7 +25,7 @@ pub(super) struct AnisotropicCollider {
 
 impl AnisotropicCollider {
     pub(super) fn rigid_friction(&self, wheel_slip: bool) -> bool {
-        wheel_slip && self.kind == WheelSurfaceKind::Traction
+        wheel_slip && self.rollers.is_none()
     }
 }
 impl PhysicsWorld {
@@ -92,48 +92,50 @@ impl PhysicsWorld {
                 };
                 let other_is_dynamic = other.is_some_and(RigidBody::is_dynamic);
 
-                let (j_tan, slip_along) = if entry.rigid_friction(fidelity.wheel_slip) {
-                    // Rapier has already resolved the tangential and twist constraints.
-                    let roll = a_proj.cross(n).normalize_or_zero();
-                    (Vector::ZERO, v_rel.dot(roll))
-                } else if a_proj_len < 1e-4 {
-                    let v_t = v_rel - n * v_rel.dot(n);
-                    let speed = v_t.length();
-                    if speed > 1e-6 {
-                        let u = v_t / speed;
-                        // An axle-end contact cannot roll about the tread.
-                        let mu = entry.wheel.traction(speed, friction);
-                        let j_mag = (speed / eff_k(u)).min(mu * traction_load);
-                        (-u * j_mag, 0.0)
+                let solved = entry.rigid_friction(fidelity.wheel_slip);
+                let (j_tan, slip_along) =
+                    if solved && (entry.kind != WheelSurfaceKind::Omni || a_proj_len < 1e-4) {
+                        (Vector::ZERO, v_rel.dot(a_proj.cross(n).normalize_or_zero()))
+                    } else if a_proj_len < 1e-4 {
+                        let v_t = v_rel - n * v_rel.dot(n);
+                        let speed = v_t.length();
+                        if speed > 1e-6 {
+                            let u = v_t / speed;
+                            // An axle-end contact cannot roll about the tread.
+                            let mu = entry.wheel.traction(speed, friction);
+                            let j_mag = (speed / eff_k(u)).min(mu * traction_load);
+                            (-u * j_mag, 0.0)
+                        } else {
+                            (Vector::ZERO, 0.0)
+                        }
                     } else {
-                        (Vector::ZERO, 0.0)
-                    }
-                } else {
-                    let a_tan = a_proj / a_proj_len;
-                    // Tangent basis: `t_roll` along wheel rolling direction, `t_lat` along omni rollers.
-                    let t_roll = a_tan.cross(n).normalize_or(Vector::Y);
-                    let t_lat = -a_tan;
+                        let a_tan = a_proj / a_proj_len;
+                        // Tangent basis: `t_roll` along wheel rolling direction, `t_lat` along omni rollers.
+                        let t_roll = a_tan.cross(n).normalize_or(Vector::Y);
+                        let t_lat = -a_tan;
 
-                    let v_roll = v_rel.dot(t_roll);
-                    let v_lat = v_rel.dot(t_lat);
+                        let v_roll = v_rel.dot(t_roll);
+                        let v_lat = v_rel.dot(t_lat);
 
-                    let patch = crate::components::wheel::Contact {
-                        kind: entry.kind,
-                        friction,
-                        normal_impulse: traction_load,
-                        long_slip: v_roll,
-                        lateral_slip: v_lat,
-                        inv_mass_long: eff_k(t_roll),
-                        inv_mass_lateral: eff_k(t_lat),
+                        let patch = crate::components::wheel::Contact {
+                            kind: entry.kind,
+                            friction,
+                            normal_impulse: traction_load,
+                            // For free rollers Rapier handles traction. Only
+                            // the small rolling resistance remains on the axle.
+                            long_slip: if solved { 0. } else { v_roll },
+                            lateral_slip: v_lat,
+                            inv_mass_long: eff_k(t_roll),
+                            inv_mass_lateral: eff_k(t_lat),
+                        };
+                        let roller = entry.rollers.as_mut().map(|bank| {
+                            // The wheel cylinder's axis is local Y in Rapier.
+                            let radial = wheel_col_pose.rotation.inverse() * -n;
+                            bank.contact(libm::atan2(radial.z, radial.x))
+                        });
+                        let [j_long, j_lat] = entry.wheel.impulses(patch, &params, dt, roller);
+                        (t_roll * j_long + t_lat * j_lat, v_roll)
                     };
-                    let roller = entry.rollers.as_mut().map(|bank| {
-                        // The wheel cylinder's axis is local Y in Rapier.
-                        let radial = wheel_col_pose.rotation.inverse() * -n;
-                        bank.contact(libm::atan2(radial.z, radial.x))
-                    });
-                    let [j_long, j_lat] = entry.wheel.impulses(patch, &params, dt, roller);
-                    (t_roll * j_long + t_lat * j_lat, v_roll)
-                };
 
                 max_wheel_slip = max_wheel_slip.max(slip_along.abs());
 
@@ -141,7 +143,8 @@ impl PhysicsWorld {
                     let wb_mut = &mut self.engine.sim.bodies[entry.body];
                     wb_mut.apply_impulse_at_point(j_tan, p_world, true);
 
-                    if fidelity.drag_and_stiction
+                    if !solved
+                        && fidelity.drag_and_stiction
                         && !other_is_dynamic
                         && params.contact_scrub_radius_m > 0.0
                     {
