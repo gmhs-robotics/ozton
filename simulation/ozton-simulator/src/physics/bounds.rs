@@ -8,7 +8,7 @@ use super::robot::RobotPhysics;
 
 pub(super) struct Bounds {
     rigid: Coarena<Aabb>,
-    chassis: Coarena<Aabb>,
+    local: Coarena<Aabb>,
     bands: Vec<(SoftBodyHandle, Vec<Aabb>)>,
 }
 
@@ -16,7 +16,7 @@ impl Default for Bounds {
     fn default() -> Self {
         Self {
             rigid: Coarena::new(),
-            chassis: Coarena::new(),
+            local: Coarena::new(),
             bands: Vec::new(),
         }
     }
@@ -26,35 +26,27 @@ impl Bounds {
     // Chassis geometry is fixed in this frame. Rebind on respawn or changes
     // to the prediction distance or the resolution of the deformable wires.
     pub(super) fn bind(&mut self, sim: &PhysicsWorld, robot: &RobotPhysics) {
-        self.rigid = Coarena::new();
-        self.update_link(sim, &sim.bodies[robot.chassis], Pose::IDENTITY, None);
-        self.chassis = self.rigid.clone();
+        // Every rigid collider has a constant box in its own link frame.
+        // Transforming this box can only admit extra narrow-phase candidates.
+        self.local = Coarena::new();
+        let padding = sim.integration_parameters.prediction_distance() * 0.5;
+        for &handle in robot.links.values() {
+            for &c in sim.bodies[handle].colliders() {
+                let col = &sim.colliders[c];
+                let pose = col.position_wrt_parent().expect("attached collider");
+                let bounds = col
+                    .shape()
+                    .compute_aabb(pose)
+                    .loosened(col.contact_skin() + padding);
+                self.local.ensure_element_exist(c.0, bounds);
+            }
+        }
+        self.rigid = self.local.clone();
         self.bands = robot
             .rubber_bands
             .values()
             .map(|b| (b.handle(), Vec::new()))
             .collect();
-    }
-
-    fn update_link(
-        &mut self,
-        sim: &PhysicsWorld,
-        body: &RigidBody,
-        transform: Pose,
-        next: Option<Pose>,
-    ) {
-        let padding = sim.integration_parameters.prediction_distance() * 0.5;
-        for &c in body.colliders() {
-            let col = &sim.colliders[c];
-            let local = col.position_wrt_parent().expect("attached collider");
-            let pos = transform * *local;
-            let aabb = match next {
-                Some(end) => col.shape().compute_swept_aabb(&pos, &(end * *local)),
-                None => col.shape().compute_aabb(&pos),
-            }
-            .loosened(col.contact_skin() + padding);
-            *self.rigid.ensure_element_exist(c.0, aabb) = aabb;
-        }
     }
 
     pub(super) fn update(&mut self, sim: &PhysicsWorld, robot: &RobotPhysics, dt: f64) {
@@ -67,17 +59,15 @@ impl Bounds {
             // Cover the same predicted motion as Rapier's world-space broad phase.
             let next = (body.soft_ccd_prediction() > 0.)
                 .then(|| inv * body.predict_position_using_velocity_and_forces(dt));
-            if handle == robot.chassis {
-                // Chassis bounds are already in this frame. Sweep their cached
-                // boxes conservatively instead of transforming hull vertices.
-                if let Some(end) = next {
-                    for (index, local) in self.chassis.iter() {
-                        *self.rigid.get_mut(index).expect("attached collider") =
-                            local.merged(&local.transform_by(&end));
-                    }
-                }
-            } else {
-                self.update_link(sim, body, inv * *body.position(), next);
+            let current = (handle != robot.chassis).then(|| inv * *body.position());
+            if current.is_none() && next.is_none() {
+                continue;
+            }
+            for &c in body.colliders() {
+                let local = self.local.get(c.0).expect("bound robot collider");
+                let bounds = current.map_or(*local, |pose| local.transform_by(&pose));
+                *self.rigid.get_mut(c.0).expect("bound robot collider") =
+                    next.map_or(bounds, |end| bounds.merged(&local.transform_by(&end)));
             }
         }
         let padding = sim.integration_parameters.prediction_distance() * 0.5;

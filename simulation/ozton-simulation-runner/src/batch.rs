@@ -9,6 +9,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+/// Shared limit for interactive and agent-requested sweeps.
+pub const MAX_SEEDS: usize = 512;
+
 mod completion;
 pub mod progress;
 pub use completion::rollout_duration;

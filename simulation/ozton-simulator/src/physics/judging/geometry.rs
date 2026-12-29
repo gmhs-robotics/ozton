@@ -4,9 +4,9 @@ use super::*;
 
 pub(super) struct ScoringCollider {
     pub handle: ColliderHandle,
-    // Computing the exact bounds of a convex hull transforms every vertex.
+    // Exact cylinder and hull bounds require multiple support queries.
     // These padded bounds only reject work, so near-boundary cases use the exact shape.
-    hull_bounds: Option<Aabb>,
+    local_bounds: Aabb,
 }
 
 impl PhysicsWorld {
@@ -18,13 +18,10 @@ impl PhysicsWorld {
             .flat_map(|&body| sim.bodies[body].colliders())
             .map(|&handle| ScoringCollider {
                 handle,
-                hull_bounds: sim.colliders[handle]
+                local_bounds: sim.colliders[handle]
                     .shape()
-                    .as_convex_polyhedron()
-                    .map(|hull| {
-                        hull.local_aabb()
-                            .loosened(super::super::CONTACT_TOLERANCE_M)
-                    }),
+                    .compute_local_aabb()
+                    .loosened(super::super::CONTACT_TOLERANCE_M),
             })
             .collect()
     }
@@ -39,11 +36,9 @@ impl ScoringCollider {
         hi: &mut Vector,
     ) {
         let pose = *level * *collider.position();
-        if let Some(local) = &self.hull_bounds {
-            let outer = local.transform_by(&pose);
-            if lo.cmple(outer.mins).all() && hi.cmpge(outer.maxs).all() {
-                return;
-            }
+        let outer = self.local_bounds.transform_by(&pose);
+        if lo.cmple(outer.mins).all() && hi.cmpge(outer.maxs).all() {
+            return;
         }
         let exact = collider.shape().compute_aabb(&pose);
         *lo = lo.min(exact.mins);
@@ -56,16 +51,11 @@ impl ScoringCollider {
         zones: &[(Arc<str>, SharedShape, Aabb)],
         robot: &mut RobotScorePose,
     ) {
-        if zones.is_empty() {
+        if robot.projections.len() == zones.len() {
             return;
         }
-        let (outer, mut exact) = match &self.hull_bounds {
-            Some(local) => (local.transform_by(collider.position()), None),
-            None => {
-                let exact = collider.compute_aabb();
-                (exact, Some(exact))
-            }
-        };
+        let outer = self.local_bounds.transform_by(collider.position());
+        let mut exact = None;
         for (name, prism, area) in zones {
             if !overlaps_xy(area, &outer) || robot.in_zone(name) {
                 continue;

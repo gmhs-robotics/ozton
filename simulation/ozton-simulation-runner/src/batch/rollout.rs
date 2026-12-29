@@ -186,9 +186,13 @@ pub(super) fn run_rollout(
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 if let Ok(Some(status)) = child.try_wait() {
-                    return Err(RunError::Sim(format!(
-                        "Simulated robot exited ({status}) before connecting to IPC socket"
-                    )));
+                    let reason = ozton_simulator::launch::start_failure(socket_dir.path())
+                        .unwrap_or_else(|| {
+                            format!(
+                                "Simulated robot exited ({status}) before connecting to IPC socket"
+                            )
+                        });
+                    return Err(RunError::Sim(format!("Seed {}: {reason}", req.seed)));
                 }
                 if wait_start.elapsed() > Duration::from_secs(10) {
                     let _ = child.kill();

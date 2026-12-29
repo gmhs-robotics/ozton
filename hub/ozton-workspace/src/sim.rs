@@ -177,7 +177,7 @@ pub fn batch(
     {
         return Err("position and heading jitter must be finite and nonnegative".into());
     }
-    let count = count.clamp(1, 512);
+    let count = count.clamp(1, ozton_simulation_runner::batch::MAX_SEEDS);
     let mut rng = SimRng::new(SimRng::DEFAULT_SEED);
     let seeds: Vec<u64> = (0..count).map(|_| rng.next_u64()).collect();
 

@@ -162,17 +162,20 @@ impl RobotPhysics {
                 .iter()
                 .find(|j| j.child_body == link.id)
                 .and_then(|j| self.links.get(&j.parent_body).copied());
+            let wheel = robot
+                .components
+                .wheels
+                .get(&link.id)
+                .copied()
+                .unwrap_or_default();
             self.wheel_colliders.push(AnisotropicCollider {
                 collider,
                 body: self.links[&link.id],
                 parent_body,
-                rollers: None,
-                wheel: robot
-                    .components
-                    .wheels
-                    .get(&link.id)
-                    .copied()
-                    .unwrap_or_default(),
+                rollers: wheel
+                    .rollers
+                    .map(crate::components::wheel::omni::RollerBank::new),
+                wheel,
                 kind,
                 spin_axis_local: Vector::from(spin_axis_local).normalize_or(Vector::X),
                 last_slip_mps: 0.,

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn contact_cadence_keeps_sdk_time_and_flushes_partial_updates() {
     let mut robot = drivetrain();
-    robot.physics.fidelity = SimFidelity::driving();
+    robot.physics.fidelity = SimFidelity::performance();
     let pose = (0., 0., 0.);
     let mut w = PhysicsWorld::new(robot, "empty", pose, 1).unwrap();
     w.step(0.0035, true);
@@ -12,17 +12,17 @@ fn contact_cadence_keeps_sdk_time_and_flushes_partial_updates() {
     w.step(0.001, true);
     assert_eq!(w.engine.sim.integration_parameters.dt, 0.004);
     assert!((w.engine.pending_dt_s - 0.0005).abs() < 1e-12);
-    w.set_fidelity(SimFidelity::realistic());
+    w.set_fidelity(SimFidelity::ultra());
     assert!((w.engine.sim.integration_parameters.dt - 0.0005).abs() < 1e-12);
     assert_eq!(w.engine.pending_dt_s, 0.);
     assert!((w.sim_time_s - 0.0045).abs() < 1e-12);
     w.step(0.002, true);
     assert_eq!(w.engine.sim.integration_parameters.dt, 0.001);
-    w.set_fidelity(SimFidelity::driving());
+    w.set_fidelity(SimFidelity::performance());
     w.step(0.003, true);
-    w.reset_world(pose);
+    w.reset_world(pose).unwrap();
     assert_eq!(w.engine.pending_dt_s, 0.);
-    assert!(w.robot.physics.fidelity.fast_dynamics);
+    assert_eq!(w.robot.physics.fidelity, SimFidelity::performance());
 }
 
 fn samples(w: &PhysicsWorld) -> Vec<[f32; 3]> {
@@ -80,23 +80,39 @@ fn routed_loop_installs_two_deformable_spans_and_records_them() {
         .get_mut(band)
         .unwrap()
         .set_particle_velocity(2, rapier3d_f64::prelude::Vector::X);
-    w.set_fidelity(SimFidelity::driving());
+    w.set_fidelity(SimFidelity::performance());
     w.step(0.001, true);
     assert_eq!(w.engine.pending_dt_s, 0.);
     let count = w.engine.sim.colliders.len();
-    for quality in [
-        SimFidelity::driving(),
-        SimFidelity::realistic(),
-        SimFidelity::driving(),
-    ] {
+    use crate::spec::{PhysicsDetail, PhysicsQuality, PhysicsResolution};
+    let custom = SimFidelity {
+        resolution: Some(PhysicsResolution {
+            contacts: PhysicsDetail::High,
+            bands: PhysicsDetail::Low,
+            solver: PhysicsDetail::Ultra,
+        }),
+        ..Default::default()
+    };
+    for quality in PhysicsQuality::ALL
+        .map(|quality| SimFidelity {
+            quality,
+            ..Default::default()
+        })
+        .into_iter()
+        .chain([custom])
+    {
         let old = samples(&w);
         let ends = |p: &[[f32; 3]]| [p[0], p[p.len() / 2 - 1], p[p.len() / 2], p[p.len() - 1]];
         w.set_fidelity(quality);
+        assert_eq!(
+            w.engine.sim.integration_parameters.num_solver_iterations,
+            quality.resolution().solver_iterations()
+        );
         let points = samples(&w);
-        assert_eq!(points.len(), if quality.fast_dynamics { 14 } else { 26 });
+        assert_eq!(points.len(), 2 * (quality.band_segments() + 1));
         assert_eq!(ends(&points), ends(&old));
         assert_eq!(w.engine.sim.colliders.len(), count);
-        w.reset_pose(0., 0., 0.);
+        w.reset_pose(0., 0., 0.).unwrap();
         assert_eq!(w.engine.sim.colliders.len(), count);
         assert_eq!(w.engine.sim.soft_bodies.len(), 1);
         w.step(0.012, true);
@@ -106,7 +122,7 @@ fn routed_loop_installs_two_deformable_spans_and_records_them() {
 
 #[test]
 fn robot_reset_preserves_play_while_field_reset_rewinds_it() {
-    let start = (0., 0., 0.);
+    let start = (0., -1.2, 0.);
     let mut world = PhysicsWorld::new(drivetrain(), "override_match", start, 1).unwrap();
     let positions = |w: &PhysicsWorld| w.pieces.iter().map(|p| p.pos_m).collect::<Vec<_>>();
     let initial = positions(&world);
@@ -117,7 +133,7 @@ fn robot_reset_preserves_play_while_field_reset_rewinds_it() {
     let time = world.sim_time_s;
     let count = world.engine.sim.bodies.len();
     let handles = world.engine.pieces.clone();
-    world.reset_pose(0.25, 0., 0.);
+    world.reset_pose(0.25, -1.2, 0.).unwrap();
     assert_eq!(positions(&world), played);
     assert_eq!(world.engine.pieces, handles);
     assert_eq!(world.engine.sim.bodies.len(), count);
@@ -125,7 +141,7 @@ fn robot_reset_preserves_play_while_field_reset_rewinds_it() {
     assert!((world.chassis.x_m - 0.25).abs() < 1e-9);
     world.step(0.01, true);
     assert!(world.evaluate_score(false).is_some());
-    world.reset_world(start);
+    world.reset_world(start).unwrap();
     assert_eq!(positions(&world), initial);
     assert_eq!(world.sim_time_s, 0.);
 }
@@ -134,7 +150,7 @@ fn robot_reset_preserves_play_while_field_reset_rewinds_it() {
 fn fast_rotating_links_refresh_contacts_before_another_motor_tick() {
     use rapier3d_f64::prelude::Vector;
     let mut robot = drivetrain();
-    robot.physics.fidelity = SimFidelity::driving();
+    robot.physics.fidelity = SimFidelity::performance();
     let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
     let wheel = &w.robot_physics.wheel_colliders[0];
     let body = &mut w.engine.sim.bodies[wheel.body];
@@ -145,10 +161,10 @@ fn fast_rotating_links_refresh_contacts_before_another_motor_tick() {
 }
 
 #[test]
-fn steady_motion_keeps_driving_cadence_and_shoves_flush_pending_time() {
+fn steady_motion_keeps_performance_cadence_and_shoves_flush_pending_time() {
     use rapier3d_f64::prelude::Vector;
     let mut robot = drivetrain();
-    robot.physics.fidelity = SimFidelity::driving();
+    robot.physics.fidelity = SimFidelity::performance();
     let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
     w.step(0.004, true);
     for &h in w.robot_physics.links.values() {
@@ -162,10 +178,26 @@ fn steady_motion_keeps_driving_cadence_and_shoves_flush_pending_time() {
     assert_eq!(w.engine.pending_dt_s, 0.);
     w.step(0.001, true);
     assert_eq!(w.engine.pending_dt_s, 0.);
-    w.set_fidelity(SimFidelity::realistic());
+    w.set_fidelity(SimFidelity::ultra());
     assert!(w.engine.sim.integration_parameters.max_ccd_substeps > 0);
     assert_eq!(
         w.engine.sim.bodies[w.robot_physics.chassis].soft_ccd_prediction(),
         0.
+    );
+}
+
+#[test]
+fn a_rejected_start_or_reset_never_pushes_the_robot_out_of_a_goal() {
+    let center = (0., 0., 0.);
+    let result = PhysicsWorld::new(drivetrain(), "override_match", center, 1);
+    assert!(matches!(result, Err(crate::SpecError::Validation(e)) if e.contains("goal")));
+    let mut w = PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
+    w.step(0.01, true);
+    let before = (w.sim_time_s, w.chassis.y_m, w.robot_physics.chassis);
+    assert!(w.reset_pose(0., 0., 0.).is_err());
+    assert!(w.reset_world(center).is_err());
+    assert_eq!(
+        before,
+        (w.sim_time_s, w.chassis.y_m, w.robot_physics.chassis)
     );
 }

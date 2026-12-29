@@ -76,10 +76,17 @@ impl Sim {
                 field,
                 self.mode.env_name()
             ));
-            let presets =
-                std::iter::once((None, "Session".into())).chain(quality::Preset::options());
+            let presets = std::iter::once((None, "Session".into())).chain(
+                quality::Preset::ALL
+                    .into_iter()
+                    .map(|q| (Some(q), q.name().to_owned())),
+            );
             ui.select("Test physics", &mut sweep.quality, presets);
-            ui.number(&mut sweep.count, Some(1..=100), "seeds");
+            ui.number(
+                &mut sweep.count,
+                Some(1..=ozton_simulation_runner::batch::MAX_SEEDS),
+                "seeds",
+            );
             let duration = if let Some(t) = timing {
                 let length = match_duration(t);
                 ui.label(format!("{length} s match"));
@@ -177,9 +184,10 @@ impl Sim {
             timing,
         };
         let profiles = editor.draft().clone();
-        let fidelity = sweep
-            .quality
-            .map_or(session_quality, quality::Preset::physics);
+        let mut fidelity = session_quality;
+        if let Some(quality) = sweep.quality {
+            fidelity.set_quality(quality);
+        }
         let (tx, rx) = mpsc::channel();
         sweep.running = Some(rx);
         sweep.report = None;

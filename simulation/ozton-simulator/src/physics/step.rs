@@ -5,7 +5,6 @@ use super::PhysicsWorld;
 
 /// SDK, motor and device tick. Interactive physics can group up to four ticks.
 pub const PHYSICS_TICK: Duration = Duration::from_millis(1);
-const DRIVING_INTERVAL_S: f64 = 1.0 / crate::SimFidelity::driving().contact_hz() as f64;
 
 impl PhysicsWorld {
     /// Advance the 3D Rapier physics world, explicit gear network, anisotropic wheel contacts,
@@ -26,26 +25,33 @@ impl PhysicsWorld {
         // firmware clock. Only the expensive world solve runs at a lower rate.
         let steps = (dt_s / PHYSICS_TICK.as_secs_f64()).ceil() as usize;
         let dt = dt_s / steps as f64;
+        let interval = self
+            .robot
+            .physics
+            .fidelity
+            .resolution()
+            .contacts
+            .interval_ms() as f64
+            * PHYSICS_TICK.as_secs_f64();
         for _ in 0..steps {
             // Standalone clients may submit partial ticks. End exactly at
             // the next contact boundary even when a tick straddles it.
-            let until = DRIVING_INTERVAL_S - self.engine.pending_dt_s;
-            if self.robot.physics.fidelity.fast_dynamics && dt > until + f64::EPSILON {
-                self.device_tick(until);
-                self.device_tick(dt - until);
+            let until = interval - self.engine.pending_dt_s;
+            if dt > until + f64::EPSILON {
+                self.device_tick(until, interval);
+                self.device_tick(dt - until, interval);
             } else {
-                self.device_tick(dt);
+                self.device_tick(dt, interval);
             }
         }
     }
 
-    fn device_tick(&mut self, dt: f64) {
+    fn device_tick(&mut self, dt: f64, interval: f64) {
         self.step_mechanics(dt);
         self.robot_physics.project(&mut self.engine.sim);
         self.engine.pending_dt_s += dt;
-        let solve = !self.robot.physics.fidelity.fast_dynamics
-            || self.engine.pending_dt_s + f64::EPSILON >= DRIVING_INTERVAL_S
-            || (!self.engine.contacts_initialized && self.needs_contact_refresh());
+        let solve = self.engine.pending_dt_s + f64::EPSILON >= interval
+            || (!self.engine.contacts_initialized && self.needs_contact_refresh(interval));
         if solve {
             self.solve_contacts();
         }
@@ -60,10 +66,9 @@ impl PhysicsWorld {
 
     // On spawn, fidelity changes or an external shove there is no valid
     // predicted motion yet. Seed contacts promptly for fast-moving bodies.
-    fn needs_contact_refresh(&self) -> bool {
+    fn needs_contact_refresh(&self, interval: f64) -> bool {
         let sim = &self.engine.sim;
-        let horizon =
-            (self.engine.pending_dt_s + PHYSICS_TICK.as_secs_f64()).min(DRIVING_INTERVAL_S);
+        let horizon = (self.engine.pending_dt_s + PHYSICS_TICK.as_secs_f64()).min(interval);
         let prediction = sim.integration_parameters.prediction_distance();
         let ccd = rapier3d_f64::dynamics::RigidBodyCcd::default();
         self.robot_physics.links.values().any(|&handle| {

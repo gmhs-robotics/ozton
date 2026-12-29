@@ -18,7 +18,6 @@ pub(super) struct Practice {
     pub pose: [f64; 3],
     pub project_fidelity: SimFidelity,
     pub fidelity: Option<SimFidelity>,
-    pub preset: super::quality::Preset,
 }
 
 impl Sim {
@@ -108,16 +107,9 @@ impl Sim {
     }
 
     pub(super) fn fidelity(&self) -> SimFidelity {
-        self.practice.fidelity.unwrap_or_else(|| {
-            let settings = self.practice.project_fidelity;
-            if matches!(self.mode, SimMode::Driver | SimMode::Disabled)
-                || (self.mode == SimMode::Match && self.practice.timing.driver_s > 0)
-            {
-                settings.for_driver()
-            } else {
-                settings
-            }
-        })
+        self.practice
+            .fidelity
+            .unwrap_or(self.practice.project_fidelity)
     }
 
     pub(super) fn apply_fidelity(&mut self, next: Option<SimFidelity>) {

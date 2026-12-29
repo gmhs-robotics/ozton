@@ -50,15 +50,12 @@ impl Sim {
         }
         let prev_speed = self.speed;
         let speed_editable = !self.locked() || self.running();
-        let mut speed_idx = SimSpeed::ALL
-            .iter()
-            .position(|&s| s == self.speed)
-            .unwrap_or(1);
-        let speed_labels = SimSpeed::ALL.map(SimSpeed::label);
         ui.enabled(speed_editable, |ui| {
-            if ui.step_slider("Speed", &mut speed_idx, &speed_labels) {
-                self.speed = SimSpeed::ALL[speed_idx];
-            }
+            ui.select(
+                "Run speed",
+                &mut self.speed,
+                SimSpeed::ALL.map(|s| (s, s.label().to_owned())),
+            );
         });
         if speed_editable && self.speed != prev_speed {
             if let Some(bridge) = &self.bridge {

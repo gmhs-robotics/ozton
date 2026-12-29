@@ -51,7 +51,7 @@ fn project_calibration_reaches_physics_and_rejects_rewired_ports() {
             .internal_resistance_ohm,
         0.093
     );
-    let mut world = PhysicsWorld::new(calibrated, "override_match", (0., 0., 0.), 42).unwrap();
+    let mut world = PhysicsWorld::new(calibrated, "override_match", (0., -1.2, 0.), 42).unwrap();
     world.step(0.005, true);
     calibration
         .motors

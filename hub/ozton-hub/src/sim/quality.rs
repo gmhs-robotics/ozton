@@ -1,157 +1,180 @@
-use ozton_simulator::{spec::SolverQuality, SimFidelity};
+pub(super) use ozton_simulator::spec::PhysicsQuality as Preset;
+use ozton_simulator::{
+    spec::{PhysicsDetail, PhysicsResolution},
+    SimFidelity,
+};
 
 use super::{Form, Sim};
 
-mod preset;
-pub(super) use preset::Preset;
-
 impl Sim {
+    pub(super) fn set_quality(&mut self, quality: Preset) {
+        let mut settings = self.fidelity();
+        settings.set_quality(quality);
+        self.apply_fidelity(Some(settings));
+    }
+
     pub(super) fn quality_settings(&mut self, ui: &mut Form) {
         let initial = self.fidelity();
-        let current = Preset::matching(initial);
-        let mut selected = Preset::ALL
-            .iter()
-            .position(|&preset| preset == current.unwrap_or(self.practice.preset))
-            .expect("all physics presets are listed");
-        let mut chosen = current;
-        let mut auto = false;
+        let mut settings = initial;
+        let mut selected = settings.quality as usize;
         let editable = self.can_edit_physics();
+        let mut reset = false;
+        ui.heading("Physics quality");
         ui.enabled(editable, |ui| {
-            let custom = current.is_none().then_some("Custom");
-            let labels = ["Fast auton", "Driving", "Std", "High", "Ultra"];
-            if ui.named_slider("Physics preset", &mut selected, &labels, custom)
-                || (current.is_none()
-                    && ui.enabled_action(true, format!("Restore {}", self.practice.preset.name())))
-            {
-                chosen = Some(Preset::ALL[selected]);
-            }
-            if self.practice.fidelity.is_some() {
-                auto = ui.enabled_action(true, "Use mode default");
+            let custom = settings
+                .is_custom()
+                .then(|| format!("{} · Custom", settings.quality.name()));
+            if ui.named_slider(
+                "Preset",
+                &mut selected,
+                &Preset::ALL.map(Preset::name),
+                custom.as_deref(),
+            ) {
+                settings.set_quality(Preset::ALL[selected]);
             }
         });
-        let mut settings = initial;
-        if let Some(preset) = chosen {
-            self.practice.preset = preset;
-            settings = preset.physics();
+        ui.weak(match settings.quality {
+            Preset::Performance => "Screen large batches with coarser bands.",
+            Preset::Low => "Keep eight segments per span at 250 Hz.",
+            Preset::Realtime => "Targets 1× on typical drives. Run speed is adjustable.",
+            Preset::High => "Check fast mechanisms and close clearances.",
+            Preset::Ultra => "Resolve impacts every millisecond.",
+        });
+        if let Some(stats) = self.live_stats() {
+            crate::theme::inspector_row(
+                ui,
+                "Measured speed",
+                &format!("{:.2}×", stats.realtime_ratio),
+                true,
+            );
+            crate::theme::inspector_row(
+                ui,
+                "Physics per 1 ms tick",
+                &format!("{:.0} µs", stats.sim_step_us),
+                true,
+            );
         }
-        impact(ui, settings);
         if !editable {
             ui.weak("Physics is fixed during timed runs.");
         }
-        let f = &mut settings;
         ui.enabled(editable, |ui| {
-            ui.heading("Solver");
-            ui.toggle(&mut f.fast_dynamics, "Fast dynamics");
-            let cadence = if f.fast_dynamics {
-                format!(
-                    "{}–{}",
-                    f.contact_hz(),
-                    SimFidelity::realistic().contact_hz()
-                )
-            } else {
-                f.contact_hz().to_string()
-            };
-            ui.weak(format!(
-                "{cadence} Hz · {} segments per band span",
-                f.band_segments()
-            ));
-            if *f == SimFidelity::fast_auton() {
-                ui.weak("Omits chain tension, roller inertia, heat and battery sag.");
-            }
-            let mut passes = f.solver_quality.iterations() as u8;
-            if ui.row(|ui| {
-                ui.label("Passes per update");
-                ui.number(&mut passes, Some(1..=32), "")
-            }) {
-                f.solver_quality = SolverQuality::from_passes(passes).unwrap();
-            }
-            if f.fast_dynamics
-                && usize::from(passes) < SimFidelity::driving().solver_quality.iterations()
+            ui.separator();
+            ui.heading("Simulation detail");
+            detail_controls(ui, &mut settings);
+            if settings.resolution.is_some()
+                && ui.enabled_action(true, format!("Restore {} detail", settings.quality.name()))
             {
-                ui.weak("Fewer than 10 passes can destabilize loaded joints.");
+                settings.resolution = None;
             }
-            ui.toggle(&mut f.extra_contact_pass, "Extra contact iteration");
-            ui.toggle(&mut f.extra_stabilization, "Extra joint stabilization");
-            ui.toggle(&mut f.warmstart_joints, "Reuse joint impulses");
-            ui.toggle(&mut f.contact_clustering, "Group nearby contacts");
-            ui.toggle(&mut f.contact_recycling, "Reuse contact points");
-            ui.separator();
-            ui.heading("Drivetrain & mechanisms");
-            ui.toggle(&mut f.chain_tension, "Chain tension");
-            ui.toggle(&mut f.link_collisions, "Individual link collisions");
-            ui.toggle(&mut f.roller_inertia, "Omni roller inertia");
-            ui.toggle(&mut f.wheel_slip, "Wheel slip");
-            ui.toggle(&mut f.drag_and_stiction, "Friction & drag");
-            ui.separator();
-            ui.heading("Electronics");
-            ui.toggle(&mut f.sensor_noise, "Sensor noise");
-            ui.toggle(&mut f.motor_current_limit, "Current limits");
-            ui.toggle(&mut f.thermal_simulation, "Motor heat");
-            ui.toggle(&mut f.battery_simulation, "Battery drain & sag");
-            if !f.thermal_simulation || !f.battery_simulation {
-                ui.weak("Disabling heat cools motors. Disabling battery drain restores charge.");
+            model_controls(ui, &mut settings);
+            if self.practice.fidelity.is_some() {
+                ui.separator();
+                reset = ui.enabled_action(true, "Use project default");
             }
         });
-        if auto {
+        if reset {
             self.apply_fidelity(None);
-        } else if *f != initial {
-            self.apply_fidelity(Some(*f));
+        } else if settings != initial {
+            self.apply_fidelity(Some(settings));
+        }
+        if reset || settings != initial {
+            // The preset is drawn before its individual controls.
+            ui.window.request_animation_frame();
         }
     }
 }
 
-// Relative cost classes describe the work enabled, never sampled utilization.
-fn impact(ui: &mut Form, f: SimFidelity) {
-    let low = cost(f, f.contact_hz());
-    let high = cost(f, SimFidelity::realistic().contact_hz());
-    let estimate = if low == high {
-        low.to_owned()
-    } else {
-        format!("{low}–{high}")
-    };
-    crate::theme::inspector_row(ui, "Estimated CPU", &estimate, true);
+fn detail_controls(ui: &mut Form, settings: &mut SimFidelity) {
+    let mut detail = settings.resolution();
+    let original = detail;
+    let rates = PhysicsDetail::ALL.map(|q| format!("{} Hz", 1000 / q.interval_ms()));
+    slider(ui, "Contact rate", &mut detail.contacts, rates);
+    let iterations = PhysicsDetail::ALL.map(|solver| {
+        PhysicsResolution { solver, ..detail }
+            .solver_iterations()
+            .to_string()
+    });
+    slider(ui, "Solver substeps", &mut detail.solver, iterations);
+    slider(
+        ui,
+        "Segments per band span",
+        &mut detail.bands,
+        PhysicsDetail::ALL.map(|q| q.band_segments().to_string()),
+    );
+    if detail != original {
+        settings.resolution = (detail != settings.quality.resolution()).then_some(detail);
+    }
 }
 
-fn cost(f: SimFidelity, hz: usize) -> &'static str {
-    let passes = f.solver_quality.iterations() * hz;
-    if f.extra_contact_pass
-        || f.extra_stabilization
-        || f.link_collisions
-        || passes > SolverQuality::Standard.iterations() * SimFidelity::realistic().contact_hz()
-    {
-        "High"
-    } else if !f.fast_dynamics
-        || passes > SolverQuality::Low.iterations() * SimFidelity::realistic().contact_hz()
-        || !f.contact_recycling
-        || !f.contact_clustering
-    {
-        "Medium"
-    } else {
-        "Low"
+fn slider(ui: &mut Form, label: &str, value: &mut PhysicsDetail, labels: [String; 4]) {
+    let mut selected = *value as usize;
+    if ui.step_slider(label, &mut selected, &labels.each_ref().map(String::as_str)) {
+        *value = PhysicsDetail::ALL[selected];
+    }
+}
+
+fn model_controls(ui: &mut Form, f: &mut SimFidelity) {
+    ui.separator();
+    ui.heading("Traction & mechanisms");
+    ui.toggle(&mut f.wheel_slip, "Wheel slip");
+    ui.toggle(&mut f.drag_and_stiction, "Friction & drag");
+    ui.separator();
+    ui.heading("Power & sensors");
+    ui.toggle(&mut f.motor_current_limit, "Current limits");
+    ui.toggle(&mut f.thermal_simulation, "Motor heat");
+    ui.toggle(&mut f.battery_simulation, "Battery drain & sag");
+    ui.toggle(&mut f.sensor_noise, "Sensor noise");
+    if !f.thermal_simulation || !f.battery_simulation {
+        ui.weak("Turning off heat cools motors. Turning off battery drain restores charge.");
+    }
+    if !f.models_enabled() {
+        ui.weak("Disabled effects stay off when you change presets.");
+        if ui.enabled_action(true, "Enable all effects") {
+            *f = SimFidelity {
+                quality: f.quality,
+                resolution: f.resolution,
+                ..Default::default()
+            };
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Sim, SimFidelity};
+    use ozton_simulator::SimFidelity;
+
+    use super::Sim;
     use crate::sim::SimMode;
     #[test]
-    fn driving_default_follows_mode_without_overwriting_custom_physics() {
+    fn driver_and_autonomous_share_realtime_and_keep_project_overrides() {
         let mut sim = Sim::default();
         sim.mode = SimMode::Driver;
-        assert_eq!(sim.fidelity(), SimFidelity::driving());
+        assert_eq!(sim.fidelity().quality, super::Preset::Realtime);
+        sim.speed = crate::sim::SimSpeed::Fast2x;
+        sim.set_quality(super::Preset::Performance);
+        sim.set_quality(super::Preset::Realtime);
+        assert!(sim.speed == crate::sim::SimSpeed::Fast2x);
+        sim.apply_fidelity(None);
+        assert_eq!(sim.fidelity(), SimFidelity::realistic());
         sim.mode = SimMode::Autonomous;
         assert_eq!(sim.fidelity(), SimFidelity::realistic());
         sim.mode = SimMode::Match;
         sim.practice.timing.driver_s = 60;
-        assert_eq!(sim.fidelity(), SimFidelity::driving());
+        assert_eq!(sim.fidelity(), SimFidelity::realistic());
         sim.practice.timing.driver_s = 0;
         assert_eq!(sim.fidelity(), SimFidelity::realistic());
-        sim.apply_fidelity(Some(SimFidelity::fast_auton()));
+        sim.apply_fidelity(Some(SimFidelity::ultra()));
         sim.mode = SimMode::Driver;
-        assert_eq!(sim.fidelity(), SimFidelity::fast_auton());
+        assert_eq!(sim.fidelity(), SimFidelity::ultra());
         sim.practice.project_fidelity.sensor_noise = false;
         sim.apply_fidelity(None);
         assert_eq!(sim.fidelity(), sim.practice.project_fidelity);
+        let mut custom = sim.fidelity();
+        custom.resolution = Some(super::Preset::High.resolution());
+        sim.apply_fidelity(Some(custom));
+        sim.set_quality(super::Preset::Ultra);
+        assert_eq!(sim.fidelity().resolution, None);
+        assert!(!sim.fidelity().sensor_noise);
+        assert_eq!(sim.fidelity().quality, super::Preset::Ultra);
     }
 }

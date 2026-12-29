@@ -69,7 +69,7 @@ impl SimMode {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum SimSpeed {
     Half,
     #[default]

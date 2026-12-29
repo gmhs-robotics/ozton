@@ -19,7 +19,13 @@ pub(crate) fn integration_parameters() -> IntegrationParameters {
     let mut parameters = IntegrationParameters {
         length_unit: PART_LENGTH_M,
         dt: super::PHYSICS_TICK.as_secs_f64(),
-        num_solver_iterations: crate::spec::SolverQuality::default().iterations(),
+        num_solver_iterations: 8,
+        // Settle opposing edges of thin faces within each solver substep.
+        num_internal_pgs_iterations: 2,
+        contact_recycling: true,
+        contact_clustering: true,
+        warmstart_joints: false,
+        num_internal_stabilization_iterations: 1,
         normalized_allowed_linear_error: super::CONTACT_TOLERANCE_M / PART_LENGTH_M,
         normalized_prediction_distance: 0.002 / PART_LENGTH_M,
         ..Default::default()

@@ -29,10 +29,10 @@ fn edited_angle_survives_spawn_and_reset_without_changing_cad_zero() {
     let pose = w.engine.sim.bodies[handle].position();
     assert!((pose.translation - requested[&child].translation).length() < 1e-9);
     w.step(0.001, true);
-    w.reset_world((0.5, 0.4, 1.));
+    w.reset_world((0.5, 0.4, 1.)).unwrap();
     assert!((w.joints[0].position - turn).abs() < 1e-7);
     w.robot.components.start_joints_rad.clear();
-    w.reset_world((0., 0., 0.));
+    w.reset_world((0., 0., 0.)).unwrap();
     assert!(w.joints[0].position.abs() < 1e-7);
 }
 
@@ -98,7 +98,11 @@ fn a_hinge_does_not_disable_contact_between_its_links() {
     }
     // Rotate the entire assembly so both the world and chassis broad phases
     // must keep the off-axis contact in either solver mode.
-    for fidelity in [SimFidelity::realistic(), SimFidelity::driving()] {
+    for quality in crate::spec::PhysicsQuality::ALL {
+        let fidelity = SimFidelity {
+            quality,
+            ..Default::default()
+        };
         robot.physics.fidelity = fidelity;
         let mut w = PhysicsWorld::new(
             robot.clone(),
@@ -116,7 +120,10 @@ fn a_hinge_does_not_disable_contact_between_its_links() {
             .iter()
             .map(|(id, i)| w.engine.sim.bodies[w.robot_physics.links[id]].colliders()[*i])
             .collect();
-        w.step(1.0 / fidelity.contact_hz() as f64, true);
+        w.step(
+            PHYSICS_TICK.as_secs_f64() * fidelity.resolution().contacts.interval_ms() as f64,
+            true,
+        );
         assert!(
             w.engine
                 .sim
@@ -136,7 +143,11 @@ fn sustained_load_cannot_push_one_channel_flange_through_another() {
     const THICKNESS: f64 = 0.001575;
     const CLEARANCE: f64 = 0.0000125;
     let tick = PHYSICS_TICK.as_secs_f64();
-    for fidelity in [SimFidelity::driving(), SimFidelity::realistic()] {
+    for quality in crate::spec::PhysicsQuality::ALL {
+        let fidelity = SimFidelity {
+            quality,
+            ..Default::default()
+        };
         let mut robot = drivetrain();
         robot.physics.fidelity = fidelity;
         let mut world = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
@@ -163,8 +174,8 @@ fn sustained_load_cannot_push_one_channel_flange_through_another() {
                 - world.engine.sim.bodies[a].translation().y;
             assert!(
                 separation > THICKNESS / 2.,
-                "flange separation {separation} m at {} Hz",
-                fidelity.contact_hz()
+                "flange separation {separation} m at {} ms",
+                fidelity.resolution().contacts.interval_ms()
             );
         }
     }

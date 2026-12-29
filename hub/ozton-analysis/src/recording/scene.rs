@@ -35,6 +35,7 @@ impl<'a> SceneFrame<'a> {
 pub struct SceneEncoder {
     time_us: u64,
     snapshots: SnapshotEncoder,
+    fidelity: Option<ozton_simulator::SimFidelity>,
     bytes: Vec<u8>,
 }
 
@@ -46,7 +47,25 @@ impl SceneEncoder {
                 self.time_us = snap.time_us;
                 self.snapshots.encode(out, snap)?;
             }
-            SceneFrame::Hardware(stats) => power::encode_hardware(out, stats)?,
+            SceneFrame::Hardware(stats) => {
+                power::encode_hardware(out, stats)?;
+                if self.fidelity != Some(stats.fidelity) {
+                    let json = serde_json::to_string(&stats.fidelity)?;
+                    let mut settings = Vec::new();
+                    ozton_log::encode_in(
+                        &mut settings,
+                        super::PHYSICS_STREAM,
+                        "SIM_SETTINGS",
+                        Some(std::time::Duration::from_micros(stats.time_us)),
+                        [
+                            ("quality", ozton_log::Value::Text(stats.fidelity.name())),
+                            ("fidelity", ozton_log::Value::Text(&json)),
+                        ],
+                    )?;
+                    out.extend_from_slice(&settings);
+                    self.fidelity = Some(stats.fidelity);
+                }
+            }
             SceneFrame::Score(score) => super::encode_score_frame(out, self.time_us, score)?,
             SceneFrame::Pieces(body) => {
                 super::encode_chunked_frame(out, super::FIELD_OBJECTS, self.time_us, body)?
@@ -66,6 +85,29 @@ impl SceneEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recording_tracks_quality_changes_without_repeating_settings() {
+        let mut encoder = SceneEncoder::default();
+        for (fidelity, count) in [
+            (ozton_simulator::SimFidelity::performance(), 1),
+            (ozton_simulator::SimFidelity::performance(), 0),
+            (ozton_simulator::SimFidelity::ultra(), 1),
+        ] {
+            let mut decoder = ozton_log::Decoder::default();
+            let frame = SceneFrame::Hardware(SimHardwareStats {
+                fidelity,
+                ..Default::default()
+            });
+            decoder.push(encoder.encode(&frame).unwrap());
+            assert_eq!(
+                decoder
+                    .filter(|packet| packet.kind() == "SIM_SETTINGS")
+                    .count(),
+                count
+            );
+        }
+    }
 
     #[test]
     fn scene_uses_latest_truth_and_ignores_invalid_snapshots() {

@@ -21,6 +21,14 @@ pub struct Start {
     pub alliance: Option<&'static str>,
 }
 
+const START_FAILURE: &str = "start-error.txt";
+
+pub fn start_failure(directory: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(directory.join(START_FAILURE))
+        .ok()
+        .filter(|s| !s.is_empty())
+}
+
 impl Settings {
     pub fn set_start(&mut self, start: Start) {
         self.remove("OZTON_SIM_POSE_JITTER");
@@ -81,6 +89,18 @@ impl Settings {
             path.to_str().ok_or(io::ErrorKind::InvalidInput)?,
         );
         Ok(())
+    }
+
+    /// Startup can fail before the SDK opens the telemetry socket. Leave the
+    /// diagnostic next to the socket in the launcher's private run directory.
+    pub fn report_start_failure(&self, message: &str) {
+        use std::io::Write;
+        if let Some(socket) = self.get("OZTON_SIM_SOCKET")
+            && let Some(dir) = std::path::Path::new(socket).parent()
+            && let Ok(mut file) = std::fs::File::create_new(dir.join(START_FAILURE))
+        {
+            let _ = file.write_all(message.as_bytes());
+        }
     }
 
     pub fn configure_child(&self, command: &mut Command) -> io::Result<()> {
