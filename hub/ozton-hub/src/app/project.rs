@@ -67,7 +67,6 @@ impl App {
         self.field.reset_project();
         self.calibration = Default::default();
         self.behaviors = Default::default();
-        self.editor = Default::default();
         self.sim_config = Default::default();
         self.robot_ui = Default::default();
         self.description = Default::default();

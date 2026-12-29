@@ -155,7 +155,7 @@ impl Tab {
         let Some(Data::Telemetry(data)) = &self.data else {
             return None;
         };
-        SceneView::preferred(data.session.as_deref()?, data.streaming)
+        SceneView::preferred(data.session.as_deref()?, self.replay.t)
     }
 
     pub(crate) fn load_progress(&self) -> Option<(u64, u64)> {

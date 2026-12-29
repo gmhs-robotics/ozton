@@ -52,7 +52,11 @@ impl Source {
         }
         if let Some(position) = self.0.at(session, trail.cursor).map(Pose::from) {
             if let Some(model) = model {
-                model.draw(position.world_transform(cfg));
+                model.draw_recorded(
+                    position.world_transform(cfg),
+                    ozton_scene::replay::Frame::at(session, trail.cursor),
+                    cfg.clockwise_heading,
+                );
             }
             if gizmos.centers {
                 super::chassis::center_markers(position, cfg);

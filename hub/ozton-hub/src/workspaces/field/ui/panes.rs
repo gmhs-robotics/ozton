@@ -129,6 +129,13 @@ impl Tab {
         if let Some(Data::Telemetry(data)) = &self.data {
             if let (Some(session), Some(_)) = (&data.session, &data.report) {
                 self.replay.telemetry_inspector(ui, session);
+                if let Some(robot) = self.geometry.robot() {
+                    robot.motion_inspector(
+                        ui,
+                        ozton_scene::replay::Frame::at(session, self.replay.t),
+                        self.geometry.cfg.clockwise_heading,
+                    );
+                }
                 return;
             }
         }

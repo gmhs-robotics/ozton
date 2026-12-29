@@ -21,6 +21,7 @@ struct Revision {
     time: f64,
     layout: scene::FieldLayout,
     geometry: (String, bool),
+    reconstructing: bool,
     background: Rgba,
     camera: glam::Mat4,
 }
@@ -117,6 +118,9 @@ impl FieldPreview {
             time,
             layout,
             geometry: (key.into(), ready),
+            reconstructing: geometry
+                .robot()
+                .is_some_and(|m| m.reconstruction.pending(session, time)),
             background: p.deep,
             camera: render3d::Camera::matrix(&camera),
         };

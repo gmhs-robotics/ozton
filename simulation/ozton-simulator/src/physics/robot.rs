@@ -20,6 +20,7 @@ pub(super) struct RobotPhysics {
     pub links: BTreeMap<String, RigidBodyHandle>,
     pub trees: Vec<super::articulation::Tree>,
     pub hinges: Vec<Option<super::robot_joints::Hinge>>,
+    pub slides: BTreeMap<String, ImpulseJointHandle>,
     pub joint_positions: Vec<f64>,
     pub mechanics: MechanicalNetwork,
     pub cables: BTreeMap<String, crate::components::mechanical::cable::InstalledCable>,
@@ -122,8 +123,9 @@ impl RobotPhysics {
         physics.fits =
             super::interfaces::Fits::build(sim, robot, &physics.links, &physics.colliders);
 
-        for slide in robot.components.slides.values() {
-            slide.install(robot, &physics.links, sim);
+        for (id, slide) in &robot.components.slides {
+            let handle = slide.install(robot, &physics.links, sim);
+            physics.slides.insert(id.clone(), handle);
         }
         for (id, transform) in robot.starting_poses().expect("validated starting pose") {
             sim.bodies[physics.links[&id]].set_position(origin * transform, true);

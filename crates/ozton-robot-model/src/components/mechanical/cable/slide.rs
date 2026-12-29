@@ -43,7 +43,7 @@ impl LinearSlide {
         robot: &SimRobotSpec,
         links: &BTreeMap<String, RigidBodyHandle>,
         sim: &mut RapierWorld,
-    ) {
+    ) -> ImpulseJointHandle {
         let find = |id: &str| connector(robot, id).expect("validated slide");
         let (lower, upper, pin) = (find(&self.lower), find(&self.upper), find(&self.carriage));
         let (parent, child) = (links[&lower.body_id], links[&pin.body_id]);
@@ -63,6 +63,6 @@ impl LinearSlide {
             ))
             .limits(JointAxis::LinX, [-travel, rail.length() - travel])
             .contacts_enabled(true);
-        sim.insert_impulse_joint(parent, child, joint);
+        sim.insert_impulse_joint(parent, child, joint)
     }
 }

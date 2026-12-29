@@ -156,4 +156,12 @@ Use **Render Animation** for a sequence so **Persistent Data** can reuse unchang
 
 The file includes five editable cameras, full-resolution geometry, materials, lights and animation starting at frame 1. Select a tile and open Blender’s Shader Editor. The **Rubber pickup and abrasion** ramp controls the contrast of the tire marks. The **Matte EVA** shader keeps both the foam and tire marks diffuse. The scene packs the wear map, which represents prior use and stays fixed during the recording. Brushed metal uses local grain axes so the texture follows moving parts. Transparent cups use refractive materials. Hub previews these surfaces with filtered textures and alpha blending. Coordinates are in metres with X right, Y forward and Z up. Simulator recordings can include chassis tilt and height, rigid bodies, chains, flexible surfaces, the Brain display, game pieces and moving fixtures. Viewport guides and inspector overlays stay in Hub.
 
-Hub uses simulator truth when available, then registered poses or compatible fused or camera observations. The chassis holds its last pose through tracking gaps. Robot logs can animate mapped CAD joints. Missing CAD uses the configured robot dimensions. Without object observations the selected layout supplies starting pieces.
+Hub uses simulator truth when available, then registered poses or compatible fused or camera observations. The chassis holds its last pose through tracking gaps. Missing CAD uses the configured robot dimensions. Without object observations the selected layout supplies starting pieces.
+
+### Robot motion
+
+Configure the robot once in the Robot workspace. Live telemetry, recordings and Blender export use the same CAD joints, Smart Ports, transmissions and starting configuration. A simulator recording with body poses plays back those poses directly.
+
+For field recordings, enable motor and tracking logging. During active operation the firmware samples enabled shafts every 20 ms in compact `SHAFTS` packets. Start at the configured mechanical reference. Hub uses measured joint or encoder positions first, integrates available speed when positions are missing, and uses the simulator for commands and passive mechanisms. Older `MOTOR` and `ROTATION` reports also work at their recorded cadence.
+
+With chassis pose alone, Hub estimates grounded wheel rotation assuming no slip. Pose cannot reveal a lift height, an intake speed or wheel slip. Unobserved mechanisms stay at their configured start when there is no mechanism data. The Field inspector shows which coordinates are measured, derived, predicted or unknown. Treat predicted motion as an estimate, especially after gaps or when an encoder's starting reference is unknown.

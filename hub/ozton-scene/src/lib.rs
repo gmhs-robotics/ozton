@@ -22,6 +22,8 @@ pub mod field;
 #[cfg(feature = "rendering")]
 pub mod poses;
 #[cfg(feature = "rendering")]
+pub mod reconstruction;
+#[cfg(feature = "rendering")]
 pub mod replay;
 #[cfg(feature = "rendering")]
 pub mod simulation;

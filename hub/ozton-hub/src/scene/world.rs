@@ -112,11 +112,16 @@ pub(super) fn chassis_3d(
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
     bodies: Option<&std::collections::BTreeMap<String, ozton_simulator::protocol::BodyPose>>,
+    recording: Option<ozton_scene::replay::Frame<'_>>,
     centers: bool,
 ) -> Mat4 {
     let world = p.world_transform();
     if let Some(model) = robot_model {
-        model.draw_sim(world, bodies);
+        if let Some(frame) = recording {
+            model.draw_recorded(world, frame, cfg.clockwise_heading);
+        } else {
+            model.draw_sim(world, bodies);
+        }
         if centers {
             center_markers_world(p, world, cfg);
         }

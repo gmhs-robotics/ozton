@@ -79,6 +79,14 @@ impl Articulation {
         (Self { axes, per_instance }, issues)
     }
 
+    pub fn matches(&self, joint: &JointPosition<'_>) -> bool {
+        joint.source == JointSource::Robot
+            && self
+                .axes
+                .iter()
+                .any(|a| a.name == joint.name && a.motion.unit() == joint.unit.symbol())
+    }
+
     pub fn pose<'a>(&self, observations: impl Iterator<Item = JointPosition<'a>>) -> Vec<Mat4> {
         let mut transforms = vec![Mat4::IDENTITY; self.axes.len()];
         for joint in observations.filter(|joint| joint.source == JointSource::Robot) {

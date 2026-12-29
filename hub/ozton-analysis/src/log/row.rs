@@ -51,6 +51,19 @@ pub struct Row {
     fields: std::sync::Arc<[(Box<str>, StoredValue)]>,
 }
 
+/// Weak packet identity shared by successive live snapshots. Does not keep
+/// the recording or its payload alive after a tab closes.
+pub struct PacketKey(std::sync::Weak<[(Box<str>, StoredValue)]>);
+
+impl PacketKey {
+    pub fn retained(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+    pub fn matches(&self, row: &Row) -> bool {
+        self.0.ptr_eq(&row.packet_key().0)
+    }
+}
+
 impl Row {
     pub fn from_packet(packet: &Packet, ordinal: usize) -> Self {
         let timestamp_us = packet.micros();
@@ -163,6 +176,12 @@ impl Row {
         self.fields()
             .map(|(key, value)| (key.into(), json_value(value)))
             .collect()
+    }
+
+    /// Cloned live windows share packet storage. An independently decoded
+    /// recording may reuse both the timestamp and the ordinal.
+    pub fn packet_key(&self) -> PacketKey {
+        PacketKey(std::sync::Arc::downgrade(&self.fields))
     }
 
     pub fn identity(&self) -> String {

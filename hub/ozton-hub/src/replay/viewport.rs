@@ -38,6 +38,7 @@ impl Replay {
         assets: Option<&models::Assets>,
         robot_model: Option<&models::RobotModel>,
         pose: Option<[f32; 3]>,
+        motion: Option<&ozton_scene::reconstruction::Frame>,
         layout: scene::FieldLayout,
         optical_camera: Option<&dyn Camera>,
     ) {
@@ -54,7 +55,7 @@ impl Replay {
             scene::draw_field(cfg, assets, layout);
         }
         if let Some(position) = pose {
-            scene::draw_live_robot(position, cfg, robot_model, self.gizmos());
+            scene::draw_live_robot(position, cfg, robot_model, self.gizmos(), motion);
         }
     }
 

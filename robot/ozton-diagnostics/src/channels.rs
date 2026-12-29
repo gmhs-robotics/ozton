@@ -34,6 +34,7 @@ pub const fn channel_enabled(kind: &str) -> bool {
         | b"VELOCITY_UNCERTAINTY" => cfg!(feature = "log-localization"),
         b"TRACKING_INPUT" | b"TRACKING_UPDATE" | b"TRACKING_WHEEL" | b"TRACK" | b"DRIVE"
         | b"IMU" | b"ROTATION" => cfg!(feature = "log-tracking"),
+        b"SHAFTS" => cfg!(any(feature = "log-motors", feature = "log-tracking")),
         b"MOTOR" => cfg!(feature = "log-motors"),
         b"JOINT_POSITION" => cfg!(feature = "log-joints"),
         b"MOTION_COMMAND" | b"MOTION_GUIDANCE" | b"MOTION_PID" | b"MOTION_STEP"

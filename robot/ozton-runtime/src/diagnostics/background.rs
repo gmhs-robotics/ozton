@@ -19,7 +19,11 @@ use super::Frame;
 // Control and localization traces are recorded independently at their own cadence.
 const HARDWARE_SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 const INACTIVE_SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
-const STATUS_POLL_INTERVAL: Duration = Duration::from_millis(25);
+const STATUS_POLL_INTERVAL: Duration = if channel_enabled(ozton_log::shaft::KIND) {
+    ozton_log::shaft::PERIOD
+} else {
+    Duration::from_millis(25)
+};
 
 const STATUS: bool = channel_enabled(ozton_log::CompetitionStatus::KIND);
 const REPORT: bool = ozton_tracking::hardware::SAMPLING_ENABLED || super::LOCALIZATION_ENABLED;
@@ -57,6 +61,8 @@ fn sample_sources(frame: Frame) {
 pub(crate) fn start_diagnostics() -> Task<()> {
     spawn(async move {
         let mut sequence = 0u64;
+        let mut shaft_sequence = 0;
+        let mut shafts = Vec::new();
         let mut previous_status = None;
         let mut last_sample = None;
         let mut skipped = 0u64;
@@ -86,6 +92,18 @@ pub(crate) fn start_diagnostics() -> Task<()> {
                 continue;
             }
             let time = vexide::time::user_uptime();
+            if const { channel_enabled(ozton_log::shaft::KIND) }
+                && status.mode() != competition::CompetitionMode::Disabled
+            {
+                shaft_sequence += 1;
+                ozton_tracking::hardware::sample_shafts(
+                    serial::Frame {
+                        sequence: shaft_sequence,
+                        time,
+                    },
+                    &mut shafts,
+                );
+            }
             let interval = if status.mode() == competition::CompetitionMode::Autonomous {
                 HARDWARE_SAMPLE_INTERVAL
             } else {

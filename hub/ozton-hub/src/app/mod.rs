@@ -28,7 +28,7 @@ use crate::{
     ui::Form,
     workspaces::{
         field::{self, Source},
-        robot::{self, description, editor, sim_config},
+        robot::{self, description, sim_config},
     },
 };
 
@@ -60,7 +60,6 @@ pub(crate) struct App {
     pub(crate) run_filter: String,
     pub(crate) feedback: feedback::Feedback,
     pub(crate) description: description::DescriptionEditor,
-    pub(crate) editor: editor::Editor,
     pub(crate) robot_ui: robot::RobotInteraction,
     pub(crate) preview: replay::Replay,
     pub(crate) preview_field: bool,

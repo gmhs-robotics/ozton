@@ -1,7 +1,8 @@
 //! A manual joint drive in an isolated, chassis-fixed setup world.
 //! Only the selected degree of freedom is driven. All other motion comes
 //! from the normal contact, transmission, string, band and gravity solves.
-use rapier3d_f64::prelude::{JointAxis, MotorModel};
+mod observed;
+use rapier3d_f64::prelude::{GenericJoint, JointAxis, MotorModel};
 
 use super::{PHYSICS_TICK, PhysicsWorld};
 use crate::{JointKind, SimRobotSpec, SimulationError, components::ComponentProfiles};
@@ -68,10 +69,33 @@ impl JointPreview {
         let JointKind::Revolute { limits_rad, .. } = self.world.robot.joints[self.index].kind;
         let target = limits_rad.map_or(target_rad, |[lo, hi]| target_rad.clamp(lo, hi));
         let velocity = ((target - self.angle()) / self.interval).clamp(-speed_rad_s, speed_rad_s);
-        let h = self.world.robot_physics.hinges[self.index]
-            .as_ref()
-            .unwrap();
-        let sim = &mut self.world.engine.sim;
+        drive(
+            self.world.hinge_motor(self.index)?,
+            JointAxis::AngX,
+            velocity,
+        );
+        self.world.step(self.interval, true);
+        self.world.finish_step();
+        if !self.angle().is_finite() {
+            return Err("The joint position is invalid.".into());
+        }
+        // Half a tenth of a degree is the precision of the preview readout.
+        Ok((target - self.angle()).abs() < 0.05_f64.to_radians())
+    }
+}
+
+impl PhysicsWorld {
+    fn hinge_motor(
+        &mut self,
+        index: usize,
+    ) -> Result<&mut rapier3d_f64::prelude::GenericJoint, SimulationError> {
+        let h = self
+            .robot_physics
+            .hinges
+            .get(index)
+            .and_then(Option::as_ref)
+            .ok_or("Missing physical hinge")?;
+        let sim = &mut self.engine.sim;
         let joint = if let Some(link) = h.native {
             &mut sim
                 .multibody_joints
@@ -88,17 +112,12 @@ impl JointPreview {
                 .ok_or("Missing joint")?
                 .data
         };
-        // A rigid handle prescribes angular velocity, independent of link
-        // mass. Rapier computes the required impulses with the other constraints.
-        joint
-            .set_motor_model(JointAxis::AngX, MotorModel::AccelerationBased)
-            .set_motor_velocity(JointAxis::AngX, velocity, f64::MAX);
-        self.world.step(self.interval, true);
-        self.world.finish_step();
-        if !self.angle().is_finite() {
-            return Err("The joint position is invalid.".into());
-        }
-        // Half a tenth of a degree is the precision of the preview readout.
-        Ok((target - self.angle()).abs() < 0.05_f64.to_radians())
+        Ok(joint)
     }
+}
+
+fn drive(joint: &mut GenericJoint, axis: JointAxis, velocity: f64) {
+    joint
+        .set_motor_model(axis, MotorModel::AccelerationBased)
+        .set_motor_velocity(axis, velocity, f64::MAX);
 }

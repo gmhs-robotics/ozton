@@ -65,7 +65,9 @@ impl SimRobotSpec {
         self.poses_for(profiles)
     }
 
-    pub(crate) fn poses_for(
+    /// Evaluate CAD-relative coordinates, including nested slides and free roots.
+    /// The mechanical topology always belongs to the compiled robot.
+    pub fn poses_for(
         &self,
         profiles: &crate::components::ComponentProfiles,
     ) -> Result<BTreeMap<String, Pose>, ModelError> {
@@ -106,7 +108,7 @@ impl SimRobotSpec {
         for id in profiles.start_slides_m.keys() {
             self.slide_limits(id)?;
         }
-        for (id, slide) in &profiles.slides {
+        for (id, slide) in &self.components.slides {
             let [a, b] = self.slide_limits(id)?;
             let d = profiles.start_slides_m.get(id).copied().unwrap_or(0.);
             if !d.is_finite() || d < a - 1e-9 || d > b + 1e-9 {

@@ -28,9 +28,11 @@ pub(super) fn chassis(
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
     gizmos: Gizmos,
+    motion: Option<&ozton_scene::reconstruction::Frame>,
 ) {
     if let Some(model) = robot_model {
-        model.draw(p.world_transform(cfg));
+        let world = p.world_transform(cfg);
+        model.draw_sim_in_frame(world, motion.map(|f| &f.bodies), world, None);
         if gizmos.outline {
             outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
         }

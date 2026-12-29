@@ -13,6 +13,7 @@ use crate::{
 };
 
 pub(crate) struct CameraView {
+    motion: Box<std::cell::RefCell<ozton_scene::reconstruction::LivePose>>,
     pub publisher: String,
     pub publishers: Vec<String>,
     pub(super) capture: Capture,
@@ -28,6 +29,7 @@ impl CameraView {
         Self {
             publisher,
             publishers: Vec::new(),
+            motion: Default::default(),
             capture: Capture::Setup,
             fused_pose: None,
             texture: None,
@@ -43,6 +45,7 @@ impl CameraView {
         Self {
             publisher: label,
             publishers,
+            motion: Default::default(),
             capture: Capture::Setup,
             fused_pose: None,
             texture: None,
@@ -134,12 +137,30 @@ impl CameraView {
                 .current_reference()
                 .map(|reference| [reference.x_m, reference.y_m, reference.heading_rad])
         };
+        let motion = geometry
+            .robot()
+            .zip(reference)
+            .and_then(|(robot, [x, y, h])| {
+                let lock = camera
+                    .current_reference()
+                    .map(|r| (r.lock_id.as_str(), r.tag_id));
+                robot
+                    .reconstruction
+                    .observe_pose(
+                        &mut self.motion.borrow_mut(),
+                        ozton_scene::poses::Pose { x, y, h },
+                        lock,
+                    )
+                    .inspect_err(|err| robot.report_motion_error(err))
+                    .ok()
+            });
         replay.render_live(
             rect,
             &geometry.cfg,
             geometry.assets.as_deref(),
             geometry.robot(),
             reference,
+            motion.as_ref(),
             replay.field_layout(None),
             self.optics
                 .as_ref()
