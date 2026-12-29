@@ -4,6 +4,12 @@ use std::path::Path;
 
 use gpui_component::scroll::ScrollableElement as _;
 
+pub(crate) fn recording_link(path: &Path) -> std::io::Result<url::Url> {
+    url::Url::from_file_path(std::path::absolute(path)?).map_err(|_| {
+        std::io::Error::other(format!("Cannot create a file link for {}", path.display()))
+    })
+}
+
 mod commands;
 pub(crate) use commands::LibraryCommand;
 use gpui::{prelude::*, *};
@@ -480,6 +486,7 @@ impl Hub {
 
                 let path_open = entry.path.clone();
                 let path_copy = entry.path.clone();
+                let path_menu = entry.path.clone();
                 let path_del_ask = entry.path.clone();
                 let path_del_confirm = entry.path.clone();
                 let mut full_tip = entry.path.display().to_string();
@@ -490,6 +497,13 @@ impl Hub {
                 list = list.child(
                     div()
                         .id(("run-row", idx))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |hub, event: &MouseDownEvent, w, cx| {
+                                cx.stop_propagation();
+                                hub.open_recording_menu(&path_menu, event.position, w, cx);
+                            }),
+                        )
                         .flex()
                         .items_center()
                         .justify_between()
@@ -503,8 +517,10 @@ impl Hub {
                         .role(Role::Button)
                         .aria_selected(opened)
                         .hover(move |s| s.bg(p.raised))
-                        .tooltip(move |w, cx| {
-                            gpui_component::tooltip::Tooltip::new(full_tip.clone()).build(w, cx)
+                        .when(self.context_menu.is_none(), |el| {
+                            el.tooltip(move |w, cx| {
+                                gpui_component::tooltip::Tooltip::new(full_tip.clone()).build(w, cx)
+                            })
                         })
                         .child(
                             div()
@@ -750,4 +766,23 @@ fn ghost_btn(
             cx.stop_propagation();
             hub.dispatch(command.clone(), window, cx);
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::recording_link;
+
+    #[test]
+    fn recording_links_round_trip_relative_paths_and_reserved_characters() {
+        let path = Path::new("runs/replay #2 100% Δ.log");
+        let link = recording_link(path).unwrap();
+        assert_eq!(link.scheme(), "file");
+        assert!(link.fragment().is_none());
+        assert_eq!(
+            link.to_file_path().unwrap(),
+            std::path::absolute(path).unwrap()
+        );
+    }
 }

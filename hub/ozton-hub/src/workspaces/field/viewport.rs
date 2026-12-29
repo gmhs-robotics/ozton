@@ -146,7 +146,7 @@ impl Hub {
             self.model.prepare_field_geometry();
             self.model.field.visible()
         };
-        let below = self.model.field.split_mode == SplitMode::SplitBelow;
+        let below = self.model.field.split_mode() == SplitMode::SplitBelow;
         let split_measurement = self.split_bounds.clone();
         let mut host = div()
             .relative()
@@ -214,8 +214,24 @@ impl Hub {
         }
         if ids.len() == 2 {
             let ratio = self.model.prefs.split_ratio();
-            let first = self.labeled_pane(ids[0], p, w, cx);
-            let second = self.labeled_pane(ids[1], p, w, cx);
+            let width = f32::from(self.split_bounds.get().size.width) / self.model.prefs.ui_scale();
+            let mut group = |id, fraction| {
+                if self.model.field.is_tiled() {
+                    return self.labeled_pane(id, p, w, cx);
+                }
+                let width = if below { width } else { width * fraction };
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(self.sessions(Some(id), width, p, cx))
+                    .child(self.pane(id, p, w, cx))
+            };
+            let first = group(ids[0], ratio);
+            let second = group(ids[1], 1. - ratio);
             let first_wrap = div()
                 .flex()
                 .flex_none()
@@ -277,6 +293,13 @@ impl Hub {
             .hover(move |el| el.bg(p.raised))
             .when(drives, |el| el.child(icon("controller", p.accent)))
             .child(div().min_w_0().truncate().child(tab.title()))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    hub.open_context_menu(e.position, hub.tab_menu_items(id), w, cx);
+                }),
+            )
             .on_click(cx.listener(move |hub, _, w, cx| {
                 hub.model.field.focus(id);
                 hub.focus.focus(w, cx);

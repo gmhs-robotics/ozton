@@ -15,8 +15,7 @@ use crate::{
 pub(super) fn tabs(hub: &Hub) -> Vec<MenuItem> {
     let field = &hub.model.field;
     let mut items: Vec<_> = field
-        .tabs
-        .iter()
+        .attached()
         .map(|tab| {
             action(
                 format!("Focus Field tab: {} (#{})", tab.title(), tab.id),
@@ -103,6 +102,10 @@ pub(super) fn recordings(hub: &Hub) -> Vec<MenuItem> {
             action(
                 format!("Open recording: {target}"),
                 Command::LoadRecording(path.clone()),
+            ),
+            action(
+                format!("Copy recording link: {target}"),
+                Command::CopyRecordingLink(path.clone()),
             ),
             action(
                 format!("Copy recording path: {target}"),

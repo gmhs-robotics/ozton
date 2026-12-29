@@ -76,6 +76,8 @@ fn lucide_icon(name: &str) -> Option<Icon> {
         "plus" => Icon::Plus,
         "circle" => Icon::Circle,
         "split" => Icon::Columns2,
+        "split-below" => Icon::Rows2,
+        "merge-panes" => Icon::Square,
         "close" => Icon::X,
         "detail" => Icon::Sparkles,
         "reflection" => Icon::MirrorRound,

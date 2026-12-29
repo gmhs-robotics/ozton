@@ -39,6 +39,22 @@ impl Source {
 }
 
 impl Tab {
+    pub(crate) fn recording_path(&self) -> Option<&Path> {
+        match &self.source {
+            Source::Replay { run, .. } => Some(&run.path),
+            Source::Usb(live) => live.capture_path(),
+            Source::Simulation(sim) => sim.capture_path(),
+            Source::Camera(_) => match &self.data {
+                Some(Data::Camera(camera)) => camera.recording_path(),
+                _ => None,
+            },
+        }
+    }
+
+    pub(crate) fn can_duplicate(&self) -> bool {
+        matches!(self.source, Source::Replay { loader: None, .. })
+    }
+
     pub(crate) fn has_route_history(&self) -> bool {
         matches!(&self.data, Some(Data::Telemetry(data)) if data.session.is_some())
     }

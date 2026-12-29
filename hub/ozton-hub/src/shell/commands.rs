@@ -107,6 +107,7 @@ pub(crate) enum Command {
     Session(u64, SessionCommand),
     Recordings(crate::workspaces::runs::LibraryCommand),
     SelectRecordingSession(u64, usize),
+    CopyRecordingLink(PathBuf),
     CopyRecordingPath(PathBuf),
     RevealRecording(PathBuf),
     SaveRecordingCopy(PathBuf),
@@ -262,19 +263,14 @@ impl Hub {
             Command::DuplicateTab(id) => {
                 self.model.field.new_view_of(id);
             }
-            Command::SplitField(id, mode) => {
-                if let Some(id) = id {
-                    self.model.field.focus(id);
-                }
-                self.model.field.set_split(mode);
-            }
+            Command::SplitField(id, mode) => self.model.field.set_split(id, mode),
             Command::ToggleFieldTiling => self.model.field.toggle_tiling(),
             Command::ToggleFieldPin(id) => self.model.field.toggle_pin(id),
             Command::DetachFieldTab(id, detached) => {
-                let Some(tab) = self.model.field.tab_mut(id) else {
-                    return false;
-                };
-                tab.detached = detached;
+                self.model.field.set_detached(id, detached);
+                if !detached {
+                    self.model.page = Page::Field;
+                }
             }
             Command::ToggleTimeline => self.model.field.hide_timeline ^= true,
             Command::ComparePoses => self.model.field.open_comparison(),
@@ -315,6 +311,7 @@ impl Hub {
                 if let Some(id) = id {
                     self.model.field.focus(id);
                 }
+                self.detached_inspector_target = id.filter(|id| self.detached.contains(id));
                 self.open_tech_inspector(cx);
             }
             Command::ToggleTerminal => self.model.terminal.toggle(),
@@ -427,6 +424,15 @@ impl Hub {
                 };
                 tab.select_recording_session(index);
                 tab.data = tab.telemetry().map(Data::Telemetry);
+            }
+            Command::CopyRecordingLink(path) => {
+                match crate::workspaces::runs::recording_link(&path) {
+                    Ok(link) => {
+                        crate::clipboard::set_text(cx, link.as_str());
+                        self.model.succeed("Recording link copied");
+                    }
+                    Err(error) => self.model.fail(error),
+                }
             }
             Command::CopyRecordingPath(path) => {
                 crate::clipboard::set_text(cx, &path.display().to_string());

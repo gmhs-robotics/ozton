@@ -70,6 +70,7 @@ pub(crate) struct Hub {
     pub(crate) brain: brain_overlay::BrainState,
     pub(crate) rules: rulebook::Reader,
     pub(crate) inspector_window_open: bool,
+    pub(crate) detached_inspector_target: Option<u64>,
     pub(crate) inspector_preview: field_preview::FieldPreview,
     pub(crate) detached: HashSet<u64>,
     pub(crate) model: Model,
@@ -196,6 +197,7 @@ impl Hub {
             context_menu: None,
             brain: brain_overlay::BrainState::default(),
             inspector_window_open: false,
+            detached_inspector_target: None,
             inspector_preview: Default::default(),
             rules: Default::default(),
             native_picker_open: false,
@@ -285,7 +287,7 @@ impl Render for Hub {
         }
         self.fields.finish();
         let toasts = self.render_toasts(p, cx);
-        let ctx_menu = self.render_context_menu(cx);
+        let ctx_menu = self.render_context_menu(window, cx);
         let panel_drag_target = self.panel_drag.as_ref().map(|d| d.target);
         div()
             .size_full()

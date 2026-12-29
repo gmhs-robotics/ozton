@@ -8,7 +8,7 @@ impl Workspace {
 
     pub(crate) fn toggle_tiling(&mut self) {
         let tiled = !self.tiled;
-        self.set_split(SplitMode::Single);
+        self.set_split(None, SplitMode::Single);
         self.tiled = tiled;
     }
 

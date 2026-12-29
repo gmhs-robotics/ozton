@@ -172,7 +172,7 @@ pub(super) fn build_field_robot_menu(
             "Inspect Robot (DevTools)…",
             Some("info"),
             Some(ShortcutAction::InspectRobot),
-            Command::InspectRobot(None),
+            Command::InspectRobot(Some(id)),
         ),
         toggle_command(
             "Follow Robot",
@@ -456,7 +456,7 @@ pub(super) fn build_field_empty_menu(
         "Inspect Robot…",
         Some("info"),
         Some(ShortcutAction::InspectRobot),
-        Command::InspectRobot(None),
+        Command::InspectRobot(Some(id)),
     ));
     items.push(UiMenuItem::Separator);
     items.push(command(
@@ -519,7 +519,7 @@ impl Hub {
         }
         let target = self.hit_test_field_viewport(id, pos);
         let tab = self.model.field.tabs.iter().find(|t| t.id == id);
-        match target {
+        let items = match target {
             FieldHitTarget::Robot { x, y, h } => {
                 let follow = tab.is_some_and(|t| t.replay.follow);
                 let sim_brain = tab
@@ -557,7 +557,8 @@ impl Hub {
                 let scoring = tab.is_some_and(|t| t.replay.scoring);
                 build_field_empty_menu(id, ortho, top, follow, scoring)
             }
-        }
+        };
+        self.with_recording_link(id, items)
     }
 
     fn hit_test_field_viewport(&self, id: u64, pos: Option<Point<Pixels>>) -> FieldHitTarget {

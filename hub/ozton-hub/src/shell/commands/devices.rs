@@ -117,7 +117,7 @@ impl Hub {
                 field.inspector_open = Some(true);
                 self.model.page = Page::Field;
             }
-            DeviceCommand::SelectSimulation(id) => field.focus(id),
+            DeviceCommand::SelectSimulation(id) => field.select_simulation(id),
             DeviceCommand::BindController { tab, slot, binding } => {
                 let Some(tab) = field.tab_mut(tab) else {
                     return false;
