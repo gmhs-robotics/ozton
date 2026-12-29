@@ -42,7 +42,7 @@ Each release also includes a static documentation archive and a V5 example ELF b
    git push origin refs/tags/v1.0.1
    ```
 
-6. Follow the tag run. Publication requires the Rust, Hub, documentation and iOS jobs, four native packages, four portable archives, the docs archive and V5 example. The publisher checks the tag still resolves to the built commit and verifies the manifest and all ten files before creating the release. Release candidates are prereleases.
+6. Follow the tag run. Publication requires the Rust, Hub and documentation jobs, four native packages, four portable archives, the docs archive and V5 example. The publisher checks the tag still resolves to the built commit and verifies the manifest and all ten files before creating the release. Release candidates are prereleases. The iOS companion runs its simulator build in a dedicated workflow.
 
 Rerun failed jobs for transient errors. Inspect any leftover draft and its files before retrying publication. For changes to a published release, prepare a new version and tag.
 

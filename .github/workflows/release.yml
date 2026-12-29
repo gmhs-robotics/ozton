@@ -67,10 +67,6 @@ jobs:
     with:
       release_version: ${{ needs.version.outputs.version }}
 
-  ios:
-    needs: version
-    uses: ./.github/workflows/ios.yml
-
   macos:
     needs: version
     if: ${{ !cancelled() && (needs.version.result == 'success' || inputs.scope == 'macos') }}
@@ -171,7 +167,7 @@ jobs:
           compression-level: 0
 
   checksums:
-    needs: [version, robot, hub, docs, ios, macos, desktop, firmware-example]
+    needs: [version, robot, hub, docs, macos, desktop, firmware-example]
     runs-on: ${{ fromJSON(github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && '["self-hosted","macOS","ARM64","ozton-mac"]' || '["ubuntu-24.04"]') }}
     outputs:
       manifest: ${{ steps.hash.outputs.manifest }}
