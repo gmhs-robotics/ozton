@@ -265,7 +265,7 @@ pub(super) fn run_rollout(
                                 capture_result = w.append(bytes);
                             }
                             let row = log::Row::from_packet(&packet, rows.len() + 1);
-                            let event = RouteEvent::read(&row);
+                            let event = RouteEvent::read(&row).map(|m| (m.event, m.raw));
                             let stop = match event {
                                 Some((RouteEvent::Required | RouteEvent::Started, _)) => {
                                     expects_route = true;

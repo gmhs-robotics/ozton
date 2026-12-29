@@ -89,7 +89,8 @@ pub fn summary(s: &Session) -> Value {
             "ERROR" => errors += 1,
             _ => {}
         }
-        if let Some((event, message)) = RouteEvent::read(r) {
+        if let Some(route) = RouteEvent::read(r) {
+            let (event, message) = (route.event, route.raw);
             if event == RouteEvent::Started {
                 if let Some(old) = active_route.replace(r) {
                     routes
