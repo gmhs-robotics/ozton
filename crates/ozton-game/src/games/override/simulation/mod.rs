@@ -8,6 +8,7 @@ mod items;
 mod layout;
 pub mod loaders;
 mod observations;
+mod pieces;
 mod placements;
 mod referee;
 mod rules;

@@ -1,4 +1,4 @@
-//! Pack the render meshes verbatim in Z-up coordinates for the host simulator.
+//! Pack the static field and loader contact meshes in Z-up coordinates for the host simulator.
 use super::*;
 
 pub(super) fn compile(field: &Export, fixtures: &Export, out: &Path) -> Result<(), Error> {
@@ -27,19 +27,14 @@ pub(super) fn compile(field: &Export, fixtures: &Export, out: &Path) -> Result<(
             },
         )?;
     }
-    for (export, name) in [
-        (field, "tile"),
-        (field, "pin"),
-        (field, "cup"),
-        (fixtures, "goal_alliance"),
-        (fixtures, "goal_short"),
-        (fixtures, "goal_tall"),
-        (fixtures, "loader_body"),
-        (fixtures, "loader_rail"),
-        (fixtures, "toggle_mount"),
-        (fixtures, "toggle_bar"),
+    for name in [
+        "goal_alliance",
+        "goal_short",
+        "goal_tall",
+        "loader_body",
+        "loader_rail",
     ] {
-        pack(&mut data, &mut code, name, export.group(name), |_| true)?;
+        pack(&mut data, &mut code, name, fixtures.group(name), |_| true)?;
     }
     fs::write(out.join("collision.bin"), data)?;
     fs::write(out.join("collision.rs"), code)?;
