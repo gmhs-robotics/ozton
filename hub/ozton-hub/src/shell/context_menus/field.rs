@@ -577,7 +577,6 @@ impl Hub {
         let override_field =
             tab.geometry.game.id() == "override" && layout != scene::FieldLayout::Empty;
         let details = override_field.then(|| override_details(tab)).flatten();
-        let loader_status = details.as_ref().and_then(|d| d.loaders.as_ref());
-        hit_test_field(ray, robot, override_field, loader_status)
+        hit_test_field(ray, robot, override_field, details.as_ref())
     }
 }

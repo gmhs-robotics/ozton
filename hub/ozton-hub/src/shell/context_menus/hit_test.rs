@@ -3,8 +3,9 @@
 use glam::{vec3, Vec3};
 use ozton_simulator::games::override_game::{
     controls::drop_blocker,
-    loaders::{Controls, DropPlan, Loader, Status},
-    Goal, GoalKind, LoaderId, OverrideField, ToggleId,
+    loaders::{Controls, DropPlan, Loader},
+    wire::Details,
+    Goal, GoalKind, LoaderId, ToggleId,
 };
 
 use crate::{scene, workspaces::robot::PickedCadPart};
@@ -33,27 +34,6 @@ pub(crate) enum RobotHitTarget {
     EmptySpace,
 }
 
-/// Slab ray-segment vs. AABB intersection returning entry parameter `t` in `[0.0, 1.0]`.
-pub(crate) fn ray_aabb_enter(origin: Vec3, step: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
-    let mut enter = 0.0_f32;
-    let mut exit = 1.0_f32;
-    for axis in 0..3 {
-        let start = origin[axis];
-        let delta = step[axis];
-        if delta.abs() < 1e-9 {
-            if start < min[axis] || start > max[axis] {
-                return None;
-            }
-            continue;
-        }
-        let a = (min[axis] - start) / delta;
-        let b = (max[axis] - start) / delta;
-        enter = enter.max(a.min(b));
-        exit = exit.min(a.max(b));
-    }
-    (enter <= exit).then_some(enter)
-}
-
 fn robot_ray_hit(origin: Vec3, step: Vec3, pose: scene::Pose, cfg: &scene::Config) -> Option<f32> {
     let inv = pose.transform(cfg.clockwise_heading).inverse();
     let local_origin = inv.transform_point3(origin);
@@ -70,7 +50,7 @@ fn robot_ray_hit(origin: Vec3, step: Vec3, pose: scene::Pose, cfg: &scene::Confi
         cfg.robot_height_m.max(0.24),
         -cfg.robot_center_forward_m + hz,
     );
-    ray_aabb_enter(local_origin, local_step, min, max)
+    scene::field_picking::ray_hits_aabb(local_origin, local_step, min, max)
 }
 
 /// Hit-test a 3D pick ray `(origin, step)` against the robot and Override field geometry,
@@ -79,7 +59,7 @@ pub(crate) fn hit_test_field(
     ray: Option<(Vec3, Vec3)>,
     robot: Option<(scene::Pose, &scene::Config)>,
     override_field: bool,
-    loader_status: Option<&Status>,
+    details: Option<&Details>,
 ) -> FieldHitTarget {
     let Some((origin, step)) = ray else {
         return FieldHitTarget::EmptyField;
@@ -106,51 +86,13 @@ pub(crate) fn hit_test_field(
     }
 
     if override_field {
-        for id in LoaderId::ALL {
-            let [cx, cy] = id.center_m().map(|v| v as f32);
-            let (west, end) = loader_parts(id);
-            let slide = loader_status
-                .map(|s| s.height(!west, end == Loader::North).max(0.0) as f32)
-                .unwrap_or(0.0);
-            let half_x = 0.22;
-            let half_y = 0.22;
-            let top = (0.58 + slide).max(0.58);
-            let min = vec3(cx - half_x, 0.0, -cy - half_y);
-            let max = vec3(cx + half_x, top, -cy + half_y);
-            consider(
-                ray_aabb_enter(origin, step, min, max),
-                FieldHitTarget::Loader { id },
-            );
-        }
-
-        for &goal in OverrideField::MATCH_PORTABLE.goals() {
-            let [gx, gy] = goal.center.to_array().map(|v| v as f32);
-            let half = (Goal::HOUSING_WIDTH.value as f32 * 0.5).max(0.14) + 0.03;
-            let top = (goal.kind.height().value as f32).max(0.20) + 0.04;
-            let min = vec3(gx - half, 0.0, -gy - half);
-            let max = vec3(gx + half, top, -gy + half);
-            consider(
-                ray_aabb_enter(origin, step, min, max),
-                FieldHitTarget::Goal { goal },
-            );
-        }
-
-        for id in ToggleId::ALL {
-            let [tx, ty] = id.position().to_array();
-            let [ax, ay, az] = id.axle();
-            let cx = ((tx + ax) * 0.5) as f32;
-            let cy = ((ty + ay) * 0.5) as f32;
-            let (hx, hy) = match id {
-                ToggleId::North | ToggleId::South => (0.24_f32, 0.16_f32),
-                ToggleId::East | ToggleId::West => (0.16_f32, 0.24_f32),
+        if let Some(hit) = scene::field_picking::pick(origin, step, details) {
+            let target = match hit.target {
+                scene::FieldPickTarget::Loader(id) => FieldHitTarget::Loader { id },
+                scene::FieldPickTarget::Goal(goal) => FieldHitTarget::Goal { goal },
+                scene::FieldPickTarget::Toggle(id) => FieldHitTarget::Toggle { id },
             };
-            let top = (az as f32 + 0.18).max(0.40);
-            let min = vec3(cx - hx, 0.0, -cy - hy);
-            let max = vec3(cx + hx, top, -cy + hy);
-            consider(
-                ray_aabb_enter(origin, step, min, max),
-                FieldHitTarget::Toggle { id },
-            );
+            consider(Some(hit.distance_t), target);
         }
     }
 
@@ -215,4 +157,35 @@ pub(crate) fn quick_drop_plan(loader: Loader, controls: &Controls) -> Option<Dro
         return None;
     }
     drop_blocker(&plan, controls).is_none().then_some(plan)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_uses_the_live_toggle_and_respects_empty_layout() {
+        let id = ToggleId::North;
+        let mut details = Details::default();
+        details
+            .toggle_offsets_m
+            .insert(id.quadrant().into(), [0.4, 0., 0.]);
+        let target = scene::FieldPickTarget::Toggle(id);
+        let [x, y, z] = target.anchor_m(Some(&details));
+        let ray = (vec3(x as f32, z as f32 + 0.5, -y as f32), -Vec3::Y);
+        assert_eq!(
+            scene::field_picking::pick(ray.0, ray.1, Some(&details))
+                .unwrap()
+                .target,
+            target
+        );
+        assert_eq!(
+            hit_test_field(Some(ray), None, true, Some(&details)),
+            FieldHitTarget::Toggle { id }
+        );
+        assert_eq!(
+            hit_test_field(Some(ray), None, false, None),
+            FieldHitTarget::EmptyField
+        );
+    }
 }

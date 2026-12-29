@@ -73,7 +73,7 @@ impl Net {
             .filter_map(|&(strip, size)| {
                 let inv = (world * self.rest * strip).inverse();
                 let half = size * 0.5;
-                crate::shell::context_menus::hit_test::ray_aabb_enter(
+                crate::scene::field_picking::ray_hits_aabb(
                     inv.transform_point3(origin),
                     inv.transform_vector3(step),
                     -half,
