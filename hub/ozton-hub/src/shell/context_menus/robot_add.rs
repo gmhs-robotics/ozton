@@ -38,6 +38,14 @@ impl Hub {
         {
             return;
         }
+        if self.model.robot_ui.drawing.is_some() {
+            self.model.robot_ui.notice = self
+                .model
+                .string_node(id)
+                .err()
+                .map(|e| (false, e.to_string()));
+            return;
+        }
         let ui = &mut self.model.robot_ui;
         ui.set_section(RobotSection::Parts);
         ui.selection = None;
@@ -46,10 +54,7 @@ impl Hub {
         if let Some(i) = ui.connectors.iter().position(|c| c == id) {
             ui.connectors.remove(i);
         } else {
-            let sequence = matches!(
-                ui.adding,
-                Some(Addition::Tie | Addition::String | Addition::Guide)
-            );
+            let sequence = matches!(ui.adding, Some(Addition::String | Addition::Guide));
             let direct = !sequence
                 && (!shift || ui.adding == Some(Addition::Band))
                 && ui.connectors.len() == 1;
@@ -130,11 +135,7 @@ pub(super) fn add_items() -> Vec<super::MenuItem> {
         MenuItem::Separator,
         MenuItem::Submenu(
             "Rigging",
-            vec![
-                item(Addition::Band, "link"),
-                item(Addition::String, "link"),
-                item(Addition::Tie, "link"),
-            ],
+            vec![item(Addition::Band, "link"), item(Addition::String, "link")],
         ),
         MenuItem::Submenu(
             "Mechanisms",

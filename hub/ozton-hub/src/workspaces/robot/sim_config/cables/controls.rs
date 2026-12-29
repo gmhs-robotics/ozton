@@ -48,6 +48,22 @@ pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable) {
         millimeters(ui, "Drum radius", &mut w.radius_m);
         ui.toggle(&mut w.reverse, "Wind on negative rotation");
     }
+    if line.selected_only {
+        for (i, id) in line.spacers.iter_mut().enumerate() {
+            let before = id.clone();
+            pick(ui, points, &format!("Spacer {}", i + 1), id);
+            if *id != before {
+                for pulley in &mut line.pulleys {
+                    if pulley.entry == before {
+                        pulley.entry = id.clone();
+                    }
+                }
+            }
+        }
+        pick(ui, points, "End", &mut line.end);
+        ui.weak("Only selected spacers can catch this string. Change a connector to move it to another depth.");
+        return;
+    }
     let mut remove = None;
     let mut earlier = None;
     for (i, p) in line.pulleys.iter_mut().enumerate() {

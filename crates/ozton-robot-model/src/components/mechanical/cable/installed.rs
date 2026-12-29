@@ -6,12 +6,6 @@ use super::{Cable, CableState, route::Route};
 mod contact;
 use crate::{JointKind, SimRobotSpec};
 
-#[derive(Clone, Copy)]
-struct Point {
-    body: usize,
-    local: Vector,
-}
-
 /// Linear and angular impulse per unit line impulse, combined for each body.
 /// Combining before computing effective mass matters for moving pulley blocks.
 struct Pull {
@@ -29,9 +23,11 @@ struct Drum {
 }
 
 pub struct InstalledCable {
-    route: Route<Point>,
+    selected_only: bool,
+    route: Route<usize>,
     pulls: Vec<Pull>,
     drum: Option<Drum>,
+    poses: Vec<Pose>,
     length: f64,
     rigidity: f64,
     radius: f64,
@@ -61,10 +57,7 @@ impl InstalledCable {
                 })
         };
         let route = cable
-            .route(robot, |c| Point {
-                body: index(&c.body_id),
-                local: c.position_body_m.into(),
-            })
+            .route(robot, |c| index(&c.body_id))
             .expect("validated cable route");
         let drum = cable.winch.as_ref().map(|w| {
             let (joint, j) = robot
@@ -85,9 +78,11 @@ impl InstalledCable {
         let path_m = cable.initial_path_m(robot).expect("validated cable path");
         Self {
             route,
+            poses: vec![Pose::IDENTITY; pulls.len()],
             pulls,
             drum,
             length: cable.length_m,
+            selected_only: cable.selected_only,
             rigidity: cable.rope.axial_rigidity(),
             strength: cable.rope.properties().2,
             radius: cable.rope.properties().0 * 0.5,
@@ -100,26 +95,36 @@ impl InstalledCable {
     }
 
     fn measure(&mut self, bodies: &RigidBodySet) {
-        for pull in &mut self.pulls {
+        for (pose, pull) in self.poses.iter_mut().zip(&mut self.pulls) {
+            *pose = *bodies[pull.handle].position();
             pull.force = Vector::ZERO;
             pull.torque = Vector::ZERO;
         }
+        if self.route.follow(|i| self.poses[i]).is_none() {
+            self.state.broken = true;
+            self.state.tension_n = 0.;
+            return;
+        }
         let pulls = &mut self.pulls;
-        self.state.path_m = self.route.measure(|a, b| {
-            let world = |p: Point| {
-                bodies[pulls[p.body].handle]
-                    .position()
-                    .transform_point(p.local)
-            };
-            let (x, y) = (world(a), world(b));
-            let direction = (y - x).normalize_or_zero();
-            for (p, point, force) in [(a, x, direction), (b, y, -direction)] {
-                let pull = &mut pulls[p.body];
-                pull.force += force;
-                pull.torque += (point - bodies[pull.handle].center_of_mass()).cross(force);
-            }
-            x.distance(y)
-        });
+        let path = self.route.visit(
+            |i| self.poses[i],
+            |a, x, b, y| {
+                let direction = (y - x).normalize_or_zero();
+                for (p, point, force) in [(a, x, direction), (b, y, -direction)] {
+                    let pull = &mut pulls[p];
+                    pull.force += force;
+                    pull.torque += (point - bodies[pull.handle].center_of_mass()).cross(force);
+                }
+            },
+            |_| {},
+        );
+        if let Some(path) = path {
+            self.state.path_m = path;
+        } else {
+            // Overlap or loss of a common tangent invalidates the constraint.
+            self.state.broken = true;
+            self.state.tension_n = 0.;
+        }
     }
 
     pub fn step(&mut self, bodies: &mut RigidBodySet, positions: &[f64], dt: f64) {
@@ -132,6 +137,9 @@ impl InstalledCable {
                 .as_ref()
                 .map_or(0.0, |w| positions[w.joint] * w.radius);
         self.measure(bodies);
+        if self.state.broken {
+            return;
+        }
         let slack = free - self.state.path_m;
         let previous_losses = self.state.derailed.len();
         for (i, g) in self.route.guides.iter_mut().enumerate() {
@@ -190,3 +198,5 @@ impl InstalledCable {
         }
     }
 }
+
+mod display;

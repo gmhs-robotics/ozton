@@ -412,6 +412,16 @@ impl Hub {
                                 hub.move_camera(id, event, cx);
                                 hub.update_start_pose_pointer(id, event, cx);
                                 hub.update_sim_field_hover(id, event, cx);
+                                if id == 0 {
+                                    if let (Some(drawing), Some(view)) =
+                                        (hub.model.robot_ui.drawing.as_mut(), hub.views.get(&0))
+                                    {
+                                        if let Some(at) = view.local_pos(event.position) {
+                                            drawing.pointer(view.local_rect(), at);
+                                            cx.notify();
+                                        }
+                                    }
+                                }
                                 if id == 0 && hub.model.robot_ui.connecting_from().is_some() {
                                     hub.model.robot_ui.pointer_in_viewport = hub
                                         .views
@@ -525,6 +535,9 @@ impl Hub {
     }
 
     fn handle_robot_viewport_click(&mut self, position: Point<Pixels>, shift: bool) {
+        if self.model.robot_ui.adding == Some(Addition::String) {
+            return;
+        }
         if self.model.deployment.busy() || self.model.description.editing_device() {
             return;
         }

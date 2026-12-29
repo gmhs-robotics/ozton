@@ -20,7 +20,6 @@ mod sensors;
 mod settling;
 mod state;
 mod step;
-mod ties;
 pub(crate) mod world;
 use std::collections::BTreeMap;
 
@@ -355,6 +354,17 @@ impl PhysicsWorld {
                 (
                     id.as_str(),
                     BodyPose {
+                        cable_segments: if *handle == self.robot_physics.chassis {
+                            self.robot_physics
+                                .cables
+                                .iter()
+                                .map(|(id, line)| {
+                                    (id.clone(), line.segments(&self.engine.sim.bodies))
+                                })
+                                .collect()
+                        } else {
+                            BTreeMap::new()
+                        },
                         tread_patches: self.robot_physics.flex.patches(&self.engine.sim, *handle),
                         rubber_band_loops: if *handle == self.robot_physics.chassis {
                             self.robot_physics

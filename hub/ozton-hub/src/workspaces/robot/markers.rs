@@ -23,7 +23,9 @@ impl Hub {
         } else {
             vec![]
         };
-        let overlay = self.model.robot_overlay(matrix, rect);
+        let drawing = self.model.robot_ui.drawing.as_ref();
+        let mut overlay = self.model.robot_overlay(matrix, rect);
+        let trace = drawing.map(|d| d.preview(matrix, rect)).unwrap_or_default();
         let line_color = if self.model.robot_ui.section == RobotSection::Model
             && self.model.robot_ui.collider_body.is_none()
         {
@@ -50,11 +52,14 @@ impl Hub {
 
         let show_connectors = self.model.robot_ui.show_band_connectors
             || self.model.robot_ui.connecting_from().is_some();
-        let connectors = if show_connectors {
+        let mut connectors = if show_connectors {
             self.model.connector_overlays(matrix, rect)
         } else {
             Vec::new()
         };
+        if self.model.robot_ui.adding == Some(super::Addition::String) {
+            super::preview::separate_pins(&mut connectors, rect, &mut overlay.lines);
+        }
         let show_tag_direction = self.model.robot_ui.section == RobotSection::AprilTags;
         let connecting_from = self.model.robot_ui.connecting_from();
         let connecting_body = connecting_from.and_then(|from| {
@@ -148,6 +153,16 @@ impl Hub {
                         }
                     }
 
+                    if !trace.is_empty() {
+                        let mut path = PathBuilder::stroke(px(2.5));
+                        for &(a, b) in &trace {
+                            path.move_to(pos(a));
+                            path.line_to(pos(b));
+                        }
+                        if let Ok(path) = path.build() {
+                            w.paint_path(path, p.accent);
+                        }
+                    }
                     // Live connecting preview line
                     if let Some((a, b, col)) = preview_line {
                         let mut line = PathBuilder::stroke(px(2.2));
@@ -197,14 +212,13 @@ impl Hub {
         if show_connectors {
             for (i, conn) in connectors.iter().enumerate() {
                 let is_source = self.model.robot_ui.connectors.contains(&conn.id);
-                let same_body = matches!(
-                    self.model.robot_ui.adding,
-                    Some(super::Addition::Band | super::Addition::Tie)
-                ) && connecting_body
-                    .as_ref()
-                    .is_some_and(|(from_body, _)| from_body == &conn.body_id && !is_source);
+                let same_body = matches!(self.model.robot_ui.adding, Some(super::Addition::Band))
+                    && connecting_body
+                        .as_ref()
+                        .is_some_and(|(from_body, _)| from_body == &conn.body_id && !is_source);
                 let is_valid_target = connecting_body.is_some() && !is_source && !same_body;
-                let is_ozton = conn.ozton_type.is_some();
+                let is_ozton = conn.ozton_type.is_some()
+                    && self.model.robot_ui.adding != Some(super::Addition::String);
                 let border_col = if is_source {
                     p.accent
                 } else if is_valid_target {
@@ -243,7 +257,26 @@ impl Hub {
                 };
                 let cid = conn.id.clone();
                 let cid_hover = conn.id.clone();
-                let pin_el = if is_ozton {
+                let pin_el = if drawing.is_some() {
+                    // Leave the contact arc visible around small spacers.
+                    div()
+                        .id(("conn-pin", i))
+                        .absolute()
+                        .left(px(conn.position.x - 8.))
+                        .top(px(conn.position.y - 8.))
+                        .size(px(16.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .size(px(7.))
+                                .rounded_full()
+                                .bg(p.accent)
+                                .border_1()
+                                .border_color(p.panel),
+                        )
+                } else if is_ozton {
                     div()
                         .id(("conn-pin", i))
                         .absolute()
@@ -302,7 +335,10 @@ impl Hub {
 
         // Mode indicator banner at the top-left of the Robot viewport when placing a tag or linking a band
         let mode_banner = if let Some(kind) = self.model.robot_ui.adding {
-            Some(format!("{} · Esc to cancel", kind.hint()))
+            Some(format!(
+                "{} · Esc to cancel",
+                drawing.map_or(kind.hint(), |d| d.hint())
+            ))
         } else if self.model.robot_ui.connecting_from().is_some() {
             Some("Click to connect · Shift-click to select · Esc to cancel".to_owned())
         } else if self.model.robot_ui.connectors.len() > 1

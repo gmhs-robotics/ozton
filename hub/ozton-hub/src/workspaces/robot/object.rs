@@ -179,6 +179,7 @@ pub(crate) struct SetupAppearance<'a> {
     pub occurrences: Vec<&'a [String]>,
     pub bands: Vec<(&'a str, bool)>,
     pub show_origins: bool,
+    pub routing: Option<&'a super::routing::Drawing>,
 }
 
 #[test]

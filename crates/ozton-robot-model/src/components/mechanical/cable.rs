@@ -1,12 +1,16 @@
-//! Continuous, massless lines over frictionless pulleys with fixed contact points.
-//! Positions are authored on the supports, so a pulley may ride on another stage.
+//! Continuous massless lines over point guides, fixed wraps and round CAD supports.
 use serde::{Deserialize, Serialize};
 
 use crate::engineering::monofilament_80lb as cable;
 
+mod contact_path;
+mod geometry;
 mod installed;
+mod path;
+pub use path::{CablePath, Pull};
 pub mod route;
 mod slide;
+mod support;
 
 pub use installed::InstalledCable;
 pub use slide::LinearSlide;
@@ -50,6 +54,17 @@ impl Rope {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cable {
+    /// Only selected supports contact a drawn string. Legacy manual cables use scene contacts.
+    #[serde(default)]
+    pub selected_only: bool,
+    /// Selected round supports that can intercept a free span.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spacers: Vec<String>,
+    /// Slide each anchor to the closest surface point on its support.
+    #[serde(default)]
+    pub surface_start: bool,
+    #[serde(default)]
+    pub surface_end: bool,
     pub start: String,
     #[serde(default)]
     pub pulleys: Vec<Pulley>,
@@ -65,6 +80,9 @@ pub struct Cable {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pulley {
+    /// Rotation around the imported cylinder axis, in route order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub winding: Option<Winding>,
     /// Use just the entry for an ideal point guide. For a fixed wrap, specify
     /// both tangent points on the same support and the arc length between them.
     pub entry: String,
@@ -103,3 +121,13 @@ pub struct CableState {
     /// One-based positions in the original pulley list, in order of release.
     pub derailed: Vec<usize>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Winding {
+    Positive,
+    Negative,
+}
+
+#[cfg(test)]
+mod tests;

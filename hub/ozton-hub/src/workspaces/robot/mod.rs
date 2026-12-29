@@ -12,6 +12,7 @@ pub(crate) mod markers;
 pub(crate) mod object;
 mod overlays;
 mod preview;
+mod routing;
 pub(crate) use preview::project_point;
 pub(crate) mod sim_config;
 pub(crate) use sim_config::ImportCommand;
@@ -46,6 +47,9 @@ impl App {
     }
 
     pub(crate) fn selected_cad_occurrences(&self) -> Vec<&[String]> {
+        if let Some(drawing) = &self.robot_ui.drawing {
+            return drawing.occurrences();
+        }
         self.robot_ui
             .selected()
             .iter()

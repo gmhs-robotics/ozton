@@ -78,10 +78,7 @@ impl Editor {
         }
         for (id, c) in &profiles.cables {
             let length = c.length_m * 1000.0;
-            if ui.button(format!(
-                "{id} · {} pulleys · {length:.1} mm",
-                c.pulleys.len()
-            )) {
+            if ui.button(format!("{id} · {length:.1} mm")) {
                 self.draft = Some(Draft::Cable(id.clone(), c.clone()));
             }
         }
@@ -91,9 +88,9 @@ impl Editor {
             }
         }
     }
-    pub(super) fn begin(&mut self, bundle: &RobotCadBundle, points: &[String], guide: bool) {
+    pub(super) fn begin_guide(&mut self, bundle: &RobotCadBundle, points: &[String]) {
         let p = &bundle.overrides.components;
-        self.draft = Some(if guide {
+        self.draft = Some({
             let id = (1..)
                 .map(|i| format!("Guide {i}"))
                 .find(|id| !p.slides.contains_key(id))
@@ -106,29 +103,6 @@ impl Editor {
                     carriage: points[2].clone(),
                 },
             )
-        } else {
-            let id = (1..)
-                .map(|i| format!("String {i}"))
-                .find(|id| !p.cables.contains_key(id))
-                .unwrap();
-            let mut line = Cable {
-                start: points[0].clone(),
-                end: points.last().unwrap().clone(),
-                ..Default::default()
-            };
-            for entry in &points[1..points.len() - 1] {
-                line.pulleys
-                    .push(ozton_robot_model::components::mechanical::cable::Pulley {
-                        entry: entry.clone(),
-                        ..Default::default()
-                    });
-            }
-            if let Ok(robot) = bundle.compile() {
-                if let Ok(length) = line.initial_path_m(&robot) {
-                    line.length_m = length;
-                }
-            }
-            Draft::Cable(id, line)
         });
     }
 }
@@ -145,6 +119,19 @@ impl Draft {
         match self {
             Self::Cable(_, line) => {
                 controls::route(ui, cad, line);
+                if line.selected_only {
+                    use ozton_robot_model::components::mechanical::cable::route::{
+                        connector, support,
+                    };
+                    let round = |id: &str| {
+                        connector(spec, id)
+                            .ok()
+                            .and_then(|c| support(spec, c))
+                            .is_some()
+                    };
+                    line.surface_start = round(&line.start);
+                    line.surface_end = round(&line.end);
+                }
                 let path = line.initial_path_m(spec)?;
                 ui.row(|ui| {
                     ui.monospace(format!("Path {:.2} mm", path * 1000.0));
@@ -156,7 +143,7 @@ impl Draft {
                 line.validate(spec)?;
                 let slack = (line.length_m - path) * 1000.0;
                 let label = if slack >= 0.0 { "slack" } else { "stretch" };
-                ui.weak(format!("{:.2} mm {label} at the CAD pose", slack.abs()));
+                ui.weak(format!("{:.2} mm {label} at the initial pose", slack.abs()));
                 Ok(())
             }
             Self::Slide(_, slide) => {

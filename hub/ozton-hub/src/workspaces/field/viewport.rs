@@ -47,6 +47,7 @@ pub(crate) struct Pane {
     last_scene: Option<FieldSceneState>,
     last_robot_selection: Option<RobotSelection>,
     last_robot_origins: bool,
+    last_routing: bool,
     revision: (String, bool),
     time: f64,
     video: Option<Arc<RenderImage>>,
@@ -61,6 +62,13 @@ struct FieldSceneState {
 }
 
 impl Pane {
+    pub(super) fn local_rect(&self) -> emath::Rect {
+        let bounds = self.image_bounds.get();
+        emath::Rect::from_min_size(
+            emath::Pos2::ZERO,
+            emath::vec2(f32::from(bounds.size.width), f32::from(bounds.size.height)),
+        )
+    }
     pub fn local_pos(&self, position: Point<Pixels>) -> Option<emath::Pos2> {
         let bounds = self.image_bounds.get();
         let width = f32::from(bounds.size.width);
@@ -432,6 +440,7 @@ impl Hub {
             hover: pane.placement_hover,
             active: pane.placement_drag.map(|d| d.part()),
         };
+        let routing = id == 0 && m.robot_ui.drawing.is_some();
         let show_origins = id == 0
             && matches!(
                 m.robot_ui.section,
@@ -445,6 +454,7 @@ impl Hub {
             || continuous
             || (id == 0
                 && (pane.findings != inspection_findings
+                    || pane.last_routing != routing
                     || pane.last_robot_selection != m.robot_ui.selection
                     || pane.last_robot_origins != show_origins))
             || pane.gpu.image.as_ref().is_none_or(|image| !image.current());
@@ -464,6 +474,7 @@ impl Hub {
             if id == 0 {
                 pane.last_robot_selection.clone_from(&m.robot_ui.selection);
                 pane.last_robot_origins = show_origins;
+                pane.last_routing = routing;
             }
             pane.revision = (revision.to_owned(), loaded);
             pane.dirty = false;
@@ -491,6 +502,7 @@ impl Hub {
                                 _ => None,
                             }).collect(),
                             show_origins,
+                            routing:m.robot_ui.drawing.as_ref(),
                         };
                         pane.pending_matrix = m
                             .preview

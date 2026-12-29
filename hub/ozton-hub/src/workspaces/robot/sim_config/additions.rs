@@ -8,67 +8,70 @@ impl SimConfigPanel {
         let mut edited = false;
         if let Some(kind) = interaction.adding {
             ui.heading(kind.title());
-            ui.weak(kind.hint());
+            ui.weak(
+                interaction
+                    .drawing
+                    .as_ref()
+                    .map_or(kind.hint(), |d| d.hint()),
+            );
             if let Some((_, msg)) = &interaction.notice {
                 ui.colored_label(ui.p.yellow, msg);
             }
-            if !matches!(kind, Addition::Roller | Addition::Tags) {
+            if interaction.drawing.is_some() {
+                if ui.button("Select nodes") {
+                    interaction.drawing = None;
+                    interaction.notice = None;
+                }
+            } else if !matches!(kind, Addition::Roller | Addition::Tags) {
                 ui.toggle(
                     &mut interaction.show_all_cad_connectors,
                     "Show all CAD connectors",
                 );
-                if kind == Addition::Tie {
-                    use crate::ui::form::units::LengthUnit;
-                    ui.weak("Pick the two ends of the exposed strap. This clamps the parts in their current pose.");
-                    ui.quantity_unit("Width", &mut interaction.tie_width_m, LengthUnit::Mm, None);
-                    ui.quantity_unit(
-                        "Thickness",
-                        &mut interaction.tie_thickness_m,
-                        LengthUnit::Mm,
-                        None,
-                    );
-                }
                 let points = &interaction.connectors;
                 for (i, id) in points.iter().enumerate() {
                     if let Some(c) = bundle.constraints.connectors.iter().find(|c| c.id == *id) {
-                        ui.label(format!("{} · {}", i + 1, c.name));
+                        if kind == Addition::String {
+                            use ozton_robot_model::components::mechanical::cable::route::{
+                                connector, support,
+                            };
+                            let col = self
+                                .spec
+                                .as_ref()
+                                .and_then(|spec| support(spec, connector(spec, id).ok()?));
+                            let shape = match col.map(|c| &c.shape) {
+                                Some(ozton_robot_model::ColliderShape::Cylinder {
+                                    radius_m,
+                                    ..
+                                }) => format!("Ø {:.2} mm", radius_m * 2000.),
+                                _ => "Point endpoint".into(),
+                            };
+                            ui.label(format!("{} · {shape}", c.name));
+                        } else {
+                            ui.label(format!("{} · {}", i + 1, c.name));
+                        }
                     }
                 }
                 if points.len() > 1 {
                     ui.weak("Click an anchor again to remove it.");
                 }
-                let ready = match kind {
-                    Addition::Tie => points.len() == 2,
-                    Addition::Guide => points.len() == 3,
-                    Addition::String => points.len() >= 2,
-                    _ => false,
-                };
-                if ready && ui.primary("Finish") {
-                    if kind == Addition::Tie {
-                        let ties = &mut bundle.overrides.components.zip_ties;
-                        let id = (1..)
-                            .map(|n| format!("Zip tie {n}"))
-                            .find(|id| !ties.contains_key(id))
-                            .unwrap();
-                        ties.insert(
-                            id.clone(),
-                            ozton_robot_model::components::ZipTie {
-                                anchors: [points[0].clone(), points[1].clone()],
-                                width_m: interaction.tie_width_m,
-                                thickness_m: interaction.tie_thickness_m,
-                            },
-                        );
-                        if let Err(e) = bundle.compile() {
-                            bundle.overrides.components.zip_ties.remove(&id);
-                            interaction.notice = Some((false, e.to_string()));
-                            return;
-                        }
-                        edited = true;
-                    } else {
-                        self.cable_editor
-                            .begin(bundle, points, kind == Addition::Guide);
-                    }
+                if kind == Addition::Guide && points.len() == 3 && ui.primary("Finish") {
+                    self.cable_editor.begin_guide(bundle, points);
                     interaction.clear_modes();
+                } else if kind == Addition::String && points.len() >= 2 && ui.primary("Draw string")
+                {
+                    match self
+                        .spec
+                        .as_ref()
+                        .ok_or_else(|| crate::HubError::from("Resolve the CAD errors first."))
+                        .and_then(|spec| super::super::routing::Drawing::new(spec, points))
+                    {
+                        Ok(drawing) => {
+                            interaction.drawing = Some(drawing);
+                            interaction.notice = None;
+                            interaction.show_all_cad_connectors = true;
+                        }
+                        Err(e) => interaction.notice = Some((false, e.to_string())),
+                    }
                 }
             }
             if kind == Addition::Roller
@@ -108,19 +111,6 @@ impl SimConfigPanel {
                 });
                 interaction.set_section(RobotSection::Part);
             }
-            let mut remove = None;
-            for id in properties.zip_ties.keys() {
-                ui.row(|ui| {
-                    ui.label(id);
-                    if ui.destructive("Remove") {
-                        remove = Some(id.clone());
-                    }
-                });
-            }
-            if let Some(id) = remove {
-                bundle.overrides.components.zip_ties.remove(&id);
-                edited = true;
-            }
             let count = bundle.pending_ozton_band_pairs();
             if count > 0 && ui.button(format!("Connect {count} named anchor pairs")) {
                 let report = bundle.auto_connect_ozton_bands();
@@ -143,6 +133,34 @@ impl SimConfigPanel {
             self.revision += 1;
             let snapshot = bundle.clone();
             self.recompile(&snapshot);
+        }
+    }
+}
+
+impl SimConfigPanel {
+    pub(in crate::workspaces::robot) fn add_string(
+        &mut self,
+        line: ozton_robot_model::components::mechanical::cable::Cable,
+    ) -> Result<(), crate::HubError> {
+        let bundle = self.bundle.as_mut().ok_or("Load CAD first.")?;
+        let cables = &mut bundle.overrides.components.cables;
+        let id = (1..)
+            .map(|n| format!("String {n}"))
+            .find(|id| !cables.contains_key(id))
+            .unwrap();
+        cables.insert(id.clone(), line);
+        match bundle.compile() {
+            Ok(spec) => {
+                self.spec = Some(spec);
+                self.dirty = true;
+                self.revision += 1;
+                self.inspection = None;
+                Ok(())
+            }
+            Err(error) => {
+                bundle.overrides.components.cables.remove(&id);
+                Err(error.into())
+            }
         }
     }
 }

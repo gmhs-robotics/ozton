@@ -1,6 +1,6 @@
 use rapier3d_f64::prelude::Vector;
 
-use super::{Cable, Release};
+use super::{Cable, Release, Winding, geometry::Site};
 use crate::{CadConnector, SimRobotSpec};
 
 pub fn connector<'a>(
@@ -36,35 +36,27 @@ pub(crate) fn position(robot: &SimRobotSpec, c: &CadConnector) -> Vector {
 }
 
 pub(super) struct Guide<P> {
-    pub entry: P,
-    pub exit: P,
+    pub entry: Site<P>,
+    pub exit: Site<P>,
     pub wrap_m: f64,
     pub release: Option<Release>,
     pub elapsed: f64,
     pub derailed: bool,
+    pub contact: Option<(usize, Winding)>,
+    pub angle: Option<f64>,
 }
 
 pub(super) struct Route<P> {
-    pub start: P,
+    pub start: Site<P>,
+    pub spacers: Vec<Site<P>>,
     pub guides: Vec<Guide<P>>,
-    pub end: P,
+    pub angles: Vec<f64>,
+    pub end: Site<P>,
 }
 
-impl<P: Copy> Route<P> {
-    /// Visit only free spans. Wrapped portions move rigidly with their supports.
-    pub fn measure(&self, mut span: impl FnMut(P, P) -> f64) -> f64 {
-        let mut length = 0.0;
-        let mut prev = self.start;
-        for guide in self.guides.iter().filter(|g| !g.derailed) {
-            length += span(prev, guide.entry) + guide.wrap_m;
-            prev = guide.exit;
-        }
-        length + span(prev, self.end)
-    }
-}
-
+pub use super::support::support;
 impl Cable {
-    pub(super) fn route<P>(
+    pub(super) fn route<P: Copy>(
         &self,
         robot: &SimRobotSpec,
         mut bind: impl FnMut(&CadConnector) -> P,
@@ -75,12 +67,29 @@ impl Cable {
         if start.id == end.id {
             return Err("choose two distinct cable ends".into());
         }
+        let mut site = |c: &CadConnector, winding| {
+            Site::bind(robot, c, bind(c), winding, self.rope.properties().0 * 0.5)
+        };
+        let spacers = self
+            .spacers
+            .iter()
+            .map(|id| site(find(id)?, Some(Winding::Positive)))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut guides = Vec::new();
+        if !self.spacers.is_empty()
+            && self
+                .pulleys
+                .iter()
+                .any(|p| p.winding.is_none() || p.release.is_some())
+        {
+            return Err("Use either automatic spacer contacts or manual guides.".into());
+        }
         for (i, p) in self.pulleys.iter().enumerate() {
             let entry = find(&p.entry)?;
             let exit = find(p.exit.as_ref().unwrap_or(&p.entry))?;
             let chord = Vector::from(entry.position_body_m).distance(exit.position_body_m.into());
-            if entry.body_id != exit.body_id
+            if (p.winding.is_some() && p.exit.is_some())
+                || entry.body_id != exit.body_id
                 || !p.wrap_m.is_finite()
                 || p.wrap_m < chord
                 || (p.exit.is_some() && chord == 0.0)
@@ -105,8 +114,20 @@ impl Cable {
                 .into());
             }
             guides.push(Guide {
-                entry: bind(entry),
-                exit: bind(exit),
+                contact: if let Some(turn) = p.winding {
+                    Some((
+                        self.spacers
+                            .iter()
+                            .position(|id| id == &p.entry)
+                            .ok_or("Wrap needs a selected spacer")?,
+                        turn,
+                    ))
+                } else {
+                    None
+                },
+                angle: None,
+                entry: site(entry, p.winding)?,
+                exit: site(exit, p.winding)?,
                 wrap_m: p.wrap_m,
                 release: p.release,
                 elapsed: 0.0,
@@ -126,25 +147,32 @@ impl Cable {
             );
         }
         Ok(Route {
-            start: bind(start),
+            spacers,
+            start: site(start, self.surface_start.then_some(Winding::Positive))?,
             guides,
-            end: bind(end),
+            angles: Vec::new(),
+            end: site(end, self.surface_end.then_some(Winding::Positive))?,
         })
     }
 
-    /// Length of the taut path at the CAD pose, including all fixed wraps.
+    /// Taut path at the initial pose. Manual guide routes retain the CAD reference pose.
     pub fn initial_path_m(&self, robot: &SimRobotSpec) -> Result<f64, crate::ModelError> {
-        let route = self.route(robot, |c| position(robot, c))?;
-        let mut valid = true;
-        let length = route.measure(|a, b| {
-            let d = a.distance(b);
-            valid &= d > 0.0;
-            d
-        });
-        if !valid || !length.is_finite() {
-            return Err("each free span needs two separated points".into());
-        }
-        Ok(length)
+        let poses = if self.selected_only {
+            robot.starting_poses()?
+        } else {
+            Default::default()
+        };
+        let mut route = self.route(robot, |c| {
+            if let Some(p) = poses.get(&c.body_id) {
+                return *p;
+            }
+            let b = robot.bodies.iter().find(|b| b.id == c.body_id).unwrap();
+            ozton_rigid_body::pose(b.initial_pos_local_m, b.initial_quat_xyzw)
+        })?;
+        route
+            .follow(|pose| pose)
+            .and_then(|_| route.visit(|pose| pose, |_, _, _, _| {}, |_| {}))
+            .ok_or_else(|| "No clear tangent. Check spacer spacing and alignment.".into())
     }
 
     pub fn validate(&self, robot: &SimRobotSpec) -> Result<(), crate::ModelError> {
@@ -162,6 +190,14 @@ impl Cable {
             return Err(
                 "length, diameter, modulus and breaking force must be positive and finite".into(),
             );
+        }
+        if self
+            .spacers
+            .iter()
+            .enumerate()
+            .any(|(i, id)| id == &self.start || id == &self.end || self.spacers[..i].contains(id))
+        {
+            return Err("Choose distinct endpoints and spacers.".into());
         }
         self.initial_path_m(robot)?;
         Ok(())
