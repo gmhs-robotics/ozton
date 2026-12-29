@@ -74,7 +74,9 @@ impl Treads {
         out
     }
 
-    pub fn solve(&mut self, sim: &mut PhysicsWorld, dt: f64) {
+    /// Return whether a compliant tread carried a load against the floor.
+    pub fn solve(&mut self, sim: &mut PhysicsWorld, dt: f64) -> bool {
+        let mut supported = false;
         for m in &mut self.0 {
             m.patches.clear();
         }
@@ -132,10 +134,15 @@ impl Treads {
                     {
                         self.0[j].patches.push((-n, load.y));
                     }
-                    apply(&mut sim.bodies, [a, b], point, n, load, dt, self.0[i].wheel);
+                    if apply(&mut sim.bodies, [a, b], point, n, load, dt, self.0[i].wheel)
+                        && super::contact_materials::tag(b) == super::world::FLOOR
+                    {
+                        supported = true;
+                    }
                 }
             }
         }
+        supported
     }
 }
 

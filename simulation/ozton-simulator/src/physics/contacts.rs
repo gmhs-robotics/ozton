@@ -37,6 +37,7 @@ impl PhysicsWorld {
             return;
         }
 
+        let mut supported = self.robot_physics.flex.solve(&mut self.engine.sim, dt);
         let ch_pose = *self.engine.sim.bodies[self.robot_physics.chassis].position();
         let mut slip_l = 0.0_f64;
         let mut slip_r = 0.0_f64;
@@ -72,6 +73,7 @@ impl PhysicsWorld {
                 &self.engine.sim.narrow_phase,
                 self.field_impl.as_ref(),
             ) {
+                supported |= floor_load > 0.;
                 let bodies = &self.engine.sim.bodies;
                 let wheel = &bodies[entry.body];
                 let other = other_body_h.map(|h| &bodies[h]);
@@ -183,21 +185,13 @@ impl PhysicsWorld {
         }
 
         let ch = &mut self.engine.sim.bodies[self.robot_physics.chassis];
-        let v_ch = ch.linvel();
-        let w_ch = ch.angvel();
         if fidelity.drag_and_stiction && params.viscous_lin_drag > 0.0 {
-            let f_visc = Vector::new(
-                -params.viscous_lin_drag * v_ch.x,
-                -params.viscous_lin_drag * v_ch.y,
-                0.0,
-            );
-            ch.apply_impulse(f_visc * dt, true);
+            let planar = ch.linvel().with_z(0.);
+            ch.apply_impulse(-planar * params.viscous_lin_drag * dt, true);
         }
-        if fidelity.drag_and_stiction && params.viscous_yaw_drag > 0.0 {
-            ch.apply_torque_impulse(
-                Vector::new(0.0, 0.0, -params.viscous_yaw_drag * w_ch.z) * dt,
-                true,
-            );
+        if supported && fidelity.drag_and_stiction && params.viscous_yaw_drag > 0.0 {
+            let torque = -params.viscous_yaw_drag * ch.angvel().z;
+            ch.apply_torque_impulse(Vector::Z * (torque * dt), true);
         }
 
         self.robot_physics.slip_left_mps = slip_l;
