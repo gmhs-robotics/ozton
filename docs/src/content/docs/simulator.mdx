@@ -73,6 +73,39 @@ Open the returned `log_path` in **Field → + Source → Replay recording…** t
 
 Hub and MCP build the simulated robot with `cargo build --release` for the local CPU. They enable `ozton/logging-all` for Ozton robots. [Show MCL particles](/docs/recording/#show-the-mcl-distribution) in Gizmos during a run or later in replay. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
 
+## Compare routes in one build
+
+Keep the same approved MCP session after calling `workspace_state`. Call `sim_routes` to list the trusted project's registered callbacks. Use `sim_job_submit` to run several labels with one host build. For example, if the project registers both openings, submit the following arguments.
+
+```json
+{
+  "label": "Opening comparison",
+  "kind": "batch",
+  "routes": [
+    { "label": "Match", "alliance": "blue", "side": "right", "start_pose": [0.9, -1.4, 0] },
+    { "label": "Match Toggle", "alliance": "blue", "side": "left", "start_pose": [-0.9, -1.4, 0] }
+  ],
+  "field": "override_match",
+  "mode": "auton",
+  "seeds": [7, 19, 41],
+  "duration_s": 15,
+  "jitter_mm": 5,
+  "save_logs": "all"
+}
+```
+
+Replace the illustrative positions with your measured starts. A route can also be a label string. The default binding is blue, right, with setup inferred from the field. Each binding accepts `setup` (match or skills), `field` and `start_pose` (right metres, forward metres, heading radians). Per-route settings take precedence over job settings. An omitted pose uses the simulated start from CAD. Autonomous selections require an updated Ozton runtime and matching route-start telemetry. Driver and disabled modes use labels for layout and behavior selection only. The host selector has no V5 control path.
+
+Use `kind` of `single`, `batch` or `optimize_auton`. Supply `route` or `routes`. Supply `seeds` or a `count` with an optional first `seed` for consecutive seeds. A single defaults to one run, other jobs to eight seeds. Every candidate and route sees the same per-seed jitter. Limit the product to 512 runs.
+
+For a sweep, add explicit `candidates` (an array of string maps) or `axes`, for example `[{"env_var":"OZTON_PARAM_DELAY_MS","min":100,"max":200,"steps":3}]`. The grid appends to explicit candidates. Each candidate overrides `env_overrides` defaults. Use only `OZTON_PARAM_` names that the application explicitly reads on the host with `std::env::var`. Changing a compiled constant requires rebuilding. For different code paths, register host-only callbacks together. Optional `physics_params` replaces specified top-level fields in the project physics settings.
+
+Keep the job ID. Call `sim_job_status` for active and recent jobs, or pass `job_id` for workers, issues, leaderboard and saved paths. Ranking prefers a higher pass fraction, then fewer failures per run, then higher mean competition score. A completed job can include failed or ungraded runs. `save_logs` accepts `all` (single default), `failures` (batch and sweep default) or `none`. Failure logging retains stopped and explicitly failed runs. Use `all` to inspect ungraded outcomes. Call `sim_job_cancel` with the ID to stop further dispatch.
+
+Hub keeps active jobs and eight recent jobs in memory. Set `OZTON_SIM_WORKERS` before starting Hub to override the default of available logical processors minus two, with at least one slot. Per-job `workers` can request fewer. A standalone MCP host owns its own history and shares worker locks in the runtime directory. Use the same worker setting for all local hosts.
+
+The CLI accepts the same JSON with `ozton sim-job-submit`, `ozton sim-run` or `ozton sim-batch`. Use `ozton sim-routes [directory]`, `ozton sim-job-status [id]` or `ozton sim-job-cancel <id>`. Asynchronous CLI commands require the desktop Hub. Without Hub, use explicit directories for synchronous runs or keep one headless MCP host open for asynchronous work.
+
 ### Simulation launch options
 
 Single runs and batches accept positive durations in seconds, including fractions. The simulator rounds up to a complete 1 ms SDK tick. Durations must fit the V5 clock’s 32-bit millisecond range. Longer runs use more memory and recording space, especially across parallel seeds.

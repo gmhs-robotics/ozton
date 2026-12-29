@@ -74,11 +74,15 @@ pub(super) struct ViewRequest {
     #[serde(default)]
     follow: bool,
     pick: Option<[f32; 2]>,
+    job: Option<String>,
+    worker: Option<usize>,
 }
 
 impl ViewRequest {
     fn valid(&self) -> bool {
-        self.yaw.is_finite()
+        self.job.is_some() == self.worker.is_some()
+            && (self.job.is_none() || self.pick.is_none())
+            && self.yaw.is_finite()
             && (-1.57..=1.57).contains(&self.pitch)
             && (0.5..=5.).contains(&self.zoom)
             && self
@@ -89,7 +93,15 @@ impl ViewRequest {
                 .is_none_or(|point| self.pose.is_none() && point.iter().all(|x| x.abs() <= 1.))
     }
 
-    fn render(self, view: RobotView) -> Result<Response, StatusCode> {
+    fn render(
+        mut self,
+        view: RobotView,
+        live: Option<Arc<ozton_simulator::protocol::LiveScene>>,
+    ) -> Result<Response, StatusCode> {
+        if let Some(scene) = &live {
+            let t = scene.truth;
+            self.pose = Some([t.x_m as f32, t.y_m as f32, t.heading_rad as f32]);
+        }
         let (min, max) = view.model.bounds();
         let transform = self.pose.map_or(glam::Mat4::IDENTITY, |[x, y, h]| {
             scene::Pose { x, y, h }.transform(false)
@@ -116,13 +128,19 @@ impl ViewRequest {
             ..Default::default()
         };
         render3d::set_camera(&camera, view.effects);
-        view.model.draw(transform);
+        view.model
+            .draw_sim(transform, live.as_ref().map(|s| &s.bodies));
         if let Some(point) = self.pick {
             let hit = Remote::pick(SIZE, point.into()).map(|v| [v.x, -v.z, v.y]);
             return Ok(Json(hit).into_response());
         }
         if let Some(field) = view.field.filter(|_| self.pose.is_some()) {
-            field.draw_field(scene::FieldLayout::Empty);
+            if let Some(scene) = live.filter(|s| !s.pieces.is_empty()) {
+                field.draw_field_dynamic(&crate::sim_events::pieces_from_wire(&scene.pieces));
+                field.draw_moving(None);
+            } else {
+                field.draw_field(scene::FieldLayout::Empty);
+            }
         } else {
             render3d::draw_robot_grid();
         }
@@ -167,17 +185,31 @@ pub(super) async fn render(
     .await
     .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let view = state
-        .data
-        .lock()
-        .expect("companion data lock poisoned")
-        .robot
-        .clone()
-        .filter(|view| view.revision == revision)
-        .ok_or(StatusCode::NOT_FOUND)?;
+    let (view, dir) = {
+        let data = state.data.lock().unwrap();
+        (
+            data.robot
+                .clone()
+                .filter(|v| v.revision == revision)
+                .ok_or(StatusCode::NOT_FOUND)?,
+            data.runs_dir.clone(),
+        )
+    };
+    let live = if let (Some(id), Some(index)) = (&request.job, request.worker) {
+        let root = dir
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .ok_or(StatusCode::NOT_FOUND)?;
+        Some(
+            ozton_simulation_runner::batch::jobs::watch(root, id, index)
+                .ok_or(StatusCode::NOT_FOUND)?,
+        )
+    } else {
+        None
+    };
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        request.render(view)
+        request.render(view, live)
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?

@@ -60,7 +60,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "sim-batch",
-        tool: tool!("Run a parallel Rayon batch of headless 3D simulations across seeds with optional pose jitter. Use mode coding_skills or driver_skills for 63 seconds. Each assigned run saves a replay.", false, false;
+        tool: tool!("Wait for a capped batch of headless simulations. Prefer sim_job_submit for multiple routes or asynchronous progress. Use mode coding_skills or driver_skills for 63 seconds. Each assigned run saves a replay.", false, false;
             directory: Option<String>,
             route: Option<String>,
             field: Option<String>,

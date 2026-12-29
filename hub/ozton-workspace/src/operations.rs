@@ -64,6 +64,11 @@ pub(crate) fn dispatch(cmd: &str, input: &Value) -> Result<Value, crate::Workspa
             }
             json!(doc)
         }
+        "sim-job-status" | "sim-job-cancel" => {
+            crate::sim::jobs::query(cmd, input["job_id"].as_str())?
+        }
+        "sim-job-submit" => crate::sim::jobs::submit(directory()?, input)?,
+        "sim-routes" => json!(ozton_simulation_runner::batch::jobs::routes(directory()?)?),
         "sim-run" | "sim-batch" => {
             let root = directory()?;
             let route = input

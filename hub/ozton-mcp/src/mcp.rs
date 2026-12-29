@@ -48,7 +48,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("ozton", env!("CARGO_PKG_VERSION")))
-            .with_instructions("Call workspace_state to discover the approved Hub context. Omit directory or log to use the current project or recording. Without Hub, pass an explicit directory or log. Saved log analysis needs no project. Session indices start at zero.")
+            .with_instructions("Call workspace_state to discover the approved Hub context. Omit directory or log to use the current project or recording. Without Hub, pass an explicit directory or log. Saved log analysis needs no project. Session indices start at zero. For simulations, discover compiled callbacks with sim_routes, submit a single job with sim_job_submit and poll sim_job_status.")
     }
 
     async fn list_tools(

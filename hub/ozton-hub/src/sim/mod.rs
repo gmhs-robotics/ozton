@@ -141,6 +141,7 @@ pub struct Sim {
     pub seed: u64,
     build: Option<SimBuild>,
     child: Option<Child>,
+    worker: Option<std::fs::File>,
     exit_error: Option<String>,
     stopping_since: Option<Instant>,
     bridge: Option<ipc::IpcBridge>,
@@ -174,6 +175,7 @@ impl Default for Sim {
             seed: 0x2800_2A00_CAFE_BABE,
             build: None,
             child: None,
+            worker: None,
             exit_error: None,
             stopping_since: None,
             bridge: None,
@@ -589,6 +591,8 @@ impl Sim {
         profiles: &ozton_simulator::behavior::Library,
     ) -> Result<(), crate::HubError> {
         profiles.validate_route(&self.route)?;
+        let worker = ozton_simulation_runner::batch::jobs::try_worker()?
+            .ok_or("All simulation workers are busy")?;
         let runs_dir = root.join("runs");
         std::fs::create_dir_all(&runs_dir)
             .map_err(|error| format!("Could not create runs folder: {error}"))?;
@@ -652,6 +656,7 @@ impl Sim {
 
         self.socket_dir = Some(socket_dir);
         self.bridge = Some(bridge);
+        self.worker = Some(worker);
         self.child = Some(child);
         self.behaviors.last_draft = Some(profiles.clone());
         self.behaviors.warned_legacy_sdk = false;

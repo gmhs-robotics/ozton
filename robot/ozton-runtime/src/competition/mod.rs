@@ -5,6 +5,8 @@ pub use ozton_ui::Ui;
 use vexide::competition::CompetitionMode;
 
 pub(crate) mod activation;
+#[cfg(not(target_os = "vexos"))]
+mod host;
 mod routes;
 mod runtime;
 mod selector_task;

@@ -36,6 +36,7 @@ impl Sim {
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
+            self.worker = None;
         }
     }
 
@@ -55,6 +56,7 @@ impl Sim {
                     ));
                 }
                 self.child = None;
+                self.worker = None;
                 self.stop();
             }
             Err(error) => {

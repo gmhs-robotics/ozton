@@ -15,7 +15,7 @@ use axum::{
     Json, Router,
 };
 use image::{ImageFormat, ImageReader, Limits};
-use ozton_simulation_runner::batch::progress;
+use ozton_simulation_runner::batch::{jobs, progress};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
@@ -42,6 +42,8 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
     };
     Router::new()
         .route("/v1/status", get(status))
+        .route("/v1/jobs", get(job_list))
+        .route("/v1/jobs/{id}", get(job))
         .route(
             "/v1/robot/{revision}",
             post(super::robot::render).layer(axum::extract::DefaultBodyLimit::max(2048)),
@@ -77,6 +79,7 @@ async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
         "schema_version": 1,
         "field_map": crate::field_map::field_map().identity,
         "sessions": data.sessions,
+        "jobs": data.runs_dir.as_deref().and_then(std::path::Path::parent).map(|root|jobs::list(Some(root),false)).unwrap_or_default(),
         "batches": data.runs_dir.as_deref().and_then(std::path::Path::parent).map(progress::summaries).unwrap_or_default(),
         "robot_tag": data.robot_tag
     });
@@ -87,6 +90,28 @@ async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
         payload["robot_tags"] = serde_json::json!(data.robot_tags);
     }
     Json(payload)
+}
+
+async fn job_list(State(state): State<Connection>) -> Json<Vec<serde_json::Value>> {
+    let dir = state.data.lock().unwrap().runs_dir.clone();
+    Json(
+        dir.as_deref()
+            .and_then(std::path::Path::parent)
+            .map(|root| jobs::list(Some(root), true))
+            .unwrap_or_default(),
+    )
+}
+
+async fn job(
+    State(state): State<Connection>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let dir = state.data.lock().unwrap().runs_dir.clone();
+    dir.as_deref()
+        .and_then(std::path::Path::parent)
+        .and_then(|root| jobs::status(&id, Some(root)))
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
 }
 
 async fn session(

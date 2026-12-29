@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "field_map": { "id": "ozton-vex-gps", "revision": 1 },
+  "sessions": [],
+  "batches": [],
+  "robot_tag": null,
+  "robot_revision": 3,
+  "jobs": [
+    {
+      "id": "427218",
+      "label": "Pickup comparison",
+      "kind": "batch",
+      "state": "running",
+      "completed": 3,
+      "total": 8,
+      "active_workers": 2,
+      "started_at_unix_ms": 1798560000000,
+      "eta_s": 25.5,
+      "passed": 1,
+      "failed": 1,
+      "best_summary": { "route": "Pickup A", "selection": 0, "candidate": 0, "passed": 1, "runs": 2, "mean_score": null },
+      "last_error": null,
+      "cancelling": false
+    }
+  ]
+}

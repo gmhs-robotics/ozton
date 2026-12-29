@@ -81,6 +81,8 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 ## Try the simulator
 
+[Compare routes in one build](docs/src/content/docs/simulator.mdx#compare-routes-in-one-build) through Hub MCP and watch active simulation jobs on the paired iPhone.
+
 Download Ozton Hub, clone the matching release tag and drive the six-motor 28002A drivetrain with a gamepad or the on-screen controller. The desktop download includes the demo executable. See the [driving quickstart](examples/drivetrain-28002a/README.md).
 
 ## Getting Started

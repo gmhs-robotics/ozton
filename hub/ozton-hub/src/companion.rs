@@ -194,7 +194,7 @@ impl Listener {
     pub fn start_recording(address: SocketAddr, project: &Path) -> Result<Self, crate::HubError> {
         let runs = project.join("runs");
         std::fs::create_dir_all(&runs)?;
-        Self::bind(address, Some(runs))
+        Self::bind(address, Some(project.canonicalize()?.join("runs")))
     }
 
     fn bind(address: SocketAddr, runs_dir: Option<PathBuf>) -> Result<Self, crate::HubError> {
@@ -448,3 +448,6 @@ fn check_address(address: SocketAddr) -> Result<(), crate::HubError> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod job_tests;

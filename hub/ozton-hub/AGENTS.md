@@ -12,6 +12,37 @@ Run `cargo check --locked -p ozton-hub --all-targets` from the repository root. 
 
 Use the Streamable HTTP MCP endpoint in Settings → Agent & MCP (default `http://127.0.0.1:8721/mcp`). The headless host is `ozton --mcp`. Discover operations with `tools/list`. Call `workspace_state` first and wait for user approval in Hub. Omit directory or log to use that workspace. When Hub is closed, pass explicit project or recording paths. Use `inspect` for saved logs without a project.
 
+## Simulation jobs
+
+1. Keep one approved MCP session. Call `workspace_state`, then `sim_routes` on the trusted project to see the compiled labels and valid setup, alliance and side combinations. Discovery runs the host program disabled on an empty field. An approval timeout means reconnect and request access. Never bypass denial, start a private process pool or script Brain taps.
+2. Register code variants together with distinct `Route::new` labels. Use `#[cfg(not(target_os = "vexos"))]` on experimental registrations. Submit one `sim_job_submit` with shared seeds. A route name selects a registered autonomous callback in the host runtime. Supply the surveyed `start_pose` if CAD lacks that start. Verify field layout and behavior assignments separately.
+3. Save the returned `job_id`. Poll `sim_job_status` with that ID every few seconds. Omit it to recover the list after reconnecting. Use `sim_job_cancel` to stop a job. A cancelled job can take time to reap its workers. Recheck until terminal. The phone can watch the open project under **Simulation jobs**.
+4. Screen short, paired trials before spending time on complete routes. Hold geometry, build, field, settings and seeds fixed within each comparison. Vary start pose and object orientation deliberately. Confirm the finalists on fresh seeds, including full withdrawals, release, turn clearance and power cutoff. Repeated deterministic starts count as one trajectory. Record the project and SDK revisions, parameters, seed, field, first failure and replay.
+5. Use explicit project goals or behavior assertions for success. Unverified completion, release counts, encoder travel and motor current alone cannot prove a pickup. Check both pieces against the recorded scene through the whole carry. Flag binding and chassis support. Use `save_logs: "all"` for ungraded trials that need visual evidence.
+
+Example for eight registered callbacks in Override, using the practice lane marks. Set up the pieces according to the project field sheet before interpreting physical results.
+
+```json
+{
+  "kind": "batch",
+  "label": "Eight pickup routes",
+  "field": "override_match",
+  "mode": "auton",
+  "duration_s": 30,
+  "start_pose": [0.8971, 0.8971, 0],
+  "routes": [
+    "Pick H Wall", "Pick G Wall", "Pick F Wall", "Pick E Wall",
+    "Pick D Wall", "Pick C Wall", "Pick B Wall", "Pick A Wall"
+  ],
+  "seeds": [17, 23],
+  "jitter_mm": 5,
+  "heading_jitter_deg": 0.34,
+  "save_logs": "all"
+}
+```
+
+See the [simulation job reference](../../docs/src/content/docs/simulator.mdx#compare-routes-in-one-build) for alternate starts, sweeps and limits. `sim_run` and `sim_batch` wait for the legacy report and retain the project's existing CAD start and touch behavior. Prefer explicit job routes to choose callbacks.
+
 ## Simulation behavior profiles
 
 Use `behaviors_read(directory)` to load the version 1 project library. `behaviors_save(directory, document_json)` validates and replaces the full document. Preserve unrelated profiles and assignments. `behaviors_assign(directory, route, names_json)` sets just that route's ordered list. Encode the document and names as JSON strings. See `examples/drivetrain-28002a/behaviors.json` and the simulator guide for node examples and port order.
