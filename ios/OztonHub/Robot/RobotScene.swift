@@ -31,7 +31,7 @@ enum RobotScene {
         return root
     }
 
-    static func markers(_ tags: [ChassisTagMount]) -> SCNNode {
+    static func markers(_ tags: [ChassisTagMount], overlay: Bool, accent: UIColor) -> SCNNode {
         let root = SCNNode()
         for tag in tags {
             let side = tag.printWidthM
@@ -39,14 +39,30 @@ enum RobotScene {
             let material = SCNMaterial()
             material.lightingModel = .constant
             material.diffuse.contents = tag.markerImage()
+            material.readsFromDepthBuffer = !overlay
+            material.writesToDepthBuffer = !overlay
             surface.materials = [material]
             let tile = SCNNode(geometry: surface)
+            tile.renderingOrder = overlay ? 1 : 0
             tile.eulerAngles.x = -.pi / 2
             let mount = SCNNode()
             mount.eulerAngles.y = Float(tag.topYawRad)
             // Lift only the drawing slightly to avoid coplanar depth flicker.
             mount.simdPosition = SIMD3(Float(tag.rightM), Float(tag.heightM) + 0.0005, -Float(tag.forwardM))
             mount.addChildNode(tile)
+            if overlay {
+                let pointer = SCNNode(geometry: SCNCone(topRadius: 0, bottomRadius: side * 0.10, height: side * 0.15))
+                let ink = SCNMaterial()
+                ink.lightingModel = .constant
+                ink.diffuse.contents = accent
+                ink.readsFromDepthBuffer = false
+                ink.writesToDepthBuffer = false
+                pointer.geometry?.materials = [ink]
+                pointer.eulerAngles.x = -.pi / 2
+                pointer.position.z = -Float(side * 0.60)
+                pointer.renderingOrder = 1
+                mount.addChildNode(pointer)
+            }
             root.addChildNode(mount)
         }
         return root

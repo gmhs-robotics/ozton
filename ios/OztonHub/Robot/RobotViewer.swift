@@ -9,6 +9,7 @@ struct RobotViewer: View {
     var onPick: ((SIMD3<Float>) -> Void)?
     @State private var example: RobotMesh?
     @State private var camera = RobotCamera(preset: .perspective)
+    @State private var showOverlay = true
     @State private var follow = false
     @State private var expanded = false
     @State private var failed = false
@@ -67,6 +68,16 @@ struct RobotViewer: View {
             if pose != nil {
                 Toggle("Follow robot", isOn: $follow)
             }
+            if pose == nil && !tags.isEmpty {
+                Toggle(isOn: $showOverlay) {
+                    VStack(alignment: .leading) {
+                        Text("Tag overlay")
+                        Text(showOverlay ? "Shows tags through parts. Arrows mark printed tops." : "Check for parts blocking the tags.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
             if revision == nil {
                 Text("Sample geometry. Open Robot in a paired Hub project to see your own CAD.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -103,7 +114,8 @@ struct RobotViewer: View {
 
     private func viewport(_ mesh: RobotMesh, inspectOnly: Bool = false) -> some View {
         RobotViewport(mesh: mesh, tags: tags, pose: pose, accent: palette.accent,
-                      camera: camera, points: points, follow: follow, onPick: inspectOnly ? nil : onPick)
+                      camera: camera, points: points, follow: follow,
+                      overlay: pose == nil && showOverlay, onPick: inspectOnly ? nil : onPick)
             .id(mesh.id)
             .accessibilityLabel("3D robot, \(tags.count) mounted tags")
     }
