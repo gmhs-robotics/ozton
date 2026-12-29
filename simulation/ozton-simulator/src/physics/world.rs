@@ -123,7 +123,21 @@ impl PhysicsScene {
                 false,
             ),
         );
-        self.sim.bodies[handle].set_soft_ccd_prediction(self.ccd_prediction);
+        let body = &mut self.sim.bodies[handle];
+        body.set_soft_ccd_prediction(self.ccd_prediction);
+        // Keep Rapier's motion threshold and island wake-up rules. For loose
+        // pieces, observe rest for the time it takes to traverse one contact
+        // tolerance at the nominal sleep speed. Both values use length units.
+        let activation = body.activation_mut();
+        if activation.normalized_linear_threshold > 0. {
+            let tolerance = self
+                .sim
+                .integration_parameters
+                .normalized_allowed_linear_error;
+            activation.time_until_sleep = activation
+                .time_until_sleep
+                .min(tolerance / activation.normalized_linear_threshold);
+        }
         self.pieces.push(handle);
     }
 }
