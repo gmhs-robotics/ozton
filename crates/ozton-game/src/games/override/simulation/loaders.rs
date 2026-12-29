@@ -10,12 +10,9 @@ use super::*;
 use crate::{
     catalog::loader,
     override_game::LoaderId,
-    simulation::{
-        ColliderShape,
-        field::{
-            StaticObstacleSpec,
-            judging::{Frame, Phase, SlideSpec},
-        },
+    simulation::field::{
+        ObstacleMesh, ObstacleShape, StaticObstacleSpec,
+        judging::{Frame, Phase, SlideSpec},
     },
 };
 
@@ -44,30 +41,21 @@ const TOP: f64 = loader::TOP;
 const STROKE: f64 = loader::STROKE;
 pub(super) fn install(field: &mut FieldSpec) {
     for station in LoaderId::ALL {
-        let id = station.zone_id();
         let [x, y] = station.center_m();
-        let mut guide = |pos_m, half_extents_m| {
+        for (mesh, part) in [
+            (ObstacleMesh::LoaderBody, "body"),
+            (ObstacleMesh::LoaderRail, "rail"),
+        ] {
             field.static_obstacles.push(StaticObstacleSpec {
-                id: format!("{id}_{}", field.static_obstacles.len()),
-                pos_m,
-                quat_xyzw: Rotation::IDENTITY.to_array(),
-                shape: ColliderShape::Box { half_extents_m },
+                id: format!("{}_{}", station.zone_id(), part),
+                pos_m: [x, y, 0.],
+                quat_xyzw: Rotation::from_rotation_z(x.signum() * std::f64::consts::FRAC_PI_2)
+                    .to_array(),
+                shape: ObstacleShape::Mesh { mesh },
                 material: crate::simulation::surfaces::LOADER,
                 restitution: crate::catalog::field::PIECE_RESTITUTION,
             });
-        };
-        let half_sheet = loader::SHEET_THICKNESS / 2.;
-        for side in [-1., 1.] {
-            guide(
-                [x, y + side * (HALF_WIDTH + half_sheet), TOP / 2.],
-                [X - FRONT + loader::SHEET_THICKNESS, half_sheet, TOP / 2.],
-            );
         }
-        // Front sheet. The perimeter closes the back until the chute rises.
-        guide(
-            [x.signum() * (FRONT - half_sheet), y, TOP / 2.],
-            [half_sheet, HALF_WIDTH, TOP / 2.],
-        );
     }
 }
 
@@ -81,8 +69,26 @@ pub(super) fn slides(field: &FieldSpec) -> Vec<SlideSpec> {
                 .static_obstacles
                 .iter()
                 .enumerate()
-                .filter_map(|(i, o)| o.id.starts_with(station.zone_id()).then_some(i))
+                .filter_map(|(i, o)| {
+                    (o.id.starts_with(station.zone_id())
+                        && !matches!(
+                            o.shape,
+                            ObstacleShape::Mesh {
+                                mesh: ObstacleMesh::LoaderRail
+                            }
+                        ))
+                    .then_some(i)
+                })
                 .collect(),
+            guide: field.static_obstacles.iter().position(|obstacle| {
+                obstacle.id.starts_with(station.zone_id())
+                    && matches!(
+                        obstacle.shape,
+                        ObstacleShape::Mesh {
+                            mesh: ObstacleMesh::LoaderRail
+                        }
+                    )
+            }),
             travel_m: STROKE,
             mass_kg: loader::CARRIAGE_MASS_KG,
             max_force_n: 12.,

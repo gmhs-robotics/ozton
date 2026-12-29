@@ -39,7 +39,7 @@ pub(super) fn patches(
             let other_body_h = other.parent();
             let is_floor = tag(other) == FLOOR;
             let friction = friction_between(wheel_material, material(other));
-            pair.manifolds().iter().filter_map(move |manifold| {
+            pair.solver_manifolds().iter().filter_map(move |manifold| {
                 let mut j_n_sum = 0.0;
                 let mut p_weighted = Vector::ZERO;
                 for pt in &manifold.points {

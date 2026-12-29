@@ -155,6 +155,8 @@ pub trait Referee: Send + Sync {
 /// A force-limited vertical carriage, built from a group of obstacle colliders.
 pub struct SlideSpec {
     pub parts: Vec<usize>,
+    /// Fixed guide that the prismatic joint models explicitly.
+    pub guide: Option<usize>,
     pub travel_m: f64,
     pub mass_kg: f64,
     pub max_force_n: f64,

@@ -111,7 +111,7 @@ fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
                     .any(|h| contact_materials::tag(&sim.colliders[h]) == world::FLOOR)
                 {
                     mu.extend(
-                        pair.manifolds()
+                        pair.solver_manifolds()
                             .iter()
                             .filter(|m| !m.data.solver_contacts.is_empty())
                             .map(|m| m.data.friction),

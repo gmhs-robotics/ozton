@@ -15,7 +15,7 @@ fn touching_robot(
             .get(other)
             .is_some_and(|c| super::contact_materials::tag(c) == ROBOT)
             && pair
-                .manifolds()
+                .solver_manifolds()
                 .iter()
                 .any(|m| m.points.iter().any(|p| p.dist <= 0. || p.data.impulse > 0.))
     })

@@ -3,12 +3,13 @@
 use std::sync::OnceLock;
 
 use ozton_simulator::{
+    field::{ObstacleMesh, ObstacleShape},
     games::override_game::{
         loaders::{Loader, Status},
         wire::Details,
         Goal, LoaderId, OverrideCompetitionField, OverrideField, ToggleId,
     },
-    ColliderShape, CompetitionField, MatchMode,
+    CompetitionField, MatchMode,
 };
 
 use super::{ground, overlays, Color, Vec3};
@@ -67,13 +68,18 @@ fn override_geometry() -> &'static OverrideGeometry {
                 if !obstacle.id.starts_with(prefix) {
                     continue;
                 }
-                if let ColliderShape::Box { half_extents_m } = obstacle.shape {
-                    for axis in 0..3 {
-                        let lo = (obstacle.pos_m[axis] - half_extents_m[axis]) as f32;
-                        let hi = (obstacle.pos_m[axis] + half_extents_m[axis]) as f32;
-                        min_m[axis] = min_m[axis].min(lo);
-                        max_m[axis] = max_m[axis].max(hi);
+                if matches!(
+                    obstacle.shape,
+                    ObstacleShape::Mesh {
+                        mesh: ObstacleMesh::LoaderRail
                     }
+                ) {
+                    continue;
+                }
+                let (lo, hi) = obstacle.bounds_m();
+                for axis in 0..3 {
+                    min_m[axis] = min_m[axis].min(lo[axis] as f32);
+                    max_m[axis] = max_m[axis].max(hi[axis] as f32);
                 }
             }
             debug_assert!(

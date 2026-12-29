@@ -114,7 +114,7 @@ impl PhysicsWorld {
                 continue;
             }
             let index = (id as u32) as usize;
-            for m in pair.manifolds() {
+            for m in pair.solver_manifolds() {
                 for pt in &m.points {
                     if pt.dist > 0. && pt.data.impulse <= 0. {
                         continue;

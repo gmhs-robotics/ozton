@@ -1,4 +1,5 @@
 //! V5RC Override, game manual v2.2 (December 3, 2026).
+pub(crate) mod cad;
 pub mod controls;
 mod field_controls;
 mod geometry;
