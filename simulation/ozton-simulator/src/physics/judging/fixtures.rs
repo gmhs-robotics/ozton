@@ -19,7 +19,11 @@ impl PhysicsWorld {
         for spec in specs {
             let ground = sim.insert_body(RigidBodyBuilder::fixed());
             // The actuator supports the weight of the carriage.
-            let body = sim.insert_body(RigidBodyBuilder::dynamic().gravity_scale(0.));
+            let body = sim.insert_body(
+                RigidBodyBuilder::dynamic()
+                    .gravity_scale(0.)
+                    .soft_ccd_prediction(self.engine.ccd_prediction),
+            );
             let handles: Vec<_> = sim
                 .colliders
                 .iter()

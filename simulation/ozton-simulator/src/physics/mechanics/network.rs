@@ -37,7 +37,8 @@ impl MechanicalNetwork {
 
         let mut trains = Vec::new();
         let mut joint_reflected_inertia = vec![0.; robot.joints.len()];
-        for members in rigid.groups().expect("validated shaft ratios") {
+        let mut endpoints = vec![(0, 0.); robot.joints.len()];
+        for mut members in rigid.groups().expect("validated shaft ratios") {
             let seed = members[0].index;
             if members.len() == 1
                 && joint_motors[seed].is_empty()
@@ -47,21 +48,12 @@ impl MechanicalNetwork {
                 continue;
             }
             let mut motors = Vec::new();
-            let mut joints = Vec::new();
-
-            for member in members {
-                let (ji, rho, eff) = (
-                    member.index,
-                    member.ratio,
-                    member.efficiency.clamp(0.35, 1.),
-                );
+            for member in &mut members {
+                let ji = member.index;
+                endpoints[ji] = (trains.len(), member.ratio);
+                member.efficiency = member.efficiency.clamp(0.35, 1.);
                 for motor in &joint_motors[ji] {
-                    motors.push(TrainMotor {
-                        port: motor.port,
-                        joint: ji,
-                        rho,
-                        efficiency: eff,
-                    });
+                    motors.push((motor.port, *member));
                     let profile = robot
                         .components
                         .motors
@@ -70,28 +62,13 @@ impl MechanicalNetwork {
                         .unwrap_or_default();
                     joint_reflected_inertia[ji] += profile.rotor_inertia();
                 }
-                joints.push(TrainJoint {
-                    index: ji,
-                    rho,
-                    efficiency: eff,
-                });
             }
 
             trains.push(GearTrain {
-                bearing: None,
-                inertia: 0.,
-                root_pos: 0.0,
-                root_vel: 0.0,
                 motors,
-                joints,
+                joints: members,
+                ..Default::default()
             });
-        }
-
-        let mut endpoints = vec![(0, 0.); robot.joints.len()];
-        for (index, train) in trains.iter().enumerate() {
-            for joint in &train.joints {
-                endpoints[joint.index] = (index, joint.rho);
-            }
         }
         Self {
             steps: vec![JointStep::default(); robot.joints.len()],

@@ -114,5 +114,4 @@ fn band_collider(band: &RubberBand) -> ColliderBuilder {
         false,
         false,
     )
-    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS)
 }

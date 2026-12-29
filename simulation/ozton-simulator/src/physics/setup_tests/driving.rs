@@ -143,3 +143,29 @@ fn fast_rotating_links_refresh_contacts_before_another_motor_tick() {
     assert_eq!(w.engine.pending_dt_s, 0.);
     assert_eq!(w.sim_time_s, 0.001);
 }
+
+#[test]
+fn steady_motion_keeps_driving_cadence_and_shoves_flush_pending_time() {
+    use rapier3d_f64::prelude::Vector;
+    let mut robot = drivetrain();
+    robot.physics.fidelity = SimFidelity::driving();
+    let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    w.step(0.004, true);
+    for &h in w.robot_physics.links.values() {
+        let body = &mut w.engine.sim.bodies[h];
+        assert!(body.soft_ccd_prediction() > 0.);
+        body.set_linvel(Vector::Y, true);
+    }
+    w.step(0.003, true);
+    assert!((w.engine.pending_dt_s - 0.003).abs() < 1e-12);
+    w.apply_chassis_impulse_world([10., 0., 0.]);
+    assert_eq!(w.engine.pending_dt_s, 0.);
+    w.step(0.001, true);
+    assert_eq!(w.engine.pending_dt_s, 0.);
+    w.set_fidelity(SimFidelity::realistic());
+    assert!(w.engine.sim.integration_parameters.max_ccd_substeps > 0);
+    assert_eq!(
+        w.engine.sim.bodies[w.robot_physics.chassis].soft_ccd_prediction(),
+        0.
+    );
+}

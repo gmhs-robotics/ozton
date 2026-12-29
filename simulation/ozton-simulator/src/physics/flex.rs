@@ -81,15 +81,11 @@ impl Treads {
         for i in 0..self.0.len() {
             let h = self.0[i].collider;
             let a = &sim.colliders[h];
-            for pair in sim.narrow_phase.contact_pairs_with(h) {
-                let first = pair.collider1 == h;
-                let other = if first {
-                    pair.collider2
-                } else {
-                    pair.collider1
-                };
+            for (pair, other, first) in
+                super::contact_materials::active_contacts(&sim.narrow_phase, h)
+            {
                 let j = self.index(other);
-                if j.is_some_and(|j| j < i) || !pair.has_any_active_contact() {
+                if j.is_some_and(|j| j < i) {
                     continue;
                 }
                 let b = &sim.colliders[other];

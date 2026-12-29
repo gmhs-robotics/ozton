@@ -2,16 +2,23 @@
 
 use super::{
     ChassisTruth, JointStateSnapshot, PhysicsWorld,
-    world::{OBSTACLE, ROBOT, TOGGLE_BASE, WALL, hinge_angle, quat_to_ypr, unwrap},
+    world::{ROBOT, WALL, hinge_angle, quat_to_ypr, unwrap},
 };
 
 // Active pairs include predictive contacts separated by a positive gap.
-fn touching(pair: &rapier3d_f64::geometry::ContactPair) -> bool {
-    pair.has_any_active_contact()
-        && pair
-            .manifolds()
-            .iter()
-            .any(|m| m.points.iter().any(|p| p.dist <= 0. || p.data.impulse > 0.))
+fn touching_robot(
+    sim: &rapier3d_f64::prelude::PhysicsWorld,
+    handle: rapier3d_f64::prelude::ColliderHandle,
+) -> bool {
+    super::contact_materials::active_contacts(&sim.narrow_phase, handle).any(|(pair, other, _)| {
+        sim.colliders
+            .get(other)
+            .is_some_and(|c| super::contact_materials::tag(c) == ROBOT)
+            && pair
+                .manifolds()
+                .iter()
+                .any(|m| m.points.iter().any(|p| p.dist <= 0. || p.data.impulse > 0.))
+    })
 }
 
 impl PhysicsWorld {
@@ -63,32 +70,14 @@ impl PhysicsWorld {
         let v_right = linvel.x * c + linvel.y * s;
         let v_fwd = -linvel.x * s + linvel.y * c;
 
-        // Detect hard structural contacts (walls/goals) and perimeter contact across all robot bodies.
         let mut colliding = false;
         let mut touching_perimeter = false;
-        for &rb_h in self.robot_physics.links.values() {
-            for &c_handle in self.engine.sim.bodies[rb_h].colliders() {
-                for pair in self.engine.sim.narrow_phase.contact_pairs_with(c_handle) {
-                    if !touching(pair) {
-                        continue;
-                    }
-                    let other = if pair.collider1 == c_handle {
-                        pair.collider2
-                    } else {
-                        pair.collider1
-                    };
-                    if let Some(col) = self.engine.sim.colliders.get(other) {
-                        match super::contact_materials::tag(col) {
-                            WALL => {
-                                colliding = true;
-                                touching_perimeter = true;
-                            }
-                            OBSTACLE..TOGGLE_BASE => {
-                                colliding = true;
-                            }
-                            _ => {}
-                        }
-                    }
+        for &(handle, id) in &self.engine.structures {
+            if touching_robot(&self.engine.sim, handle) {
+                colliding = true;
+                if id == WALL {
+                    touching_perimeter = true;
+                    break;
                 }
             }
         }
@@ -135,30 +124,10 @@ impl PhysicsWorld {
                 continue;
             };
             tog_state.update(&self.field_spec.toggles[i], rb);
-            let mut touched = false;
-            for &ch in rb.colliders() {
-                for pair in self.engine.sim.narrow_phase.contact_pairs_with(ch) {
-                    if !touching(pair) {
-                        continue;
-                    }
-                    let other = if pair.collider1 == ch {
-                        pair.collider2
-                    } else {
-                        pair.collider1
-                    };
-                    if self
-                        .engine
-                        .sim
-                        .colliders
-                        .get(other)
-                        .is_some_and(|c| super::contact_materials::tag(c) == ROBOT)
-                    {
-                        touched = true;
-                        break;
-                    }
-                }
-            }
-            tog_state.touched_by_robot = touched;
+            tog_state.touched_by_robot = rb
+                .colliders()
+                .iter()
+                .any(|&h| touching_robot(&self.engine.sim, h));
         }
     }
 

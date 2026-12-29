@@ -12,15 +12,15 @@ impl GearTrain {
         let mut pos_num = 0.0;
         let mut vel_num = 0.0;
         for tj in &self.joints {
-            if tj.rho.abs() < 1e-9 {
+            if tj.ratio.abs() < 1e-9 {
                 continue;
             }
             let live_i = inertia(tj.index);
             let j = &states[tj.index];
-            let w = live_i * tj.rho * tj.rho;
+            let w = live_i * tj.ratio * tj.ratio;
             w_sum += w;
-            pos_num += w * (j.position / tj.rho);
-            vel_num += w * (j.velocity / tj.rho);
+            pos_num += w * (j.position / tj.ratio);
+            vel_num += w * (j.velocity / tj.ratio);
         }
         if w_sum > 1e-12 {
             self.root_pos = pos_num / w_sum;
@@ -43,19 +43,14 @@ impl PhysicsWorld {
         }
         for train in &mut net.trains {
             train.inertia = train.synchronize(&self.joints, |i| net.steps[i].inertia);
-            for tm in &train.motors {
-                if (1..=21).contains(&tm.port) {
-                    let shaft_rev = (train.root_pos * tm.rho) / TAU;
-                    let vel_rpm = (train.root_vel * tm.rho) * (60.0 / TAU);
-                    self.motors[usize::from(tm.port - 1)].sync_shaft(shaft_rev, vel_rpm);
-                }
+            for &(port, shaft) in &train.motors {
+                let shaft_rev = (train.root_pos * shaft.ratio) / TAU;
+                let vel_rpm = (train.root_vel * shaft.ratio) * (60.0 / TAU);
+                self.motors[usize::from(port - 1)].sync_shaft(shaft_rev, vel_rpm);
             }
         }
-        for &(port, pos_rad, vel_radps) in &self.robot_physics.mechanics.unassigned_motors {
-            if (1..=21).contains(&port) {
-                self.motors[usize::from(port - 1)]
-                    .sync_shaft(pos_rad / TAU, vel_radps * (60.0 / TAU));
-            }
+        for &(port, pos_rad, vel_radps) in &net.unassigned_motors {
+            self.motors[usize::from(port - 1)].sync_shaft(pos_rad / TAU, vel_radps * (60.0 / TAU));
         }
     }
 }

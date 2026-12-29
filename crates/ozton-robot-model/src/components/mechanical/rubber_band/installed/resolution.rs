@@ -20,12 +20,7 @@ impl InstalledBand {
         }
         let current = sim.remove_soft_body(self.handle).expect("installed band");
         let positions = resample(&current.particle_positions().collect::<Vec<_>>(), segments);
-        let velocities = resample(
-            &(0..current.num_particles())
-                .map(|i| current.particle_velocity(i))
-                .collect::<Vec<_>>(),
-            segments,
-        );
+        let velocities = resample(&current.particle_velocities().collect::<Vec<_>>(), segments);
         (self.handle, self.particle_mass_kg) = self.mesh.insert(sim, positions);
         let soft = sim.soft_bodies.get_mut(self.handle).expect("inserted band");
         for (i, velocity) in velocities.into_iter().enumerate() {

@@ -10,34 +10,17 @@ mod transmission;
 use std::collections::BTreeMap;
 
 use super::PhysicsWorld;
-use crate::components::gear::GearMesh;
+use crate::{components::gear::GearMesh, spec::shafts::Member};
 
-#[derive(Clone, Debug)]
-struct TrainMotor {
-    port: u8,
-    joint: usize,
-    /// `omega_motor / omega_root`
-    rho: f64,
-    efficiency: f64,
-}
-
-#[derive(Clone, Debug)]
-struct TrainJoint {
-    index: usize,
-    /// `omega_joint / omega_root`
-    rho: f64,
-    efficiency: f64,
-}
-
-#[derive(Clone, Debug)]
+#[derive(Default)]
 struct GearTrain {
     // Only split trains need a separate bearing and explicit ratio projection.
     bearing: Option<rapier3d_f64::prelude::ImpulseJointHandle>,
     inertia: f64,
     root_pos: f64,
     root_vel: f64,
-    motors: Vec<TrainMotor>,
-    joints: Vec<TrainJoint>,
+    motors: Vec<(u8, Member)>,
+    joints: Vec<Member>,
 }
 
 /// Reused for one substep. Body orientations and masses can change between steps.
@@ -98,20 +81,21 @@ impl PhysicsWorld {
             let damping_tot: f64 = train
                 .motors
                 .iter()
-                .map(|tm| {
-                    let m = &self.motors[usize::from(tm.port - 1)];
+                .map(|&(port, shaft)| {
+                    let m = &self.motors[usize::from(port - 1)];
                     m.back_emf_damping()
-                        * (tm.efficiency * eff_scale).clamp(0.35, 1.0)
-                        * tm.rho
-                        * tm.rho
+                        * (shaft.efficiency * eff_scale).clamp(0.35, 1.0)
+                        * shaft.ratio
+                        * shaft.ratio
                 })
                 .sum();
             let tau_mech = i_tot / damping_tot.max(1e-9);
 
             let mut q_motor = 0.0;
-            for tm in &train.motors {
-                let motor = &mut self.motors[usize::from(tm.port - 1)];
-                let motor_rpm = (train.root_vel * tm.rho) * (60.0 / TAU);
+            for &(port, shaft) in &train.motors {
+                let motor = &mut self.motors[usize::from(port - 1)];
+                let speed = train.root_vel * shaft.ratio;
+                let motor_rpm = speed * (60.0 / TAU);
                 let m_tau = motor.compute_loaded_torque_with_fidelity(
                     motor_rpm,
                     battery_v,
@@ -120,18 +104,18 @@ impl PhysicsWorld {
                     fidelity.thermal_simulation,
                     fidelity.motor_current_limit,
                 );
-                let eff = (tm.efficiency * eff_scale).clamp(0.35, 1.0);
-                let power_eff = if m_tau * (train.root_vel * tm.rho) >= 0.0 {
-                    eff
+                // Efficiency reduces driving torque. Braking never amplifies it.
+                let power_eff = if m_tau * speed >= 0.0 {
+                    (shaft.efficiency * eff_scale).clamp(0.35, 1.0)
                 } else {
-                    1.0 / eff.max(0.5)
+                    1.
                 };
                 if train.bearing.is_none() {
                     // Apply torque only at the actual motor. Rapier transmits
                     // the load through the coupled joint coordinates.
-                    steps[tm.joint].effort += m_tau * power_eff.min(1.);
+                    steps[shaft.index].effort += m_tau * power_eff;
                 } else {
-                    q_motor += m_tau * tm.rho * power_eff.min(1.0);
+                    q_motor += m_tau * shaft.ratio * power_eff;
                 }
             }
 
@@ -141,18 +125,18 @@ impl PhysicsWorld {
             // Split trains span different Rapier trees or impulse joints.
             for tj in &train.joints {
                 let live_i = steps[tj.index].inertia;
-                if tj.rho.abs() < 1e-9 {
+                if tj.ratio.abs() < 1e-9 {
                     continue;
                 }
-                let w = live_i * tj.rho * tj.rho;
+                let w = live_i * tj.ratio * tj.ratio;
                 let share = w / w_sum;
-                let j_eff = (q_motor * share) / tj.rho;
+                let j_eff = (q_motor * share) / tj.ratio;
                 steps[tj.index].effort += j_eff * tj.efficiency.clamp(0.4, 1.0);
 
                 if train.joints.len() > 1 {
                     let j_state = &self.joints[tj.index];
-                    let dv = train.root_vel * tj.rho - j_state.velocity;
-                    let dq = train.root_pos * tj.rho - j_state.position;
+                    let dv = train.root_vel * tj.ratio - j_state.velocity;
+                    let dq = train.root_pos * tj.ratio - j_state.position;
                     // Critically-damped internal constraint impulse locking gear train ratio.
                     let sync_imp = live_i * (0.85 * dv + (12.0 * dq * dt).clamp(-0.4, 0.4));
                     steps[tj.index].impulse += sync_imp;
