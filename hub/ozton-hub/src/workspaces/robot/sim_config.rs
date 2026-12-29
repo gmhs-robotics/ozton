@@ -283,6 +283,7 @@ impl SimConfigPanel {
             self.import_rx = None;
             return None;
         }
+        self.poll_motion();
         self.poll_settle();
         let result = self.import_rx.as_ref()?.try_recv();
         let prepared = match result {

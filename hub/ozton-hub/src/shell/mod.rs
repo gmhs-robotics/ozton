@@ -254,6 +254,13 @@ impl Render for Hub {
         m.poll(dt);
         m.sync_ipc();
         m.poll_robot_sim_config();
+        if m.sim_config.moving_joint() {
+            window.request_animation_frame();
+        }
+        if m.sim_config.take_tie_request() {
+            self.begin_addition(crate::workspaces::robot::Addition::String);
+        }
+        let m = &mut self.model;
         m.field.publish(
             &m.preview_geometry,
             &mut self.scenes,

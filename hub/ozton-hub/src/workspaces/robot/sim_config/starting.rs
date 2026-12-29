@@ -2,12 +2,23 @@ use ozton_robot_model::{components::ComponentProfiles, JointKind};
 use ozton_simulator::PhysicsWorld;
 
 use super::{mpsc, Form, SimConfigPanel};
+mod controls;
 mod drag;
-use crate::ui::form::units::{AngleUnit, LengthUnit};
+mod motion;
+mod preview;
+#[cfg(test)]
+mod tests;
 
 #[derive(Default)]
 pub(super) struct Editor {
     selection: Option<String>,
+    query: String,
+    picking: bool,
+    target_entry: Option<String>,
+    physics: bool,
+    speed: Option<f64>,
+    motion: Option<motion::Motion>,
+    tie_requested: bool,
     pending: Option<(u64, mpsc::Receiver<Result<ComponentProfiles, String>>)>,
     message: Option<String>,
     duration: Option<u32>,
@@ -15,6 +26,43 @@ pub(super) struct Editor {
 }
 
 impl SimConfigPanel {
+    pub(crate) fn motion_frame(&self) -> Option<&motion::Frame> {
+        self.pose.motion.as_ref()?.frame.as_ref()
+    }
+    pub(crate) fn previewing_joint(&self) -> bool {
+        self.pose.motion.is_some()
+    }
+    pub(crate) fn moving_joint(&self) -> bool {
+        self.pose
+            .motion
+            .as_ref()
+            .is_some_and(motion::Motion::moving)
+    }
+    pub(crate) fn discard_motion(&mut self) {
+        if self.pose.motion.take().is_some() {
+            self.pose.target_entry = None;
+            self.pose.drag = None;
+            self.pose.message = None;
+        }
+    }
+    pub(crate) fn take_tie_request(&mut self) -> bool {
+        std::mem::take(&mut self.pose.tie_requested)
+    }
+    pub(super) fn poll_motion(&mut self) {
+        let Some(motion) = &mut self.pose.motion else {
+            return;
+        };
+        let result = if motion.revision != self.revision {
+            Err("Robot changed. Preview discarded.".into())
+        } else {
+            motion.poll(self.pose.speed.unwrap_or(1.))
+        };
+        if let Err(error) = result {
+            self.discard_motion();
+            self.pose.message = Some(error);
+        }
+    }
+
     pub(crate) fn selected_joint(&self) -> Option<&str> {
         self.pose.selection.as_deref()
     }
@@ -74,85 +122,29 @@ impl SimConfigPanel {
         }
     }
     pub(crate) fn pose_ui(&mut self, ui: &mut Form) {
-        let Some(bundle) = self.bundle.as_ref() else {
+        if self.bundle.is_none() {
             ui.weak("Import the robot under Physics first.");
             return;
         };
         if let Some(text) = &self.pose.message {
             ui.weak(text);
         }
-        let profiles = &bundle.overrides.components;
-        if ui.button("Reset all to CAD") {
-            self.update_pose(ComponentProfiles::default(), false);
-            return;
-        }
-        let Some(spec) = self.spec.as_ref() else {
-            ui.weak("Resolve the model errors under Physics.");
-            return;
-        };
         if self.pose.pending.is_some() {
             ui.weak("Simulating gravity…");
             return;
         }
-        ui.weak("Drag a moving part left or right, or choose a joint. Values are relative to CAD.");
-        let options: Vec<_> = spec
-            .joints
-            .iter()
-            .map(|j| (j.id.clone(), super::compact_cad_label(&j.name)))
-            .chain(profiles.slides.keys().map(|id| (id.clone(), id.clone())))
-            .collect();
-        let label = options
-            .iter()
-            .find(|(id, _)| Some(id) == self.pose.selection.as_ref())
-            .map_or("Choose joint", |(_, name)| name.as_str());
-        ui.menu(label, |ui| {
-            for (index, (id, name)) in options.iter().enumerate() {
-                if ui.button(format!("{} · {name}", index + 1)) {
-                    self.pose.selection = Some(id.clone());
-                }
-            }
-        });
-        let mut edit = None;
-        if let Some(id) = &self.pose.selection {
-            if let Some(j) = spec.joints.iter().find(|j| j.id == *id) {
-                let JointKind::Revolute { limits_rad, .. } = j.kind;
-                let mut value = profiles
-                    .start_joints_rad
-                    .get(id)
-                    .copied()
-                    .unwrap_or_default();
-                let mut changed = ui.quantity_unit(
-                    "Rotation",
-                    &mut value,
-                    AngleUnit::Deg,
-                    limits_rad.map(|[a, b]| a..=b),
-                );
-                ui.row(|ui| {
-                    for (name, step) in [("−5°", -5_f64), ("Zero", 0.), ("+5°", 5.)] {
-                        if ui.button(name) {
-                            value = if step == 0. {
-                                0.
-                            } else {
-                                value + step.to_radians()
-                            };
-                            changed = true;
-                        }
-                    }
-                });
-                if changed {
-                    edit = Some(value);
-                }
-            } else if let Ok([a, b]) = spec.slide_limits(id) {
-                let mut value = profiles.start_slides_m.get(id).copied().unwrap_or_default();
-                if ui.quantity_unit("Travel", &mut value, LengthUnit::In, Some(a..=b)) {
-                    edit = Some(value);
-                }
-            }
-        }
-        if let Some(value) = edit {
-            self.edit_selected_joint(value);
+        if self.spec.is_none() {
+            ui.weak("Resolve the model errors under Physics.");
             return;
         }
+        self.joint_controls(ui);
+        if self.pose.motion.is_some() {
+            return;
+        }
+        ui.separator();
+        let Some(spec) = self.spec.as_ref() else {
+            return;
+        };
         ui.panel(|ui| {
             ui.strong("Gravity preview");
             ui.weak(
@@ -172,5 +164,8 @@ impl SimConfigPanel {
                 });
             }
         });
+        if ui.button("Reset all to CAD") {
+            self.update_pose(ComponentProfiles::default(), false);
+        }
     }
 }

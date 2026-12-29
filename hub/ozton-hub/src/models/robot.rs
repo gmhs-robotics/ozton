@@ -194,6 +194,7 @@ impl RobotModel {
             started,
         );
         model.chains = chains::bind(&model.assembly, spec);
+        model.rigging = rigging::Line::load(spec)?;
         let mut posed;
         let spec = if poses.is_empty() {
             spec
@@ -207,7 +208,6 @@ impl RobotModel {
             }
             &posed
         };
-        model.rigging = rigging::Line::load(spec)?;
         model.band_nets = band_nets::Net::load(spec);
         model.rubber_bands = rubber_bands::Band::load(spec);
         Ok(model)
@@ -296,6 +296,10 @@ impl RobotModel {
         world: Mat4,
         appearance: &crate::workspaces::robot::object::SetupAppearance<'_>,
     ) {
+        if let Some(poses) = appearance.motion {
+            self.draw_sim(world, Some(poses));
+            return;
+        }
         let rest_to_view = world * self.root;
         let highlight = Color::new(0.26, 0.78, 1.0, 0.72);
         for (instance, label_kind) in self.assembly.instances.iter().zip(&self.label_kinds) {

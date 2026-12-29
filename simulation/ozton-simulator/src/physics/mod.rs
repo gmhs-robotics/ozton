@@ -14,6 +14,8 @@ mod flex;
 mod interfaces;
 mod judging;
 mod mechanics;
+mod posing;
+pub use posing::JointPreview;
 mod placement;
 mod robot;
 mod robot_joints;

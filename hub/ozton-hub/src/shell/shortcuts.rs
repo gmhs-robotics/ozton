@@ -348,6 +348,7 @@ impl Hub {
                 && self.context_menu.is_none()
                 && !m.palette_open
             {
+                m.sim_config.discard_motion();
                 if m.robot_ui.adding.is_none() {
                     m.sim_config.close_route();
                 }

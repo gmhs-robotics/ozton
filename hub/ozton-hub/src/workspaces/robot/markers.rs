@@ -395,7 +395,13 @@ impl Hub {
                 drawing.map_or(kind.hint(), |d| d.hint())
             ))
         } else if let Some(id) = &pane.hovered_string {
-            Some(format!("{id} · Click to edit"))
+            Some(
+                if self.model.robot_ui.section == super::RobotSection::Pose {
+                    id.clone()
+                } else {
+                    format!("{id} · Click to edit")
+                },
+            )
         } else if self.model.robot_ui.connecting_from().is_some() {
             Some("Click to connect · Shift-click to select · Esc to cancel".to_owned())
         } else if self.model.robot_ui.connectors.len() > 1

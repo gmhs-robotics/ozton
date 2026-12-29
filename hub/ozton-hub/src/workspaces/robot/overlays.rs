@@ -48,6 +48,13 @@ impl App {
         let cad = |p| Vec3::from(origin.point_to_drivetrain(p).map(|x| x as f32));
         let poses = spec.starting_poses().unwrap_or_default();
         let body = |id: &str| {
+            if let Some(b) = self
+                .sim_config
+                .motion_frame()
+                .and_then(|f| f.bodies.get(id))
+            {
+                return frame(b.position_m.map(f64::from), b.rotation_xyzw.map(f64::from));
+            }
             if let Some(p) = poses.get(id) {
                 return frame(p.translation.to_array(), p.rotation.to_array());
             }

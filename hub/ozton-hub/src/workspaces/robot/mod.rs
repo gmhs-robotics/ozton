@@ -92,6 +92,9 @@ impl App {
             .collect()
     }
     pub(crate) fn poll_robot_sim_config(&mut self) {
+        if self.page != crate::shell::Page::Robot || self.robot_ui.section != RobotSection::Pose {
+            self.sim_config.discard_motion();
+        }
         if let Some(root) = self.root().map(Path::to_path_buf) {
             if let Some(spec) = self.sim_config.poll(&root, &mut self.feedback) {
                 self.robot_ui.clear_selection();
@@ -107,6 +110,10 @@ impl App {
     }
 
     pub(crate) fn save_robot_changes(&mut self) {
+        if self.sim_config.previewing_joint() {
+            self.fail("Keep or discard the joint preview before saving.");
+            return;
+        }
         let Some(root) = self.root().map(Path::to_path_buf) else {
             return;
         };

@@ -559,7 +559,11 @@ impl Hub {
         use crate::{
             shell::context_menus::hit_test::RobotHitTarget, workspaces::robot::RobotSelection,
         };
-        if self.model.robot_ui.adding.is_none() && !shift && !self.model.sim_config.importing() {
+        if self.model.robot_ui.section != crate::workspaces::robot::RobotSection::Pose
+            && self.model.robot_ui.adding.is_none()
+            && !shift
+            && !self.model.sim_config.importing()
+        {
             if let Some(id) = self
                 .views
                 .get(&0)

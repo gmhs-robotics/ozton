@@ -6,7 +6,7 @@ use super::{Cable, CablePath, InstalledCable, Pulley, route::Route};
 use crate::{ModelError, SimRobotSpec, components::ComponentProfiles};
 
 impl<P> Route<P> {
-    fn save_contacts(&self, cable: &mut Cable) {
+    pub(super) fn save_contacts(&self, cable: &mut Cable) {
         cable.start_tie = self.start.tie;
         cable.end_tie = self.end.tie;
         if !cable.spacers.is_empty() {
@@ -27,7 +27,7 @@ impl<P> Route<P> {
 }
 
 impl InstalledCable {
-    /// Retain the path actually followed during a settling preview.
+    /// Retain contacts from the most recent tension solve.
     pub fn save_contacts(&self, cable: &mut Cable) {
         self.route.save_contacts(cable);
     }
