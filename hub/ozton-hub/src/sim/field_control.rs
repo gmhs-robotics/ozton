@@ -38,7 +38,6 @@ impl Sim {
         id: u64,
         root: Option<&Path>,
         build_blocked: bool,
-        editor: &mut behaviors::Editor,
         replay: &mut crate::replay::Replay,
     ) {
         self.refresh_routes(root);
@@ -97,6 +96,28 @@ impl Sim {
                 ui.weak("Open a robot project to start.");
             }
         }
+        if self.running() {
+            self.field_actions(ui, gizmos.controls);
+            if self.is_driver_active() {
+                self.controller_widget(ui, ui.p);
+            }
+        }
+    }
+
+    pub(crate) fn simulation_settings(&mut self, ui: &mut Form, id: u64, root: Option<&Path>) {
+        self.refresh_routes(root);
+        self.quality_settings(ui);
+        self.settings(ui, id);
+    }
+
+    pub(crate) fn behavior_profiles(
+        &mut self,
+        ui: &mut Form,
+        id: u64,
+        root: Option<&Path>,
+        editor: &mut behaviors::Editor,
+    ) {
+        self.refresh_routes(root);
         if let Some(root) = root {
             let capture = self.capture_path().map(Path::to_owned);
             editor.load_once(root);
@@ -111,16 +132,8 @@ impl Sim {
                 editable,
             );
             self.test_panel(ui, id, editor);
-        }
-        ui.card_section("Simulation settings", false, |ui| {
-            self.quality_settings(ui);
-            self.settings(ui, id);
-        });
-        if self.running() {
-            self.field_actions(ui, gizmos.controls);
-            if self.is_driver_active() {
-                self.controller_widget(ui, ui.p);
-            }
+        } else {
+            ui.weak("Open a robot project to assign behavior profiles.");
         }
     }
 

@@ -3,7 +3,7 @@ mod layout;
 mod panes;
 mod referee;
 mod source_controls;
-use super::{Source, Workspace};
+use super::{Source, Workspace, BEHAVIOR_PROFILES_TAB, SIM_SETTINGS_TAB};
 use crate::{shell::Page, App, Form};
 
 impl App {
@@ -19,7 +19,7 @@ impl App {
             }
             return;
         }
-        let inspector_tab = self.field.inspector_tab;
+        let inspector_tab = self.field.visible_inspector_tab();
         let Some(id) = self.field.active else {
             if inspector_tab == 3 {
                 self.run_comparison_ui(ui);
@@ -56,6 +56,21 @@ impl App {
                         tab.summary_inspector(ui);
                     }
                     tab.telemetry_section(ui);
+                }
+            }
+            SIM_SETTINGS_TAB | BEHAVIOR_PROFILES_TAB => {
+                let root = self.root().map(std::path::Path::to_path_buf);
+                if let Some(tab) = self.field.tab_mut(id) {
+                    if let Source::Simulation(sim) = &mut tab.source {
+                        if inspector_tab == SIM_SETTINGS_TAB {
+                            sim.simulation_settings(ui, id, root.as_deref());
+                        } else {
+                            sim.behavior_profiles(ui, id, root.as_deref(), &mut self.behaviors);
+                        }
+                    }
+                }
+                if std::mem::take(&mut self.behaviors.open_requested) {
+                    self.page = Page::Behaviors;
                 }
             }
             // 3: Events, Logs & Diagnostics

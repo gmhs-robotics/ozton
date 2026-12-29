@@ -122,13 +122,13 @@ Choose **Match**, check your alliance and click **Start match**. The simulator r
 
 Choose **Skills** and select **Driver** or **Autonomous** for a 3-second countdown and a single 60-second period. Changing formats selects the game’s field and timing. Choose a route if your robot has more than one. Drag the robot or its front handle to change its position or heading.
 
-Use **Edit timing** to change the periods. Zero skips a period. **Practice** runs without a timer and lets you switch between Driver, Auton and Disabled. To take over a timed run, open **Simulation settings → Manual control → Switch to practice**. This ends the timer and disables the robot until you select a phase.
+Use **Edit timing** to change the periods. Zero skips a period. **Practice** runs without a timer and lets you switch between Driver, Auton and Disabled. To take over a timed run, open **Simulation Settings → Manual control → Switch to practice**. This ends the timer and disables the robot until you select a phase.
 
-**Set up again** saves the recording and keeps your setup in the same tab. **Stop & review** opens the recording instead. After the last period, this button reads **Review**. **Behavior profiles** appears directly below the run controls.
+**Set up again** saves the recording and keeps your setup in the same tab. **Stop & review** opens the recording instead. After the last period, this button reads **Review**. Open the **Behavior Profiles** inspector tab to assign profiles and run tests.
 
 ### Simulation settings
 
-Use **Physics preset** to choose how often the simulator resolves contacts. The SDK, motor commands and sensors keep their 1 ms clock at every preset. **Speed** controls playback pacing separately.
+In the **Simulation Settings** inspector tab, use the **Physics preset** slider to choose how often the simulator resolves contacts. The SDK, motor commands and sensors keep their 1 ms clock at every preset. **Speed** controls playback pacing separately.
 
 - **Driving** is the Hub default for practice and events with driver time. It resolves contacts every 4 ms with 10 solver passes and six segments per flexible span. It retains robot self-contact, band tension, roller inertia, current limits, motor heat and battery sag.
 - **Standard** is the default for autonomous-only runs. It resolves contacts every 1 ms with eight passes and twelve segments per span. Use it to verify route timing, narrow clearances and fast impacts. **High** and **Ultra** use 12 and 16 passes and enable individual chain-link collisions.
@@ -168,7 +168,7 @@ Profiles run in both enabled periods. Add **Conditions → Phase** and connect i
 
 Choose **Robot start** to drag and rotate the robot on the active simulation’s field before starting a run. Select a **Zone** node and click an outlined zone on the field, or drag a **Near** or **Box** target into place.
 
-Open **Field → Simulation → Behavior profiles** and select **Add profile** to enable one or more profiles on the route. Drag rows into update order. The simulator runs them from top to bottom every 10 ms of enabled simulation time. Reordering keeps unchanged profiles’ timers and state. Use × to remove a profile from this route and **Save Project** to keep the order. **Open behavior editor** returns to the same project draft. Green outlines show active nodes during a run. A **Group** references a condition and its inputs in another profile. Each use has its own timers. Groups accept conditions and logic only, with no nested groups.
+Open the **Behavior Profiles** inspector tab in a Field simulation and select **Add profile** to enable one or more profiles on the route. Drag rows into update order. The simulator runs them from top to bottom every 10 ms of enabled simulation time. Reordering keeps unchanged profiles’ timers and state. Use × to remove a profile from this route and **Save Project** to keep the order. **Open behavior editor** returns to the same project draft. Green outlines show active nodes during a run. A **Group** references a condition and its inputs in another profile. Each use has its own timers. Groups accept conditions and logic only, with no nested groups.
 
 To feed only after the intake has settled inside a loader zone, build this graph.
 

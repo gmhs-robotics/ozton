@@ -42,7 +42,7 @@ impl Reader {
         } else {
             model.page == Page::Field
                 && model.field.active == Some(*id)
-                && model.field.inspector_tab == 0
+                && model.field.visible_inspector_tab() == 0
                 && !model.field.comparing_poses()
         };
         if !active {

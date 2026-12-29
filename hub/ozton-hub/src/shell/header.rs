@@ -7,18 +7,22 @@ use crate::{
     workspaces::robot::RobotSection,
 };
 
-const FIELD_RAIL_ITEMS: [rail::RailItem; 4] = [
+const FIELD_RAIL_ITEMS: [rail::RailItem; 6] = [
     rail::RailItem::new("sim", "Control & Pose"),
     rail::RailItem::new("layers", "Display"),
     rail::RailItem::new("pulse", "Telemetry & Motion"),
     rail::RailItem::new("list", "Events, Logs & Diagnostics"),
+    rail::RailItem::new("gear", "Simulation Settings"),
+    rail::RailItem::new("nodes", "Behavior Profiles"),
 ];
 
-pub(super) const FIELD_RAIL_TITLES: [&str; 4] = [
+pub(super) const FIELD_RAIL_TITLES: [&str; 6] = [
     "Control & Pose",
     "Display",
     "Telemetry & Motion",
     "Events & Diagnostics",
+    "Simulation Settings",
+    "Behavior Profiles",
 ];
 
 impl Hub {
@@ -155,10 +159,15 @@ impl Hub {
                             },
                         )
                     } else {
+                        let items = if self.model.field.active_is_simulation() {
+                            &FIELD_RAIL_ITEMS[..]
+                        } else {
+                            &FIELD_RAIL_ITEMS[..crate::workspaces::field::SIM_SETTINGS_TAB]
+                        };
                         rail::vertical_rail(
                             "field-rail",
-                            &FIELD_RAIL_ITEMS,
-                            self.model.field.inspector_tab,
+                            items,
+                            self.model.field.visible_inspector_tab(),
                             p,
                             cx,
                             |hub, idx, w, cx| {
@@ -183,16 +192,13 @@ impl Hub {
                         }
                     } else if self.model.field.comparing_poses() {
                         "Compare poses"
-                    } else if self.model.field.inspector_tab == 0
-                        && self.model.field.tabs.iter().any(|tab| {
-                            Some(tab.id) == self.model.field.active
-                                && matches!(tab.source, Source::Simulation(_))
-                        })
+                    } else if self.model.field.visible_inspector_tab() == 0
+                        && self.model.field.active_is_simulation()
                     {
                         "Field control"
                     } else {
                         FIELD_RAIL_TITLES
-                            .get(self.model.field.inspector_tab)
+                            .get(self.model.field.visible_inspector_tab())
                             .copied()
                             .unwrap_or("Inspector")
                     };

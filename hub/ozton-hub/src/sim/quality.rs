@@ -9,27 +9,28 @@ impl Sim {
     pub(super) fn quality_settings(&mut self, ui: &mut Form) {
         let initial = self.fidelity();
         let current = Preset::matching(initial);
-        let mut selected = current;
+        let mut selected = Preset::ALL
+            .iter()
+            .position(|&preset| preset == current.unwrap_or(self.practice.preset))
+            .expect("all physics presets are listed");
+        let mut chosen = current;
         let mut auto = false;
         let editable = self.can_edit_physics();
         ui.enabled(editable, |ui| {
-            let custom = current.is_none().then(|| (None, "Custom".to_owned()));
-            ui.select(
-                "Physics preset",
-                &mut selected,
-                Preset::options().chain(custom),
-            );
-            if selected.is_none()
-                && ui.enabled_action(true, format!("Restore {}", self.practice.preset.name()))
+            let custom = current.is_none().then_some("Custom");
+            let labels = ["Fast auton", "Driving", "Std", "High", "Ultra"];
+            if ui.named_slider("Physics preset", &mut selected, &labels, custom)
+                || (current.is_none()
+                    && ui.enabled_action(true, format!("Restore {}", self.practice.preset.name())))
             {
-                selected = Some(self.practice.preset);
+                chosen = Some(Preset::ALL[selected]);
             }
             if self.practice.fidelity.is_some() {
                 auto = ui.enabled_action(true, "Use mode default");
             }
         });
         let mut settings = initial;
-        if let Some(preset) = selected {
+        if let Some(preset) = chosen {
             self.practice.preset = preset;
             settings = preset.physics();
         }

@@ -73,7 +73,24 @@ pub(crate) struct Workspace {
     comparison: comparison::Comparison,
 }
 
+pub(crate) const SIM_SETTINGS_TAB: usize = 4;
+pub(crate) const BEHAVIOR_PROFILES_TAB: usize = 5;
+
 impl Workspace {
+    pub(crate) fn active_is_simulation(&self) -> bool {
+        self.tabs
+            .iter()
+            .any(|tab| Some(tab.id) == self.active && matches!(tab.source, Source::Simulation(_)))
+    }
+
+    pub(crate) fn visible_inspector_tab(&self) -> usize {
+        if self.inspector_tab >= SIM_SETTINGS_TAB && !self.active_is_simulation() {
+            0
+        } else {
+            self.inspector_tab
+        }
+    }
+
     pub(crate) fn listener(&self) -> Option<&companion::Listener> {
         self.listener.as_ref()
     }
