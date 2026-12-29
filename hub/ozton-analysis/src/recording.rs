@@ -6,15 +6,15 @@ use ozton_log::{
 };
 use ozton_simulator::{
     protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH},
-    ScoreRecord, TruthSnapshot, WireJoint, WirePiece,
+    ScoreRecord, TruthSnapshot, WireJoint,
 };
 
 mod clock;
 mod power;
-pub use power::encode_hardware;
+mod scene;
+pub use scene::{SceneEncoder, SceneFrame};
 mod snapshot;
 pub use clock::SimulationClock;
-pub use snapshot::SnapshotEncoder;
 
 pub const PHYSICS_STREAM: wire::StreamId = 1;
 
@@ -25,11 +25,7 @@ pub use wire::observation::{
 pub const MAX_DISPLAY_CHUNKS: usize =
     (5 + 3 * DISPLAY_WIDTH as usize * DISPLAY_LCD_HEIGHT as usize).div_ceil(RECORDING_CHUNK_BYTES);
 
-pub fn encode_display_frames(
-    out: &mut Vec<u8>,
-    time_us: u64,
-    display: &[u8],
-) -> std::io::Result<()> {
+fn encode_display_frames(out: &mut Vec<u8>, time_us: u64, display: &[u8]) -> std::io::Result<()> {
     if display.len().div_ceil(RECORDING_CHUNK_BYTES) > MAX_DISPLAY_CHUNKS {
         out.clear();
         return Err(std::io::Error::new(
@@ -40,7 +36,7 @@ pub fn encode_display_frames(
     encode_chunked_frame(out, DISPLAY_FRAME, time_us, display)
 }
 
-pub fn encode_chunked_frame(
+fn encode_chunked_frame(
     out: &mut Vec<u8>,
     kind: &str,
     time_us: u64,
@@ -66,7 +62,7 @@ pub fn decode_chunks<'a>(chunks: impl IntoIterator<Item = &'a [u8]>) -> Option<V
     Some(bytes)
 }
 
-pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::Result<()> {
+fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::Result<()> {
     out.clear();
     let lcd = snap
         .screen_plane
@@ -94,7 +90,7 @@ pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::R
     )
 }
 
-pub fn encode_joints_frame(
+fn encode_joints_frame(
     out: &mut Vec<u8>,
     time_us: u64,
     joints: &[WireJoint],
@@ -120,23 +116,6 @@ pub fn encode_joints_frame(
     Ok(())
 }
 
-pub fn encode_pieces_frame(
-    out: &mut Vec<u8>,
-    time_us: u64,
-    pieces: &[WirePiece],
-) -> std::io::Result<()> {
-    encode_chunked_frame(
-        out,
-        FIELD_OBJECTS,
-        time_us,
-        &WirePiece::encode_batch(pieces),
-    )
-}
-
-pub fn encode_score_frame(
-    out: &mut Vec<u8>,
-    time_us: u64,
-    score: &ScoreRecord,
-) -> std::io::Result<()> {
+fn encode_score_frame(out: &mut Vec<u8>, time_us: u64, score: &ScoreRecord) -> std::io::Result<()> {
     encode_chunked_frame(out, FIELD_SCORE, time_us, &serde_json::to_vec(score)?)
 }

@@ -19,9 +19,7 @@ use ozton_simulator::{
     FieldRegistry, PhysicsParams, ScoreRecord, SensorKind, SimRng, SimRobotSpec,
     competition::RunMode,
     protocol::{
-        CMD_QUIT, FrameDecoder, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES,
-        MSG_SCORE, MSG_STATS, MSG_TRUTH, TruthSnapshot, decode_joints, decode_score, decode_stats,
-        encode_frame,
+        CMD_QUIT, FrameDecoder, MSG_OZLOG, MSG_SCORE, MSG_TRUTH, TruthSnapshot, encode_frame,
     },
 };
 use rayon::prelude::*;

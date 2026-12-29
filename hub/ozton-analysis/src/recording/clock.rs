@@ -31,13 +31,6 @@ impl SimulationClock {
         self
     }
 
-    pub fn write_header(&self, mut file: impl io::Write) -> io::Result<()> {
-        let mut packet = Vec::new();
-        self.encode_source(&mut packet)?;
-        file.write_all(wire::FILE_HEADER)?;
-        file.write_all(&packet)
-    }
-
     pub fn encode_source(&self, out: &mut Vec<u8>) -> io::Result<()> {
         // The emulated V5 system counters share the physics clock's origin.
         let mut packet = Vec::new();

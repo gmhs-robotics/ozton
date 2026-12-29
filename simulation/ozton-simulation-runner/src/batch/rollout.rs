@@ -215,8 +215,8 @@ pub(super) fn run_rollout(
     let mut completed_event: Option<String> = None;
     let mut stopped_event: Option<String> = None;
     let mut finish_us = None;
-    let mut frame = Vec::new();
-    let mut snapshots = crate::recording::SnapshotEncoder::default();
+    use crate::recording::{SceneEncoder, SceneFrame};
+    let mut scene = SceneEncoder::default();
     let mut capture_result = Ok(());
     let mut draft_ready = false;
     let start = Instant::now();
@@ -312,8 +312,17 @@ pub(super) fn run_rollout(
                         break 'capture;
                     }
                 }
-                MSG_TRUTH => {
-                    if let Some(snap) = TruthSnapshot::decode(body) {
+                _ => {
+                    if log_writer.is_none() && !matches!(kind, MSG_TRUTH | MSG_SCORE) {
+                        continue;
+                    }
+                    let Some(frame) = SceneFrame::decode(kind, body) else {
+                        if kind == MSG_SCORE {
+                            latest_score = None;
+                        }
+                        continue;
+                    };
+                    if let SceneFrame::Truth(snap) = &frame {
                         if draft_start.is_some() && !draft_ready {
                             break 'capture;
                         }
@@ -323,57 +332,16 @@ pub(super) fn run_rollout(
                             let _ = stream.write_all(&encode_frame(CMD_QUIT, &[]));
                             break 'capture;
                         }
-                        if let Some(w) = log_writer.as_mut() {
-                            capture_result = capture_result
-                                .and_then(|()| snapshots.encode(&mut frame, &snap))
-                                .and_then(|()| w.append(&frame));
-                        }
-                        truth.push(snap);
+                        truth.push(*snap);
+                    }
+                    if let Some(writer) = log_writer.as_mut() {
+                        capture_result =
+                            capture_result.and_then(|()| writer.append(scene.encode(&frame)?));
+                    }
+                    if let SceneFrame::Score(score) = frame {
+                        latest_score = Some(score);
                     }
                 }
-                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_STATS | MSG_DISPLAY | MSG_BODIES => {
-                    if kind == MSG_SCORE {
-                        latest_score = decode_score(body);
-                    }
-                    if let Some(w) = log_writer.as_mut() {
-                        let time_us = truth.last().map_or(0, |t| t.time_us);
-                        capture_result = capture_result.and_then(|()| {
-                            match kind {
-                                MSG_BODIES => crate::recording::encode_chunked_frame(
-                                    &mut frame,
-                                    crate::recording::BODY_POSES,
-                                    time_us,
-                                    body,
-                                )?,
-                                MSG_DISPLAY => crate::recording::encode_display_frames(
-                                    &mut frame, time_us, body,
-                                )?,
-                                MSG_JOINTS => crate::recording::encode_joints_frame(
-                                    &mut frame,
-                                    time_us,
-                                    &decode_joints(body),
-                                )?,
-                                MSG_PIECES => crate::recording::encode_chunked_frame(
-                                    &mut frame,
-                                    crate::recording::FIELD_OBJECTS,
-                                    time_us,
-                                    body,
-                                )?,
-                                MSG_STATS if let Some(stats) = decode_stats(body) => {
-                                    crate::recording::encode_hardware(&mut frame, &stats)?;
-                                }
-                                MSG_SCORE if let Some(score) = &latest_score => {
-                                    crate::recording::encode_score_frame(
-                                        &mut frame, time_us, score,
-                                    )?;
-                                }
-                                _ => return Ok(()),
-                            }
-                            w.append(&frame)
-                        });
-                    }
-                }
-                _ => {}
             }
         }
     }
