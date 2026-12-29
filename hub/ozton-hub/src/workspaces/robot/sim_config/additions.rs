@@ -7,7 +7,16 @@ impl SimConfigPanel {
         };
         let mut edited = false;
         if let Some(kind) = interaction.adding {
-            ui.heading(kind.title());
+            if kind == Addition::String {
+                ui.heading(
+                    interaction
+                        .drawing
+                        .as_ref()
+                        .map_or("1 / 3   Select points", |d| d.step()),
+                );
+            } else {
+                ui.heading(kind.title());
+            }
             ui.weak(
                 interaction
                     .drawing
@@ -17,8 +26,27 @@ impl SimConfigPanel {
             if let Some((_, msg)) = &interaction.notice {
                 ui.colored_label(ui.p.yellow, msg);
             }
-            if interaction.drawing.is_some() {
-                if ui.button("Select nodes") {
+            if kind != Addition::Tags {
+                interaction.context.controls(ui);
+            }
+            if let Some(drawing) = &mut interaction.drawing {
+                ui.separator();
+                if let Some(start) = drawing
+                    .start
+                    .as_ref()
+                    .and_then(|id| bundle.constraints.connectors.iter().find(|c| &c.id == id))
+                {
+                    ui.colored_label(ui.p.green, format!("Start · {}", start.display_name()));
+                }
+                ui.weak("Scroll to zoom · Drag to navigate · Backspace to restart");
+                if ui.button("Side view") {
+                    drawing.align_requested = true;
+                }
+                if drawing.start.is_some() && ui.button("Restart pull") {
+                    drawing.restart();
+                    interaction.notice = None;
+                }
+                if ui.button("Edit points") {
                     interaction.drawing = None;
                     interaction.notice = None;
                 }
@@ -27,7 +55,18 @@ impl SimConfigPanel {
                     &mut interaction.show_all_cad_connectors,
                     "Show all CAD connectors",
                 );
-                let points = &interaction.connectors;
+                let points = &mut interaction.connectors;
+                if !points.is_empty() {
+                    ui.row(|ui| {
+                        ui.strong(format!("Selected · {}", points.len()));
+                        if ui.button("Undo last") {
+                            points.pop();
+                        }
+                        if ui.button("Clear") {
+                            points.clear();
+                        }
+                    });
+                }
                 for (i, id) in points.iter().enumerate() {
                     if let Some(c) = bundle.constraints.connectors.iter().find(|c| c.id == *id) {
                         if kind == Addition::String {
@@ -81,12 +120,30 @@ impl SimConfigPanel {
                 edited = true;
                 interaction.clear_modes();
             }
-            if ui.button("Cancel") {
+            if ui.button(if interaction.redrawing {
+                "Cancel redraw"
+            } else {
+                "Cancel"
+            }) {
                 interaction.clear_modes();
             }
-        } else {
+        } else if !self.cable_editor.active() {
             ui.heading("Attachments");
-            ui.weak("Shift+A in the viewport adds an attachment.");
+            ui.row(|ui| {
+                for kind in [
+                    Addition::String,
+                    Addition::Band,
+                    Addition::Guide,
+                    Addition::Roller,
+                ] {
+                    ui.command_button(
+                        true,
+                        false,
+                        format!("+ {}", kind.title()),
+                        crate::shell::commands::Command::AddRobot(kind),
+                    );
+                }
+            });
             let mut pick = None;
             let properties = &bundle.overrides.components;
             for (id, legacy) in properties
@@ -123,41 +180,15 @@ impl SimConfigPanel {
             }
         }
         if interaction.adding.is_none() {
-            edited |= self.cable_editor.show(ui, bundle, self.spec.as_ref());
+            edited |= self
+                .cable_editor
+                .show(ui, bundle, self.spec.as_ref(), interaction);
         }
         if edited {
             self.dirty = true;
             self.revision += 1;
             let snapshot = bundle.clone();
             self.recompile(&snapshot);
-        }
-    }
-}
-
-impl SimConfigPanel {
-    pub(in crate::workspaces::robot) fn add_string(
-        &mut self,
-        line: ozton_robot_model::components::mechanical::cable::Cable,
-    ) -> Result<(), crate::HubError> {
-        let bundle = self.bundle.as_mut().ok_or("Load CAD first.")?;
-        let cables = &mut bundle.overrides.components.cables;
-        let id = (1..)
-            .map(|n| format!("String {n}"))
-            .find(|id| !cables.contains_key(id))
-            .unwrap();
-        cables.insert(id.clone(), line);
-        match bundle.compile() {
-            Ok(spec) => {
-                self.spec = Some(spec);
-                self.dirty = true;
-                self.revision += 1;
-                self.inspection = None;
-                Ok(())
-            }
-            Err(error) => {
-                bundle.overrides.components.cables.remove(&id);
-                Err(error.into())
-            }
         }
     }
 }

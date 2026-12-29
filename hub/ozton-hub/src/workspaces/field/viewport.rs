@@ -49,7 +49,10 @@ pub(crate) struct Pane {
     last_scene: Option<FieldSceneState>,
     last_robot_selection: Option<RobotSelection>,
     last_robot_origins: bool,
-    last_routing: bool,
+    pub strings: std::rc::Rc<crate::workspaces::robot::strings::Traces>,
+    pub hovered_string: Option<String>,
+    last_focus: Option<crate::workspaces::robot::focus::Focus>,
+    previous_view: Option<crate::replay::Navigation>,
     revision: (String, bool),
     time: f64,
     video: Option<Arc<RenderImage>>,
@@ -359,6 +362,7 @@ impl Hub {
         let bounds = pane.bounds.get();
         let mut size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
         let m = &mut self.model;
+        let robot_focus = (id == 0).then(|| m.robot_focus()).flatten();
         let inspection =
             id == 0 && m.robot_ui.section == crate::workspaces::robot::RobotSection::Inspection;
         let inspection_findings = if inspection {
@@ -442,7 +446,24 @@ impl Hub {
             hover: pane.placement_hover,
             active: pane.placement_drag.map(|d| d.part()),
         };
-        let routing = id == 0 && m.robot_ui.drawing.is_some();
+
+        let frame = robot_focus.as_ref().and_then(|f| f.frame);
+        if let Some(frame) = frame {
+            if pane.previous_view.is_none() {
+                pane.previous_view = Some(m.preview.navigation());
+            }
+            if m.robot_ui
+                .drawing
+                .as_mut()
+                .is_some_and(|d| std::mem::take(&mut d.align_requested))
+            {
+                m.preview.align(frame.normal);
+                pane.dirty = true;
+            }
+        } else if let Some(previous) = pane.previous_view.take() {
+            m.preview.restore_navigation(previous);
+            pane.dirty = true;
+        }
         let show_origins = id == 0
             && matches!(
                 m.robot_ui.section,
@@ -456,7 +477,7 @@ impl Hub {
             || continuous
             || (id == 0
                 && (pane.findings != inspection_findings
-                    || pane.last_routing != routing
+                    || pane.last_focus != robot_focus
                     || pane.last_robot_selection != m.robot_ui.selection
                     || pane.last_robot_origins != show_origins))
             || pane.gpu.image.as_ref().is_none_or(|image| !image.current());
@@ -476,7 +497,7 @@ impl Hub {
             if id == 0 {
                 pane.last_robot_selection.clone_from(&m.robot_ui.selection);
                 pane.last_robot_origins = show_origins;
-                pane.last_routing = routing;
+                pane.last_focus.clone_from(&robot_focus);
             }
             pane.revision = (revision.to_owned(), loaded);
             pane.dirty = false;
@@ -504,7 +525,7 @@ impl Hub {
                                 _ => None,
                             }).collect(),
                             show_origins,
-                            routing:m.robot_ui.drawing.as_ref(),
+                            focus:robot_focus.as_ref(),
                         };
                         pane.pending_matrix = m
                             .preview
@@ -711,6 +732,18 @@ impl Hub {
             scene = scene.child(statistics::overlay(&pane.gpu, sim, p));
         }
         let matrix = pane.matrix;
+        if id == 0 {
+            let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
+            pane.strings = Rc::new(
+                matrix
+                    .map(|matrix| m.string_traces(matrix, rect, robot_focus.is_some()))
+                    .unwrap_or_default(),
+            );
+            pane.hovered_string = pane
+                .local_pos(w.mouse_position())
+                .and_then(|pt| pane.strings.hit(pt))
+                .map(str::to_owned);
+        }
         scene = scene
             .child(self.gestures(id, &focus, cx))
             .children(field_controls)

@@ -2,6 +2,7 @@
 use ozton_scene::articulation::Articulation;
 mod band_nets;
 mod chains;
+mod connectors;
 mod glb;
 #[cfg(test)]
 mod inventory_tests;
@@ -55,6 +56,7 @@ pub struct RobotModel {
     band_nets: Vec<band_nets::Net>,
     rubber_bands: Vec<rubber_bands::Band>,
     rigging: Vec<rigging::Line>,
+    mounts: std::sync::OnceLock<HashMap<String, Vec<String>>>,
 }
 
 struct Binding {
@@ -253,6 +255,7 @@ impl RobotModel {
             band_nets: Vec::new(),
             rubber_bands: Vec::new(),
             rigging: Vec::new(),
+            mounts: Default::default(),
         };
         crate::app::journal::event(
             "INFO",
@@ -303,27 +306,35 @@ impl RobotModel {
                 label_kind,
             );
 
-            let tint = if appearance.occurrences.iter().any(|occ| {
-                !occ.is_empty()
-                    && (instance.path == *occ
-                        || (kind == "Wheel" && instance.path.starts_with(occ)))
-            }) {
-                appearance.routing.is_none().then_some(highlight)
+            let tint = if let Some(focus) = appearance.focus {
+                use crate::workspaces::robot::focus::ContextStyle;
+                match focus.style {
+                    _ if focus.relevant(&instance.path) => None,
+                    ContextStyle::Show => None,
+                    ContextStyle::Dim => Some(Color::new(0.56, 0.60, 0.66, 0.12)),
+                    ContextStyle::Hide => continue,
+                }
             } else {
                 appearance
-                    .routing
-                    .is_some()
-                    .then_some(Color::new(0.56, 0.60, 0.66, 0.055))
+                    .occurrences
+                    .iter()
+                    .any(|occ| {
+                        !occ.is_empty()
+                            && (instance.path == *occ
+                                || (kind == "Wheel" && instance.path.starts_with(occ)))
+                    })
+                    .then_some(highlight)
             };
             mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
         }
-        if appearance.routing.is_some() {
-            return;
-        }
-        for span in &self.rigging {
-            span.draw(world, Mat4::IDENTITY, None);
-        }
+        // Setup strings are drawn and picked together in the viewport overlay.
         for net in &self.band_nets {
+            if appearance
+                .focus
+                .is_some_and(|f| !f.shows_band(&net.id, net.legacy))
+            {
+                continue;
+            }
             let tint = appearance
                 .bands
                 .contains(&(net.id.as_str(), net.legacy))
@@ -331,6 +342,12 @@ impl RobotModel {
             net.draw(world, Mat4::IDENTITY, None, tint);
         }
         for band in &self.rubber_bands {
+            if appearance
+                .focus
+                .is_some_and(|f| !f.shows_band(&band.id, false))
+            {
+                continue;
+            }
             let tint = appearance
                 .bands
                 .contains(&(band.id.as_str(), false))
@@ -345,11 +362,17 @@ impl RobotModel {
         world: Mat4,
         ray_origin: Vec3,
         ray_step: Vec3,
+        focus: Option<&crate::workspaces::robot::focus::Focus>,
     ) -> Option<RobotGeometryHit> {
         let rest_to_view = world * self.root;
         let mut best: Option<(f32, usize)> = None;
         for (i, instance) in self.assembly.instances.iter().enumerate() {
-            if instance.path.is_empty() {
+            if instance.path.is_empty()
+                || focus.is_some_and(|f| {
+                    f.style != crate::workspaces::robot::focus::ContextStyle::Show
+                        && !f.relevant(&instance.path)
+                })
+            {
                 continue;
             }
             let Some(mesh) = self.assembly.meshes[instance.mesh].as_ref() else {
@@ -371,14 +394,19 @@ impl RobotModel {
         let bands = self
             .rubber_bands
             .iter()
+            .filter(|band| focus.is_none_or(|f| f.shows_band(&band.id, false)))
             .filter_map(|band| Some((band.ray_hit(world, ray_origin, ray_step)?, &band.id, false)));
-        let nets = self.band_nets.iter().filter_map(|net| {
-            Some((
-                net.ray_hit(world, ray_origin, ray_step)?,
-                &net.id,
-                net.legacy,
-            ))
-        });
+        let nets = self
+            .band_nets
+            .iter()
+            .filter(|net| focus.is_none_or(|f| f.shows_band(&net.id, net.legacy)))
+            .filter_map(|net| {
+                Some((
+                    net.ray_hit(world, ray_origin, ray_step)?,
+                    &net.id,
+                    net.legacy,
+                ))
+            });
         if let Some((_, id, legacy)) = bands
             .chain(nets)
             .filter(|(t, _, _)| *t < limit)

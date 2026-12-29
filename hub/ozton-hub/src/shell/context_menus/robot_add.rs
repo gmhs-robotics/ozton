@@ -18,6 +18,7 @@ impl Hub {
             self.add_selected_band();
             return;
         }
+        self.model.sim_config.close_route();
         let ui = &mut self.model.robot_ui;
         ui.clear_modes();
         ui.clear_selection();

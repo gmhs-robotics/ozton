@@ -7,6 +7,7 @@ use crate::{project, App, Form};
 
 pub(crate) mod description;
 pub(crate) mod editor;
+pub(crate) mod focus;
 mod inspection;
 pub(crate) mod markers;
 pub(crate) mod object;
@@ -17,6 +18,7 @@ pub(crate) use preview::project_point;
 pub(crate) mod sim_config;
 pub(crate) use sim_config::ImportCommand;
 pub(crate) mod state;
+pub(crate) mod strings;
 mod tag;
 
 pub(crate) use state::{Addition, PickedCadPart, RobotInteraction, RobotSection, RobotSelection};
@@ -239,6 +241,16 @@ impl App {
                 }
             }
             RobotSection::Object | RobotSection::Part => {
+                if matches!(
+                    self.robot_ui.selection,
+                    Some(
+                        RobotSelection::RubberBand(_)
+                            | RobotSelection::RubberBandNet(_)
+                            | RobotSelection::Roller(_)
+                    )
+                ) {
+                    self.robot_ui.context.controls(ui);
+                }
                 self.sim_config.object_ui(ui, &mut self.robot_ui)
             }
             RobotSection::AprilTags => {
@@ -255,6 +267,7 @@ impl App {
             RobotSection::Parts => {
                 self.sim_config.additions_ui(ui, &mut self.robot_ui);
                 if self.robot_ui.adding.is_none()
+                    && !self.sim_config.editing_route()
                     && self.sim_config.parts_ui(
                         ui,
                         self.preview_geometry.robot(),

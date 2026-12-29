@@ -28,6 +28,9 @@ impl Hub {
         let outlines = drawing
             .map(|d| d.outlines(matrix, rect))
             .unwrap_or_default();
+        let pane = &self.views[&0];
+        let strings = pane.strings.clone();
+        let hover = pane.hovered_string.clone();
         let trace = drawing.map(|d| d.preview(matrix, rect)).unwrap_or_default();
         let line_color = if self.model.robot_ui.section == RobotSection::Model
             && self.model.robot_ui.collider_body.is_none()
@@ -60,7 +63,11 @@ impl Hub {
         } else {
             Vec::new()
         };
-        if self.model.robot_ui.adding == Some(super::Addition::String) {
+        let selecting_points = matches!(
+            self.model.robot_ui.adding,
+            Some(super::Addition::String | super::Addition::Guide)
+        );
+        if selecting_points {
             super::preview::separate_pins(&mut connectors, rect, &mut overlay.lines);
         }
         let show_tag_direction = self.model.robot_ui.section == RobotSection::AprilTags;
@@ -172,16 +179,7 @@ impl Hub {
                             }
                         }
                     }
-                    if !trace.is_empty() {
-                        let mut path = PathBuilder::stroke(px(2.5));
-                        for &(a, b) in &trace {
-                            path.move_to(pos(a));
-                            path.line_to(pos(b));
-                        }
-                        if let Ok(path) = path.build() {
-                            w.paint_path(path, p.accent);
-                        }
-                    }
+                    strings.paint(&trace, hover.as_deref(), pos, p, w);
                     // Live connecting preview line
                     if let Some((a, b, col)) = preview_line {
                         let mut line = PathBuilder::stroke(px(2.2));
@@ -196,6 +194,24 @@ impl Hub {
             .absolute()
             .size_full(),
         );
+
+        if let Some([start, end]) = pane.strings.endpoints() {
+            for (pt, color) in [(start, p.green), (end, p.accent)] {
+                if rect.contains(pt) {
+                    scene = scene.child(
+                        div()
+                            .absolute()
+                            .left(px(pt.x - 4.))
+                            .top(px(pt.y - 4.))
+                            .size(px(8.))
+                            .rounded_full()
+                            .bg(color)
+                            .border_1()
+                            .border_color(p.panel),
+                    );
+                }
+            }
+        }
 
         // Keep hit areas inside each projected tile so packed neighbors stay selectable.
         for tag in &tags {
@@ -236,8 +252,7 @@ impl Hub {
                         .as_ref()
                         .is_some_and(|(from_body, _)| from_body == &conn.body_id && !is_source);
                 let is_valid_target = connecting_body.is_some() && !is_source && !same_body;
-                let is_ozton = conn.ozton_type.is_some()
-                    && self.model.robot_ui.adding != Some(super::Addition::String);
+                let is_ozton = conn.ozton_type.is_some() && !selecting_points;
                 let border_col = if is_source {
                     p.accent
                 } else if is_valid_target {
@@ -253,7 +268,23 @@ impl Hub {
                     .ozton_type
                     .as_deref()
                     .map_or_else(String::new, |t| format!("[{t}] "));
-                let tip = if is_source {
+                let tip = if let Some(drawing) = drawing {
+                    let action = if drawing.start.is_none() {
+                        "Start here"
+                    } else if drawing.start.as_ref() == Some(&conn.id) {
+                        "Start"
+                    } else {
+                        "Finish here"
+                    };
+                    format!("{action} · {} · {}", conn.display_name, conn.owner)
+                } else if selecting_points {
+                    let action = if is_source {
+                        "Remove point"
+                    } else {
+                        "Select point"
+                    };
+                    format!("{action} · {} · {}", conn.display_name, conn.owner)
+                } else if is_source {
                     format!(
                         "{label_prefix}{} · {} (selected)",
                         conn.display_name, conn.owner
@@ -276,6 +307,7 @@ impl Hub {
                 };
                 let cid = conn.id.clone();
                 let cid_hover = conn.id.clone();
+                let start = drawing.is_some_and(|d| d.start.as_ref() == Some(&conn.id));
                 let pin_el = if drawing.is_some() {
                     // Leave the contact arc visible around small spacers.
                     div()
@@ -289,9 +321,9 @@ impl Hub {
                         .justify_center()
                         .child(
                             div()
-                                .size(px(7.))
+                                .size(px(if start { 11. } else { 8. }))
                                 .rounded_full()
-                                .bg(p.accent)
+                                .bg(if start { p.green } else { p.accent })
                                 .border_1()
                                 .border_color(p.panel),
                         )
@@ -344,7 +376,11 @@ impl Hub {
                         }))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |hub, event: &ClickEvent, window, cx| {
-                            hub.focus.focus(window, cx);
+                            hub.views
+                                .get(&0)
+                                .and_then(|v| v.focus.as_ref())
+                                .unwrap_or(&hub.focus)
+                                .focus(window, cx);
                             hub.pick_connector(&cid, event.modifiers().shift);
                             cx.notify();
                         })),
@@ -352,12 +388,14 @@ impl Hub {
             }
         }
 
-        // Mode indicator banner at the top-left of the Robot viewport when placing a tag or linking a band
+        // Keep short actions visible even when the inspector is collapsed.
         let mode_banner = if let Some(kind) = self.model.robot_ui.adding {
             Some(format!(
                 "{} · Esc to cancel",
                 drawing.map_or(kind.hint(), |d| d.hint())
             ))
+        } else if let Some(id) = &pane.hovered_string {
+            Some(format!("{id} · Click to edit"))
         } else if self.model.robot_ui.connecting_from().is_some() {
             Some("Click to connect · Shift-click to select · Esc to cancel".to_owned())
         } else if self.model.robot_ui.connectors.len() > 1

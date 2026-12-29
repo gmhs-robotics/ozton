@@ -283,12 +283,14 @@ impl Replay {
     }
 }
 
+mod bookmark;
 mod camera_presets;
 pub(crate) mod capture;
 pub(crate) mod diagnostics;
 mod inspector;
 mod joints;
 mod navigation;
+pub(crate) use bookmark::Navigation;
 mod recording_timing;
 mod scene_view;
 mod timeline;

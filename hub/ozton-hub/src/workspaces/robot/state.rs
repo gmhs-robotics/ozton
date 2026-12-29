@@ -166,6 +166,8 @@ pub(crate) struct RobotInteraction {
     pub hide_colliders: bool,
     pub collider_body: Option<String>,
     pub adding: Option<Addition>,
+    pub redrawing: bool,
+    pub context: super::focus::ContextStyle,
     pub(crate) drawing: Option<super::routing::Drawing>,
     pub tag_count: Option<usize>,
     pub tag_size_m: Option<f64>,
@@ -175,7 +177,7 @@ pub(crate) struct RobotInteraction {
 
 impl RobotInteraction {
     pub(crate) fn connecting_from(&self) -> Option<&str> {
-        if self.adding == Some(Addition::String) {
+        if matches!(self.adding, Some(Addition::String | Addition::Guide)) {
             return None;
         }
         match &self.connectors[..] {
@@ -222,6 +224,7 @@ impl RobotInteraction {
         self.connectors.clear();
         self.hovered_connector = None;
         self.adding = None;
+        self.redrawing = false;
         self.drawing = None;
         self.pointer_in_viewport = None;
 

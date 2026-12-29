@@ -9,6 +9,14 @@ pub(super) struct Line {
     diameter: f32,
 }
 
+impl RobotModel {
+    pub(crate) fn setup_strings(&self) -> impl Iterator<Item = (&str, &CablePath)> {
+        self.rigging
+            .iter()
+            .map(|line| (line.id.as_str(), &line.path))
+    }
+}
+
 impl Line {
     pub(super) fn load(spec: &SimRobotSpec) -> Result<Vec<Self>, crate::HubError> {
         spec.components

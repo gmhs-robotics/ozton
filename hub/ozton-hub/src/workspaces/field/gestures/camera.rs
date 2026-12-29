@@ -49,7 +49,7 @@ impl Hub {
             return;
         };
         let bounds = rect(pane.bounds.get());
-        let mut field = self.model.preview_field;
+        let mut field = self.model.preview_field && self.model.robot_ui.drawing.is_none();
         if let Some(tab) = self.model.field.tab_mut(id) {
             let robot = tab.replay.current_scene(tab.default_view()) == SceneView::Robot
                 && tab.geometry.robot().is_some();

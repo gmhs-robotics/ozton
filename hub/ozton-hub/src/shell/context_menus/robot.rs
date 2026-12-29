@@ -117,10 +117,12 @@ impl Hub {
             return RobotHitTarget::EmptySpace;
         };
         let picked = pane.pick_ray(pos).and_then(|(origin, step)| {
-            self.model
-                .preview_geometry
-                .robot()?
-                .pick_geometry(glam::Mat4::IDENTITY, origin, step)
+            self.model.preview_geometry.robot()?.pick_geometry(
+                glam::Mat4::IDENTITY,
+                origin,
+                step,
+                self.model.robot_focus().as_ref(),
+            )
         });
         use crate::models::robot::RobotGeometryHit;
         let picked = match picked {
