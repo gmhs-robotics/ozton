@@ -5,6 +5,7 @@ use gpui::{Pixels, Point};
 use super::{command, header, hit_test::RobotHitTarget, toggle_command, MenuItem};
 use crate::{
     app::keybindings::ShortcutAction,
+    models::robot::tags::DEFAULT_SIZE_M,
     shell::{
         commands::{CameraCommand, Command},
         Hub,
@@ -137,26 +138,32 @@ impl Hub {
     }
 
     pub(crate) fn fit_apriltags(&mut self, path: &[String], height: f64) {
+        self.place_apriltags(Some((path, height)));
+    }
+
+    pub(crate) fn place_apriltags(&mut self, face: Option<(&[String], f64)>) {
+        if self.model.deployment.busy()
+            || self.model.sim_config.importing()
+            || self.model.description.editing_device()
+        {
+            return;
+        }
         let Some(project) = &mut self.model.project else {
             return;
         };
-        let Some(robot) = self.model.preview_geometry.robot() else {
+        let (Some(robot), Some(bundle)) = (
+            self.model.preview_geometry.robot(),
+            self.model.sim_config.bundle(),
+        ) else {
+            self.model
+                .fail("Load a robot CAD model before placing AprilTags.");
             return;
         };
-        if !self.model.sim_config.bundle().is_some_and(|b| {
-            b.constraints
-                .bodies
-                .iter()
-                .any(|body| body.is_chassis && body.occurrences.iter().any(|p| p == path))
-        }) {
-            self.model
-                .fail("Tracking tags must be fixed to the chassis.");
-            return;
-        }
         let mut tags = project.all_robot_tags();
         let idx = tags.len();
-        let size = self.model.robot_ui.tag_size_m.unwrap_or(0.0635);
-        let added = match robot.fit_tags(path, height, size, &tags) {
+        let size = self.model.robot_ui.tag_size_m.unwrap_or(DEFAULT_SIZE_M);
+        let count = self.model.robot_ui.tag_count.unwrap_or(1);
+        let added = match robot.fit_tags(bundle, face, count, size, &tags) {
             Ok(items) => items,
             Err(e) => {
                 self.model.fail(e);
@@ -175,6 +182,7 @@ impl Hub {
         if let Some(view) = self.views.get_mut(&0) {
             view.dirty = true;
         }
-        self.model.succeed(format!("Fitted {count} AprilTags"));
+        let noun = if count == 1 { "AprilTag" } else { "AprilTags" };
+        self.model.succeed(format!("Placed {count} {noun}"));
     }
 }

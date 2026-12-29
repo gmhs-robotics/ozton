@@ -133,6 +133,7 @@ pub(crate) enum Command {
     ToggleBrainPopOut(u64),
     ToggleBrainOverlay(u64),
     FitAprilTags(Vec<String>, f64),
+    PlaceAprilTags,
     SelectCadPart(std::rc::Rc<crate::workspaces::robot::PickedCadPart>),
     SimField(u64, SimFieldCommand),
 }
@@ -194,8 +195,7 @@ impl Command {
                         Some(tab.id) == id.or(app.field.active) && tab.has_route_history()
                     })
             }
-            Self::FitAprilTags(..) => app.project.is_some(),
-            Self::AddRobot(_) => {
+            Self::AddRobot(_) | Self::FitAprilTags(..) | Self::PlaceAprilTags => {
                 app.project.is_some()
                     && !app.deployment.busy()
                     && !app.sim_config.importing()
@@ -575,6 +575,7 @@ impl Hub {
                 }
             }
             Command::FitAprilTags(path, height) => self.fit_apriltags(&path, height),
+            Command::PlaceAprilTags => self.place_apriltags(None),
             Command::AddRobot(kind) => {
                 self.model.page = Page::Robot;
                 self.rules.close();

@@ -167,6 +167,7 @@ pub(crate) struct RobotInteraction {
     pub collider_body: Option<String>,
     pub adding: Option<Addition>,
     pub(crate) drawing: Option<super::routing::Drawing>,
+    pub tag_count: Option<usize>,
     pub tag_size_m: Option<f64>,
     /// Transient inline notice shown in the viewport/sidebar (e.g. "Choose a connector on another body").
     pub notice: Option<(bool, String)>,
