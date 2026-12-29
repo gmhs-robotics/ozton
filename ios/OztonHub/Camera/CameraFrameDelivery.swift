@@ -37,7 +37,6 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
     private struct RuntimeConfig: Sendable {
         var orientation: CGImagePropertyOrientation = .right
         var detectRobotTags = false
-        var encodeJPEGForStreaming = false
         var collectDiagnostics = false
         var robotTagMounts: [ChassisTagMount] = []
         var robotTagSessionID: UUID?
@@ -100,10 +99,6 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
             $0.robotTagMounts = mounts
             $0.robotTagSessionID = sessionID
         }
-    }
-
-    func setStreamingEnabled(_ enabled: Bool) {
-        runtimeConfig.withLock { $0.encodeJPEGForStreaming = enabled }
     }
 
     private static func extractIntrinsics(
@@ -201,7 +196,7 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
             guard active.withLock({ $0?.generation }) == capture.generation else { return }
             let frame = processor.process(
                 frameBuffer.value, orientation: orientation, intrinsics: intrinsics,
-                detectRobotTags: config.detectRobotTags, encodeJPEGForStreaming: config.encodeJPEGForStreaming,
+                detectRobotTags: config.detectRobotTags,
                 capturedAt: wallNow, collectDiagnostics: config.collectDiagnostics,
                 robotTagMounts: config.robotTagMounts, robotTagSessionID: config.robotTagSessionID,
                 exposureUnixUs: timestamp, delivery: timing
@@ -241,7 +236,7 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
 }
 
 /// Retains an immutable AVFoundation buffer for one analysis dispatch. Neither queue
-/// writes its pixels, and the capture callback never waits on GPU or JPEG work.
+/// writes its pixels, and the capture callback never waits on GPU work.
 private struct ReadOnlyCaptureBuffer: @unchecked Sendable {
     let value: CVPixelBuffer
 }

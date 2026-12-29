@@ -3,12 +3,6 @@ import Foundation
 /// Transport abstraction used by status polling and camera publishing.
 protocol CompanionTransport: Sendable {
     func fetchStatus(configuration: CompanionConfiguration) async throws -> HubStatus
-    func uploadFrame(
-        configuration: CompanionConfiguration,
-        cameraID: String,
-        sequence: UInt64,
-        jpegData: Data
-    ) async throws
     func uploadPoses(
         configuration: CompanionConfiguration,
         cameraID: String,
@@ -115,34 +109,6 @@ actor CompanionClient: CompanionTransport {
         } catch {
             throw CompanionError.decodingFailure(sanitizedMessage(from: error))
         }
-    }
-
-    func uploadFrame(
-        configuration: CompanionConfiguration,
-        cameraID: String,
-        sequence: UInt64,
-        jpegData: Data
-    ) async throws {
-        guard sequence >= 1 else {
-            throw CompanionError.invalidSequence
-        }
-        guard !jpegData.isEmpty, jpegData.count <= CompanionProtocol.maxFrameBytes else {
-            throw CompanionError.invalidFrameSize(jpegData.count)
-        }
-
-        let url = try CompanionProtocol.frameURL(baseURL: configuration.baseURL, cameraID: cameraID)
-        var request = makeAuthorizedRequest(
-            url: url,
-            method: "POST",
-            token: configuration.token,
-            timeout: CompanionProtocol.frameRequestTimeout
-        )
-        request.setValue(CompanionProtocol.jpegContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
-        request.setValue(String(sequence), forHTTPHeaderField: CompanionProtocol.sequenceHeader)
-        request.httpBody = jpegData
-
-        let (_, response) = try await perform(request: request, configuration: configuration)
-        try validateHTTPStatus(response: response, expected: 204)
     }
 
     func uploadPoses(
