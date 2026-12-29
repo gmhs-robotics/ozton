@@ -39,6 +39,7 @@ pub struct SimStatus {
     pub received: bool,
     pub behavior_draft_ready: bool,
     pub stats: Option<Arc<SimHardwareStats>>,
+    pub(super) stats_received_at: Option<Instant>,
     pub(crate) hardware: HardwareReadings,
 }
 

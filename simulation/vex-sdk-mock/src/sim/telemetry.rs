@@ -34,14 +34,15 @@ impl SimWorld {
             }
         }
 
-        // Emit 5 Hz host resource usage and simulated power state.
-        if self.ipc.streams_scene() && (finished || now_ms - self.last_stats_ms >= 200.0) {
-            self.last_stats_ms = now_ms;
-            let time_us = self.elapsed_us();
-            let hw = self
-                .profiler
-                .sample(stats::real_wall_ns(), time_us, &self.physics);
-            self.ipc.send_stats(&hw);
+        // Keep resource updates responsive even when physics falls behind.
+        if self.ipc.streams_scene() {
+            let wall_ns = stats::real_wall_ns();
+            if finished || self.stats_dirty || self.profiler.sample_due(wall_ns) {
+                self.stats_dirty = false;
+                let time_us = self.elapsed_us();
+                let hw = self.profiler.sample(wall_ns, time_us, &self.physics);
+                self.ipc.send_stats(&hw);
+            }
         }
 
         // Emit up to 30 Hz V5 Brain screen framebuffer updates when dirty (simulator-only IPC).

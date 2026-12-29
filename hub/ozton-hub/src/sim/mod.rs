@@ -364,6 +364,14 @@ impl Sim {
         s.received.then_some(s)
     }
 
+    pub(crate) fn live_stats(&self) -> Option<Arc<ozton_simulator::SimHardwareStats>> {
+        let status = self.bridge.as_ref()?.status.lock().ok()?;
+        if status.stats_received_at?.elapsed() >= Duration::from_secs(2) {
+            return None;
+        }
+        status.stats.clone()
+    }
+
     pub fn load_params(&self, mut params: PhysicsParams) {
         if self.running() {
             if let Some(bridge) = &self.bridge {

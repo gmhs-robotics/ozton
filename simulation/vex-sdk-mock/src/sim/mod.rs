@@ -94,7 +94,7 @@ pub struct SimWorld {
     verbose: bool,
     last_truth_ms: f64,
     last_score_ms: f64,
-    last_stats_ms: f64,
+    stats_dirty: bool,
     last_display_ms: f64,
     last_verbose_ms: f64,
     profiler: stats::ResourceProfiler,

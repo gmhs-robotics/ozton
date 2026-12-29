@@ -86,6 +86,7 @@ impl Telemetry {
             SceneFrame::Hardware(stats) => {
                 if let Ok(mut st) = status.lock() {
                     st.stats = Some(Arc::new(stats));
+                    st.stats_received_at = Some(std::time::Instant::now());
                 }
             }
             SceneFrame::Truth(snap) => {

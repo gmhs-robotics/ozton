@@ -227,7 +227,7 @@ impl SimWorld {
             verbose,
             last_truth_ms: 0.0,
             last_score_ms: -250.0,
-            last_stats_ms: -250.0,
+            stats_dirty: false,
             last_display_ms: -100.0,
             last_verbose_ms: -1000.0,
             profiler: stats::ResourceProfiler::new(stats::real_wall_ns()),
