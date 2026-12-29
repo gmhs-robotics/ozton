@@ -35,6 +35,17 @@ impl Geometry {
         self.robot.as_deref()?.shared()
     }
 
+    /// Pose changes reuse the existing mesh. Avoid moving the viewport
+    /// under the pointer by opening a background job bar for each edit.
+    pub fn initial_robot_load(&self) -> bool {
+        self.robot_loading()
+            && self
+                .robot
+                .as_deref()
+                .and_then(RobotAsset::reuse_source)
+                .is_none()
+    }
+
     pub fn robot_loading(&self) -> bool {
         self.robot.as_deref().is_some_and(RobotAsset::loading)
     }
@@ -151,6 +162,7 @@ impl Cache {
         geometry.robot = self.robots.get(robot_key, || match (spec, sim_path) {
             (Some(spec), Some(path)) => Some(RobotLoad {
                 spec: Box::new(spec.clone()),
+                previous: geometry.robot.as_deref().and_then(RobotAsset::reuse_source),
                 path,
                 joints: simulation_joints.cloned(),
             }),

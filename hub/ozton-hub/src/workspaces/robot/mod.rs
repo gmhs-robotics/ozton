@@ -10,6 +10,7 @@ pub(crate) mod editor;
 mod inspection;
 pub(crate) mod markers;
 pub(crate) mod object;
+mod overlays;
 mod preview;
 pub(crate) use preview::project_point;
 pub(crate) mod sim_config;
@@ -17,7 +18,7 @@ pub(crate) use sim_config::ImportCommand;
 pub(crate) mod state;
 mod tag;
 
-pub(crate) use state::{PickedCadPart, RobotInteraction, RobotSection, RobotSelection};
+pub(crate) use state::{Addition, PickedCadPart, RobotInteraction, RobotSection, RobotSelection};
 
 impl App {
     pub(crate) fn robot_property_tab(&self) -> Option<(&'static str, &'static str)> {
@@ -212,12 +213,12 @@ impl App {
                 } else {
                     self.no_description_banner(ui, &root);
                 }
-                ui.toggle(&mut self.robot_ui.show_origin_guides, "Show origin guides");
+            }
+            RobotSection::Drivetrain => {
                 self.sim_config.origins_ui(ui, &root);
             }
-            RobotSection::Modifications => {
-                self.sim_config
-                    .modifications_ui(ui, &root, &mut self.robot_ui);
+            RobotSection::Devices => {
+                self.sim_config.devices_ui(ui, &root, &mut self.robot_ui);
                 if self.description.active() {
                     let title = if self.description.is_cad() {
                         "Extra / Surveyed Devices"
@@ -236,6 +237,9 @@ impl App {
                 self.sim_config.object_ui(ui, &mut self.robot_ui)
             }
             RobotSection::AprilTags => {
+                if self.description.active() {
+                    self.description.tracking_ui(ui);
+                }
                 let companion_status = self.field.companion_sync_status();
                 let bundle = self.sim_config.bundle();
                 if let Some(project) = &mut self.project {
@@ -244,20 +248,51 @@ impl App {
                 }
             }
             RobotSection::Parts => {
-                if self.sim_config.parts_ui(
-                    ui,
-                    self.preview_geometry.robot(),
-                    &mut self.prefs.part_prices_usd_cents,
-                ) {
+                self.sim_config.additions_ui(ui, &mut self.robot_ui);
+                if self.robot_ui.adding.is_none()
+                    && self.sim_config.parts_ui(
+                        ui,
+                        self.preview_geometry.robot(),
+                        &mut self.prefs.part_prices_usd_cents,
+                    )
+                {
                     self.persist_preferences();
                 }
             }
+            RobotSection::Pose => self.sim_config.pose_ui(ui),
             RobotSection::Inspection => {
                 let game = self.project.as_ref().map(|project| project.game);
                 let findings = game.and_then(|game| self.sim_config.robot_inspection(&root, game));
                 inspection::ui(ui, findings, game.map(|g| g.id()).unwrap_or_default());
             }
             RobotSection::Model => {
+                if let Some(spec) = self.sim_config.preview_spec() {
+                    let mut show = !self.robot_ui.hide_colliders;
+                    ui.toggle(&mut show, "Show collision shapes");
+                    self.robot_ui.hide_colliders = !show;
+                    if show {
+                        let selected = &mut self.robot_ui.collider_body;
+                        let name = spec
+                            .bodies
+                            .iter()
+                            .find(|b| selected.as_ref() == Some(&b.id))
+                            .map_or_else(
+                                || "All bodies".to_string(),
+                                |b| sim_config::compact_cad_label(&b.name),
+                            );
+                        ui.menu(name, |ui| {
+                            if ui.button("All bodies") {
+                                *selected = None;
+                            }
+                            for (i, b) in spec.bodies.iter().enumerate() {
+                                let label = sim_config::compact_cad_label(&b.name);
+                                if ui.button(format!("{} · {label}", i + 1)) {
+                                    *selected = Some(b.id.clone());
+                                }
+                            }
+                        });
+                    }
+                }
                 let sim_running = self.field.sims().any(|sim| sim.running());
                 self.sim_config.cad_and_physics_ui(ui, &root, sim_running);
                 let (spec, _) = self.sim_config.robot_spec(&root);
@@ -284,7 +319,7 @@ impl App {
                     }
                     return;
                 }
-                ui.weak("Create robot.yaml for a project without Onshape CAD, or import an Onshape URL under CAD & Physics.");
+                ui.weak("Create robot.yaml for a project without Onshape CAD, or import an Onshape URL under Physics.");
                 if ui.primary("Create robot.yaml") {
                     self.description.create(root, project.name.clone());
                 }
@@ -311,12 +346,11 @@ impl App {
             self.description.open(root);
         }
         if let Some(project) = &mut self.project {
-            match ozton_sim_core::load_project_description(root)
+            if let Err(error) = ozton_sim_core::load_project_description(root)
                 .map_err(ozton_analysis::AnalysisError::from)
                 .and_then(|robot| project::apply_description(project, &robot))
             {
-                Ok(()) => self.preview_geometry = Default::default(),
-                Err(error) => self.fail(error),
+                self.fail(error);
             }
         }
         for sim in self.field.sims() {

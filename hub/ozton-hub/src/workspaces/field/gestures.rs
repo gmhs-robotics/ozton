@@ -393,6 +393,22 @@ impl Hub {
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                         if phase == DispatchPhase::Capture {
                             let _ = view_move.update(cx, |hub, cx| {
+                                if id == 0 {
+                                    if hub.model.robot_ui.section
+                                        != crate::workspaces::robot::RobotSection::Pose
+                                        || event.pressed_button != Some(MouseButton::Left)
+                                    {
+                                        hub.model.sim_config.cancel_joint_drag();
+                                    } else if !hub.model.preview_geometry.robot_loading()
+                                        && hub
+                                            .model
+                                            .sim_config
+                                            .drag_joint(f32::from(event.position.x), false)
+                                    {
+                                        cx.notify();
+                                        return;
+                                    }
+                                }
                                 hub.move_camera(id, event, cx);
                                 hub.update_start_pose_pointer(id, event, cx);
                                 hub.update_sim_field_hover(id, event, cx);
@@ -409,6 +425,16 @@ impl Hub {
                     window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                         if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
                             let _ = view_up.update(cx, |hub, cx| {
+                                if id == 0
+                                    && hub.model.robot_ui.section
+                                        == crate::workspaces::robot::RobotSection::Pose
+                                    && hub
+                                        .model
+                                        .sim_config
+                                        .drag_joint(f32::from(event.position.x), true)
+                                {
+                                    cx.notify();
+                                }
                                 hub.finish_cube_drag(id, event, cx);
                                 hub.finish_start_pose_drag(id, cx);
                             });
@@ -499,41 +525,6 @@ impl Hub {
     }
 
     fn handle_robot_viewport_click(&mut self, position: Point<Pixels>, shift: bool) {
-        if self.model.robot_ui.placing_tag {
-            let Some(hit) = self
-                .views
-                .get(&0)
-                .and_then(|pane| pane.picked_surface(position))
-            else {
-                self.model
-                    .fail("Click directly on a robot surface to place the AprilTag");
-                return;
-            };
-            let Some(project) = &mut self.model.project else {
-                return;
-            };
-            let mut tags = project.all_robot_tags();
-            let idx = self.model.robot_ui.active_tag_index;
-            if let Some(tag) = tags.get_mut(idx) {
-                // Scene coordinates: X = right, Y = up, -Z = forward.
-                tag.right_m = (f64::from(hit.x) * 1000.0).round() / 1000.0;
-                tag.forward_m = (f64::from(-hit.z) * 1000.0).round() / 1000.0;
-                tag.height_m = (f64::from(hit.y).max(0.005) * 1000.0).round() / 1000.0;
-                let placed_id = tag.id;
-                project.set_robot_tags(tags);
-                self.model.dirty = true;
-                if !shift {
-                    self.model.robot_ui.placing_tag = false;
-                }
-                if let Some(view) = self.views.get_mut(&0) {
-                    view.dirty = true;
-                }
-                self.model
-                    .succeed(format!("Placed AprilTag #{placed_id} on robot"));
-            }
-            return;
-        }
-
         if self.model.deployment.busy() || self.model.description.editing_device() {
             return;
         }
@@ -541,7 +532,20 @@ impl Hub {
         use crate::{
             shell::context_menus::hit_test::RobotHitTarget, workspaces::robot::RobotSelection,
         };
-        let selection = match self.hit_test_robot_viewport(Some(position)) {
+        let target = self.hit_test_robot_viewport(Some(position));
+        if self.model.robot_ui.adding == Some(Addition::Tags) {
+            if let RobotHitTarget::CadPart {
+                part,
+                surface_hit: Some(hit),
+            } = target
+            {
+                self.fit_apriltags(&part.occurrence, f64::from(hit.y));
+            } else {
+                self.model.fail("Pick a flat chassis surface.");
+            }
+            return;
+        }
+        let selection = match target {
             RobotHitTarget::CadPart { part, .. } => RobotSelection::CadPart(part),
             RobotHitTarget::RubberBand { id, legacy: false } => RobotSelection::RubberBand(id),
             RobotHitTarget::RubberBand { id, legacy: true } => RobotSelection::RubberBandNet(id),
@@ -553,6 +557,31 @@ impl Hub {
                 return;
             }
         };
+        use crate::workspaces::robot::{Addition, RobotSection};
+        if self.model.robot_ui.section == RobotSection::Pose {
+            if let RobotSelection::CadPart(part) = &selection {
+                if let Some(pane) = self.views.get(&0) {
+                    self.model.sim_config.begin_joint_drag(
+                        &part.body_id,
+                        f32::from(position.x),
+                        f32::from(pane.bounds.get().size.width),
+                    );
+                }
+            }
+            return;
+        }
+        if self.model.robot_ui.adding == Some(Addition::Roller) {
+            if matches!(&selection,RobotSelection::CadPart(part) if part.kind(self.model.sim_config.bundle())=="Sprocket")
+            {
+                self.model.robot_ui.selection = self.model.robot_ui.toggle(selection);
+                if self.selected_sprockets().is_some() {
+                    self.add_roller();
+                }
+            } else {
+                self.model.robot_ui.notice = Some((false, "Select a sprocket.".into()));
+            }
+            return;
+        }
         let selection = if shift {
             self.model.robot_ui.toggle(selection)
         } else {

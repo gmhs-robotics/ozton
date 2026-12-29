@@ -94,7 +94,7 @@ impl App {
             jobs.push(Job::new(Recordings, label, progress));
         }
         // Robot and Field can share the same pending CAD asset.
-        if self.preview_geometry.robot_loading()
+        if self.preview_geometry.initial_robot_load()
             || self
                 .field
                 .tabs

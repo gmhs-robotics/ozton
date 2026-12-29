@@ -24,8 +24,19 @@ pub(super) struct Mesh {
 
 pub(super) use ozton_scene::cad::Instance;
 
+#[derive(Clone, PartialEq)]
+struct Source {
+    path: std::path::PathBuf,
+    modified: std::time::SystemTime,
+    sidecar: Option<Vec<u8>>,
+    materials: BTreeMap<Vec<String>, String>,
+}
+
+#[derive(Clone)]
 pub(super) struct Assembly {
-    pub meshes: Vec<Option<Mesh>>,
+    source: Option<Source>,
+    original: std::sync::Arc<[Mat4]>,
+    pub meshes: std::sync::Arc<[Option<Mesh>]>,
     pub instances: Vec<Instance>,
 }
 
@@ -33,7 +44,27 @@ impl Assembly {
     pub fn load_with_materials(
         path: &Path,
         component_materials: &BTreeMap<Vec<String>, String>,
+        previous: Option<&Self>,
     ) -> Result<Self, crate::HubError> {
+        let source = path
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .map(|modified| Source {
+                path: path.to_owned(),
+                modified,
+                sidecar: std::fs::read(path.with_file_name("materials.json")).ok(),
+                materials: component_materials.clone(),
+            });
+        if let Some(model) = previous.filter(|a| source.is_some() && a.source == source) {
+            // Pose edits change only the instance transforms. Start each edit from
+            // the source frames and reuse immutable GPU buffers and measurements.
+            let mut copy = model.clone();
+            for (instance, &transform) in copy.instances.iter_mut().zip(copy.original.iter()) {
+                instance.transform = transform;
+            }
+            return Ok(copy);
+        }
         let gltf = gltf::Gltf::open(path).map_err(|error| {
             let message = error.to_string();
             if message.contains("bufferView: Missing data") {
@@ -54,11 +85,11 @@ impl Assembly {
                 format!("Using source CAD materials for {name}"),
             );
         }
-        let source: Vec<_> = gltf.meshes().collect();
+        let originals: Vec<_> = gltf.meshes().collect();
         let meshes: Vec<_> = assembly
             .variants
             .iter()
-            .map(|variant| Mesh::load(source[variant.source_mesh].clone(), binary, variant))
+            .map(|variant| Mesh::load(originals[variant.source_mesh].clone(), binary, variant))
             .collect::<Result<_, _>>()?;
         let instances: Vec<_> = assembly
             .instances
@@ -68,7 +99,12 @@ impl Assembly {
         if instances.is_empty() {
             return Err("GLB scene contains no triangle geometry".into());
         }
-        Ok(Self { meshes, instances })
+        Ok(Self {
+            source,
+            original: instances.iter().map(|i| i.transform).collect(),
+            meshes: meshes.into(),
+            instances,
+        })
     }
 
     pub fn bounds(&self, transform: Mat4) -> (Vec3, Vec3) {

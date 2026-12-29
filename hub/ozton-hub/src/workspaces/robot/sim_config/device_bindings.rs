@@ -3,7 +3,6 @@
 use ozton_robot::MotorKind;
 use ozton_sim_core::{BatteryModelSpec, CadSensorKind, RobotCadBundle};
 
-use super::compact_cad_label;
 use crate::{
     theme::Palette,
     workspaces::robot::{RobotInteraction, RobotSelection},
@@ -207,63 +206,5 @@ pub(super) fn brain_and_battery_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p
             edited = true;
         }
     });
-    edited
-}
-
-pub(super) fn sensor_overrides_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
-    let rotation_sensors: Vec<_> = bundle
-        .constraints
-        .sensors
-        .iter()
-        .filter(|s| s.kind == CadSensorKind::Rotation)
-        .collect();
-    if rotation_sensors.is_empty() {
-        return false;
-    }
-    let mut edited = false;
-    let joints = bundle.constraints.joints.clone();
-    ui.card_section(
-        format!("Rotation Sensor Shafts ({})", rotation_sensors.len()),
-        false,
-        |ui| {
-            for sensor in &rotation_sensors {
-                let existing = bundle.overrides.sensor_overrides.get(&sensor.id).cloned();
-                let effective = match existing.as_ref().and_then(|o| o.joint_id.as_ref()) {
-                    Some(explicit) => explicit.clone(),
-                    None => sensor.auto_revolute_joint_id.clone(),
-                };
-                let mut selected = effective.clone();
-                ui.row(|ui| {
-                    ui.label(ozton_sim_onshape::vex_catalog::part_label(&sensor.name));
-                    ui.menu(
-                        effective
-                            .as_deref()
-                            .and_then(|jid| joints.iter().find(|j| j.id == jid))
-                            .map(|j| compact_cad_label(&j.name))
-                            .unwrap_or_else(|| "Unassigned".into()),
-                        |ui| {
-                            ui.choice(&mut selected, None, "Unassigned");
-                            for j in &joints {
-                                ui.choice(
-                                    &mut selected,
-                                    Some(j.id.clone()),
-                                    compact_cad_label(&j.name),
-                                );
-                            }
-                        },
-                    );
-                });
-                if selected != effective {
-                    let entry = bundle
-                        .overrides
-                        .sensor_overrides
-                        .entry(sensor.id.clone())
-                        .or_default();
-                    entry.joint_id = Some(selected);
-                    edited = true;
-                }
-            }
-        },
-    );
     edited
 }

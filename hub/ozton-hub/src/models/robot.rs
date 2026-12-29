@@ -6,9 +6,11 @@ mod glb;
 #[cfg(test)]
 mod inventory_tests;
 mod measurement;
+mod rigging;
 mod rubber_bands;
 mod simplify;
 mod sprockets;
+mod tags;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -52,6 +54,7 @@ pub struct RobotModel {
     articulation: Articulation,
     band_nets: Vec<band_nets::Net>,
     rubber_bands: Vec<rubber_bands::Band>,
+    rigging: Vec<rigging::Span>,
 }
 
 struct Binding {
@@ -71,17 +74,27 @@ fn rigid_transform(position_m: [f32; 3], rotation_xyzw: [f32; 4]) -> Mat4 {
 }
 
 impl RobotModel {
+    #[cfg(test)]
     pub fn load_sim(
         spec: &SimRobotSpec,
         path: &Path,
         replay_joints: Option<&BTreeMap<String, CadJoint>>,
+    ) -> Result<Self, crate::HubError> {
+        Self::load_reusing(spec, path, replay_joints, None)
+    }
+
+    pub(crate) fn load_reusing(
+        spec: &SimRobotSpec,
+        path: &Path,
+        replay_joints: Option<&BTreeMap<String, CadJoint>>,
+        previous: Option<&Self>,
     ) -> Result<Self, crate::HubError> {
         let started = Instant::now();
         let cad = spec
             .cad
             .as_ref()
             .ok_or("Simulation spec has no CAD alignment")?;
-        let component_materials: BTreeMap<Vec<String>, String> = spec
+        let mut component_materials: BTreeMap<Vec<String>, String> = spec
             .components
             .polycarbonates
             .values()
@@ -93,7 +106,12 @@ impl RobotModel {
                 )
             })
             .collect();
-        let assembly = Assembly::load_with_materials(path, &component_materials)?;
+        component_materials.extend(spec.components.finishes.iter().cloned());
+        let mut assembly = Assembly::load_with_materials(
+            path,
+            &component_materials,
+            previous.map(|m| &m.assembly),
+        )?;
         let rebase = rigid_transform(
             cad.translation_m.map(|x| x as f32),
             cad.rotation_xyzw.map(|x| x as f32),
@@ -152,6 +170,18 @@ impl RobotModel {
             }
             articulation
         });
+        let poses = spec.starting_poses()?;
+        for (instance, binding) in assembly.instances.iter_mut().zip(&bindings) {
+            let Some(binding) = binding else { continue };
+            if let Some(pose) = poses.get(&binding.body_id) {
+                instance.transform = rebase.inverse()
+                    * rigid_transform(
+                        pose.translation.to_array().map(|x| x as f32),
+                        pose.rotation.to_array().map(|x| x as f32),
+                    )
+                    * binding.local_mesh;
+            }
+        }
         let mut model = Self::new(
             assembly,
             z_up_to_view() * rebase,
@@ -162,6 +192,20 @@ impl RobotModel {
             started,
         );
         model.chains = chains::bind(&model.assembly, spec);
+        let mut posed;
+        let spec = if poses.is_empty() {
+            spec
+        } else {
+            posed = spec.clone();
+            for body in &mut posed.bodies {
+                if let Some(p) = poses.get(&body.id) {
+                    body.initial_pos_local_m = p.translation.to_array();
+                    body.initial_quat_xyzw = p.rotation.to_array();
+                }
+            }
+            &posed
+        };
+        model.rigging = rigging::Span::load(spec);
         model.band_nets = band_nets::Net::load(spec);
         model.rubber_bands = rubber_bands::Band::load(spec);
         Ok(model)
@@ -208,6 +252,7 @@ impl RobotModel {
             articulation,
             band_nets: Vec::new(),
             rubber_bands: Vec::new(),
+            rigging: Vec::new(),
         };
         crate::app::journal::event(
             "INFO",
@@ -257,23 +302,20 @@ impl RobotModel {
                 &instance.path,
                 label_kind,
             );
-            let unknown = kind == "Unidentified";
+
             let tint = if appearance.occurrences.iter().any(|occ| {
                 !occ.is_empty()
                     && (instance.path == *occ
                         || (kind == "Wheel" && instance.path.starts_with(occ)))
             }) {
-                Some(if unknown {
-                    Color::new(1.0, 0.02, 0.05, 0.95)
-                } else {
-                    highlight
-                })
-            } else if unknown {
-                Some(Color::new(1.0, 0.08, 0.12, 0.78))
+                Some(highlight)
             } else {
                 None
             };
             mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
+        }
+        for span in &self.rigging {
+            span.draw(world, Mat4::IDENTITY, None);
         }
         for net in &self.band_nets {
             let tint = appearance
@@ -499,6 +541,9 @@ impl RobotModel {
         }
         for net in &self.band_nets {
             net.draw(chassis_in_view, body_to_view, body_poses, tint);
+        }
+        for span in &self.rigging {
+            span.draw(chassis_in_view, body_to_view, body_poses);
         }
         let loops = body_poses.and_then(|poses| {
             poses

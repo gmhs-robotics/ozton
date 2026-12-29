@@ -38,130 +38,23 @@ impl Editor {
         &mut self,
         ui: &mut Form,
         bundle: &mut RobotCadBundle,
-        palette: Palette,
         interaction: &mut RobotInteraction,
-        properties: bool,
     ) -> bool {
-        let has_ozton = bundle.has_ozton_connectors();
-        let pending_auto = bundle.pending_ozton_band_pairs();
         let anchors = &bundle.constraints.connectors;
         let anchor_positions: std::collections::HashMap<String, [f64; 3]> = anchors
             .iter()
             .map(|c| (c.id.clone(), connector_drivetrain_pos(bundle, c)))
             .collect();
         let bands = &mut bundle.overrides.components.rubber_bands;
-        let used_ids: std::collections::HashSet<String> = bands
-            .values()
-            .flat_map(|b| b.anchors.iter().cloned())
-            .collect();
-        let mates = super::mate_connectors(anchors);
-        let total = mates.clone().count();
-        let visible_anchors: Vec<CadConnector> = mates
-            .filter(|c| {
-                !has_ozton
-                    || interaction.show_all_cad_connectors
-                    || c.is_ozton_defined()
-                    || used_ids.contains(&c.id)
-            })
-            .cloned()
-            .collect();
-        let hidden_count = total - visible_anchors.len();
-        let mut changed = false;
-        let mut run_auto_connect = false;
-
-        ui.panel(|ui| {
-            if properties {
-                changed = self.show_properties(ui, &visible_anchors, anchors, &anchor_positions, bands, interaction);
-                return;
-            }
-            ui.row(|ui| {
-                ui.strong(format!("Rubber bands ({})", bands.len()));
-                ui.weak(format!("· {} connectors", visible_anchors.len()));
-            });
-
-            if total < 2 {
-                ui.weak("Add mate connectors on two bodies in CAD to create a tension band.");
-            } else {
-                run_auto_connect = pending_auto > 0
-                    && ui.primary(format!(
-                        "Auto-connect {pending_auto} OZTON_BAND pair{}",
-                        if pending_auto == 1 { "" } else { "s" }
-                    ));
-
-                if has_ozton && (hidden_count > 0 || interaction.show_all_cad_connectors) {
-                    let toggle_label = if interaction.show_all_cad_connectors {
-                        "Showing all CAD connectors".to_owned()
-                    } else {
-                        format!("Show all CAD connectors ({hidden_count} hidden)")
-                    };
-                    ui.toggle(&mut interaction.show_all_cad_connectors, toggle_label);
-                } else if !has_ozton {
-                    ui.weak("Tip: name mate connectors OZTON_BAND_<ID> on two bodies to auto-connect on import.");
-                }
-
-                if let Some(from_id) = interaction.connecting_from() {
-                    let from_name = anchor_label(anchors, from_id);
-                    ui.colored_label(
-                        palette.accent,
-                        format!("Linking from {from_name} — click a mate connector on another body in the 3D viewport."),
-                    );
-                    if ui.button("Cancel link") {
-                        interaction.connectors.clear();
-                        interaction.notice = None;
-                    }
-                } else {
-                    ui.toggle(&mut interaction.show_band_connectors, "Pick mate connectors in the viewport");
-                    if interaction.show_band_connectors {
-                        ui.weak("Shift-click connectors on different bodies, then use the Add menu.");
-                    } else {
-                        interaction.connectors.clear();
-                    }
-                }
-
-                if let Some((ok, msg)) = &interaction.notice {
-                    ui.colored_label(if *ok { palette.green } else { palette.yellow }, msg);
-                }
-            }
-            if !bands.is_empty() {
-                ui.menu("Saved rubber bands", |ui| {
-                    for (id, band) in bands.iter() {
-                        let model_tag = band
-                            .spec
-                            .map_or_else(|| "Custom".to_owned(), RubberBandSpec::summary);
-                        let rest = anchor_spacing(&anchor_positions, &band.anchors)
-                            .map(|d| band.tension_at(d));
-                        let tension_str = match rest {
-                            _ if band.route.is_some() => "Routed loop".into(),
-                            Some(n) if n > 0.01 => format!("{n:.1} N"),
-                            Some(_) => "slack".into(),
-                            None => "—".into(),
-                        };
-                        let is_selected = self
-                            .draft
-                            .as_ref()
-                            .is_some_and(|(draft_id, _)| draft_id == id);
-                        if ui.action(true, is_selected, format!("{id} · {model_tag} · {tension_str}")) {
-                            self.draft = Some((id.clone(), band.clone()));
-                            interaction.selection = Some(RobotSelection::RubberBand(id.clone()));
-                        }
-                    }
-
-                });
-            }
-
-
-            if total >= 2 && ui.button("Add rubber band") {
-                let id = next_id(bands);
-                let spec = RubberBandSpec::new(RubberBandModel::OfficeDepot64Crepe, 1, 1);
-                self.draft = Some((
-                    id.clone(),
-                    RubberBand::from_spec([String::new(), String::new()], spec),
-                ));
-                interaction.selection = Some(RobotSelection::RubberBand(id));
-            }
-
-        });
-
+        let visible_anchors: Vec<_> = super::mate_connectors(anchors).cloned().collect();
+        let changed = self.show_properties(
+            ui,
+            &visible_anchors,
+            anchors,
+            &anchor_positions,
+            bands,
+            interaction,
+        );
         if changed {
             // A removed roller should leave no synthetic mounts behind.
             bundle.constraints.connectors.retain(|point| {
@@ -173,19 +66,6 @@ impl Editor {
                     })
             });
         }
-        if run_auto_connect {
-            let report = bundle.auto_connect_ozton_bands();
-            if !report.connected.is_empty() {
-                changed = true;
-                interaction.notice = Some((
-                    true,
-                    format!("Auto-connected {}", report.connected.join(", ")),
-                ));
-            } else if let Some(warn) = report.warnings.first() {
-                interaction.notice = Some((false, warn.clone()));
-            }
-        }
-
         changed
     }
 

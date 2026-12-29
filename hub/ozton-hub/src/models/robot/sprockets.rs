@@ -55,7 +55,9 @@ impl RobotModel {
             });
             if let Some((_, guide)) = named.next() {
                 if named.next().is_some() {
-                    return Err("Multiple groove pairs on one sprocket. Choose the ends under Modifications.");
+                    return Err(
+                        "Multiple groove pairs on one sprocket. Choose the ends under Parts.",
+                    );
                 }
                 return Ok(guide.clone());
             }

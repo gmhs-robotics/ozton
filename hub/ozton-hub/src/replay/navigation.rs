@@ -4,12 +4,12 @@ use std::f32::consts::FRAC_PI_2;
 use super::{Replay, Vec3};
 
 pub(super) const FACES: [(Vec3, &str, u32); 6] = [
-    (Vec3::X, "Right", 0xe25d68),
-    (Vec3::NEG_X, "Left", 0xe25d68),
-    (Vec3::Y, "Top", 0x549af6),
-    (Vec3::NEG_Y, "Bottom", 0x549af6),
-    (Vec3::Z, "Front", 0x6bbd72),
-    (Vec3::NEG_Z, "Back", 0x6bbd72),
+    (Vec3::X, "+X", 0xe25d68),
+    (Vec3::NEG_X, "−X", 0xe25d68),
+    (Vec3::Y, "+Z", 0x549af6),
+    (Vec3::NEG_Y, "−Z", 0x549af6),
+    (Vec3::Z, "−Y", 0x6bbd72),
+    (Vec3::NEG_Z, "+Y", 0x6bbd72),
 ];
 
 // Intersect the pointer ray with the visible faces. An outer band selects

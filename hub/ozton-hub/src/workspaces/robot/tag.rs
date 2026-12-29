@@ -8,12 +8,6 @@ use crate::{
     Form,
 };
 
-fn next_free_tag_id(tags: &[RobotTag]) -> u32 {
-    (200..=255)
-        .find(|id| !tags.iter().any(|t| t.id == *id))
-        .unwrap_or(200)
-}
-
 pub(super) fn ui(
     ui: &mut Form,
     project: &mut Project,
@@ -39,7 +33,7 @@ pub(super) fn ui(
             ui.colored_label(status_col, status_label);
         });
         ui.weak(if tags.is_empty() {
-            "Place AprilTags on your 3D robot first, match them up IRL, then scan with iPhone to lock robot pose.".to_owned()
+            "Fit tags to the model, then mount the printed tags in the same positions on your robot.".to_owned()
         } else {
             format!(
                 "{} tag{} published to paired iPhone when scanning the field.",
@@ -89,65 +83,52 @@ pub(super) fn ui(
         changed = true;
     }
 
-    // Tag list + Add / Place actions
-    ui.row(|ui| {
-        if ui.primary("+ Add AprilTag") {
-            let id = next_free_tag_id(&tags);
-            tags.push(RobotTag {
-                id,
-                size_m: 0.1016, // 4 in standard
-                height_m: 0.25,
-                right_m: 0.0,
-                forward_m: 0.0,
-                top_yaw_rad: 0.0,
-            });
-            interaction.active_tag_index = tags.len() - 1;
-            interaction.selection = Some(RobotSelection::AprilTag(interaction.active_tag_index));
-            interaction.placing_tag = true;
-            changed = true;
-        }
-        if !tags.is_empty() {
-            let place_label = if interaction.placing_tag {
-                "Click robot to place…"
+    let active = interaction.adding == Some(super::Addition::Tags);
+    ui.panel(|ui| {
+        ui.strong("Fit tags to a face");
+        ui.quantity_unit(
+            "Black square side",
+            interaction.tag_size_m.get_or_insert(0.0635),
+            LengthUnit::In,
+            Some(0.01..=0.50),
+        );
+        ui.weak("Choose a flat top face on the chassis. Each print includes a white border.");
+        ui.weak("Several visible tags help iPhone tracking.");
+        if ui.action(
+            true,
+            active,
+            if active {
+                "Cancel layout"
             } else {
-                "Place on robot"
-            };
-            if ui.action(true, interaction.placing_tag, place_label) {
-                interaction.placing_tag = !interaction.placing_tag;
+                "Choose surface"
+            },
+        ) {
+            interaction.clear_modes();
+            if !active {
+                interaction.adding = Some(super::Addition::Tags);
             }
         }
     });
 
-    if interaction.placing_tag {
-        ui.colored_label(
-            p.accent,
-            "Click any top surface on the 3D robot to place the active tag.",
-        );
-    }
-
-    if tags.is_empty() {
-        interaction.placing_tag = false;
-        if changed {
-            project.set_robot_tags(tags);
-        }
-        return changed;
-    }
-
-    if interaction.active_tag_index >= tags.len() {
-        interaction.active_tag_index = tags.len() - 1;
-    }
-
-    // Tag selector chips when multiple tags exist
-    if tags.len() > 1 {
-        ui.row(|ui| {
+    if !tags.is_empty() && !active {
+        ui.menu(format!("Mounted tags · {}", tags.len()), |ui| {
             for (idx, tag) in tags.iter().enumerate() {
-                let active = idx == interaction.active_tag_index;
-                if ui.action(true, active, format!("Tag #{}", tag.id)) {
+                let selected = interaction.selection == Some(RobotSelection::AprilTag(idx));
+                if ui.action(true, selected, format!("Tag #{}", tag.id)) {
                     interaction.active_tag_index = idx;
                     interaction.selection = Some(RobotSelection::AprilTag(idx));
                 }
             }
         });
+    }
+    if active
+        || interaction.active_tag_index >= tags.len()
+        || interaction.selection != Some(RobotSelection::AprilTag(interaction.active_tag_index))
+    {
+        if changed {
+            project.set_robot_tags(tags);
+        }
+        return changed;
     }
 
     let idx = interaction.active_tag_index;
@@ -157,18 +138,14 @@ pub(super) fn ui(
             let tag = &mut tags[idx];
             ui.row(|ui| {
                 ui.strong(format!("tag36h11 #{}", tag.id));
-                ui.label("ID");
-                if ui.number(&mut tag.id, Some(200..=255), "") {
-                    changed = true;
-                }
             });
 
-            // Unified (R, F, Z) coordinate input with shared length unit
+            // Unified (X, Y, Z) coordinate input with shared length unit
             let mut pos = [tag.right_m, tag.forward_m, tag.height_m];
             if ui.vec3_meters(
-                "Position from origin (R, F, Z)",
+                "Position from origin (X, Y, Z)",
                 &mut pos,
-                ["R", "F", "Z"],
+                ["X", "Y", "Z"],
                 LengthUnit::In,
             ) {
                 tag.right_m = pos[0];
@@ -236,7 +213,8 @@ pub(super) fn ui(
 
     if remove_active {
         tags.remove(idx);
-        interaction.placing_tag = false;
+        interaction.clear_selection();
+
         if interaction.active_tag_index >= tags.len() && !tags.is_empty() {
             interaction.active_tag_index = tags.len() - 1;
         }
