@@ -119,6 +119,9 @@ impl SimFidelity {
     pub const fn driving() -> Self {
         Self {
             fast_dynamics: true,
+            // Settle the load across both edges of a face before advancing
+            // the longer Driving substep. No extra collision detection.
+            extra_contact_pass: true,
             solver_quality: SolverQuality::Passes(std::num::NonZeroU8::new(10).unwrap()),
             ..Self::realistic()
         }
