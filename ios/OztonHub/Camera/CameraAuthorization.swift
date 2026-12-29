@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Represents hardware availability and permission state for camera publishing.
+/// Represents hardware availability and permission state for the field scanner.
 enum CameraAvailability: Equatable, Sendable {
     case availableAuthorized
     case availableNotDetermined
@@ -27,11 +27,11 @@ enum CameraAvailability: Equatable, Sendable {
     var detailMessage: String {
         switch self {
         case .availableAuthorized:
-            "Camera access is granted. Preview and publishing start only when you choose."
+            "Camera access is granted. You can scan the field and choose when to share your pose."
         case .availableNotDetermined:
             "Starting the camera will request permission."
         case .denied:
-            "Camera access was denied. Enable it in iOS Settings to publish frames."
+            "Camera access was denied. Enable it in iOS Settings to scan the field."
         case .restricted:
             "Camera access is restricted on this device."
         case .unavailable(let reason):
