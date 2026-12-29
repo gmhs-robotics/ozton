@@ -31,5 +31,32 @@ fn reconnect_keeps_the_other_slot_and_respects_explicit_reservations() {
         assign([Automatic, Gamepad(3)], before, now),
         [Some(2), Some(3)]
     );
-    assert_eq!(assign([Keyboard, Automatic], before, now), [None, Some(2)]);
+    assert_eq!(assign([Screen, Automatic], before, now), [None, Some(2)]);
+}
+
+#[test]
+fn screen_controls_route_without_keyboard_source() {
+    use super::{Bindings, ControllerInput, Gamepads};
+
+    let devices = Gamepads::default();
+    let mut bindings = Bindings::default();
+    assert_eq!(bindings.label(&devices, 0), "On-screen controls");
+    assert_eq!(bindings.label(&devices, 1), "Waiting for gamepad");
+    assert!(bindings
+        .choices(&devices, 0)
+        .iter()
+        .all(|(_, name, _)| name != "Keyboard"));
+
+    let idle = ControllerInput::default();
+    let out = bindings.inputs(&devices, idle, true);
+    assert!(out[0].connected);
+    assert!(!out[1].connected);
+
+    bindings.select(1, Screen);
+    assert_eq!(bindings.screen_slot(), Some(1));
+    assert_eq!(bindings.label(&devices, 0), "Waiting for gamepad");
+    assert_eq!(bindings.label(&devices, 1), "On-screen controls");
+    let out = bindings.inputs(&devices, idle, true);
+    assert!(!out[0].connected);
+    assert!(out[1].connected);
 }

@@ -134,7 +134,7 @@ impl Hub {
                 })),
         );
         let hint = if target.is_some() {
-            "Automatic assigns available gamepads. Keyboard and on-screen controls also feed Primary unless assigned elsewhere. Return to Field to drive."
+            "Automatic assigns available gamepads. On-screen controls also feed Primary unless assigned elsewhere. Return to Field to drive."
         } else if model.project.is_some() {
             "Create a simulation to assign the primary and partner controls."
         } else {
@@ -147,10 +147,7 @@ impl Hub {
                 .child(message.to_owned())
         };
         let routing = SectionBlock::new("Driving inputs", p)
-            .description(format!(
-                "Keyboard · On-screen controls · {}",
-                model.gamepads.status()
-            ))
+            .description(format!("On-screen controls · {}", model.gamepads.status()))
             .rows(vec![
                 div().px_4().py_2().child(row).into_any_element(),
                 panel.child(note(hint)).into_any_element(),

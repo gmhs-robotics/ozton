@@ -62,7 +62,7 @@ impl Sim {
             if self.mode == SimMode::Driver
                 || (self.mode == SimMode::Match && self.practice.timing.driver_s != 0)
             {
-                ui.weak("Controller or WASD + arrows");
+                ui.weak("Gamepad or on-screen controls");
             }
             let timed = self.mode == SimMode::Match;
             let t = self.practice.timing;

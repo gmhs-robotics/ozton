@@ -46,7 +46,7 @@ impl DeviceCategory {
                 }
             }
             Self::Inputs => match hub.model.gamepads.count() {
-                0 => ("Keyboard + screen".into(), p.muted),
+                0 => ("On-screen controls".into(), p.muted),
                 1 => ("1 gamepad".into(), p.green),
                 n => (format!("{n} gamepads"), p.green),
             },

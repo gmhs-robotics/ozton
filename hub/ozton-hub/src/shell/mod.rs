@@ -333,10 +333,6 @@ impl Render for Hub {
                 hub.desktop_input(input::InputSource::Mouse);
             }))
             .on_key_down(cx.listener(Self::key))
-            .on_key_up(cx.listener(|hub, e: &KeyUpEvent, _, _| {
-                hub.input.pressed.remove(&e.keystroke.key);
-                hub.input.modifiers = e.keystroke.modifiers;
-            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|hub, e: &MouseDownEvent, w, cx| {
