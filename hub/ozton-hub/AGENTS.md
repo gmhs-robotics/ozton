@@ -18,7 +18,7 @@ Use `behaviors_read(directory)` to load the version 1 project library. `behavior
 
 Profiles share both enabled phases. Use `{"type":"during","phase":"driver"}` or `autonomous` as a signal. A Stack uses `{"type":"stack","item":{"pin":"red","cup":true,"color_up":true,"pin_below":true}}` with zero inputs or the preceding Stack ID. Connect the last Stack to the second input of an action and use `count: 0` for one pass. The first input is the trigger and the optional third input is the curve. Project runs accept only the project's game layouts, currently `empty` (perimeter only), `override_match`, or `override_skills`.
 
-For a timed skills run, use `sim_run` or `sim_batch` with `field=override_skills`, `duration_s=63` and `mode=coding_skills` or `driver_skills`. Inventory defaults to `regulation`. Use `inventory=stress` for explicitly unlimited supply tests. Report seed, mode, first failure, release and capture counts, and replay path. A release alone says nothing about intake retention.
+For a timed skills run, use `sim_run` or `sim_batch` with `field=override_skills`, `duration_s=63` and `mode=coding_skills` or `driver_skills`. Profile authors are responsible for programming releases that comply with the game rules. Report seed, mode, first failure, release and capture counts, and replay path. A release alone says nothing about intake retention.
 
 ## Typical agent workflow
 

@@ -7,7 +7,6 @@ pub(crate) struct Session {
     pub(in crate::sim) last_draft: Option<Library>,
     pub(in crate::sim) warned_legacy_sdk: bool,
     pub(in crate::sim) batch: batch::Sweep,
-    pub stress: bool,
     trace: Option<PathBuf>,
     pub report: Report,
     last: Option<Instant>,
@@ -25,7 +24,6 @@ impl Session {
         editor: &mut Editor,
         route: &str,
         capture: Option<&Path>,
-        locked: bool,
         editable: bool,
     ) {
         ui.card_section("Behavior profiles", true, |ui| {
@@ -35,16 +33,6 @@ impl Session {
                 editor.route = route.to_owned();
                 editor.open_requested = true;
             }
-            ui.enabled(!locked, |ui| {
-                ui.toggle(
-                    &mut self.stress,
-                    "Stress test · unlimited profile inventory",
-                );
-            });
-            if self.stress {
-                ui.colored_label(ui.p.danger, "Characterization only · scores are unofficial");
-            }
-
             if !editor.notice.is_empty() {
                 ui.label(&editor.notice)
             }

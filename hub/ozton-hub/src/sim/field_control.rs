@@ -123,14 +123,8 @@ impl Sim {
             editor.load_once(root);
             let editable = self.can_edit_physics()
                 && (!self.running() || self.status().is_some_and(|s| s.behavior_draft_ready));
-            self.behaviors.panel(
-                ui,
-                editor,
-                &self.route,
-                capture.as_deref(),
-                self.locked(),
-                editable,
-            );
+            self.behaviors
+                .panel(ui, editor, &self.route, capture.as_deref(), editable);
             self.test_panel(ui, id, editor);
         } else {
             ui.weak("Open a robot project to assign behavior profiles.");

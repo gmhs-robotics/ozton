@@ -71,7 +71,7 @@ impl Tick<'_> {
             }
         }
         let item = &items[s.order[i]];
-        match self.world.behavior_action(item, s.velocity, self.stress) {
+        match self.world.behavior_action(item, s.velocity) {
             Ok(pieces) => {
                 s.consumed_entry = true;
                 s.pieces = pieces;

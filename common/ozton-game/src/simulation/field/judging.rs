@@ -136,7 +136,6 @@ pub trait Referee: Send + Sync {
         &mut self,
         _item: &serde_json::Value,
         _velocity: Option<[f64; 3]>,
-        _stress: bool,
         _frame: &Frame<'_>,
     ) -> Result<Release, crate::simulation::GameError> {
         Err("This game has no behavior actions".into())

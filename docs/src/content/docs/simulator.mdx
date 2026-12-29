@@ -180,11 +180,11 @@ To feed only after the intake has settled inside a loader zone, build this graph
 
 Conditions sample simulated time at 100 Hz. Each enabled phase starts fresh. Choose **Match → Coding skills** or **Driver skills** to run a timed Skills period. A driver-only **Partner** node can supply the second controller while you drive. It sends neutral input when its condition is false. Only one partner output may be assigned per route. The graph runs on the simulator host and never changes robot firmware.
 
-### Stress-test the loader
+### Test the loader
 
-The drivetrain example includes two unassigned profiles. **North skills** checks for overlap and alignment within 50 seconds and feeds a three-item order across successive visits. **100 pins** tests throughput, independent of intake contact. Pick **Override Skills**, assign **100 pins**, save, and enable **Stress test**. This relaxes stock for graph releases only. Phase restrictions, loader travel, obstructions, gravity and collisions remain active. Treat the score as unofficial.
+The drivetrain example includes two unassigned profiles. **North skills** checks for overlap and alignment within 50 seconds and feeds a three-item order across successive visits. **100 pins** tests throughput, independent of intake contact. Pick **Override Skills**, assign **100 pins**, and save. Profiles control when pieces are released and which pieces to use during either enabled phase. Profile authors are responsible for game legality, including phase and piece limits. Loader travel, obstructions, gravity and collisions still apply.
 
-Use `behaviors_assign` on a test route, then call `sim_run` or `sim_batch` with `field` set to `override_skills`, `duration_s` set to 63 and `inventory` set to `stress`. Restore the previous assignment after testing.
+Use `behaviors_assign` on a test route, then call `sim_run` or `sim_batch` with `field` set to `override_skills`, `duration_s` set to 63. Restore the previous assignment after testing.
 
 **Behavior tests** runs multiple seeds with optional start position and heading jitter. Use **Open replay** on a failed seed. Batch runs use the route start and omit Brain display frames to reduce storage. Each assigned run saves a recording and a sibling `.behavior.jsonl` trace in `runs/`. Inspect the timestamp, node and release number to find the first obstruction. A completed simulation can still fail a test. Unfinished assertions count as failures. Seeded timing and throw variation repeat for the same inputs.
 

@@ -133,7 +133,6 @@ fn sim_default(name: &str, key: &str) -> Option<&'static str> {
         "field" | "mode" => "auto",
         "duration_s" => "25",
         "count" => "8",
-        "inventory" => "regulation",
         "seed" | "jitter_mm" | "workers" | "heading_jitter_deg" => "0",
         _ => return None,
     })

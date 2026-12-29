@@ -140,9 +140,6 @@ fn run_batch(
     if let Some(timing) = cfg.timing {
         env.insert("OZTON_SIM_TIMING".into(), serde_json::to_string(&timing)?);
     }
-    if cfg.behavior_stress {
-        env.insert("OZTON_SIM_BEHAVIOR_STRESS".into(), "1".into());
-    }
     let captures = if profiles.assigned(&cfg.route).is_empty() {
         None
     } else {

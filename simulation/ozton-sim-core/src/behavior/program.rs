@@ -30,7 +30,7 @@ impl Profile {
         for step in steps {
             let n = &self.nodes[step.node];
             let mut args = step.args;
-            // Lower linked items once. The normal release path owns retries, timing and inventory.
+            // Lower linked items once. The normal release path owns retries and timing.
             let mut compiled = n.clone();
             if let Op::GameItem { item } = &n.op {
                 let mut items = match args.as_slice() {

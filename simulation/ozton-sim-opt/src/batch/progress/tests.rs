@@ -11,7 +11,6 @@ fn results_are_scoped_and_paged_in_finish_order() {
         seeds: (0..512).collect(),
         pose_jitter_m: 0.,
         heading_jitter_rad: 0.,
-        behavior_stress: false,
         mode: None,
         timing: None,
         workers: 4,

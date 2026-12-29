@@ -71,15 +71,10 @@ impl Sim {
             }
             let timing = (self.mode == SimMode::Match).then_some(self.practice.timing);
             ui.weak(format!(
-                "{} · {} · {} · {} inventory",
+                "{} · {} · {}",
                 self.route,
                 field,
-                self.mode.env_name(),
-                if self.behaviors.stress {
-                    "stress"
-                } else {
-                    "regulation"
-                }
+                self.mode.env_name()
             ));
             let presets =
                 std::iter::once((None, "Session".into())).chain(quality::Preset::options());
@@ -177,7 +172,6 @@ impl Sim {
             pose_jitter_m: sweep.jitter_mm / 1000.,
             heading_jitter_rad: sweep.heading_deg.to_radians(),
             workers: 0,
-            behavior_stress: self.behaviors.stress,
             mode: Some(self.mode.env_name().into()),
             timing,
         };

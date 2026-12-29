@@ -104,7 +104,6 @@ pub(super) fn run_rollout(
     let mut settings = ozton_sim_core::launch::Settings::from_environment();
     settings.set(Library::LAUNCH_SETTING, serde_json::to_string(profiles)?);
     settings.remove(Trace::ENV);
-    settings.remove("OZTON_SIM_BEHAVIOR_STRESS");
     if assigned {
         settings.set(Trace::ENV, std::path::absolute(&trace)?.to_string_lossy());
     }
