@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use ozton_analysis::route::RouteEvent;
+
 use crate::{
     log::{FieldValue, Row, Session},
     scene, sim_events,
@@ -319,9 +321,11 @@ fn extract_route_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> 
                     },
                 });
             }
-            "EVENT" if row.text("source") == "autonomous" => {
-                let msg = row.text("message");
-                if msg.starts_with("Starting route") {
+            "EVENT" => {
+                let Some((event, msg)) = RouteEvent::read(row) else {
+                    continue;
+                };
+                if event == RouteEvent::Started {
                     if let Some((name, start, call, details)) = active.take() {
                         count += 1;
                         out.push(TraceSpan {
@@ -346,12 +350,12 @@ fn extract_route_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> 
                         "EVENT [autonomous]".into(),
                         vec![("event".into(), msg.to_owned())],
                     ));
-                } else if msg.starts_with("Completed route")
-                    || msg.starts_with("Failed route")
-                    || msg.starts_with("Aborted route")
-                    || msg.contains("timed out")
-                {
-                    let status = classify_outcome(msg);
+                } else if event != RouteEvent::Required {
+                    let status = if event == RouteEvent::Completed {
+                        SpanStatus::Ok
+                    } else {
+                        SpanStatus::Failed
+                    };
                     let (name, start, call, mut details) = active.take().unwrap_or_else(|| {
                         (
                             parse_quoted_route_name(msg),
