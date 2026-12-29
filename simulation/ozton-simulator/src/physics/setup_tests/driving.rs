@@ -79,8 +79,36 @@ fn routed_loop_installs_two_deformable_spans_and_records_them() {
         assert_eq!(points.len(), if quality.fast_dynamics { 14 } else { 26 });
         assert_eq!(ends(&points), ends(&old));
         assert_eq!(w.engine.sim.colliders.len(), count);
+        w.reset_pose(0., 0., 0.);
+        assert_eq!(w.engine.sim.colliders.len(), count);
         assert_eq!(w.engine.sim.soft_bodies.len(), 1);
         w.step(0.012, true);
         assert!(samples(&w).iter().flatten().all(|v| v.is_finite()));
     }
+}
+
+#[test]
+fn robot_reset_preserves_play_while_field_reset_rewinds_it() {
+    let start = (0., 0., 0.);
+    let mut world = PhysicsWorld::new(drivetrain(), "override_match", start, 1).unwrap();
+    let positions = |w: &PhysicsWorld| w.pieces.iter().map(|p| p.pos_m).collect::<Vec<_>>();
+    let initial = positions(&world);
+    world.step(0.5, true);
+    world.finish_step();
+    let played = positions(&world);
+    assert_ne!(played, initial);
+    let time = world.sim_time_s;
+    let count = world.engine.sim.bodies.len();
+    let handles = world.engine.pieces.clone();
+    world.reset_pose(0.25, 0., 0.);
+    assert_eq!(positions(&world), played);
+    assert_eq!(world.engine.pieces, handles);
+    assert_eq!(world.engine.sim.bodies.len(), count);
+    assert_eq!(world.sim_time_s, time);
+    assert!((world.chassis.x_m - 0.25).abs() < 1e-9);
+    world.step(0.01, true);
+    assert!(world.evaluate_score(false).is_some());
+    world.reset_world(start);
+    assert_eq!(positions(&world), initial);
+    assert_eq!(world.sim_time_s, 0.);
 }

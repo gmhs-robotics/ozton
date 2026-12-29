@@ -16,7 +16,6 @@ fn touching(pair: &rapier3d_f64::geometry::ContactPair) -> bool {
 
 impl PhysicsWorld {
     pub(super) fn initialize_state(&mut self) {
-        self.apply_solver_settings();
         self.pieces = self
             .field_spec
             .pieces
@@ -27,6 +26,13 @@ impl PhysicsWorld {
 
         self.toggles = self.field_spec.toggles.iter().map(|t| t.state()).collect();
 
+        self.initialize_robot();
+        self.read_field();
+        self.reset_judging();
+    }
+
+    pub(super) fn initialize_robot(&mut self) {
+        self.apply_solver_settings();
         self.joints = self
             .robot
             .joints
@@ -41,9 +47,7 @@ impl PhysicsWorld {
 
         self.robot_physics.sensors = super::sensors::Sampling::new(self, self.seed);
         self.read_chassis();
-        self.read_field();
         self.read_joints();
-        self.reset_judging();
     }
 
     pub(super) fn read_chassis(&mut self) {
