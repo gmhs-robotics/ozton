@@ -124,10 +124,14 @@ pub struct Winch {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CableState {
+    /// Last resolved path and slack. Check `unresolved` before using these as measurements.
     pub path_m: f64,
     pub slack_m: f64,
     pub tension_n: f64,
     pub broken: bool,
+    /// The solver could not resolve this sample. Retry on the next physics step.
+    #[serde(default)]
+    pub unresolved: bool,
     /// One-based positions in the original pulley list, in order of release.
     pub derailed: Vec<usize>,
 }

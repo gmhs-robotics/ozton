@@ -174,6 +174,8 @@ This is a repeatable failure scenario. Measure the release settings on your own 
 
 The line only pulls when stretched. Axial stiffness is modulus times circular cross-sectional area divided by the total unstretched length. Reaching the breaking force permanently removes tension for the run.
 
+**Cannot resolve string** means the solver could not determine the path or load for that step. Check the spacing and alignment of the supports. The solver retries on the next step. Recorded `CABLE_STATE` samples with `unresolved` set omit path, slack and tension.
+
 <details>
 <summary>Example cable and rail in the CAD bundle</summary>
 

@@ -15,6 +15,7 @@ impl<P: Copy> Route<P> {
             return Some(());
         }
         let mut angles = std::mem::take(&mut self.angles);
+        let mut previous = None;
         // A support can leave and re-enter once per sampled movement.
         for _ in 0..=2 * self.spacers.len() {
             let mut hit = None;
@@ -23,7 +24,7 @@ impl<P: Copy> Route<P> {
             let mut i = 0;
             angles.clear();
             let mut contacts = [None, None];
-            self.visit(
+            let path = self.visit(
                 pose,
                 |_, a, _, b| {
                     if hit.is_none() {
@@ -60,7 +61,15 @@ impl<P: Copy> Route<P> {
                     angles.push(arc.angle);
                     i += 1;
                 },
-            )?;
+            );
+            if path.is_none() {
+                break;
+            }
+            // A new contact can invalidate a later tangent. Save the previous
+            // winding and guides only when a second pass will be needed.
+            if previous.is_none() && (hit.is_some() || release.is_some()) {
+                previous = Some((self.start, self.end, self.guides.clone()));
+            }
             for (site, contact) in [&mut self.start, &mut self.end].into_iter().zip(contacts) {
                 if let Some(tie) = &mut site.tie {
                     tie.wrap_rad = contact.map_or(0., |(_, angle)| angle);
@@ -102,6 +111,12 @@ impl<P: Copy> Route<P> {
                 },
             );
         }
+        if let Some((start, end, guides)) = previous {
+            self.start = start;
+            self.end = end;
+            self.guides = guides;
+        }
+        self.angles = angles;
         None
     }
 }

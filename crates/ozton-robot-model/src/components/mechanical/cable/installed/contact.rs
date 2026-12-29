@@ -66,7 +66,10 @@ impl InstalledCable {
         for (pose, pull) in self.poses.iter_mut().zip(&self.pulls) {
             *pose = *sim.bodies[pull.handle].position();
         }
-        let _ = self.route.visit(
+        // Collect the complete route before applying any contact impulse.
+        let mut contacts = Vec::new();
+        let mut span_index = 0;
+        let path = self.route.visit(
             |i| self.poses[i],
             |a, x, b, y| {
                 let endpoints = [(self.pulls[a].handle, x), (self.pulls[b].handle, y)];
@@ -76,7 +79,7 @@ impl InstalledCable {
                     return;
                 }
                 let span = Capsule::new(x, y, self.radius);
-                let mut contacts = Vec::new();
+                span_index += 1;
                 for (_, other) in sim.intersect_aabb_conservative(
                     span.compute_local_aabb(),
                     QueryFilter::default().exclude_sensors(),
@@ -97,28 +100,38 @@ impl InstalledCable {
                     };
                     let t = ((hit.point1 - x).dot(axis) / len2).clamp(0., 1.);
                     let depth = (-hit.dist - ozton_rigid_body::CONTACT_TOLERANCE_M).max(0.);
-                    contacts.push(Contact {
-                        endpoints,
-                        other: other.parent(),
-                        point: hit.point2,
-                        normal: hit.normal1,
-                        depth,
-                        t,
-                    });
-                }
-                // Two strands meeting at a contact can transmit at most 2T.
-                let mut limit = 2. * self.state.tension_n * dt;
-                for contact in contacts {
-                    let correction = (contact.depth / dt)
-                        .min(sim.integration_parameters.max_corrective_velocity());
-                    limit -= contact.solve(&mut sim.bodies, correction, limit);
-                    if limit <= 0. {
-                        break;
-                    }
+                    contacts.push((
+                        span_index,
+                        Contact {
+                            endpoints,
+                            other: other.parent(),
+                            point: hit.point2,
+                            normal: hit.normal1,
+                            depth,
+                            t,
+                        },
+                    ));
                 }
             },
             |_| {},
         );
+        if path.is_none() {
+            self.state.unresolved = true;
+            self.state.tension_n = 0.;
+            return;
+        }
+        for span in contacts.chunk_by(|a, b| a.0 == b.0) {
+            // Two strands meeting at a contact can transmit at most 2T.
+            let mut limit = 2. * self.state.tension_n * dt;
+            for (_, contact) in span {
+                let correction =
+                    (contact.depth / dt).min(sim.integration_parameters.max_corrective_velocity());
+                limit -= contact.solve(&mut sim.bodies, correction, limit);
+                if limit <= 0. {
+                    break;
+                }
+            }
+        }
     }
 }
 

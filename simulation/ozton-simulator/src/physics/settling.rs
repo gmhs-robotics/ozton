@@ -60,7 +60,11 @@ impl PhysicsWorld {
                 .insert(id.clone(), (a + travel).clamp(a, b));
         }
         for (id, cable) in &mut result.cables {
-            world.robot_physics.cables[id].save_contacts(cable);
+            let installed = &world.robot_physics.cables[id];
+            if installed.state.unresolved {
+                return Err(format!("Cannot resolve string {id} at the settled pose.").into());
+            }
+            installed.save_contacts(cable);
         }
         Ok(result)
     }

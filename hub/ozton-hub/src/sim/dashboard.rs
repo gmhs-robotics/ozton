@@ -21,7 +21,7 @@ impl Sim {
             || stats
                 .cables
                 .iter()
-                .any(|(_, c)| c.broken || !c.derailed.is_empty());
+                .any(|(_, c)| c.broken || c.unresolved || !c.derailed.is_empty());
         if fault {
             self.dashboard(ui, id, stats, hardware);
         } else {
@@ -42,6 +42,8 @@ impl Sim {
                 ui.strong(id);
                 if cable.broken {
                     ui.colored_label(p.red, "Broken");
+                } else if cable.unresolved {
+                    ui.colored_label(p.red, "Cannot resolve string");
                 } else if cable.slack_m > 0.0 {
                     ui.colored_label(p.yellow, format!("{:.1} mm slack", cable.slack_m * 1000.0));
                 } else {
