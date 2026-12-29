@@ -6,7 +6,7 @@ use super::{Cable, CableState, route::Route};
 mod contact;
 use crate::SimRobotSpec;
 
-/// Linear and angular impulse per unit line impulse, combined for each body.
+/// Force and torque per unit line tension, combined for each body.
 /// Combining before computing effective mass matters for moving pulley blocks.
 struct Pull {
     handle: RigidBodyHandle,
@@ -85,26 +85,30 @@ impl InstalledCable {
         Some(slack)
     }
 
-    pub fn step(&mut self, bodies: &mut RigidBodySet, dt: f64) {
+    /// Sample every line at the same pre-integration velocities.
+    pub fn update_tension(&mut self, bodies: &RigidBodySet, dt: f64) {
+        self.state.tension_n = 0.;
         if self.state.broken {
             return;
         }
-        self.state.tension_n = 0.;
         let tension = self.solve_tension(bodies, dt);
         self.state.unresolved = tension.is_none();
         let Some(tension) = tension else { return };
         if tension >= self.strength {
             self.state.broken = true;
-            return;
-        }
-        if tension > 0. {
+        } else {
             self.state.tension_n = tension;
-            for p in &self.pulls {
-                let body = &mut bodies[p.handle];
-                body.apply_impulse(p.force * (tension * dt), true);
-                body.apply_torque_impulse(p.torque * (tension * dt), true);
-            }
         }
+    }
+
+    /// Force and torque on each body for one Rapier step. A sustained load
+    /// lets static joint friction balance tension on every solver substep.
+    pub fn loads(&self) -> impl Iterator<Item = (RigidBodyHandle, Vector, Vector)> + '_ {
+        let t = self.state.tension_n;
+        let pulls = if t > 0. { self.pulls.as_slice() } else { &[] };
+        pulls
+            .iter()
+            .map(move |p| (p.handle, p.force * t, p.torque * t))
     }
 
     fn solve_tension(&mut self, bodies: &RigidBodySet, dt: f64) -> Option<f64> {

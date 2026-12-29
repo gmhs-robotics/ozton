@@ -1,6 +1,7 @@
 use std::f64::consts::TAU;
 
 use super::{JointPreview, drivetrain};
+use crate::components::mechanical::cable::{Cable, Tie, Winding};
 
 fn drive(preview: &mut JointPreview, angle: f64) {
     for _ in 0..2000 {
@@ -50,15 +51,23 @@ fn a_limited_hinge_stops_at_its_bound() {
     assert!((preview.angle() - 0.4).abs() < 0.001);
 }
 
-#[test]
-fn a_line_fitted_at_a_turned_pose_follows_the_return_stroke() {
+fn drum_line() -> Cable {
+    Cable {
+        selected_only: true,
+        start: "tie".into(),
+        end: "post".into(),
+        start_tie: Some(Tie {
+            radial: [0., -1., 0.],
+            winding: Some(Winding::Negative),
+            wrap_rad: 0.,
+        }),
+        ..Default::default()
+    }
+}
+
+fn drum() -> crate::SimRobotSpec {
     use serde_json::json;
-
-    use crate::components::mechanical::cable::{Cable, CablePath, Tie, Winding};
-
-    // Two turns leave the drum in the same orientation. The endpoint
-    // must still follow the entire return stroke, including through reload.
-    let mut robot:crate::SimRobotSpec=serde_json::from_value(json!({
+    serde_json::from_value(json!({
         "name":"drum","brain":{},"battery":{},
         "cad":{"glb_path":"","connectors":[
             {"id":"tie","name":"tie","owner":"","body_id":"rotor","position_body_m":[0,-0.008,0]},
@@ -74,21 +83,20 @@ fn a_line_fitted_at_a_turned_pose_follows_the_return_stroke() {
         ],
         "joints":[{"id":"spin","name":"spin","parent_body":"base","child_body":"rotor",
             "kind":{"kind":"revolute","axis":[0,0,1]},"parent_anchor_m":[0,0,0.08],"child_anchor_m":[0,0,0]}]
-    })).unwrap();
+    })).unwrap()
+}
+
+#[test]
+fn a_line_fitted_at_a_turned_pose_follows_the_return_stroke() {
+    use crate::components::mechanical::cable::CablePath;
+
+    // Two turns leave the drum in the same orientation. The endpoint
+    // must still follow the entire return stroke, including through reload.
+    let mut robot = drum();
     let mut up = JointPreview::new(robot.clone(), "spin").unwrap();
     drive(&mut up, -2. * TAU);
     robot.components = up.capture().unwrap();
-    let mut line = Cable {
-        selected_only: true,
-        start: "tie".into(),
-        end: "post".into(),
-        start_tie: Some(Tie {
-            radial: [0., -1., 0.],
-            winding: Some(Winding::Negative),
-            wrap_rad: 0.,
-        }),
-        ..Default::default()
-    };
+    let mut line = drum_line();
     // Leave enough slack for the wraps with the other endpoint fixed.
     let initial = CablePath::new(&line, &robot).unwrap().turns()[0];
     line.length_m = line.initial_path_m(&robot).unwrap() + 0.15;
@@ -109,4 +117,37 @@ fn a_line_fitted_at_a_turned_pose_follows_the_return_stroke() {
         (wraps - initial).abs() < 0.001,
         "initial {initial}, wound {turns}, restored {wraps}"
     );
+}
+
+#[test]
+fn sustained_tension_below_static_friction_does_not_ratchet_the_drum() {
+    use rapier3d_f64::prelude::Vector;
+
+    let mut robot = drum();
+    let mut line = drum_line();
+    line.length_m = line.initial_path_m(&robot).unwrap() - 0.001;
+    robot.components.cables.insert("left".into(), line.clone());
+    robot.components.cables.insert("right".into(), line);
+    robot.motors.push(crate::spec::MotorSpec {
+        id: "winch".into(),
+        name: "winch".into(),
+        port: 1,
+        gearset: crate::motor::MotorGearset::Green,
+        joint_id: Some("spin".into()),
+        reversed: false,
+        firmware_reversed: false,
+    });
+    robot.physics.bearing_stiction_nm = 0.05;
+    let mut world = super::PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    let spool = world.robot_physics.links["rotor"];
+    let force = Vector::Z * 0.01;
+    world.engine.sim.bodies[spool].add_force(force, true);
+    world.step(0.3, true);
+    world.finish_step();
+    let tension = world.robot_physics.cables["left"].state.tension_n;
+    let angle = world.joints[0].position;
+    assert!(tension > 0., "angle {angle}, tension {tension}");
+    assert!(angle.abs() < 1e-4, "angle {angle}, tension {tension}");
+    assert_eq!(world.engine.sim.bodies[spool].user_force(), force);
+    assert_eq!(world.engine.sim.bodies[spool].user_torque(), Vector::ZERO);
 }

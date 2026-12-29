@@ -96,17 +96,19 @@ fn shaft_reaction_is_tension_at_the_tangent_and_slack_transmits_none() {
         let dt = 0.001;
         for theta in [0.1, -0.1] {
             sim.bodies[spool].set_rotation(Rotation::from_rotation_z(theta * sign), true);
-            line.step(&mut sim.bodies, dt);
+            line.update_tension(&sim.bodies, dt);
+            let torque = line
+                .loads()
+                .find_map(|(h, _, torque)| (h == spool).then_some(torque.z));
             assert!(!line.state.broken);
             if theta > 0. {
                 assert!(line.state.slack_m > 0.);
                 assert_eq!(line.state.tension_n, 0.);
-                assert_eq!(sim.bodies[spool].angvel(), Vector::ZERO);
+                assert_eq!(torque, None);
             } else {
                 let radius = 1. + cable.rope.properties().0 * 0.5;
                 assert!(line.state.tension_n > 0.);
-                // Solid sphere, I = 2/5 m r².
-                let torque = sim.bodies[spool].angvel().z * 0.4 / dt;
+                let torque = torque.unwrap();
                 assert!((torque - sign * line.state.tension_n * radius).abs() < 1e-8);
             }
         }
@@ -153,7 +155,7 @@ fn a_drawn_span_pushes_a_scene_collider_only_under_tension() {
             ..Default::default()
         };
         let mut installed = InstalledCable::new(&line, &spec, &links);
-        installed.step(&mut sim.bodies, 0.001);
+        installed.update_tension(&sim.bodies, 0.001);
         installed.solve_contacts(&mut sim, 0.001);
         let impulse = sim.bodies[obstacle].linvel().x;
         if length > 10. {

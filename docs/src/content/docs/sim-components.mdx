@@ -172,7 +172,7 @@ To tie a counterwinch, select the winch shaft in **Starting pose** and turn on *
 
 Direct positioning with **Move with physics** off moves only the chosen joint and its gearing. Existing ties follow the rim and keep their cut lengths. Position any guided stages separately in this mode.
 
-A rotating surface moves the tie. The line leaves the rim at a tangent until the last wrap comes off. It can then pull directly from the tie or wind onto the opposite side. Tension acts on the bodies at the span endpoints, including the drum. The massless line has equal tension across frictionless guides. Each turn uses the same circular section. The model does not simulate loose coils, slip between layers or growth in winding radius.
+A rotating surface moves the tie. The line leaves the rim at a tangent until the last wrap comes off. It can then pull directly from the tie or wind onto the opposite side. Rapier applies tension to the span endpoints and drum throughout each physics step. A drive can hold a load passively when the torque stays within its static friction limit. The massless line has equal tension across frictionless guides. Each turn uses the same circular section. The model does not simulate loose coils, slip between layers or growth in winding radius.
 
 ### Existing manual pulley routes
 

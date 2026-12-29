@@ -59,7 +59,7 @@ fn a_lost_tangent_can_recover_but_overload_breaks_the_line() {
     let mut line = super::InstalledCable::new(&cable, &spec, &links);
     let mut at = |offset| {
         bodies[spool].set_translation(Vector::Y * offset, true);
-        line.step(&mut bodies, 0.001);
+        line.update_tension(&bodies, 0.001);
         line.state.clone()
     };
     let loaded = at(-0.1);
