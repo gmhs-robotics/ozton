@@ -392,7 +392,7 @@ fn draw_wire_box(min: Vec3, max: Vec3, width_px: f32, color: Color) {
     }
 }
 
-fn ray_hits_aabb(origin: Vec3, step: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
+pub(crate) fn ray_hits_aabb(origin: Vec3, step: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
     let mut enter = 0.0_f32;
     let mut exit = 1.0_f32;
     for axis in 0..3 {
