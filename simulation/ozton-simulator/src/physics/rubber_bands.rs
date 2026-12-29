@@ -120,3 +120,6 @@ fn band_collider(band: &RubberBand) -> ColliderBuilder {
         false,
     )
 }
+
+#[cfg(test)]
+mod tests;

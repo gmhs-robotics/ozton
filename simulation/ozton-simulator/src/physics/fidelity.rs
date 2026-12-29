@@ -14,9 +14,19 @@ impl PhysicsWorld {
                 .drag_and_stiction
                 .then_some(self.robot.physics.bearing_stiction_nm),
         );
-        let grouped = fidelity.resolution().contacts.interval_ms() > 1;
-        let params = &mut self.engine.sim.integration_parameters;
-        params.num_solver_iterations = fidelity.resolution().solver_iterations();
+        self.engine.set_contact_resolution(fidelity.resolution());
+        self.engine.contacts_initialized = false;
+        self.engine
+            .bounds
+            .bind(&self.engine.sim, &self.robot_physics);
+    }
+}
+
+impl super::world::PhysicsScene {
+    pub(super) fn set_contact_resolution(&mut self, resolution: crate::spec::PhysicsResolution) {
+        let grouped = resolution.contacts.interval_ms() > 1;
+        let params = &mut self.sim.integration_parameters;
+        params.num_solver_iterations = resolution.solver_iterations();
         // Keep the detailed model's 2 mm prediction. Interactive contacts use
         // Rapier's 4:1 prediction to allowed-error ratio at robot scale.
         params.normalized_prediction_distance = if grouped {
@@ -34,28 +44,39 @@ impl PhysicsWorld {
             super::world::integration_parameters()
         };
         params.static_contact_softness = settings.static_contact_softness;
+        configure_band_contacts(params);
         params.max_ccd_substeps = if grouped {
             0
         } else {
             settings.max_ccd_substeps
         };
-        self.engine.ccd_prediction = if grouped {
+        self.ccd_prediction = if grouped {
             params.max_linear_velocity()
-                * fidelity.resolution().contacts.interval_ms() as f64
+                * resolution.contacts.interval_ms() as f64
                 * super::PHYSICS_TICK.as_secs_f64()
         } else {
             0.
         };
-        for (_, body) in self.engine.sim.bodies.iter_mut() {
+        for (_, body) in self.sim.bodies.iter_mut() {
             if body.is_dynamic() && body.soft_body().is_none() {
-                body.set_soft_ccd_prediction(self.engine.ccd_prediction);
+                body.set_soft_ccd_prediction(self.ccd_prediction);
             }
         }
-        self.engine.contacts_initialized = false;
-        self.engine
-            .bounds
-            .bind(&self.engine.sim, &self.robot_physics);
     }
+}
+
+fn configure_band_contacts(params: &mut rapier3d_f64::prelude::IntegrationParameters) {
+    use rapier3d_f64::dynamics::SpringCoefficients;
+
+    // The band springs already model compliance. Softening the normal constraint
+    // again lets a loaded, light wire indent a thin solid past its far face. Use
+    // Rapier’s effectively rigid joint frequency as the minimum for soft contacts.
+    let base_frequency = params
+        .contact_softness
+        .natural_frequency
+        .min(params.static_contact_softness.natural_frequency);
+    params.soft_bodies.contact_stiffening =
+        SpringCoefficients::<f64>::joint_defaults().natural_frequency / base_frequency;
 }
 
 #[cfg(test)]
