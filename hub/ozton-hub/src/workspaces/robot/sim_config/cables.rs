@@ -101,7 +101,6 @@ impl Editor {
                     lower: points[0].clone(),
                     upper: points[1].clone(),
                     carriage: points[2].clone(),
-                    open_upper: false,
                 },
             )
         });
@@ -148,15 +147,9 @@ impl Draft {
                 Ok(())
             }
             Self::Slide(_, slide) => {
-                ui.weak("Pick two points on the support and a pin on the moving stage.");
-                ui.toggle(&mut slide.open_upper, "No upper stop");
+                ui.weak("Pick two travel stops on one support, then a pin on the moving stage.");
                 pick(ui, &cad.connectors, "Lower stop", &mut slide.lower);
-                let label = if slide.open_upper {
-                    "Axis reference"
-                } else {
-                    "Upper stop"
-                };
-                pick(ui, &cad.connectors, label, &mut slide.upper);
+                pick(ui, &cad.connectors, "Upper stop", &mut slide.upper);
                 pick(ui, &cad.connectors, "Carriage", &mut slide.carriage);
                 Ok(slide.validate(spec)?)
             }

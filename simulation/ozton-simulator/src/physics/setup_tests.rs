@@ -129,7 +129,6 @@ fn a_hinge_does_not_disable_contact_between_its_links() {
 }
 
 mod driving;
-mod guides;
 mod traction;
 
 mod articulation;

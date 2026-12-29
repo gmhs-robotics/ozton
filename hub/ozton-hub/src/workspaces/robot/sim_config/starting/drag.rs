@@ -27,16 +27,16 @@ impl SimConfigPanel {
                     &p.start_joints_rad,
                     limits_rad.map_or(std::f64::consts::TAU, |[lo, hi]| hi - lo),
                 )
-            } else if let Some((id, slide)) = p.slides.iter().find(|(_, s)| {
+            } else if let Some((id, _)) = p.slides.iter().find(|(_, s)| {
                 spec.cad
                     .iter()
                     .flat_map(|c| &c.connectors)
                     .any(|c| c.id == s.carriage && c.body_id == body)
             }) {
-                let Ok(span) = slide.span(spec) else {
+                let Ok([a, b]) = spec.slide_limits(id) else {
                     return;
                 };
-                (id, &p.start_slides_m, span)
+                (id, &p.start_slides_m, b - a)
             } else {
                 self.pose.selection = None;
                 self.pose.message = Some("Select a hinged part or a guided carriage.".into());
