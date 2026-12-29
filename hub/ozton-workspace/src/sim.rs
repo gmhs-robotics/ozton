@@ -42,8 +42,8 @@ pub struct Options {
     mode: Option<String>,
 }
 impl Options {
-    pub fn parse(args: &[String], offset: usize) -> Result<Self, crate::WorkspaceError> {
-        let mode = match args.get(offset).map(String::as_str) {
+    pub(crate) fn parse(mode: Option<&str>) -> Result<Self, crate::WorkspaceError> {
+        let mode = match mode {
             None | Some("auto") => None,
             Some(
                 m @ ("auton" | "driver" | "match" | "disabled" | "coding_skills" | "driver_skills"),
