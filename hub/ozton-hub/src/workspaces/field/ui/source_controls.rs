@@ -24,19 +24,8 @@ impl App {
         let has_route_history = tab.has_route_history();
         ui.scope(id, |ui| {
             if let Source::Simulation(sim) = &mut tab.source {
-                sim.toolbar(
-                    ui,
-                    id,
-                    root.as_deref(),
-                    sim_blocked,
-                    &mut self.behaviors,
-                    &mut tab.replay,
-                );
+                sim.toolbar(ui, id, root.as_deref(), sim_blocked, &mut tab.replay);
                 sim_error = sim.take_pending_error();
-                if self.behaviors.open_requested {
-                    self.behaviors.open_requested = false;
-                    self.page = crate::shell::Page::Behaviors;
-                }
             } else {
                 ui.row(|ui| match &mut tab.source {
                     Source::Usb(live) => {

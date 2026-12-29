@@ -366,7 +366,7 @@ impl Hub {
         let controls_visible = !self.rules.visible(m)
             && self.panels.inspector_visible
             && m.field.active == Some(id)
-            && m.field.inspector_tab == 0
+            && m.field.visible_inspector_tab() == 0
             && !m.field.comparing_poses();
         let fps = m.prefs.graphics.fps;
         let mut scene_key = None;

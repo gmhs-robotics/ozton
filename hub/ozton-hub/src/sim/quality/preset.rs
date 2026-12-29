@@ -11,7 +11,7 @@ pub(in crate::sim) enum Preset {
 }
 
 impl Preset {
-    const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 5] = [
         Self::FastAuton,
         Self::Driving,
         Self::Standard,
