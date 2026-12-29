@@ -14,17 +14,8 @@ impl PhysicsWorld {
                 .drag_and_stiction
                 .then_some(self.robot.physics.bearing_stiction_nm),
         );
-        self.engine.configure_contacts(fidelity);
-        self.engine
-            .bounds
-            .bind(&self.engine.sim, &self.robot_physics);
-    }
-}
-
-impl super::world::PhysicsScene {
-    pub(super) fn configure_contacts(&mut self, fidelity: super::SimFidelity) {
         let grouped = fidelity.resolution().contacts.interval_ms() > 1;
-        let params = &mut self.sim.integration_parameters;
+        let params = &mut self.engine.sim.integration_parameters;
         params.num_solver_iterations = fidelity.resolution().solver_iterations();
         // Keep the detailed model's 2 mm prediction. Interactive contacts use
         // Rapier's 4:1 prediction to allowed-error ratio at robot scale.
@@ -48,19 +39,22 @@ impl super::world::PhysicsScene {
         } else {
             settings.max_ccd_substeps
         };
-        self.ccd_prediction = if grouped {
+        self.engine.ccd_prediction = if grouped {
             params.max_linear_velocity()
                 * fidelity.resolution().contacts.interval_ms() as f64
                 * super::PHYSICS_TICK.as_secs_f64()
         } else {
             0.
         };
-        for (_, body) in self.sim.bodies.iter_mut() {
+        for (_, body) in self.engine.sim.bodies.iter_mut() {
             if body.is_dynamic() && body.soft_body().is_none() {
-                body.set_soft_ccd_prediction(self.ccd_prediction);
+                body.set_soft_ccd_prediction(self.engine.ccd_prediction);
             }
         }
-        self.contacts_initialized = false;
+        self.engine.contacts_initialized = false;
+        self.engine
+            .bounds
+            .bind(&self.engine.sim, &self.robot_physics);
     }
 }
 

@@ -68,8 +68,9 @@ pub(crate) fn for_route(route: &str) -> &'static Layout {
 pub struct OverrideCompetitionField;
 
 impl CompetitionField for OverrideCompetitionField {
-    fn starts_at_rest(&self) -> bool {
-        true
+    fn starts_at_rest(&self, spec: &FieldSpec) -> bool {
+        // Jittered or edited placements may have lost their supports.
+        *spec == self.build_spec(spec.mode)
     }
     fn default_alliance(&self, mode: MatchMode) -> Alliance {
         if is_skills(mode) {
