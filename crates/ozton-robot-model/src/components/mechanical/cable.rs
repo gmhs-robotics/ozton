@@ -8,6 +8,7 @@ mod geometry;
 mod installed;
 mod path;
 mod pose;
+mod segments;
 mod terminal;
 pub use path::CablePath;
 mod pull;

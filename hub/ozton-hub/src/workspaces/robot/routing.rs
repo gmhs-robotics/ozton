@@ -21,11 +21,6 @@ pub(crate) struct Drawing {
     pull: Option<Pull>,
 }
 
-fn view(p: [f64; 3]) -> Vec3 {
-    let [x, y, z] = p.map(|n| n as f32);
-    scene::ground(x, y, z)
-}
-
 impl Drawing {
     pub(super) fn new(spec: &SimRobotSpec, ids: &[String]) -> Result<Self, HubError> {
         let poses = spec.starting_poses()?;
@@ -151,22 +146,14 @@ impl Drawing {
             .collect()
     }
 
-    pub(super) fn preview(
-        &self,
-        matrix: Mat4,
-        rect: emath::Rect,
-    ) -> Vec<(emath::Pos2, emath::Pos2)> {
-        let mut lines = vec![];
-        if let Some(pull) = &self.pull {
-            pull.segments(|a, b| {
-                if let [Some((x, _)), Some((y, _))] =
-                    [a, b].map(|p| project_point(matrix, rect, view(p)))
-                {
-                    lines.push((x, y));
-                }
-            });
-        }
-        lines
+    pub(super) fn string_preview(&self) -> Option<super::strings::Preview> {
+        let pull = self.pull.as_ref()?;
+        let mut preview = super::strings::Preview {
+            diameter: pull.diameter_m() as f32,
+            segments: Vec::new(),
+        };
+        pull.segments(|a, b| preview.push(a, b));
+        Some(preview)
     }
 
     pub(crate) fn pointer(&mut self, matrix: Mat4, rect: emath::Rect, at: emath::Pos2) {

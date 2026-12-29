@@ -1,11 +1,10 @@
-//! The same projected spans drive drawing, hover and pointer selection.
+//! Project string geometry for picking and edit handles.
 use emath::{Pos2, Rect};
 use glam::Mat4;
-use gpui::{px, PathBuilder, Pixels, Point, Window};
 use ozton_robot_model::components::mechanical::cable::CablePath;
 
 use super::{project_point, RobotSection};
-use crate::{scene, theme::Palette, App};
+use crate::{scene, App};
 
 type Span = (Pos2, Pos2);
 #[derive(Default)]
@@ -15,11 +14,14 @@ pub(crate) struct Traces {
 }
 
 impl App {
-    pub(crate) fn string_traces(&self, matrix: Mat4, rect: Rect, focused: bool) -> Traces {
+    pub(crate) fn string_traces(
+        &self,
+        matrix: Mat4,
+        rect: Rect,
+        focused: bool,
+        preview: Option<&Preview>,
+    ) -> Traces {
         let mut traces = Traces::default();
-        let Some(spec) = self.sim_config.preview_spec() else {
-            return traces;
-        };
         if self.robot_ui.adding.is_some() {
             return traces;
         }
@@ -37,21 +39,16 @@ impl App {
             }
             return traces;
         }
-        let draft = (self.robot_ui.section == RobotSection::Parts)
-            .then(|| self.sim_config.draft_string())
-            .flatten();
-        if draft.is_none() && spec.components.cables.is_empty() {
-            return traces;
-        }
-        if let Some((_, line)) = draft {
-            if let Ok(path) = CablePath::new(line, spec) {
-                let poses = spec.starting_poses().unwrap_or_default();
-                traces.draft = project(matrix, rect, &path, |id| {
-                    poses
-                        .get(id)
-                        .map(|p| (p.translation.to_array(), p.rotation.to_array()))
-                });
-            }
+        if let Some(preview) = preview {
+            traces.draft = preview
+                .segments
+                .iter()
+                .filter_map(|segment| {
+                    let [a, b] = segment
+                        .map(|[x, y, z]| project_point(matrix, rect, scene::ground(x, y, z)));
+                    Some((a?.0, b?.0))
+                })
+                .collect();
         } else if !focused {
             if let Some(model) = self.preview_geometry.robot() {
                 for (id, path) in model.setup_strings() {
@@ -104,49 +101,6 @@ impl Traces {
         }
         id
     }
-
-    pub fn paint(
-        &self,
-        pull: &[Span],
-        hover: Option<&str>,
-        pos: impl Fn(Pos2) -> Point<Pixels>,
-        p: Palette,
-        w: &mut Window,
-    ) {
-        let mut paint = |spans: &[Span], active: bool| {
-            if spans.is_empty() {
-                return;
-            }
-            let width = if active { 3. } else { 1.8 };
-            for (width, color) in [
-                (width + 2.5, p.panel),
-                (width, if active { p.accent } else { p.text }),
-            ] {
-                let mut path = PathBuilder::stroke(px(width));
-                let mut prev = None;
-                for &(a, b) in spans {
-                    if prev != Some(a) {
-                        path.move_to(pos(a));
-                    }
-                    path.line_to(pos(b));
-                    prev = Some(b);
-                }
-                if let Ok(path) = path.build() {
-                    w.paint_path(path, color);
-                }
-            }
-        };
-        for (id, spans) in &self.saved {
-            if Some(id.as_str()) != hover {
-                paint(spans, false);
-            }
-        }
-        if let Some((_, spans)) = self.saved.iter().find(|(id, _)| Some(id.as_str()) == hover) {
-            paint(spans, true);
-        }
-        paint(&self.draft, true);
-        paint(pull, true);
-    }
 }
 
 #[test]
@@ -162,4 +116,39 @@ fn pick_nearest_span_in_screen_pixels_including_end_caps() {
     assert_eq!(traces.hit(pt(80., 4.)), Some("two"));
     assert_eq!(traces.hit(pt(-3., 1.)), Some("one"));
     assert_eq!(traces.hit(pt(109., 1.)), None);
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct Preview {
+    pub diameter: f32,
+    pub segments: Vec<[[f32; 3]; 2]>,
+}
+
+impl App {
+    pub(crate) fn string_preview(&self) -> Option<Preview> {
+        if self.sim_config.motion_frame().is_some() {
+            return None;
+        }
+        if let Some(drawing) = &self.robot_ui.drawing {
+            return drawing.string_preview();
+        }
+        if self.robot_ui.section != RobotSection::Parts || self.robot_ui.adding.is_some() {
+            return None;
+        }
+        let (_, cable) = self.sim_config.draft_string()?;
+        let mut preview = Preview {
+            diameter: cable.rope.properties().0 as f32,
+            segments: Vec::new(),
+        };
+        if let Ok(path) = CablePath::new(cable, self.sim_config.preview_spec()?) {
+            path.segments(|_| None, |a, b| preview.push(a, b));
+        }
+        Some(preview)
+    }
+}
+
+impl Preview {
+    pub(super) fn push(&mut self, a: [f64; 3], b: [f64; 3]) {
+        self.segments.push([a, b].map(|p| p.map(|x| x as f32)));
+    }
 }

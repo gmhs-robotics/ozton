@@ -53,6 +53,7 @@ pub(super) struct Guide<P> {
 
 #[derive(Clone)]
 pub(super) struct Route<P> {
+    pub diameter: f64,
     pub start: Site<P>,
     pub spacers: Vec<Site<P>>,
     pub guides: Vec<Guide<P>>,
@@ -165,6 +166,7 @@ impl Cable {
                 .then_some(Winding::Positive)
         };
         Ok(Route {
+            diameter: self.rope.properties().0,
             spacers,
             start: site(
                 start,

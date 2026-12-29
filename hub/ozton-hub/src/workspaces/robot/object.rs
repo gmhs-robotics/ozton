@@ -175,6 +175,8 @@ pub(crate) fn label_kind(label: &str) -> &'static str {
 }
 
 pub(crate) struct SetupAppearance<'a> {
+    pub string: Option<&'a super::strings::Preview>,
+    pub hide_saved_strings: bool,
     pub motion: Option<&'a std::collections::BTreeMap<String, ozton_simulator::protocol::BodyPose>>,
     pub bundle: Option<&'a RobotCadBundle>,
     pub occurrences: Vec<&'a [String]>,

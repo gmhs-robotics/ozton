@@ -14,6 +14,7 @@ fn site(x: f64, y: f64, z: f64, radius: f64) -> Site<usize> {
 
 fn line() -> Route<usize> {
     Route {
+        diameter: 0.001,
         start: site(-5., 0., 0., 0.5),
         end: site(5., 0., 0., 0.5),
         spacers: vec![site(0., 0., 0., 1.)],

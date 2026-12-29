@@ -185,3 +185,61 @@ fn opposite_routes_on_one_surface_exchange_line_without_a_drive_setting() {
         assert!((line.initial_path_m(&raised).unwrap() - length(other)).abs() < 1e-9);
     }
 }
+
+#[test]
+fn rendered_turns_are_separate_and_join_the_tangent_at_either_end() {
+    let spec = fixture();
+    for (start, end) in [("hole", "top"), ("top", "hole")] {
+        for winding in [Winding::Positive, Winding::Negative] {
+            let mut cable = tied(start, end, winding);
+            let index = usize::from(start != "hole");
+            let initial = CablePath::new(&cable, &spec).unwrap().turns()[index];
+            let tie = if index == 0 {
+                cable.start_tie.as_mut()
+            } else {
+                cable.end_tie.as_mut()
+            };
+            tie.unwrap().wrap_rad = (initial + 4.) * TAU;
+            let path = CablePath::new(&cable, &spec).unwrap();
+            let diameter = cable.rope.properties().0;
+            let radius = 1. + diameter * 0.5;
+            let mut segments = Vec::new();
+            path.segments(
+                |_| None,
+                |a, b| segments.push([Vector::from(a), Vector::from(b)]),
+            )
+            .unwrap();
+            for pair in segments.windows(2) {
+                assert!(pair[0][1].distance(pair[1][0]) < 1e-10);
+            }
+            let (wrap, anchor) = if index == 0 {
+                (&segments[..segments.len() - 1], segments[0][0])
+            } else {
+                (&segments[1..], segments.last().unwrap()[1])
+            };
+            assert!(anchor.distance(-Vector::Y * radius) < 1e-10);
+            let pitch = 2. * diameter;
+            let axial_run = (wrap.last().unwrap()[1].z - wrap[0][0].z).abs();
+            assert!((axial_run - pitch * (initial + 4.)).abs() < 1e-10);
+
+            use rapier3d_f64::parry::query::{ClosestPoints, closest_points};
+            let half_turn = (wrap.len() as f64 / (2. * (initial + 4.))).floor() as usize;
+            for (i, &[a, b]) in wrap.iter().enumerate() {
+                let segment = Segment::new(a, b);
+                for &[c, d] in wrap.iter().skip(i + half_turn) {
+                    assert_eq!(
+                        closest_points(
+                            &Pose::IDENTITY,
+                            &segment,
+                            &Pose::IDENTITY,
+                            &Segment::new(c, d),
+                            diameter,
+                        )
+                        .unwrap(),
+                        ClosestPoints::Disjoint,
+                    );
+                }
+            }
+        }
+    }
+}
