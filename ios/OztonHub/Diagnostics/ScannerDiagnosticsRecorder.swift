@@ -438,27 +438,6 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
         }
     }
 
-    func currentStats() -> (frames: Int, bytes: Int, capped: Bool, fileURL: URL?) {
-        writerQueue.sync {
-            (state.recordedFrames, state.writtenBytes + state.pendingBuffer.count, state.capped, state.activeFileURL)
-        }
-    }
-
-    func savedFiles() -> [URL] {
-        writerQueue.sync {
-            listFilesLocked()
-        }
-    }
-
-    func clearSavedFiles() {
-        writerQueue.sync {
-            closeActiveSessionLocked()
-            for url in listFilesLocked() {
-                try? FileManager.default.removeItem(at: url)
-            }
-        }
-    }
-
     // MARK: - Private (writerQueue only)
 
     @discardableResult

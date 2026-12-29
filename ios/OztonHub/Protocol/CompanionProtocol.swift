@@ -7,8 +7,6 @@ enum CompanionProtocol {
     static let apiVersionPrefix = "/v1"
     static let authorizationHeader = "Authorization"
     static let contentTypeHeader = "Content-Type"
-    static let sequenceHeader = "X-Ozton-Sequence"
-    static let jpegContentType = "image/jpeg"
     static let jsonContentType = "application/json"
 
     static let maxPosesPerBatch = 16
@@ -16,13 +14,9 @@ enum CompanionProtocol {
     static let maxDiagnosticEvents = 16
     static let maxDiagnosticBatchBytes = 8 * 1024
     static let maxFrameBytes = 1_048_576
-    static let maxFrameDimension = 1280
-    static let targetFramesPerSecond: Double = 5.0
-    static let minimumFrameInterval: TimeInterval = 1.0 / targetFramesPerSecond
     static let minimumStatusPollInterval: TimeInterval = 1.0
     static let defaultStatusPollInterval: TimeInterval = 1.5
     static let statusRequestTimeout: TimeInterval = 3.0
-    static let frameRequestTimeout: TimeInterval = 2.0
     static let poseRequestTimeout: TimeInterval = 2.0
     static let maxPoseStaleness: TimeInterval = 2.0
 
@@ -91,11 +85,6 @@ enum CompanionProtocol {
             throw .invalidBaseURL("Enter a valid http:// or https:// Hub URL.")
         }
         return url
-    }
-
-    static func frameURL(baseURL: URL, cameraID: String) throws(CompanionError) -> URL {
-        let validID = try validateCameraID(cameraID)
-        return baseURL.appending(path: "v1/cameras/\(validID)/frame")
     }
 
     static func posesURL(baseURL: URL, cameraID: String) throws(CompanionError) -> URL {

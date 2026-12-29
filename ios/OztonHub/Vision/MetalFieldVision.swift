@@ -80,7 +80,6 @@ final class MetalFieldVision {
     var isAprilTagPipelineLoaded: Bool { aprilTagPipeline != nil }
     private(set) var lastGPUTime: TimeInterval?
     private(set) var lastCommandTime: TimeInterval?
-    private(set) var lastLumaConverted = false
 
     init(device: any MTLDevice, field: GPSField = .portable) throws {
         self.field = field
@@ -103,7 +102,6 @@ final class MetalFieldVision {
     ) -> FieldAnalysis {
         lastGPUTime = nil
         lastCommandTime = nil
-        lastLumaConverted = false
         do {
             guard let quarterTurns = Self.quarterTurns(for: orientation), let gpsPipeline else { return .unavailable }
             let (source, retained, lumaFormat) = try context.sourceTexture(from: buffer)
@@ -112,7 +110,6 @@ final class MetalFieldVision {
             let (luma, converted) = try context.prepareLuma(
                 source: source, quarterTurns: quarterTurns, lumaFormat: lumaFormat
             )
-            lastLumaConverted = converted
 
             let gpsResult = try gpsPipeline.analyze(
                 source: source,
@@ -183,41 +180,6 @@ final class MetalFieldVision {
         } catch {
             return .unavailable
         }
-    }
-
-    /// Runs the AprilTag pipeline independently without initializing or executing GPS kernels.
-    func detectAprilTagsOnly(
-        _ buffer: CVPixelBuffer,
-        orientation: CGImagePropertyOrientation
-    ) throws -> [FieldOutline] {
-        guard let quarterTurns = Self.quarterTurns(for: orientation) else {
-            throw MetalVisionContext.Failure.pixelBuffer
-        }
-        let (source, retained, lumaFormat) = try context.sourceTexture(from: buffer)
-        defer { withExtendedLifetime(retained) {} }
-        let luma: any MTLTexture
-        if quarterTurns == 0 && lumaFormat == 2 {
-            luma = source
-            lastLumaConverted = false
-        } else {
-            guard let command = context.queue.makeCommandBuffer() else {
-                throw MetalVisionContext.Failure.command
-            }
-            let prepared = try context.prepareLuma(
-                source: source, quarterTurns: quarterTurns, lumaFormat: lumaFormat, commandBuffer: command
-            )
-            command.commit()
-            command.waitUntilCompleted()
-            guard command.status == .completed else {
-                throw command.error ?? MetalVisionContext.Failure.command
-            }
-            luma = prepared.luma
-            lastLumaConverted = true
-        }
-        let result = try loadedAprilTagPipeline().detect(luma: luma)
-        lastGPUTime = result.gpuTime
-        lastCommandTime = result.commandTime
-        return result.outlines
     }
 
     private func loadedAprilTagPipeline() throws -> MetalAprilTagPipeline {

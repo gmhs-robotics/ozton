@@ -76,7 +76,6 @@ final class CameraCaptureService: @unchecked Sendable {
     func setRobotTagMounts(_ mounts: [ChassisTagMount], sessionID: UUID?) {
         delivery.setRobotTagMounts(mounts, sessionID: sessionID)
     }
-    func setStreamingEnabled(_ enabled: Bool) { delivery.setStreamingEnabled(enabled) }
 
     /// Deliberately updates the desired capture mode. If a scan is actively running,
     /// the session is reconfigured cleanly rather than changing dimensions mid-stream.
@@ -137,7 +136,6 @@ final class CameraCaptureService: @unchecked Sendable {
     private func stopOnSessionQueue() {
         delivery.end()
         handlers.withLock { $0 = nil }
-        delivery.setStreamingEnabled(false)
         cadenceIssue = nil
         activeCondition = nil
         removeObservers()
