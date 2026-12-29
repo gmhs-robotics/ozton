@@ -55,7 +55,7 @@ struct ToolsView: View {
                             .foregroundStyle(palette.muted)
 
                         VStack(spacing: 0) {
-                            remoteTool(.batches, "Simulation batches", "square.stack.3d.up", "\(store.batches.count)")
+                            remoteTool(.batches, "Simulation jobs", "square.stack.3d.up", "\(store.jobs?.count ?? store.batches.count)")
                             Divider().padding(.leading, 16)
                             remoteTool(.liveSessions, "Watch sessions", "play.rectangle", "\(store.sessions.count)")
                         }
@@ -79,7 +79,7 @@ struct ToolsView: View {
                         OztonList { SessionListSectionView(store: store) }
                             .navigationTitle("Watch sessions")
                     case .batches:
-                        BatchListView(store: store)
+                        SimulationJobs(store: store)
                     }
                 }
                 .toolbar(.visible, for: .navigationBar)

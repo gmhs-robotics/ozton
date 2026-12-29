@@ -5,7 +5,7 @@ section: "Tools and apps"
 ---
 
 
-Open **Ozton → Tools** on an iPhone running iOS 17 or later. Field scanning, manual tag setup and printing work offline. For 3D viewing, **Watch sessions** or **Simulation batches**, [pair with Ozton Hub](/docs/hub/#pair-an-iphone). Tapping a session or batch tool while offline opens pairing.
+Open **Ozton → Tools** on an iPhone running iOS 17 or later. Field scanning, manual tag setup and printing work offline. For 3D viewing, **Watch sessions** or **Simulation jobs**, [pair with Ozton Hub](/docs/hub/#pair-an-iphone). Tapping a session or batch tool while offline opens pairing.
 
 To switch computers, open the connection controls in **Hub**. [**Forget Hub**](/docs/hub/#reconnect-or-remove-a-pairing) removes the saved pairing on this iPhone. Then scan the new computer’s code.
 
@@ -19,7 +19,7 @@ Open **Settings → Appearance** to preview Ozton and Catppuccin. Choose **Syste
 
 Pair with a current Hub and open the project’s **Robot** workspace. On iPhone, choose **Tools → Robot & AprilTags**. When **Hub robot** appears, drag to orbit or pinch to zoom. Choose **View** for a top, front, right or perspective view. Expand the image for full-screen inspection.
 
-Hub renders each view using the desktop materials, lighting and shaders. The phone receives images and keeps a small in-memory cache of recent angles. Changing the assembly or graphics settings clears the cache, as does disconnecting. No robot CAD is bundled or downloaded. Turning the model and picking a surface require a live connection. If the Hub has no 3D support, you can still enter mount measurements and watch sessions in 2D.
+Hub renders each view using the desktop materials, lighting and shaders. The phone receives images and keeps a small in-memory cache of recent angles. Changing the assembly or graphics settings clears the cache, as does disconnecting. No robot CAD is bundled or downloaded. Turning the model and picking a surface require a live connection. If the Hub has no 3D support, you can still enter mount measurements and read session coordinates.
 
 Turn on **Measure** and tap two surfaces to see their straight-line distance and the second point’s offsets from the chassis origin. Hub uses the displayed camera angle to find each point. Verify measurements against the physical robot.
 
@@ -27,15 +27,15 @@ Turn on **Measure** and tap two surfaces to see their straight-line distance and
 
 1. On the desktop, open a simulation, replay, or USB session in **Field**.
 2. On iPhone, open **Tools → Watch sessions** and tap the session title.
-3. Follow the robot on the **3D** grid or choose **2D** for a top-down arrow. Both views use the desktop chassis pose. Turn on **Follow robot** for a close-up, or expand the view to full screen. The 3D model keeps its joints in the rest position. Below it, check X and Y in your selected units, heading in degrees, and the session time. For a replay, pause or seek on the desktop to inspect the same instant on the phone.
+3. Follow the robot in 3D using the desktop chassis pose. Turn on **Follow robot** for a close-up, or expand the view to full screen. The 3D model keeps its joints in the rest position. Below it, check X and Y in your selected units, heading in degrees, and the session time. For a replay, pause or seek on the desktop to inspect the same instant on the phone.
 
 **Waiting for a pose** means the session is available but has no position at the current time. Camera sessions appear in the list with their source type. Open those in desktop **Field**. The phone has no playback or robot controls.
 
-## Review a simulation batch
+## Watch simulation jobs
 
-Open **Tools → Simulation batches** to check how many runs have finished, passed, or failed for each route and field. Tap a batch to see runs in finish order. Tap a seed to inspect its duration, issues, and, when available, contacts, captures, releases, and final position.
+Open **Tools → Simulation jobs** or tap **Simulation jobs** on the Hub tab. Choose an active job, then choose a running route and seed under **Watch**. Hub renders the selected worker’s moving robot and game pieces on demand. Use **Follow robot** for a close view. When the seed ends, the viewer follows another active worker. Fast trials can finish between refreshes.
 
-If the list is empty, check that you ran the batch in the connected Hub with the correct project open. Monitoring requires a desktop build that supplies session snapshots and batch results.
+Check the leaderboard and failure reasons, then open a finished run for its verdict, duration, behavior counts and final position. A run can finish without a pass or fail verdict. Older Hub versions show batch results only. Submit and cancel jobs on the host.
 
 ## Set up a robot AprilTag
 

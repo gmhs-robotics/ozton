@@ -53,6 +53,7 @@
 		B40000000000000000000007 /* ToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000007 /* ToolsView.swift */; };
 		B00000000000000000000BBB /* TagPrintView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BBB /* TagPrintView.swift */; };
 		B00000000000000000000BBA /* BatchListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BBA /* BatchListView.swift */; };
+		B00000000000000000000BBC /* SimulationJobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BBC /* SimulationJobs.swift */; };
 		B80000000000000000000002 /* FieldLuma.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000002 /* FieldLuma.metal */; };
 		B80000000000000000000003 /* MetalVisionContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000003 /* MetalVisionContext.swift */; };
 		B80000000000000000000010 /* GPSField.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000010 /* GPSField.swift */; };
@@ -135,6 +136,7 @@
 		F40000000000000000000007 /* ToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolsView.swift; sourceTree = "<group>"; };
 		F00000000000000000000BBB /* TagPrintView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagPrintView.swift; sourceTree = "<group>"; };
 		F00000000000000000000BBA /* BatchListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchListView.swift; sourceTree = "<group>"; };
+		F00000000000000000000BBC /* SimulationJobs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulationJobs.swift; sourceTree = "<group>"; };
 		F80000000000000000000001 /* FieldVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldVision.h; path = "OztonHub/Vision/Shared/FieldVision.h"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000002 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonHub/Vision/Shared/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000003 /* MetalVisionContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalVisionContext.swift; path = "OztonHub/Vision/Shared/MetalVisionContext.swift"; sourceTree = SOURCE_ROOT; };
@@ -302,6 +304,7 @@
 				F40000000000000000000007 /* ToolsView.swift */,
 				F00000000000000000000BBB /* TagPrintView.swift */,
 				F00000000000000000000BBA /* BatchListView.swift */,
+				F00000000000000000000BBC /* SimulationJobs.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -540,6 +543,7 @@
 				B40000000000000000000007 /* ToolsView.swift in Sources */,
 				B00000000000000000000BBB /* TagPrintView.swift in Sources */,
 				B00000000000000000000BBA /* BatchListView.swift in Sources */,
+				B00000000000000000000BBC /* SimulationJobs.swift in Sources */,
 				B10000000000000000000021 /* CameraPose.swift in Sources */,
 				B10000000000000000000025 /* ScannerDiagnosticsRecorder.swift in Sources */,
 				B30000000000000000000015 /* CameraIntrinsics.swift in Sources */,

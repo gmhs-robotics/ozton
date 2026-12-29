@@ -107,7 +107,7 @@ private struct BatchResults: View {
     }
 }
 
-private struct SeedDetails: View {
+struct SeedDetails: View {
     let store: CompanionStore
     let run: SeedResult
 
