@@ -9,14 +9,18 @@ mod contact_materials;
 mod contacts;
 mod fidelity;
 mod flex;
+mod interfaces;
 mod judging;
 mod mechanics;
 mod robot;
 mod robot_joints;
 mod rubber_bands;
 mod sensors;
+mod settling;
+mod starting;
 mod state;
 mod step;
+mod ties;
 pub(crate) mod world;
 use std::collections::BTreeMap;
 
@@ -502,3 +506,6 @@ impl PhysicsWorld {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod setup_tests;

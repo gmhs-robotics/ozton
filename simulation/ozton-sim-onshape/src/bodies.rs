@@ -218,20 +218,6 @@ fn parts_bounds(
     })
 }
 
-fn part_min_z(p: &Part, meshes: &[TriangleMesh]) -> f64 {
-    let local = p
-        .mesh
-        .and_then(|idx| meshes[idx].aabb())
-        .unwrap_or_else(|| Bounds {
-            min: sub(p.center, scale(p.size, 0.5)),
-            max: add(p.center, scale(p.size, 0.5)),
-        });
-    local
-        .corners()
-        .map(|c| point(p.pose, c)[2])
-        .fold(f64::INFINITY, f64::min)
-}
-
 fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64) -> ColliderSpec {
     let center_local = point(local, p.center);
     let spin_axis_local = unit(rot(local, p.axis));
@@ -256,119 +242,9 @@ fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64
     }
 }
 
-fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec<ColliderSpec> {
-    let max_dim = p.size.into_iter().fold(0.0_f64, f64::max);
-    // Skip passive fasteners/hardware from narrowphase shapes (they still contribute full real
-    // steel/aluminum/nylon mass and inertia to the rigid body).
-    let lower = p.raw_name.to_ascii_lowercase();
-    let is_fastener = [
-        "screw", "nut", "washer", "bearing", "insert", "adapter", "collar", "retainer",
-    ]
-    .iter()
-    .any(|k| lower.contains(k));
-    let round_stock = lower.contains("spacer") || lower.contains("standoff");
-    if is_fastener || (!round_stock && matches!(p.component, Component::Unknown) && max_dim < 0.03)
-    {
-        return Vec::new();
-    }
-
-    let material_name = p.material.to_ascii_lowercase();
-    let is_acrylic = ["acrylic", "plexiglass", "plexiglas", "pmma"]
-        .iter()
-        .any(|name| material_name.contains(name) || lower.contains(name));
-    let bulk = crate::mass::classify_material(p).0;
-    let material = if let Some(surface) = p.stock.and_then(|part| part.surface) {
-        surface
-    } else if bulk == MaterialKind::POLYCARBONATE && is_acrylic {
-        ContactMaterial::ACRYLIC
-    } else {
-        bulk.contact_material()
-    };
-
-    if round_stock
-        && let Some(mesh) = p.mesh.map(|i| &meshes[i])
-        && let Some(bounds) = mesh.aabb()
-    {
-        // Turned stock has a pair of flat end faces. Identify their normal
-        // from the vertices on the two support planes, even for square aspect.
-        let planes = |i: usize| {
-            mesh.vertices
-                .iter()
-                .filter(|v| {
-                    (v[i] - bounds.min[i]).abs() < 1e-6 || (v[i] - bounds.max[i]).abs() < 1e-6
-                })
-                .count()
-        };
-        let axis = (0..3).max_by_key(|&i| planes(i)).unwrap();
-        let mut direction = [0.; 3];
-        direction[axis] = 1.;
-        let dims = bounds.size();
-        let radius_m = 0.25 * (dims[(axis + 1) % 3] + dims[(axis + 2) % 3]);
-        if radius_m > 0. && dims[axis] > 0. {
-            return vec![ColliderSpec {
-                local_pos_m: point(local, bounds.center()),
-                local_quat_xyzw: quat_from_z_to(unit(rot(local, direction))),
-                shape: ColliderShape::Cylinder {
-                    half_height_m: dims[axis] * 0.5,
-                    radius_m,
-                },
-                material: Some(material),
-                restitution: cad::STRUCTURE_RESTITUTION,
-                is_sensor: false,
-                surface: ColliderSurface::Standard,
-                occurrence: p.path.clone(),
-                optically_clear: false,
-            }];
-        }
-    }
-
-    // For custom/non-boxy Onshape parts (curved gussets, cutouts, brackets, scoops), fit a tight
-    // convex hull or precomputed VHACD convex decomposition once at import time. Boxy VEX parts
-    // (C-channels, motors, Brain, Battery, sensors) use exact fast OBBs.
-    if matches!(p.component, Component::Unknown)
-        && let Some(mesh_idx) = p.mesh
-    {
-        let mesh = &meshes[mesh_idx];
-        if let (Some((_, half)), Some((vol, _))) = (mesh.obb(), mesh.volume_and_centroid()) {
-            let obb_vol = 8.0 * half[0] * half[1] * half[2];
-            if let Some(shapes) =
-                fit_custom_mesh_colliders(&mesh.vertices, &mesh.triangles, obb_vol, vol)
-            {
-                return shapes
-                    .into_iter()
-                    .map(|shape| ColliderSpec {
-                        local_pos_m: pos(local),
-                        local_quat_xyzw: quat(local),
-                        shape,
-                        material: Some(material),
-                        restitution: cad::STRUCTURE_RESTITUTION,
-                        is_sensor: false,
-                        surface: ColliderSurface::Standard,
-                        occurrence: p.path.clone(),
-                        optically_clear: false,
-                    })
-                    .collect();
-            }
-        }
-    }
-
-    let (pose, half_extents_m) = if let Some((obb, half)) = p.mesh.and_then(|m| meshes[m].obb()) {
-        (mul(local, obb), half.map(|v| v.max(0.001)))
-    } else {
-        (mul(local, translate(p.center)), scale(p.size, 0.5))
-    };
-    vec![ColliderSpec {
-        local_pos_m: pos(pose),
-        local_quat_xyzw: quat(pose),
-        shape: ColliderShape::Box { half_extents_m },
-        material: Some(material),
-        restitution: cad::STRUCTURE_RESTITUTION,
-        is_sensor: false,
-        surface: ColliderSurface::Standard,
-        occurrence: p.path.clone(),
-        optically_clear: false,
-    }]
-}
+mod channel;
+mod colliders;
+use colliders::structural_colliders;
 
 pub(crate) fn build(
     scene: &mut Scene<'_>,
@@ -474,7 +350,7 @@ pub(crate) fn build(
         .filter(|&m| m.is_finite() && m > 0.0);
     breakdown.onshape_mass_missing_count = total.mass_missing_count;
 
-    let floor_clearance_z = wheel_contact_z_onshape_m + cad::FLOOR_CLEARANCE_M;
+    let mut shapes = colliders::ShapeCache::default();
     let mut body_frames = Vec::with_capacity(groups.len());
     let mut bodies = Vec::with_capacity(groups.len());
     let mut wheels = Vec::new();
@@ -545,15 +421,8 @@ pub(crate) fn build(
                     width_m,
                     default_kind: wkind,
                 });
-            } else if index == 0 {
-                // Only emit chassis structural colliders that clear the wheel contact plane.
-                if part_min_z(p, meshes) >= floor_clearance_z {
-                    colliders.extend(structural_colliders(p, local, meshes));
-                }
-            } else if !matches!(p.component, Component::Gear(..) | Component::Shaft) {
-                // Structural parts on rotating shafts and wheel-carrying arms receive
-                // full box/convex/VHACD colliders too while interior gear trains remain snag-free.
-                colliders.extend(structural_colliders(p, local, meshes));
+            } else {
+                colliders.extend(structural_colliders(p, local, meshes, &mut shapes));
             }
         }
 

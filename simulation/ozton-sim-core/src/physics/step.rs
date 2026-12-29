@@ -40,6 +40,9 @@ impl PhysicsWorld {
             self.robot_physics.flex.solve(&mut self.engine.sim, dt);
             self.step_contact_surfaces(dt);
             self.solve_chain_contacts(dt);
+            for cable in self.robot_physics.cables.values() {
+                cable.solve_contacts(&mut self.engine.sim, dt);
+            }
             self.read_chassis();
             self.read_field();
             self.read_joints();

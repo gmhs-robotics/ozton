@@ -18,6 +18,13 @@ pub(crate) struct InstalledBand {
     particle_mass_kg: f64,
 }
 
+struct Spans {
+    points: Vec<Vector>,
+    rest_points: Vec<Vector>,
+    rest_span_m: f64,
+    mount_colliders: Vec<ColliderHandle>,
+    mounts: [(RigidBodyHandle, [usize; 2]); 2],
+}
 impl InstalledBand {
     pub(crate) fn new(
         band: &RubberBand,
@@ -48,25 +55,7 @@ impl InstalledBand {
         ];
         // The mate is the center of an implicit turn. Exempt only colliders that overlap
         // its fixed ends, leaving the free spans in contact with the rest of the assembly.
-        let mount_colliders: Vec<_> = mounts
-            .iter()
-            .flat_map(|(handle, ends)| {
-                let body = &sim.bodies[*handle];
-                let ends = ends.map(|i| points[i]);
-                let colliders = &sim.colliders;
-                body.colliders().iter().copied().filter(move |handle| {
-                    let collider = &colliders[*handle];
-                    let Some(local) = collider.position_wrt_parent() else {
-                        return false;
-                    };
-                    let pose = *body.position() * *local;
-                    ends.iter().any(|&end| {
-                        let projection = collider.shape().project_point(&pose, end, true);
-                        projection.point.distance_squared(end) <= geometry.radius_m.powi(2)
-                    })
-                })
-            })
-            .collect();
+        let mount_colliders = mounts_at(sim, &mounts, &points, geometry.radius_m);
         routing::fit(
             &mut points,
             geometry.radius_m,
@@ -74,20 +63,114 @@ impl InstalledBand {
             sim,
             &mount_colliders,
         );
-        let particle_mass_kg = (2.0 * rest_span_m + 4.0 * geometry.radius_m)
+        Self::install(
+            band,
+            sim,
+            collider,
+            Spans {
+                points,
+                rest_points,
+                rest_span_m,
+                mount_colliders,
+                mounts,
+            },
+            true,
+        )
+    }
+
+    /// The end turns ride rigidly on the sprocket faces. The two loaded runs
+    /// bend independently, with all four ends fixed in the measured grooves.
+    pub(crate) fn roller(
+        band: &RubberBand,
+        body: RigidBodyHandle,
+        strips: &[crate::ColliderSpec],
+        stretch: f64,
+        collider: ColliderBuilder,
+        sim: &mut PhysicsWorld,
+    ) -> Self {
+        let rotor = &sim.bodies[body];
+        let mut points = Vec::with_capacity(2 * SPAN_POINTS);
+        for i in [0, 4] {
+            let strip = &strips[i];
+            let crate::ColliderShape::Box {
+                half_extents_m: [half, _, skin],
+            } = strip.shape
+            else {
+                unreachable!()
+            };
+            let center = Vector::from(strip.local_pos_m);
+            let axis = Rotation::from_array(strip.local_quat_xyzw) * Vector::X;
+            for j in 0..SPAN_POINTS {
+                let t = 2. * j as f64 / SPAN_SEGMENTS as f64 - 1.;
+                points.push(
+                    rotor
+                        .position()
+                        .transform_point(center + axis * ((half - skin) * t)),
+                );
+            }
+        }
+        let rest_span_m = points[0].distance(points[SPAN_SEGMENTS]) / stretch;
+        let rest_points = points.iter().map(|p| (*p - points[0]) / stretch).collect();
+        let mounts = [
+            (body, [0, 2 * SPAN_POINTS - 1]),
+            (body, [SPAN_SEGMENTS, SPAN_POINTS]),
+        ];
+        let mount_colliders = mounts_at(sim, &mounts, &points, band.loop_geometry().radius_m);
+        // The catalog curve uses spacing for a full loop. Allocate natural
+        // length proportionally to the installed spans and fixed turns.
+        let mut model = band.clone();
+        let ratio = rest_span_m / band.loop_geometry().slack_spacing_m;
+        for sample in &mut model.tension_curve {
+            sample.spacing_m *= ratio;
+        }
+        Self::install(
+            &model,
+            sim,
+            collider,
+            Spans {
+                points,
+                rest_points,
+                rest_span_m,
+                mount_colliders,
+                mounts,
+            },
+            false,
+        )
+    }
+
+    fn install(
+        band: &RubberBand,
+        sim: &mut PhysicsWorld,
+        collider: ColliderBuilder,
+        spans: Spans,
+        closed: bool,
+    ) -> Self {
+        let Spans {
+            points,
+            rest_points,
+            rest_span_m,
+            mount_colliders,
+            mounts,
+        } = spans;
+        let geometry = band.loop_geometry();
+        let num_points = points.len();
+        let particle_mass_kg = bulk::BANDS.density_kg_m3()
             * PI
-            * geometry.radius_m.powi(2)
-            * bulk::BANDS.density_kg_m3()
+            * band.loop_geometry().radius_m.powi(2)
+            * 2.
+            * rest_span_m
             / num_points as f64;
-        let links: Vec<_> = (0..num_points as u32)
-            .map(|i| [i, (i + 1) % num_points as u32])
+        let edges: Vec<_> = (0..num_points as u32)
+            .filter(|i| !(*i as usize + 1).is_multiple_of(SPAN_POINTS))
+            .map(|i| [i, i + 1])
             .collect();
-        // End turns move rigidly with the mounts. Only the two free spans stretch.
-        let edges = links
-            .iter()
-            .copied()
-            .filter(|[a, _]| !(*a as usize + 1).is_multiple_of(SPAN_POINTS))
-            .collect();
+        let mut links = edges.clone();
+        if closed {
+            links.extend([
+                [SPAN_SEGMENTS as u32, SPAN_POINTS as u32],
+                [num_points as u32 - 1, 0],
+            ]);
+        }
         let handle = sim.insert_soft_body(
             SoftBodyBuilder::new(rest_points)
                 .edges(edges)
@@ -157,4 +240,31 @@ fn span_length(mut points: impl Iterator<Item = Vector>) -> f64 {
             length
         })
         .sum()
+}
+
+fn mounts_at(
+    sim: &PhysicsWorld,
+    mounts: &[(RigidBodyHandle, [usize; 2])],
+    points: &[Vector],
+    radius: f64,
+) -> Vec<ColliderHandle> {
+    mounts
+        .iter()
+        .flat_map(|(handle, ends)| {
+            let body = &sim.bodies[*handle];
+            let ends = ends.map(|i| points[i]);
+            let colliders = &sim.colliders;
+            body.colliders().iter().copied().filter(move |handle| {
+                let collider = &colliders[*handle];
+                let Some(local) = collider.position_wrt_parent() else {
+                    return false;
+                };
+                let pose = *body.position() * *local;
+                ends.iter().any(|&end| {
+                    let projection = collider.shape().project_point(&pose, end, true);
+                    projection.point.distance_squared(end) <= radius.powi(2)
+                })
+            })
+        })
+        .collect()
 }

@@ -9,10 +9,27 @@ use crate::{SensorKind, spec::SimRobotSpec};
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ComponentProfiles {
+    /// Paired CAD occurrences with intentional interference (e.g. a through-bolt
+    /// and a perforated plate represented by a box).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mounting_fits: Vec<[Vec<String>; 2]>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub start_joints_rad: BTreeMap<String, f64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub start_slides_m: BTreeMap<String, f64>,
+    /// Gravity-settled root links without a guide or hinge, in the chassis frame.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub start_free_bodies: BTreeMap<String, FreeBodyPose>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub zip_ties: BTreeMap<String, ZipTie>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub finishes: Vec<(Vec<String>, String)>,
     pub motors: BTreeMap<String, crate::motor::MotorProfile>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub flex_wheels: BTreeMap<String, super::wheel::FlexWheel>,
     pub wheels: BTreeMap<String, super::wheel::Wheel>,
+    /// Legacy contact list. All independent bodies now participate automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub self_contacts: Vec<[String; 2]>,
     pub imus: BTreeMap<String, Imu>,
     pub rotations: BTreeMap<String, super::rotation::RotationSensor>,
@@ -33,12 +50,27 @@ pub struct ComponentProfiles {
     pub gears: BTreeMap<String, Gear>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FreeBodyPose {
+    pub position_m: [f64; 3],
+    pub rotation_xyzw: [f64; 4],
+}
+
+/// Straight exposed strap between two points on clamped parts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ZipTie {
+    pub anchors: [String; 2],
+    pub width_m: f64,
+    pub thickness_m: f64,
+}
+
 impl ComponentProfiles {
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
     }
 
     pub(crate) fn validate(&self, robot: &SimRobotSpec) -> Result<(), crate::SimulationError> {
+        robot.starting_poses()?;
         for (id, cable) in &self.cables {
             cable
                 .validate(robot)

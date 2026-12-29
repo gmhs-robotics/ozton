@@ -1,7 +1,5 @@
 //! Bind surface identities to Rapier colliders and resolve rigid contact friction.
 
-use std::collections::BTreeMap;
-
 use rapier3d_f64::prelude::*;
 
 use crate::materials::{ContactMaterial, DEFAULT_PEAK_SLIP_MPS, friction_between};
@@ -58,20 +56,28 @@ pub(super) fn is_optically_clear(collider: &Collider) -> bool {
     collider.user_data & OPTICAL_CLEAR_FLAG != 0
 }
 
-pub(super) struct MaterialHooks<'a>(
-    pub &'a super::flex::Treads,
-    pub &'a BTreeMap<String, crate::components::mechanical::rubber_band::InstalledBand>,
-);
+pub(super) struct MaterialHooks<'a> {
+    pub robot: &'a super::robot::RobotPhysics,
+    pub dt: f64,
+}
 
 impl PhysicsHooks for MaterialHooks<'_> {
     fn filter_contact_pair(&self, context: &PairFilterContext<'_>) -> Option<SolverFlags> {
+        if self
+            .robot
+            .fits
+            .contains(context.collider1, context.collider2)
+        {
+            return None;
+        }
         for (body, other) in [
             (context.rigid_body1, context.collider2),
             (context.rigid_body2, context.collider1),
         ] {
             if let Some(handle) = body.and_then(|body| context.bodies[body].soft_body())
                 && self
-                    .1
+                    .robot
+                    .rubber_bands
                     .values()
                     .any(|band| band.handle == handle && band.mount_colliders.contains(&other))
             {
@@ -89,11 +95,37 @@ impl PhysicsHooks for MaterialHooks<'_> {
         };
         // Leave the web to the spring solver. The hub and flat end faces
         // remain hard constraints even while the tread is compressed.
-        let stroke = self.0.stroke(context.collider1, a, *contacts.normal)
-            + self.0.stroke(context.collider2, b, *contacts.normal);
+        let stroke = self
+            .robot
+            .flex
+            .stroke(context.collider1, a, *contacts.normal)
+            + self
+                .robot
+                .flex
+                .stroke(context.collider2, b, *contacts.normal);
         if stroke > 0. {
             for point in contacts.solver_contacts.iter_mut() {
                 point.dist += stroke;
+            }
+        }
+        let body1 = context.rigid_body1.and_then(|h| context.bodies.get(h));
+        let body2 = context.rigid_body2.and_then(|h| context.bodies.get(h));
+        let normal = *contacts.normal;
+        // Keep the wide field prediction envelope for fast bodies. Within an
+        // assembly, Rapier's usual four slops plus one step of closing motion
+        // avoids solving stationary clearances as speculative constraints.
+        if tag(a) == super::world::ROBOT && tag(b) == super::world::ROBOT {
+            let margin = 4. * super::CONTACT_TOLERANCE_M;
+            contacts.solver_contacts.retain(|point| {
+                if point.dist <= margin {
+                    return true;
+                }
+                let v1 = body1.map_or(Vector::ZERO, |body| body.velocity_at_point(point.anchor1));
+                let v2 = body2.map_or(Vector::ZERO, |body| body.velocity_at_point(point.anchor2));
+                point.dist + (v2 - v1).dot(normal) * self.dt <= margin
+            });
+            if contacts.solver_contacts.is_empty() {
+                return;
             }
         }
         // One anisotropic wheel uses its own tread/roller solver. Two wheels share
@@ -103,9 +135,6 @@ impl PhysicsHooks for MaterialHooks<'_> {
             return;
         }
 
-        let body1 = context.rigid_body1.and_then(|h| context.bodies.get(h));
-        let body2 = context.rigid_body2.and_then(|h| context.bodies.get(h));
-        let normal = *contacts.normal;
         let slip = contacts
             .solver_contacts
             .iter()
@@ -118,4 +147,34 @@ impl PhysicsHooks for MaterialHooks<'_> {
         *contacts.friction =
             friction_between(material(a), material(b)).at_slip(slip, DEFAULT_PEAK_SLIP_MPS);
     }
+}
+
+#[test]
+fn robot_clearance_is_solved_when_it_can_close_within_the_step() {
+    let contact = |speed| {
+        let mut scene = super::world::PhysicsScene::default();
+        scene.sim.integration_parameters = super::world::integration_parameters();
+        for (x, v) in [(0., speed), (0.021, 0.)] {
+            scene.sim.insert(
+                RigidBodyBuilder::dynamic()
+                    .translation(Vector::X * x)
+                    .linvel(Vector::X * v),
+                collider_material(
+                    ColliderBuilder::ball(0.01),
+                    super::world::ROBOT,
+                    crate::engineering::surfaces::BANDS,
+                    false,
+                ),
+            );
+        }
+        scene.step(0.001, &super::robot::RobotPhysics::default());
+        scene
+            .sim
+            .narrow_phase
+            .contact_pairs()
+            .any(|p| p.has_any_active_contact())
+    };
+    assert!(!contact(0.));
+    assert!(contact(1.5));
+    assert!(!contact(-1.5));
 }

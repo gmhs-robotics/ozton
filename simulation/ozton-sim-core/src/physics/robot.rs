@@ -25,6 +25,7 @@ pub(super) struct RobotPhysics {
     pub rubber_bands: BTreeMap<String, InstalledBand>,
     pub flex: super::flex::Treads,
     pub wheel_colliders: Vec<AnisotropicCollider>,
+    pub fits: super::interfaces::Fits,
     pub sensors: super::sensors::Sampling,
 
     pub slip_left_mps: f64,
@@ -42,7 +43,7 @@ impl RobotPhysics {
             Vector::new(start.0, start.1, 0.0),
             Rotation::from_rotation_z(start.2),
         );
-        // Robot links share contact bits only for explicitly selected body pairs.
+        // Rapier rejects same-body pairs. All independently moving links can touch.
 
         struct PendingWheel {
             collider: ColliderHandle,
@@ -56,8 +57,6 @@ impl RobotPhysics {
         let mut chassis = None;
         for structure in robot.structures() {
             let link = structure.body;
-            let groups =
-                crate::components::contact::groups(&robot.components.self_contacts, &link.id);
             let handle = sim.insert_body(structure.build(origin));
             if link.is_chassis {
                 chassis = Some(handle);
@@ -83,8 +82,7 @@ impl RobotPhysics {
                     collider(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
                         .restitution(c.restitution)
                         .density(0.0)
-                        .sensor(c.is_sensor)
-                        .collision_groups(groups),
+                        .sensor(c.is_sensor),
                     ROBOT,
                     if flex.is_some() {
                         c.material.unwrap_or(crate::engineering::surfaces::FLEX)
@@ -207,11 +205,22 @@ impl RobotPhysics {
                 last_slip_mps: 0.0,
             });
         }
-        physics.install_supported_band_loops(robot, sim);
-        physics.install_rubber_bands(robot, sim);
+        physics.fits = super::interfaces::Fits::build(sim, robot, &physics.links);
+
         for slide in robot.components.slides.values() {
             slide.install(robot, &physics.links, sim);
         }
+        for (id, transform) in robot.starting_poses().expect("validated starting pose") {
+            sim.bodies[physics.links[&id]].set_position(origin * transform, true);
+        }
+        for (j, angle) in robot.joints.iter().zip(&mut physics.joint_positions) {
+            if let Some(value) = robot.components.start_joints_rad.get(&j.id) {
+                *angle = *value;
+            }
+        }
+        physics.install_ties(robot, sim);
+        physics.install_supported_band_loops(robot, sim);
+        physics.install_rubber_bands(robot, sim);
         for (id, cable) in &robot.components.cables {
             let line = crate::components::mechanical::cable::InstalledCable::new(
                 cable,
