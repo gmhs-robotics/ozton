@@ -1,10 +1,10 @@
 /target/
 /robot/target/
-/simulation/ozton-sim/target/
+/simulation/vex-sdk-mock/target/
 /hub/target/
 /hub/ozton-hub/target/
 /hub/ozton-v5/target/
-/common/ozton-robot/Cargo.lock
-/common/ozton-robot/target/
+/crates/ozton-robot/Cargo.lock
+/crates/ozton-robot/target/
 .vercel
 .env*

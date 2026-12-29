@@ -1,7 +1,7 @@
 //! Coordinate the robot process and recorder without blocking the UI on a live worker.
 use std::{path::PathBuf, time::Instant};
 
-use ozton_sim_core::{local_socket::STOP_GRACE, protocol::ControllerInput};
+use ozton_simulator::{local_socket::STOP_GRACE, protocol::ControllerInput};
 
 use super::{ipc, Sim};
 

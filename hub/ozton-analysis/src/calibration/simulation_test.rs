@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use ozton_robot::calibration::{Calibration, Electrical, Motor};
-use ozton_sim_core::{PhysicsWorld, RobotCadBundle};
+use ozton_simulator::{PhysicsWorld, RobotCadBundle};
 
 #[test]
 fn project_calibration_reaches_physics_and_rejects_rewired_ports() {

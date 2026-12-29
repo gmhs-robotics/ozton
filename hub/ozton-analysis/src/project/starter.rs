@@ -53,7 +53,7 @@ pub(super) fn create(
             )?;
         }
         if drivetrain {
-            use ozton_sim_core::{RobotCadBundle, BUNDLE_DIR};
+            use ozton_robot_model::{RobotCadBundle, BUNDLE_DIR};
             super::sdk::copy_bundle(&example.join(BUNDLE_DIR), &root.join(BUNDLE_DIR))?;
             // Once attached, the physical description owns the robot's name.
             let mut bundle = RobotCadBundle::load_from_project(root).map_err(io::Error::other)?;
@@ -89,7 +89,7 @@ pub(super) fn create(
 }
 
 pub(super) fn add_empty_cad_if_missing(root: &Path) -> io::Result<()> {
-    match root.join(ozton_sim_core::BUNDLE_DIR).symlink_metadata() {
+    match root.join(ozton_robot_model::BUNDLE_DIR).symlink_metadata() {
         Ok(_) => return Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),

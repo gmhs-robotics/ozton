@@ -22,8 +22,13 @@ Ozton keeps robot firmware, desktop tools, physics simulation, and the iOS compa
 | `hub/ozton-hub/` | **Ozton Hub** desktop workspace (3D replay, robot setup, diagnostics, uploads) | Linux & macOS |
 | `hub/ozton-workspace/` | Shared recording queries and local IPC | Host tooling |
 | `hub/ozton-mcp/` | Streamable HTTP MCP server | Linux & macOS |
-| `simulation/ozton-sim*` | Rapier 3D simulator, Onshape CAD importer, optimizer, and V5 SDK bridge | Linux & macOS |
-| `common/ozton-robot/` | Shared `robot.yaml` hardware config schema | Host tooling |
+| `simulation/ozton-simulator/` | Robot and field dynamics, behavior profiles, and the live simulation protocol | Linux & macOS |
+| `simulation/ozton-simulation-runner/` | Host firmware builds, headless runs, and batches | Linux & macOS |
+| `simulation/vex-sdk-mock/` | V5 SDK adapter that runs firmware on the host | Linux & macOS |
+| `crates/ozton-onshape-import/` | Converts Onshape assemblies into robot CAD bundles | Host tooling |
+| `crates/ozton-robot-model/` | Robot CAD bundles, hardware catalog, and component models | Host tooling |
+| `crates/ozton-rigid-body/` | Collision geometry, materials, and contact parameters | Host tooling |
+| `crates/ozton-robot/` | Shared `robot.yaml` hardware config schema | Host tooling |
 | `hub/ozton-v5/` | Native V5 build, compression, differential upload, and slot control | Linux & macOS |
 | `ios/` | [Ozton for iPhone](/docs/ios/) with Hub monitoring, tag printing, and offline Metal field scanning | iPhone |
 | `docs/` | Documentation and [branding assets and design requirements](/docs/branding/) | All apps & docs |
@@ -34,7 +39,7 @@ Ozton keeps robot firmware, desktop tools, physics simulation, and the iOS compa
 1. **One owner per device.** Each motor or sensor belongs to one struct. Driver control always owns the chassis when enabled.
 2. **Real units, checked by Rust.** Write `qty!(24 in)` or `qty!(90 deg)` instead of raw numbers. Mixing distance and speed fails to compile instead of crashing on the field.
 3. **Explicit wiring.** You connect your sensors, field map, and controllers directly in code—no hidden globals or guessed robot sizes.
-4. **Heavy tools stay off the Brain.** 3D rendering, CAD imports, log analysis, and replay run on your laptop in `hub/`. Firmware in `robot/` stays lean.
+4. **Heavy tools stay off the Brain.** 3D rendering, CAD imports, log analysis, and replay run on your laptop. Firmware in `robot/` stays lean.
 5. **Zero-cost logging.** Default standard builds emit no logs. Turn on `--features logging` only when collecting data.
 
 ## How a control loop flows

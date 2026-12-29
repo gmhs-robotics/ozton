@@ -5,7 +5,7 @@ mod extras;
 mod inventory;
 use gpui::{div, prelude::*};
 pub(crate) use inventory::Inventory;
-use ozton_sim_core::RobotCadBundle;
+use ozton_robot_model::RobotCadBundle;
 
 use super::{product_picker, SimConfigPanel};
 use crate::{models::RobotModel, shell::commands::Command, workspaces::robot::PickedCadPart, Form};

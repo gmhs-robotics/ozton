@@ -106,11 +106,13 @@ impl Library {
     }
 
     fn wheel_slots(&self, name: &str, colors: &[u32]) -> Option<Vec<String>> {
-        use ozton_sim_onshape::vex_catalog::{Component, component_from_label, is_catalog_wheel};
+        use ozton_onshape_import::vex_catalog::{
+            Component, component_from_label, is_catalog_wheel,
+        };
         if !matches!(component_from_label(name), Component::Wheel(..)) {
             return None;
         }
-        if ozton_sim_core::components::wheel::FlexWheel::is_family(name) && colors.len() == 1 {
+        if ozton_simulator::components::wheel::FlexWheel::is_family(name) && colors.len() == 1 {
             return Some(vec!["roller".into()]);
         }
         // Composite wheels can export one mesh per roller or several hub surfaces.
@@ -145,7 +147,7 @@ impl Library {
     }
 }
 fn clean(raw: &str) -> String {
-    let s = ozton_sim_onshape::clean_display_name(raw).to_ascii_lowercase();
+    let s = ozton_onshape_import::clean_display_name(raw).to_ascii_lowercase();
     if let Some((base, n)) = s.rsplit_once(" <")
         && n.strip_suffix('>')
             .is_some_and(|n| n.parse::<u32>().is_ok())

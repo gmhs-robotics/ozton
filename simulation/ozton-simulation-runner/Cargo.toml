@@ -1,0 +1,22 @@
+[package]
+name = "ozton-simulation-runner"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Builds robot firmware for the host and runs individual and parallel simulation sessions."
+publish = false
+
+[dependencies]
+cargo_metadata = "0.23.1"
+ozton-log = { path = "../../crates/ozton-log" }
+ozton-simulator = { path = "../ozton-simulator" }
+ozton-analysis = { path = "../../hub/ozton-analysis" }
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+toml.workspace = true
+
+[lints.rust]
+warnings = "deny"

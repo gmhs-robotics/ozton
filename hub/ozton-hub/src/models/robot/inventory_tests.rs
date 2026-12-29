@@ -1,7 +1,7 @@
 //! Exercise the same identities and mesh levels as the Robot viewport, without a GPU.
 use std::{collections::BTreeMap, path::Path};
 
-use ozton_sim_core::RobotCadBundle;
+use ozton_simulator::RobotCadBundle;
 
 use super::RobotModel;
 use crate::workspaces::robot::object;
@@ -17,7 +17,7 @@ fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
         .flatten()
         .any(|mesh| mesh.chain.is_some())
     {
-        let world = ozton_sim_core::PhysicsWorld::new(spec, "empty", (0., 0., 0.), 42).unwrap();
+        let world = ozton_simulator::PhysicsWorld::new(spec, "empty", (0., 0., 0.), 42).unwrap();
         check_chains(&model, world);
     }
     let parts = crate::workspaces::robot::sim_config::parts::Inventory::build(&model, &bundle);
@@ -58,7 +58,7 @@ fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
     counts
 }
 
-fn check_chains(model: &RobotModel, mut world: ozton_sim_core::PhysicsWorld) {
+fn check_chains(model: &RobotModel, mut world: ozton_simulator::PhysicsWorld) {
     use super::{rigid_transform, Quat, Vec3};
     let poses: BTreeMap<_, _> = world
         .body_poses()
@@ -68,7 +68,7 @@ fn check_chains(model: &RobotModel, mut world: ozton_sim_core::PhysicsWorld) {
     assert_eq!(model.chains.len(), 2);
     // CAD Lab's intake motor is on smart port 5.
     let intake = &mut world.motors[4];
-    intake.mode = ozton_sim_core::MotorControlMode::Voltage;
+    intake.mode = ozton_simulator::MotorControlMode::Voltage;
     intake.target_voltage_mv = 9000;
     world.step(0.05, false);
     let running: BTreeMap<_, _> = world

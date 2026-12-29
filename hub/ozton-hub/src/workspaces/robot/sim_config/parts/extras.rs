@@ -2,9 +2,9 @@
 //! separate so the CAD mass and the occurrence count describe the same model.
 use std::collections::BTreeMap;
 
+use ozton_onshape_import::vex_catalog::products::{by_key, by_sku, Product};
 use ozton_robot::{DeviceKind, MotorKind};
-use ozton_sim_core::{Attachment, RobotCadBundle};
-use ozton_sim_onshape::vex_catalog::products::{by_key, by_sku, Product};
+use ozton_robot_model::{Attachment, RobotCadBundle};
 
 use super::product_picker::store_button;
 use crate::Form;

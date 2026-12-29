@@ -6,8 +6,9 @@ use std::{
 
 use onshape_api::models::OnshapeAssembly;
 pub use onshape_api::{OnshapeClient, OnshapeConfig, OnshapeRef};
-use ozton_sim_core::OnshapeSource;
-use ozton_sim_onshape::{ImportError, PreparedImport};
+use ozton_onshape_import::{ImportError, PreparedImport};
+use ozton_robot_model::OnshapeSource;
+use serde_json::{json, Value};
 
 /// Use an explicit environment pair or the per-user credentials for cad.onshape.com.
 pub fn load_config() -> Result<OnshapeConfig, onshape_api::Error> {
@@ -25,6 +26,22 @@ pub fn load_config() -> Result<OnshapeConfig, onshape_api::Error> {
             onshape_api::Error::Api("cannot locate the user configuration directory".into())
         })?;
     OnshapeConfig::load_from_file(&config_home.join("ozton/onshape.json"))
+}
+
+/// Import an Onshape assembly exclusively from an Onshape URL (credentials loaded from
+/// `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY` or `~/.config/ozton/onshape.json`) into the
+/// project's canonical `cad/robot.ozcad/` bundle.
+pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, crate::WorkspaceError> {
+    let reference = OnshapeRef::parse_url(url).map_err(ozton_onshape_import::ImportError::from)?;
+    let config = load_config().map_err(ozton_onshape_import::ImportError::from)?;
+    let prepared = prepare_import(&config, &reference, project_root)?;
+    let res = prepared.save()?;
+    Ok(json!({
+        "url": url,
+        "bundle_dir": res.bundle.bundle_dir,
+        "manifest": res.bundle.manifest,
+        "report": res.report,
+    }))
 }
 
 /// Fetch and validate a live Onshape assembly URL, preparing an atomic install into
@@ -83,7 +100,7 @@ fn resolve_band_connectors(
     r: &OnshapeRef,
     doc: &mut OnshapeAssembly,
 ) -> Vec<String> {
-    let studios = ozton_sim_onshape::band_connector_studios(doc, &r.document_id);
+    let studios = ozton_onshape_import::band_connector_studios(doc, &r.document_id);
     let mut warnings = Vec::new();
     for element in studios {
         let studio = OnshapeRef {

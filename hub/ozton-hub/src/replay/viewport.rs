@@ -93,9 +93,9 @@ impl Replay {
         dynamic_pieces: Option<&[scene::DynamicPiece]>,
         truth_3d: Option<scene::TruthPose3D>,
         estimate: Option<scene::Pose>,
-        bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
-        score: Option<&ozton_sim_core::ScoreRecord>,
-        screen_plane: Option<ozton_sim_core::protocol::ScreenPlane>,
+        bodies: Option<&std::collections::BTreeMap<String, ozton_simulator::protocol::BodyPose>>,
+        score: Option<&ozton_simulator::ScoreRecord>,
+        screen_plane: Option<ozton_simulator::protocol::ScreenPlane>,
         colliding: bool,
     ) -> Option<glam::Mat4> {
         let target = self.field_camera_target(truth_3d.map(|p| scene::ground(p.x, p.y, p.z)));

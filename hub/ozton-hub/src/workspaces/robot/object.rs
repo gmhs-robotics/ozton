@@ -1,8 +1,8 @@
 //! Object identity shared by viewport highlighting, selection, and properties.
-use ozton_sim_core::{CadSensorKind, CadWheelSpec, RobotCadBundle};
-use ozton_sim_onshape::vex_catalog::{
+use ozton_onshape_import::vex_catalog::{
     component_from_label, is_catalog_wheel, passive_kind, products, Component,
 };
+use ozton_robot_model::{CadSensorKind, CadWheelSpec, RobotCadBundle};
 
 pub(crate) fn wheel_at<'a>(
     bundle: &'a RobotCadBundle,
@@ -142,7 +142,7 @@ impl super::PickedCadPart {
             detected_kind: picked.detected_kind,
             occurrence: wheel.map_or(picked.occurrence, |wheel| wheel.occurrence.clone()),
             label: wheel.map_or(picked.label, |wheel| {
-                ozton_sim_onshape::vex_catalog::part_label(&wheel.name)
+                ozton_onshape_import::vex_catalog::part_label(&wheel.name)
             }),
             body_id: picked.body_id.unwrap_or_else(|| {
                 bundle

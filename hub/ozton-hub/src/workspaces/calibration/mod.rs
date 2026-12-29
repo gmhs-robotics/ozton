@@ -50,7 +50,7 @@ impl Workspace {
             }
             let report = match dataset.counts() {
                 (0, _) | (_, 0) => None,
-                _ => match ozton_sim_core::load_project_description(&root)
+                _ => match ozton_simulator::load_project_description(&root)
                     .map_err(|e| e.to_string())
                     .and_then(|robot| dataset.solve(&robot))
                 {

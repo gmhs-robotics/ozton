@@ -51,7 +51,7 @@ def stage(package, build_dir, target):
             "--features", "logging",
             "--config",
             "patch.crates-io.vex-sdk-mock.path="
-            + json.dumps((sdk / "simulation/ozton-sim").as_posix(), ensure_ascii=False),
+            + json.dumps((sdk / "simulation/vex-sdk-mock").as_posix(), ensure_ascii=False),
         ],
         cwd=sdk,
         env={**os.environ, "CARGO_RESOLVER_LOCKFILE_PATH": str(example / ".cargo/sim/Cargo.lock")},
@@ -66,7 +66,7 @@ def stage(package, build_dir, target):
         raise SystemExit(f"Missing Hub executable: {hub}")
     if not (data / "themes/ozton.toml").is_file():
         raise SystemExit(f"Missing built-in theme under {data}")
-    for source in ("Cargo.toml", "robot/ozton/Cargo.toml", "simulation/ozton-sim/Cargo.toml"):
+    for source in ("Cargo.toml", "robot/ozton/Cargo.toml", "simulation/vex-sdk-mock/Cargo.toml"):
         if not (data / "sdk" / source).is_file():
             raise SystemExit(f"Missing SDK source: {source}")
 

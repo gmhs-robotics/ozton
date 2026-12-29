@@ -222,7 +222,7 @@ impl Replay {
     pub(crate) fn field_picker(
         &mut self,
         ui: &mut Form,
-        game: ozton_sim_core::games::ProjectGame,
+        game: ozton_simulator::games::ProjectGame,
         recorded: Option<scene::FieldLayout>,
     ) {
         crate::theme::inspector_control_row(ui, "Field", |ui| {

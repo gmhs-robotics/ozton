@@ -1,5 +1,5 @@
 //! Contact material overrides and optional sheet properties for a selected CAD occurrence.
-use ozton_sim_core::{
+use ozton_robot_model::{
     components::polycarbonate::{DENSITY_KG_M3, VEX_MAX_LEGAL_THICKNESS_M},
     spec::CadContactOverride,
     ContactMaterial, Polycarbonate, RobotCadBundle,
@@ -159,7 +159,7 @@ pub(super) fn remeasure(ui: &mut Form, sheet: &mut Polycarbonate, part: &PickedC
     }
     if ui.button(format!(
         "Use CAD thickness ({:.3}\")",
-        thickness / ozton_sim_core::spec::INCH_M
+        thickness / ozton_robot_model::spec::INCH_M
     )) {
         sheet.thickness_m = thickness;
         sheet.area_m2 = Some(part.planar_area_m2);

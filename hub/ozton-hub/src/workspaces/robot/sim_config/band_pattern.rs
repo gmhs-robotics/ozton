@@ -1,11 +1,11 @@
-use ozton_sim_core::{
+use ozton_onshape_import::sprocket::named_pairs;
+use ozton_robot_model::{
     components::mechanical::rubber_band::{
         net::{RubberBandNet, SprocketGrooves},
         RubberBandModel,
     },
     CadConnector, RobotCadBundle,
 };
-use ozton_sim_onshape::sprocket::named_pairs;
 
 use crate::Form;
 
@@ -120,7 +120,7 @@ impl Editor {
         &mut self,
         ui: &mut Form,
         anchors: &[CadConnector],
-        profiles: &mut ozton_sim_core::components::ComponentProfiles,
+        profiles: &mut ozton_robot_model::components::ComponentProfiles,
     ) -> bool {
         ui.menu(self.draft.model.label(), |ui| {
             for model in RubberBandModel::ALL {

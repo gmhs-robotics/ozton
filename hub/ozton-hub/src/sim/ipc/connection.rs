@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ozton_sim_core::{
+use ozton_simulator::{
     local_socket::{UnixListener, UnixStream},
     protocol::{encode_frame, CMD_SAMPLE_SCENE},
 };

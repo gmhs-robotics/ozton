@@ -1,7 +1,7 @@
-use ozton_sim_core::{
+use ozton_onshape_import::vex_catalog::part_label;
+use ozton_robot_model::{
     components::wheel::FlexWheel, RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind,
 };
-use ozton_sim_onshape::vex_catalog::part_label;
 
 use super::Form;
 

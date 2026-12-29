@@ -1,4 +1,4 @@
-use ozton_sim_core::MatchMode;
+use ozton_simulator::MatchMode;
 
 use super::super::{Data, Tab};
 use crate::Form;
@@ -40,7 +40,7 @@ impl Tab {
                     ui.label(detail);
                 }
                 for (index, finding) in report.findings.iter().enumerate().filter(|(_, finding)| {
-                    !ozton_sim_core::field::judging::is_inspection_rule(&finding.rule)
+                    !ozton_simulator::field::judging::is_inspection_rule(&finding.rule)
                 }) {
                     ui.finding_link(self.id, &report.manual, finding, index);
                     ui.weak(format!("{:.2} s", finding.time_s));

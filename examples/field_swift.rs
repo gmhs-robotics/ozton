@@ -46,7 +46,7 @@ fn swift_source() -> String {
         .join("\n");
     let [first, last] = tags.robot_id_range;
     format!(
-        r#"// Generated from common/ozton-game/catalog/game.toml by ozton-scene's field_swift example.
+        r#"// Generated from crates/ozton-game/catalog/game.toml by ozton-scene's field_swift example.
 // See apriltag-LICENSE.txt for the tag36h11 bit layout.
 
 extension GPSField {{

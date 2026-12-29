@@ -10,7 +10,7 @@ mod game_ui;
 pub(crate) mod gamepad;
 mod ipc;
 mod lifecycle;
-use ozton_sim_core::games::ProjectGame;
+use ozton_simulator::games::ProjectGame;
 mod practice;
 mod quality;
 mod session_settings;
@@ -34,7 +34,7 @@ use std::{
 
 pub(crate) use ipc::LiveViewport;
 pub use ipc::{SimStatus, SimView};
-use ozton_sim_core::{
+use ozton_simulator::{
     protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
     FieldRegistry, PhysicsParams, SimRobotSpec,
 };
@@ -258,15 +258,15 @@ impl Sim {
         self.practice.custom = false;
         let layout = self.game.for_route(route);
         self.layout_id = self.route_layouts.get(route).copied().unwrap_or(layout.id);
-        if let Some(layout) = ozton_sim_core::FieldRegistry::builtin(self.layout_id) {
+        if let Some(layout) = ozton_simulator::FieldRegistry::builtin(self.layout_id) {
             self.practice.format = layout.mode;
-            self.mode = if layout.mode == ozton_sim_core::MatchMode::Practice {
+            self.mode = if layout.mode == ozton_simulator::MatchMode::Practice {
                 SimMode::Driver
             } else {
                 SimMode::Match
             };
             self.practice.timing =
-                ozton_sim_core::competition::MatchTiming::preset(self.game, layout.mode);
+                ozton_simulator::competition::MatchTiming::preset(self.game, layout.mode);
         }
     }
 
@@ -419,7 +419,7 @@ impl Sim {
                 "build",
                 format!("start simulation build project={}", project_root.display()),
             );
-            let res = ozton_sim_opt::build_host_sim_binary_streaming(
+            let res = ozton_simulation_runner::build_host_sim_binary_streaming(
                 &project_root,
                 Some(cancel_worker),
                 |line| {
@@ -441,7 +441,7 @@ impl Sim {
     pub fn poll(
         &mut self,
         root: Option<&Path>,
-        draft: &ozton_sim_core::behavior::Library,
+        draft: &ozton_simulator::behavior::Library,
     ) -> Option<Result<&'static str, crate::HubError>> {
         self.refresh_routes(root);
 
@@ -524,7 +524,7 @@ impl Sim {
 
     fn publish_behavior_draft(
         &mut self,
-        draft: &ozton_sim_core::behavior::Library,
+        draft: &ozton_simulator::behavior::Library,
     ) -> Option<Result<&'static str, crate::HubError>> {
         self.behaviors.last_draft = Some(draft.clone());
         let update = draft
@@ -582,7 +582,7 @@ impl Sim {
         &mut self,
         root: &Path,
         binary: &Path,
-        profiles: &ozton_sim_core::behavior::Library,
+        profiles: &ozton_simulator::behavior::Library,
     ) -> Result<(), crate::HubError> {
         profiles.validate_route(&self.route)?;
         let runs_dir = root.join("runs");
@@ -591,21 +591,21 @@ impl Sim {
         let capture_path = runs_dir.join(crate::workspaces::field::capture_name("sim"));
         let socket_dir = tempfile::Builder::new()
             .prefix("ozton-sim-")
-            .tempdir_in(ozton_sim_core::local_socket::temp_root())
+            .tempdir_in(ozton_simulator::local_socket::temp_root())
             .map_err(|error| format!("Could not create simulator socket directory: {error}"))?;
         let socket_path = socket_dir.path().join("ipc.sock");
 
-        let robot = ozton_sim_core::load_project_description(root)
+        let robot = ozton_simulator::load_project_description(root)
             .ok()
             .map(|manifest| manifest.name);
-        let trace = ozton_sim_core::behavior::Trace::path(&capture_path);
-        let mut settings = ozton_sim_core::launch::Settings::from_environment();
+        let trace = ozton_simulator::behavior::Trace::path(&capture_path);
+        let mut settings = ozton_simulator::launch::Settings::from_environment();
         settings.set(
-            ozton_sim_core::behavior::Library::LAUNCH_SETTING,
+            ozton_simulator::behavior::Library::LAUNCH_SETTING,
             serde_json::to_string(profiles)?,
         );
         settings.set(
-            ozton_sim_core::behavior::Trace::ENV,
+            ozton_simulator::behavior::Trace::ENV,
             std::path::absolute(trace)?.to_string_lossy(),
         );
         self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
@@ -639,7 +639,7 @@ impl Sim {
         }
         let mut cmd = Command::new(binary);
         settings.configure_child(&mut cmd)?;
-        let output = ozton_sim_core::launch::Output::redirect(&mut cmd)?;
+        let output = ozton_simulator::launch::Output::redirect(&mut cmd)?;
         let bridge = ipc::IpcBridge::bind(
             socket_path,
             capture_path,

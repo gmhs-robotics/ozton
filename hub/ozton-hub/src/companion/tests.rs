@@ -67,7 +67,7 @@ fn published_robot_follows_the_loaded_assembly() {
         net::TcpStream,
     };
 
-    use ozton_sim_core::RobotCadBundle;
+    use ozton_simulator::RobotCadBundle;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
     let bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();

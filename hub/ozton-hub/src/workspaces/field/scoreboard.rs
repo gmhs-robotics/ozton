@@ -1,6 +1,6 @@
 //! Top-of-viewport match scoreboard and competition state overlay.
 use gpui::{prelude::*, *};
-use ozton_sim_core::competition::MatchStage;
+use ozton_simulator::competition::MatchStage;
 
 use crate::{
     shell::Hub,
@@ -140,7 +140,7 @@ impl Hub {
         if let Some(sc) = score {
             let is_skills = matches!(
                 sc.mode,
-                ozton_sim_core::MatchMode::CodingSkills | ozton_sim_core::MatchMode::DriverSkills
+                ozton_simulator::MatchMode::CodingSkills | ozton_simulator::MatchMode::DriverSkills
             );
             if is_skills {
                 bar = bar.child(center).child(div().w_px().bg(p.border)).child(

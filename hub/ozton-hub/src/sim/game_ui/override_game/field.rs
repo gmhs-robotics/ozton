@@ -1,7 +1,7 @@
 //! Invisible hit regions project through the same camera as the rendered field.
 use gpui::{prelude::*, *};
 use gpui_component::tooltip::Tooltip;
-use ozton_sim_core::games::override_game::{
+use ozton_simulator::games::override_game::{
     loaders::{Loader, Status},
     wire::{Details, ToggleState},
     Goal, GoalKind, LoaderId, OverrideField, ToggleId,

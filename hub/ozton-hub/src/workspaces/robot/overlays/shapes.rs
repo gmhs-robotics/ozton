@@ -1,5 +1,5 @@
 use glam::Vec3;
-use ozton_sim_core::ColliderShape;
+use ozton_robot_model::ColliderShape;
 
 pub(super) fn box_edges(lo: Vec3, hi: Vec3, mut line: impl FnMut(Vec3, Vec3)) {
     let point = |i: usize| {

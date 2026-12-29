@@ -1,5 +1,5 @@
 //! The selected event owns its field and clock. A route supplies robot code and a start pose.
-use ozton_sim_core::{
+use ozton_simulator::{
     competition::{MatchStage, MatchTiming},
     MatchMode,
 };

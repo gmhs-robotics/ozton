@@ -4,7 +4,7 @@ use std::time::Duration;
 use ozton_log::{
     self as wire, JointPosition, JointSource, JointUnit, PoseMethod, RobotPose, Value,
 };
-use ozton_sim_core::{
+use ozton_simulator::{
     protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH},
     ScoreRecord, TruthSnapshot, WireJoint, WirePiece,
 };

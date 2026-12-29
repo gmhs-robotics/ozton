@@ -1,7 +1,7 @@
 //! Pure 3D ray hit-testing for context-dependent Field and Robot viewport right-click menus.
 
 use glam::{vec3, Vec3};
-use ozton_sim_core::games::override_game::{
+use ozton_simulator::games::override_game::{
     controls::drop_blocker,
     loaders::{Controls, DropPlan, Loader, Status},
     Goal, GoalKind, LoaderId, OverrideField, ToggleId,

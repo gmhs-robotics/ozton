@@ -10,7 +10,7 @@ mod wires;
 use glam::Vec2;
 use gpui::{prelude::*, *};
 use gpui_component::scroll::ScrollableElement as _;
-use ozton_sim_core::behavior::{Node, Op};
+use ozton_simulator::behavior::{Node, Op};
 
 use crate::{
     shell::Hub,

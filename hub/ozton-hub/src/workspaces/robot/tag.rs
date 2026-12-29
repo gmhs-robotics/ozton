@@ -1,6 +1,6 @@
 //! Robot-mounted AprilTags shared through saved project metadata and synced to iPhone companion.
 use ozton_analysis::project::{Project, RobotTag};
-use ozton_sim_core::{OztonConnectorKind, RobotCadBundle};
+use ozton_robot_model::{OztonConnectorKind, RobotCadBundle};
 
 use super::state::{RobotInteraction, RobotSelection};
 use crate::{

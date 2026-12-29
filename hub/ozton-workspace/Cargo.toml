@@ -7,13 +7,14 @@ publish = false
 
 [dependencies]
 schemars = "1.2"
-ozton-robot = { path = "../../common/ozton-robot" }
-ozton-sim-opt = { path = "../../simulation/ozton-sim-opt" }
+ozton-robot = { path = "../../crates/ozton-robot" }
+ozton-simulation-runner = { path = "../../simulation/ozton-simulation-runner" }
 onshape-api = { path = "../../crates/onshape-api" }
-ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
+ozton-onshape-import = { path = "../../crates/ozton-onshape-import" }
 thiserror = "2"
 ozton-analysis = { path = "../ozton-analysis" }
-ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
+ozton-robot-model = { path = "../../crates/ozton-robot-model" }
+ozton-simulator = { path = "../../simulation/ozton-simulator" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -73,7 +73,7 @@ pub(super) const COMMANDS: &[Command] = &[
         ),
     },
     Command {
-        name: "sim-import-onshape",
+        name: "robot-import-onshape",
         tool: tool!("Import an Onshape assembly URL into a project's canonical cad/robot.ozcad/ bundle (meshes + explicit mates & gear relations).", false, false;
             url: String,
             directory: Option<String>,

@@ -1,6 +1,6 @@
 //! Convert mesh-local measurements into the occurrence's physical frame.
 use glam::{DVec3, Mat3, Mat4};
-use ozton_sim_core::components::polycarbonate::MeshMeasurement;
+use ozton_simulator::components::polycarbonate::MeshMeasurement;
 
 pub(super) fn in_frame(mut mesh: MeshMeasurement, transform: Mat4) -> MeshMeasurement {
     let linear = Mat3::from_mat4(transform).as_dmat3();
@@ -23,7 +23,7 @@ pub(super) fn in_frame(mut mesh: MeshMeasurement, transform: Mat4) -> MeshMeasur
 mod tests {
     use std::{collections::BTreeMap, path::PathBuf};
 
-    use ozton_sim_core::components::polycarbonate::{Polycarbonate, THICKNESS_0_070_IN_M};
+    use ozton_simulator::components::polycarbonate::{Polycarbonate, THICKNESS_0_070_IN_M};
 
     use super::{super::glb::Assembly, in_frame};
 

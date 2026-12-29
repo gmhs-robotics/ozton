@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use ozton_sim_core::{protocol::BodyPose, ColliderShape, SimRobotSpec};
+use ozton_simulator::{protocol::BodyPose, ColliderShape, SimRobotSpec};
 
 use super::{rigid_transform, z_up_to_view};
 use crate::render3d::{draw_box, Color, Mat4, Vec3};

@@ -77,9 +77,9 @@ pub fn build_with_features(
         }
     }
     let _guard = build_lock(&root)?;
-    let description = ozton_sim_core::project_description_path(&root);
+    let description = ozton_robot_model::project_description_path(&root);
     if description.is_file() {
-        ozton_sim_core::load_project_description(&root)?;
+        ozton_robot_model::load_project_description(&root)?;
         log(&format!(
             "Validated configuration: {}",
             description.display()

@@ -1,4 +1,4 @@
-use ozton_sim_core::{
+use ozton_robot_model::{
     components::mechanical::rubber_band::{
         RubberBand, RubberBandModel, RubberBandSpec, TensionSample,
     },
@@ -58,7 +58,7 @@ impl Editor {
         if changed {
             // A removed roller should leave no synthetic mounts behind.
             bundle.constraints.connectors.retain(|point| {
-                !ozton_sim_onshape::sprocket::is_measured(point)
+                !ozton_onshape_import::sprocket::is_measured(point)
                     || bands.values().any(|band| {
                         band.route
                             .as_ref()
@@ -156,12 +156,12 @@ fn anchor_label(anchors: &[CadConnector], id: &str) -> String {
                 "[{}] {} · {}",
                 tag.kind.short_label(),
                 tag.user_id,
-                ozton_sim_onshape::vex_catalog::part_label(&anchor.owner)
+                ozton_onshape_import::vex_catalog::part_label(&anchor.owner)
             ),
             None => format!(
                 "{} · {}",
                 anchor.name,
-                ozton_sim_onshape::vex_catalog::part_label(&anchor.owner)
+                ozton_onshape_import::vex_catalog::part_label(&anchor.owner)
             ),
         },
         None if id.is_empty() => "Choose a mate connector".into(),

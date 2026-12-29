@@ -2,7 +2,7 @@
 use std::{collections::BTreeMap, path::Path};
 
 use ozton_scene::field::{Layout, Moving, Piece, Placement, Sectors};
-use ozton_sim_core::{games::ProjectGame, MatchMode};
+use ozton_simulator::{games::ProjectGame, MatchMode};
 
 use super::{gpu::GpuMesh, markers, Model};
 use crate::{render3d::*, scene::FieldLayout};
@@ -191,7 +191,7 @@ impl Assets {
     pub fn initial_pieces(&self, layout: FieldLayout) -> &[Piece] {
         &self.initial[usize::from(layout == FieldLayout::Skills)]
     }
-    pub fn draw_moving(&self, score: Option<&ozton_sim_core::ScoreRecord>) {
+    pub fn draw_moving(&self, score: Option<&ozton_simulator::ScoreRecord>) {
         if self.parts.is_empty() {
             return;
         }

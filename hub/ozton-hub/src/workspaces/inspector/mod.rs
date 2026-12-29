@@ -206,7 +206,7 @@ struct Snapshot {
     title: String,
     t: f64,
     session: Option<Arc<Session>>,
-    score: Option<ozton_sim_core::ScoreRecord>,
+    score: Option<ozton_simulator::ScoreRecord>,
     is_live_sim: bool,
     sim_status: Option<crate::sim::SimStatus>,
     sim_view: Option<Arc<crate::sim::SimView>>,

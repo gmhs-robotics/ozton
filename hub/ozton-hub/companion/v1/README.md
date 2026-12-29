@@ -88,7 +88,7 @@ the FlatBuffers OZLOG v5 file header and an untimed `StreamSource` record with
 category `ExternalObservation` for stream 0. Write each optics observation as
 `CameraPose` with its exposure timestamp in Unix microseconds, sequence, field map
 identity, planar pose, and any available projection or viewpoint. Rust and Swift
-use bindings generated from [the shared FlatBuffers schema](../../../../common/ozton-log/schema/ozlog.fbs). Send
+use bindings generated from [the shared FlatBuffers schema](../../../../crates/ozton-log/schema/ozlog.fbs). Send
 observations in increasing sequence and exposure order. Hub validates the whole
 batch before appending it. A resend with the same observation values as the
 most recently accepted batch returns 204 without appending rows or refreshing

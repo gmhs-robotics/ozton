@@ -9,7 +9,7 @@ use crate::app::{
 mod replay;
 
 pub(super) fn field_actions() -> [(ShortcutAction, crate::sim::field_actions::SimFieldKey); 6] {
-    use ozton_sim_core::games::override_game::loaders::Loader;
+    use ozton_simulator::games::override_game::loaders::Loader;
 
     use crate::sim::field_actions::SimFieldKey;
     [

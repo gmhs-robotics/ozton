@@ -97,7 +97,7 @@ The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340
 
 ## Scene assets
 
-The shared scene library loads field geometry and layout from `common/ozton-game/fields/override/` and assigns CAD finishes from `hub/ozton-scene/catalog/vex.toml` and `common/ozton-game/catalog/finishes.toml`. Robot geometry stays in the project CAD bundle. See [ozton-scene](../ozton-scene/README.md) for the asset format.
+The shared scene library loads field geometry and layout from `crates/ozton-game/fields/override/` and assigns CAD finishes from `hub/ozton-scene/catalog/vex.toml` and `crates/ozton-game/catalog/finishes.toml`. Robot geometry stays in the project CAD bundle. See [ozton-scene](../ozton-scene/README.md) for the asset format.
 
 Click a cube face, edge, or corner to align the view. Drag the cube to orbit. Double-click it or press Home over the viewport to frame the scene. Shift-drag to pan and scroll to zoom. Realtime raster graphics use automatic mesh detail, filtered shadows, material textures, screen-space reflections and ambient occlusion.
 
@@ -123,7 +123,7 @@ Example scene configuration:
 }
 ```
 
-Without robot CAD, the robot is a solid cuboid aligned with the logged heading. Its white arrow points forward. Hub and Blender use the same [finish catalog](../../common/ozton-game/catalog/finishes.toml). The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. Match shows 37 pins and 36 cups at setup. Skills removes the five goal pins. Empty hides the game objects. Recordings with object tracks animate the field during playback.
+Without robot CAD, the robot is a solid cuboid aligned with the logged heading. Its white arrow points forward. Hub and Blender use the same [finish catalog](../../crates/ozton-game/catalog/finishes.toml). The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. Match shows 37 pins and 36 cups at setup. Skills removes the five goal pins. Empty hides the game objects. Recordings with object tracks animate the field during playback.
 
 ## Desktop visual design
 

@@ -20,6 +20,13 @@ pub(crate) fn commands() -> impl Iterator<Item = &'static Command> {
         .chain(DESKTOP)
 }
 
+pub fn canonical_name(name: &str) -> &str {
+    match name {
+        "sim_import_onshape" => "robot_import_onshape",
+        name => name,
+    }
+}
+
 pub fn tools() -> impl Iterator<Item = (String, &'static Tool)> {
     commands().map(|command| (command.name.replace('-', "_"), &command.tool))
 }

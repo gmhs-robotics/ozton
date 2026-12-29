@@ -1,7 +1,7 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use ozton_sim_core::competition::MatchTiming;
-use ozton_sim_opt::{batch::run_batch_with_fidelity, BatchReport, BatchRolloutConfig};
+use ozton_simulation_runner::{batch::run_batch_with_fidelity, BatchReport, BatchRolloutConfig};
+use ozton_simulator::competition::MatchTiming;
 
 use super::{
     super::{field_control, quality, Sim, SimMode},
@@ -91,7 +91,7 @@ impl Sim {
             ui.number(&mut sweep.jitter_mm, Some(0.0..=3600.), "± mm");
             ui.number(&mut sweep.heading_deg, Some(0.0..=180.), "± degrees");
             ui.weak("Uses route starts and consecutive seeds. Saves one replay per seed in runs.");
-            let validation = ozton_sim_opt::batch::rollout_duration(duration);
+            let validation = ozton_simulation_runner::batch::rollout_duration(duration);
             if let Err(err) = &validation {
                 ui.weak(err.to_string())
             }
@@ -148,7 +148,7 @@ impl Sim {
             && self.mode != SimMode::Disabled
             && !editor.draft().assigned(&self.route).is_empty()
             && editor.draft().validate_route(&self.route).is_ok()
-            && ozton_sim_opt::batch::rollout_duration(duration).is_ok()
+            && ozton_simulation_runner::batch::rollout_duration(duration).is_ok()
     }
 
     pub(crate) fn run_behavior_batch(&mut self, root: &Path, editor: &Editor) -> bool {

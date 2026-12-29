@@ -119,7 +119,7 @@ fn prepare(root: &Path) -> Result<Vec<String>, AnalysisError> {
     }
     deploy::discover(root)?;
     let mut notes = Vec::new();
-    if !root.join(ozton_sim_core::BUNDLE_DIR).exists() {
+    if !root.join(ozton_robot_model::BUNDLE_DIR).exists() {
         fs::create_dir_all(root.join("cad"))?;
         super::starter::add_empty_cad_if_missing(root)?;
         notes.push("No robot model. Import the robot CAD bundle before driving.".into());

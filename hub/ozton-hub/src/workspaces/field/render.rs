@@ -1,7 +1,7 @@
 //! Common field viewport for streamed and recorded telemetry, plus native detached OS windows.
 use std::path::Path;
 
-use ozton_sim_core::ScoreRecord;
+use ozton_simulator::ScoreRecord;
 
 use super::{tab::Telemetry, Data, Source};
 use crate::{replay::Replay, scene, sim_events, App};

@@ -11,7 +11,7 @@ impl Editor {
 }
 
 pub(in crate::sim::behaviors) fn edit_item(
-    game: ozton_sim_core::games::ProjectGame,
+    game: ozton_simulator::games::ProjectGame,
     preview: &mut Preview,
     ui: &mut Form,
     item: &mut serde_json::Value,

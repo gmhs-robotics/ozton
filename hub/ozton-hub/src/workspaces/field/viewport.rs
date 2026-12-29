@@ -1,7 +1,7 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{prelude::*, *};
-use ozton_sim_core::{field::judging::Finding, games::FieldControl};
+use ozton_simulator::{field::judging::Finding, games::FieldControl};
 
 use super::{gestures, Data, Source, SplitMode};
 use crate::{
@@ -41,8 +41,8 @@ pub(crate) struct Pane {
     pending_edition: String,
     pub(crate) controls: Vec<FieldControl>,
     pending_controls: Vec<FieldControl>,
-    pub(crate) sim_score: Option<ozton_sim_core::ScoreRecord>,
-    pending_score: Option<ozton_sim_core::ScoreRecord>,
+    pub(crate) sim_score: Option<ozton_simulator::ScoreRecord>,
+    pending_score: Option<ozton_simulator::ScoreRecord>,
     last_size: [u32; 2],
     last_scene: Option<FieldSceneState>,
     last_robot_selection: Option<RobotSelection>,

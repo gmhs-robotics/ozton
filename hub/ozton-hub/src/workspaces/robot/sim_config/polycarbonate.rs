@@ -1,5 +1,5 @@
 //! Structured polycarbonate sheet editor in the Robot Mechanics sidebar.
-use ozton_sim_core::{
+use ozton_robot_model::{
     components::polycarbonate::{
         DENSITY_KG_M3, THICKNESS_0_070_IN_M, THICKNESS_1_16_IN_M, THICKNESS_1_32_IN_M,
     },

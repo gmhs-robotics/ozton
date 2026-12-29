@@ -1,5 +1,5 @@
 //! Purchase estimates use the unfiltered order, including items outside CAD.
-use ozton_sim_onshape::vex_catalog::products::prices::{Contents, AS_OF};
+use ozton_onshape_import::vex_catalog::products::prices::{Contents, AS_OF};
 
 use super::{
     cost::{Line, Order, Prices},

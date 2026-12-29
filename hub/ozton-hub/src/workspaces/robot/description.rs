@@ -37,10 +37,10 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), crate::HubError> {
 impl DescriptionEditor {
     pub fn open(&mut self, root: &Path) {
         *self = Self::default();
-        let path = ozton_sim_core::project_description_path(root);
+        let path = ozton_robot_model::project_description_path(root);
         self.cad = path
             .file_name()
-            .is_some_and(|name| name == ozton_sim_core::BUNDLE_MANIFEST_FILE);
+            .is_some_and(|name| name == ozton_robot_model::BUNDLE_MANIFEST_FILE);
         if !path.exists() {
             return;
         }
@@ -48,8 +48,8 @@ impl DescriptionEditor {
             .map_err(crate::HubError::from)
             .and_then(|source| {
                 let robot = if self.cad {
-                    let bundle = ozton_sim_core::RobotCadBundle::load_from_dir(
-                        &ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root),
+                    let bundle = ozton_robot_model::RobotCadBundle::load_from_dir(
+                        &ozton_robot_model::RobotCadBundle::bundle_dir_for_project(root),
                         Some(root),
                     )?;
                     self.reserved_component_ids =
@@ -120,7 +120,7 @@ impl DescriptionEditor {
     pub fn save_draft(&mut self) -> Result<Robot, crate::HubError> {
         let root = self.root.as_ref().ok_or("No project")?;
         let draft = self.draft.as_ref().ok_or("No description")?;
-        let path = ozton_sim_core::project_description_path(root);
+        let path = ozton_robot_model::project_description_path(root);
         if self.new_file {
             if path.exists() {
                 return Err("Robot description already exists; reopen project".into());
@@ -129,8 +129,9 @@ impl DescriptionEditor {
             return Err("Robot model changed elsewhere; reload before saving".into());
         }
         if self.cad {
-            let directory = ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root);
-            let mut bundle = ozton_sim_core::RobotCadBundle::load_from_dir(&directory, Some(root))?;
+            let directory = ozton_robot_model::RobotCadBundle::bundle_dir_for_project(root);
+            let mut bundle =
+                ozton_robot_model::RobotCadBundle::load_from_dir(&directory, Some(root))?;
             bundle.update_description(draft)?;
             bundle.save()?;
             let robot = bundle.description();

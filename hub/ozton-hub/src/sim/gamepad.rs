@@ -1,6 +1,6 @@
 //! Desktop HID input. Only translated V5 values cross the simulator boundary.
 use gilrs::{Axis, Button, Gamepad, GamepadId, Gilrs, GilrsBuilder};
-use ozton_sim_core::protocol::{btn, ControllerInput};
+use ozton_simulator::protocol::{btn, ControllerInput};
 
 // SDL's V5 Game Pad layout, with the Linux evdev GUID (2888:0503, HID 1.11).
 const V5_LINUX: &str = "03000000882800000305000011010000,V5 Game Pad,a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b8,leftshoulder:b4,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,righttrigger:b7,rightx:a2,righty:a3,x:b2,y:b3,platform:Linux,";

@@ -85,7 +85,7 @@ fn cad_lab_finishes() {
 
 #[test]
 fn component_labels_keep_product_details_and_discard_occurrence_numbers() {
-    use ozton_sim_onshape::vex_catalog::{part_label, passive_kind};
+    use ozton_onshape_import::vex_catalog::{part_label, passive_kind};
     assert_eq!(
         part_label(r#"Toggle Mech Right <1> / 2" 30A Straight Flex Wheel (217-6353) <1>"#),
         r#"2" 30A Straight Flex Wheel (217-6353)"#

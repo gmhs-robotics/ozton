@@ -17,7 +17,7 @@ impl Preview {
     }
     pub fn show_item(
         &self,
-        game: ozton_sim_core::games::ProjectGame,
+        game: ozton_simulator::games::ProjectGame,
         ui: &mut Form,
         item: &serde_json::Value,
     ) {

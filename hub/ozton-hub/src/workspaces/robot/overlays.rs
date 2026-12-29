@@ -129,7 +129,7 @@ impl App {
             RobotSection::Pose => {
                 for (i, j) in spec.joints.iter().enumerate() {
                     let v = local(&j.parent_body, j.parent_anchor_m);
-                    let ozton_sim_core::JointKind::Revolute { axis, .. } = j.kind;
+                    let ozton_robot_model::JointKind::Revolute { axis, .. } = j.kind;
                     let axis = body(&j.parent_body)
                         .transform_vector3(Vec3::from(axis.map(|x| x as f32)))
                         * 0.03;

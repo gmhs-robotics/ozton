@@ -1,7 +1,7 @@
 //! Project hardware configuration, mechanics, AprilTags, and model setup.
 use std::path::Path;
 
-use ozton_sim_core::SimRobotSpec;
+use ozton_robot_model::SimRobotSpec;
 
 use crate::{project, App, Form};
 
@@ -208,6 +208,7 @@ impl App {
 
         match self.robot_ui.section {
             RobotSection::Chassis => {
+                self.sim_config.cad_import_ui(ui, &root);
                 if self.description.active() {
                     self.description.geometry_ui(ui);
                 } else {
@@ -294,7 +295,7 @@ impl App {
                     }
                 }
                 let sim_running = self.field.sims().any(|sim| sim.running());
-                self.sim_config.cad_and_physics_ui(ui, &root, sim_running);
+                self.sim_config.physics_ui(ui, &root, sim_running);
                 let (spec, _) = self.sim_config.robot_spec(&root);
                 let sim_cad = spec
                     .and_then(|spec| spec.cad.as_ref())
@@ -319,7 +320,7 @@ impl App {
                     }
                     return;
                 }
-                ui.weak("Create robot.yaml for a project without Onshape CAD, or import an Onshape URL under Physics.");
+                ui.weak("Create robot.yaml to describe a robot without CAD.");
                 if ui.primary("Create robot.yaml") {
                     self.description.create(root, project.name.clone());
                 }
@@ -346,7 +347,7 @@ impl App {
             self.description.open(root);
         }
         if let Some(project) = &mut self.project {
-            if let Err(error) = ozton_sim_core::load_project_description(root)
+            if let Err(error) = ozton_robot_model::load_project_description(root)
                 .map_err(ozton_analysis::AnalysisError::from)
                 .and_then(|robot| project::apply_description(project, &robot))
             {

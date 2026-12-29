@@ -1,7 +1,7 @@
 //! Separate Onshape Origin `(0, 0, 0)` reference vs. editable Drivetrain Origin inspector.
 
-use ozton_sim_core::RobotCadBundle;
-use ozton_sim_onshape::vex_catalog::part_label;
+use ozton_onshape_import::vex_catalog::part_label;
+use ozton_robot_model::RobotCadBundle;
 
 use crate::{
     theme::Palette,

@@ -44,7 +44,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, crate::WorkspaceError> {
         }
         "description-read" => {
             let root = Path::new(arg(a, 1)?);
-            json!(ozton_sim_core::load_project_description(root)?)
+            json!(ozton_simulator::load_project_description(root)?)
         }
         "project-info" => {
             let root = Path::new(arg(a, 1)?);
@@ -53,7 +53,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, crate::WorkspaceError> {
         "builds" => json!(crate::deploy::artifacts(Path::new(arg(a, 1)?))?),
         "verify-build" => json!(crate::deploy::verify(Path::new(arg(a, 1)?), arg(a, 2)?)?),
         "behaviors-read" | "behaviors-save" | "behaviors-assign" => {
-            use ozton_sim_core::behavior::Library;
+            use ozton_simulator::behavior::Library;
             let root = Path::new(arg(a, 1)?);
             let before = Library::load(root)?;
             let mut doc = before.clone();
@@ -115,11 +115,11 @@ pub fn dispatch(a: &[String]) -> Result<Value, crate::WorkspaceError> {
                 crate::sim::Options::parse(a, 9)?,
             )?
         }
-        "sim-import-onshape" => {
+        "robot-import-onshape" | "sim-import-onshape" => {
             if a.len() != 3 {
-                return Err("Usage: sim-import-onshape ONSHAPE_URL PROJECT_DIR".into());
+                return Err("Usage: robot-import-onshape ONSHAPE_URL PROJECT_DIR".into());
             }
-            crate::sim::import_onshape(arg(a, 1)?, Path::new(arg(a, 2)?))?
+            crate::onshape::import_onshape(arg(a, 1)?, Path::new(arg(a, 2)?))?
         }
         "sim-fields" => crate::sim::fields(),
         "init" => {

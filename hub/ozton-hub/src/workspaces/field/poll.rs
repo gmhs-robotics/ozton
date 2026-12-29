@@ -18,7 +18,7 @@ impl Workspace {
         &mut self,
         root: Option<&Path>,
         dt: f64,
-        draft: &ozton_sim_core::behavior::Library,
+        draft: &ozton_simulator::behavior::Library,
     ) -> Vec<Result<&'static str, crate::HubError>> {
         let mut notices = Vec::new();
         if self.companion_project.as_deref() != root {

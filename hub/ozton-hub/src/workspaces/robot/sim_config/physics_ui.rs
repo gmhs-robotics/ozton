@@ -1,6 +1,6 @@
 //! Physics, real VEX/material mass mode & breakdown, and omniwheel roller friction parameters.
 
-use ozton_sim_core::{MassMode, PhysicsParams, RobotCadBundle};
+use ozton_robot_model::{MassMode, PhysicsParams, RobotCadBundle};
 
 use crate::Form;
 

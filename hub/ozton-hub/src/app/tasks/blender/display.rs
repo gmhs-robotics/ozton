@@ -57,7 +57,7 @@ impl Display {
         else {
             return Ok(());
         };
-        use ozton_sim_core::protocol::{DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH};
+        use ozton_simulator::protocol::{DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH};
         if w != DISPLAY_WIDTH || !matches!(h, DISPLAY_HEIGHT | DISPLAY_LCD_HEIGHT) {
             return Err("Unsupported LCD dimensions".into());
         }

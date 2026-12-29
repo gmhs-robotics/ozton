@@ -1,9 +1,9 @@
 //! Resolve explicitly placed groove pairs first, then measure the selected CAD rims.
-use ozton_sim_core::{
+use ozton_onshape_import::sprocket::{named_pairs, Sprocket};
+use ozton_simulator::{
     components::mechanical::rubber_band::net::{SprocketGrooves, CAD_TOLERANCE_M},
     CadConnector, RobotCadBundle,
 };
-use ozton_sim_onshape::sprocket::{named_pairs, Sprocket};
 
 use super::RobotModel;
 
@@ -95,7 +95,7 @@ impl RobotModel {
 #[test]
 #[ignore = "requires the external CAD Lab assembly in OZTON_CAD_LAB_BUNDLE"]
 fn cad_lab_roller() {
-    use ozton_sim_core::components::mechanical::rubber_band::{
+    use ozton_simulator::components::mechanical::rubber_band::{
         net::RubberBandNet, RubberBandModel,
     };
     let directory = std::env::var_os("OZTON_CAD_LAB_BUNDLE").unwrap();
@@ -168,7 +168,7 @@ fn cad_lab_roller() {
     assert!(extra.is_empty());
     let snapshot = std::path::Path::new(&directory).join("../../snapshot");
     if snapshot.join("assembly.json").is_file() {
-        use ozton_sim_onshape::{OnshapeAssembly, PreparedImport};
+        use ozton_onshape_import::{OnshapeAssembly, PreparedImport};
         let mut doc: OnshapeAssembly =
             serde_json::from_slice(&std::fs::read(snapshot.join("assembly.json")).unwrap())
                 .unwrap();

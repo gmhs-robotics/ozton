@@ -31,7 +31,7 @@ pub(super) fn color(k: Kind, p: Palette) -> Rgba {
     }
 }
 pub(super) fn card(
-    game: ozton_sim_core::games::ProjectGame,
+    game: ozton_simulator::games::ProjectGame,
     n: &Node,
     view: &graph::View,
     p: Palette,

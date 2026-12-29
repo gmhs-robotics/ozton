@@ -4,7 +4,7 @@ mod loader;
 mod scoring;
 
 use gpui::{prelude::*, *};
-use ozton_sim_core::games::override_game::{
+use ozton_simulator::games::override_game::{
     controls::drop_blocker,
     loaders::{Controls, DropPlan, Entry, Lift, Loader, Pin, Status},
     wire::{Details, ToggleState},

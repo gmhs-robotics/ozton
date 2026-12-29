@@ -71,7 +71,7 @@ pub(super) fn build_mechanisms_section(
 pub(super) fn build_battery_competition_section(
     s: &Session,
     t: f64,
-    score: Option<&ozton_sim_core::ScoreRecord>,
+    score: Option<&ozton_simulator::ScoreRecord>,
     query: &str,
     p: Palette,
 ) -> (String, Vec<AnyElement>) {
@@ -127,7 +127,7 @@ pub(super) fn build_battery_competition_section(
     if let Some(sc) = score {
         let is_skills = matches!(
             sc.mode,
-            ozton_sim_core::MatchMode::CodingSkills | ozton_sim_core::MatchMode::DriverSkills
+            ozton_simulator::MatchMode::CodingSkills | ozton_simulator::MatchMode::DriverSkills
         );
         let val = if is_skills {
             format!("Skills {}", sc.skills_score)

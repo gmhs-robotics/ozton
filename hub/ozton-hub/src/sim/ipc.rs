@@ -10,7 +10,7 @@ use std::{
 };
 
 use ozton_analysis::recording::SimulationClock;
-use ozton_sim_core::{
+use ozton_simulator::{
     local_socket::UnixListener,
     protocol::{FrameDecoder, TruthSnapshot, MSG_LIVE_SCENE},
     SimHardwareStats,
@@ -68,9 +68,9 @@ impl IpcBridge {
         socket_path: PathBuf,
         capture_path: PathBuf,
         robot: Option<String>,
-        game: ozton_sim_core::games::ProjectGame,
+        game: ozton_simulator::games::ProjectGame,
         field: &'static str,
-        output: ozton_sim_core::launch::Output,
+        output: ozton_simulator::launch::Output,
     ) -> Result<Self, crate::HubError> {
         let _ = std::fs::remove_file(&socket_path);
         let listener = UnixListener::bind(&socket_path)
@@ -130,7 +130,7 @@ fn run_bridge(
     viewport: Arc<LiveViewport>,
     cmd_rx: mpsc::Receiver<SimCommand>,
     clock: std::io::Result<SimulationClock>,
-    mut output: ozton_sim_core::launch::Output,
+    mut output: ozton_simulator::launch::Output,
 ) -> Result<(), crate::HubError> {
     let mut connection = connection::Connection::accept(listener, cmd_rx)?;
     let mut capture = clock.and_then(|clock| Capture::open(&capture_path, view, &clock));
@@ -170,7 +170,7 @@ fn run_bridge(
         };
 
         while let Some((kind, body)) = frames.next_frame() {
-            use ozton_sim_core::protocol::{MSG_BEHAVIOR_DRAFT_READY, MSG_OZLOG, MSG_STDOUT};
+            use ozton_simulator::protocol::{MSG_BEHAVIOR_DRAFT_READY, MSG_OZLOG, MSG_STDOUT};
             if kind == MSG_LIVE_SCENE {
                 viewport.receive(body);
                 connection.sample_pending = false;

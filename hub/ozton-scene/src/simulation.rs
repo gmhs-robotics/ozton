@@ -5,7 +5,7 @@ use glam::{Mat4, Vec3, vec3};
 use ozton_analysis::log::{Row, Session};
 pub use ozton_analysis::recording::*;
 use ozton_log::observation::{BodyPose, ScreenPlane};
-use ozton_sim_core::{ScoreRecord, protocol::TruthSnapshot};
+use ozton_simulator::{ScoreRecord, protocol::TruthSnapshot};
 
 use crate::field::Piece as DynamicPiece;
 #[derive(Clone, Copy, Debug, Default)]
@@ -154,14 +154,14 @@ fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&
 
 pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
     let chunks = chunks_at(s, FIELD_OBJECTS, t, usize::MAX)?;
-    let list = ozton_sim_core::WirePiece::decode_batch(&decode_chunks(chunks)?);
+    let list = ozton_simulator::WirePiece::decode_batch(&decode_chunks(chunks)?);
     if list.is_empty() {
         return None;
     }
     Some(pieces_from_wire(&list))
 }
 
-pub fn pieces_from_wire(list: &[ozton_sim_core::WirePiece]) -> Vec<DynamicPiece> {
+pub fn pieces_from_wire(list: &[ozton_simulator::WirePiece]) -> Vec<DynamicPiece> {
     list.iter()
         .enumerate()
         .filter(|(_, p)| p.active)

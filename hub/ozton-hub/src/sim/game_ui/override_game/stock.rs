@@ -1,6 +1,6 @@
 //! Pins are mutually exclusive. A cup can be added to either pin or loaded alone.
 use gpui::{prelude::*, *};
-use ozton_sim_core::games::override_game::loaders::{Controls, DropPlan, Pin};
+use ozton_simulator::games::override_game::loaders::{Controls, DropPlan, Pin};
 
 use crate::{
     theme::{mono_font, ui_px, Palette},

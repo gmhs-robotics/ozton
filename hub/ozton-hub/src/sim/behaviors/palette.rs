@@ -2,7 +2,7 @@ use Op::*;
 
 use super::*;
 pub(crate) fn palette(
-    game: ozton_sim_core::games::ProjectGame,
+    game: ozton_simulator::games::ProjectGame,
     west: bool,
 ) -> Vec<(&'static str, Op)> {
     let mut entries = vec![

@@ -1,5 +1,5 @@
 //! GPU geometry for the shared simulator chain route.
-pub use ozton_sim_core::components::mechanical::chain::*;
+pub use ozton_robot_model::components::mechanical::chain::*;
 mod geometry;
 pub use geometry::LinkMesh;
 

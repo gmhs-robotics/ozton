@@ -6,7 +6,7 @@ use std::{
 
 use ozton_analysis::recording::SimulationClock;
 use ozton_log::Decoder;
-use ozton_sim_core::protocol::{
+use ozton_simulator::protocol::{
     decode_joints, decode_score, TruthSnapshot, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG,
     MSG_PIECES, MSG_SCORE, MSG_TRUTH,
 };
@@ -85,8 +85,8 @@ impl Telemetry {
                     cap.file.set_rejected(self.receiver.corrupt() as u64);
                 }
             }
-            ozton_sim_core::protocol::MSG_STATS => {
-                if let Some(stats) = ozton_sim_core::protocol::decode_stats(body) {
+            ozton_simulator::protocol::MSG_STATS => {
+                if let Some(stats) = ozton_simulator::protocol::decode_stats(body) {
                     record(capture, |cap| {
                         crate::sim_events::encode_hardware(&mut self.wire_buf, &stats)?;
                         cap.file.append(&self.wire_buf)

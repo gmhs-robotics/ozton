@@ -1,5 +1,5 @@
 use gpui::Window;
-use ozton_sim_core::behavior::Op;
+use ozton_simulator::behavior::Op;
 
 use super::tabs::delete_profile;
 use crate::{shell::Hub, sim::behaviors::Editor};

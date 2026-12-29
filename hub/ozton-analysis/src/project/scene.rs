@@ -43,7 +43,7 @@ pub struct Obstacle {
 
 impl Default for Config {
     fn default() -> Self {
-        let [w, h] = ozton_sim_core::games::ProjectGame::default().half_extents_m();
+        let [w, h] = ozton_simulator::games::ProjectGame::default().half_extents_m();
         Self {
             width_m: (2. * w) as f32,
             length_m: (2. * h) as f32,
@@ -64,7 +64,7 @@ impl Default for Config {
 }
 
 impl Config {
-    pub fn set_game(&mut self, game: ozton_sim_core::games::ProjectGame) {
+    pub fn set_game(&mut self, game: ozton_simulator::games::ProjectGame) {
         [self.width_m, self.length_m] = game.half_extents_m().map(|v| (2. * v) as f32);
         self.game_fixtures = true;
         self.initial_objects = true;

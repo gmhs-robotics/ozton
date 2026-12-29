@@ -22,7 +22,7 @@ impl SimulationClock {
         })
     }
 
-    pub fn with_game(mut self, game: ozton_sim_core::games::ProjectGame) -> Self {
+    pub fn with_game(mut self, game: ozton_simulator::games::ProjectGame) -> Self {
         self.game_id = Some(game.id());
         self
     }
