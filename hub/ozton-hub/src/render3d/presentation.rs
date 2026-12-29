@@ -70,14 +70,15 @@ impl Image {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-pub(super) struct Target {
+pub(super) type Target = Readback;
+
+pub(super) struct Readback {
     resolve_tex: wgpu::Texture,
     staging: wgpu::Buffer,
     stride: u32,
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-impl Target {
+impl Readback {
     pub(super) fn new(device: &wgpu::Device, resolve_tex: wgpu::Texture) -> Self {
         let (width, height) = (resolve_tex.width(), resolve_tex.height());
         let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
@@ -94,12 +95,27 @@ impl Target {
             stride,
         }
     }
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     pub(super) fn present(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        mut encoder: wgpu::CommandEncoder,
+        encoder: wgpu::CommandEncoder,
     ) -> Result<Image, crate::HubError> {
+        let bgra = self.read(device, queue, encoder)?;
+        Ok(Image {
+            key: Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
+                bgra
+            )])),
+        })
+    }
+
+    fn read(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> Result<image::RgbaImage, crate::HubError> {
         let (width, height) = (self.resolve_tex.width(), self.resolve_tex.height());
         encoder.copy_texture_to_buffer(
             self.resolve_tex.as_image_copy(),
@@ -126,11 +142,18 @@ impl Target {
             bytes.extend_from_slice(&row[..width as usize * 4]);
         }
         self.staging.unmap();
-        let bgra = image::RgbaImage::from_raw(width, height, bytes).ok_or("Invalid frame size")?;
-        Ok(Image {
-            key: Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
-                bgra
-            )])),
-        })
+        image::RgbaImage::from_raw(width, height, bytes).ok_or_else(|| "Invalid frame size".into())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+impl Image {
+    pub(super) fn read(&self, queue: &wgpu::Queue) -> Result<image::RgbaImage, crate::HubError> {
+        let (device, texture) = &self.source;
+        Readback::new(device, texture.clone()).read(
+            device,
+            queue,
+            device.create_command_encoder(&Default::default()),
+        )
     }
 }

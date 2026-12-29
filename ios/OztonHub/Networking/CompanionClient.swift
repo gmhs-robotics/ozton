@@ -38,10 +38,7 @@ actor CompanionClient: CompanionTransport {
         self.now = now
     }
 
-    private static func makeSession(
-        delegate: CompanionSessionDelegate,
-        resourceTimeout: TimeInterval = CompanionProtocol.statusRequestTimeout
-    ) -> URLSession {
+    private static func makeSession(delegate: CompanionSessionDelegate) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
@@ -50,7 +47,7 @@ actor CompanionClient: CompanionTransport {
         configuration.httpShouldSetCookies = false
         configuration.waitsForConnectivity = false
         configuration.timeoutIntervalForRequest = CompanionProtocol.statusRequestTimeout
-        configuration.timeoutIntervalForResource = resourceTimeout
+        configuration.timeoutIntervalForResource = CompanionProtocol.statusRequestTimeout
         return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
 
@@ -79,19 +76,28 @@ actor CompanionClient: CompanionTransport {
         return try await monitor(configuration, path: "status")
     }
 
-    func robot(_ configuration: CompanionConfiguration, revision: UInt64) async throws -> RobotMesh {
-        let request = makeAuthorizedRequest(
-            url: configuration.baseURL.appending(path: "v1/robot/\(revision)"),
-            method: "GET", token: configuration.token, timeout: 15
+    func robot(_ configuration: CompanionConfiguration, view: RobotViewRequest) async throws -> RobotReply {
+        var request = makeAuthorizedRequest(
+            url: configuration.baseURL.appending(path: "v1/robot/\(view.revision)"),
+            method: "POST", token: configuration.token, timeout: CompanionProtocol.statusRequestTimeout
         )
-        let delegate = CompanionSessionDelegate(pin: configuration.tlsPin)
-        let transfer = Self.makeSession(delegate: delegate, resourceTimeout: 30)
-        defer { transfer.invalidateAndCancel() }
-        let (file, response) = try await transfer.download(for: request, delegate: delegate)
-        defer { try? FileManager.default.removeItem(at: file) }
-        guard let http = response as? HTTPURLResponse else { throw CompanionError.invalidResponse }
-        try validateHTTPStatus(response: http, expected: 200)
-        return try await RobotMesh.read(file)
+        request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
+        request.httpBody = try JSONEncoder().encode(view)
+        let (data, response) = try await perform(request: request, configuration: configuration)
+        try validateHTTPStatus(response: response, expected: 200)
+        if view.pick != nil {
+            let hit = try JSONDecoder().decode([Float]?.self, from: data)
+            guard let hit else { return .point(nil) }
+            guard hit.count == 3, hit.allSatisfy(\.isFinite) else { throw CompanionError.invalidResponse }
+            return .point(SIMD3(hit[0], hit[2], -hit[1]))
+        }
+        guard response.mimeType == "image/jpeg", data.count <= CompanionProtocol.maxFrameBytes,
+              let projection = response.value(forHTTPHeaderField: "X-Ozton-Projection") else {
+            throw CompanionError.invalidResponse
+        }
+        let values = try JSONDecoder().decode([Float].self, from: Data(projection.utf8))
+        guard values.count == 16, values.allSatisfy(\.isFinite) else { throw CompanionError.invalidResponse }
+        return .frame(RobotFrame(view: view, jpeg: data, projection: values))
     }
 
     func monitor<T: Decodable & Sendable>(_ configuration: CompanionConfiguration, path: String) async throws -> T {

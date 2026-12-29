@@ -37,7 +37,7 @@ struct ToolsView: View {
                         NavigationLink {
                             RobotStudio(store: store)
                         } label: {
-                            card("Robot & AprilTags", "Inspect 3D geometry and place tags", "cube")
+                            card("Robot & AprilTags", "Set up tags or view Hub in 3D", "cube")
                         }
                         .buttonStyle(.plain)
                         NavigationLink {

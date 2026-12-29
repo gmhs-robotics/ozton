@@ -26,18 +26,26 @@ struct RobotStudio: View {
     var body: some View {
         OztonList {
             Section {
-                RobotViewer(store: store, tags: tags, points: points) { hit in
-                    if measuring {
-                        if points.count == 2 { points = [] }
-                        points.append(hit)
-                    } else if !hub {
-                        add(at: hit)
+                if store.robotRevision != nil {
+                    RobotViewer(store: store, tags: tags, points: points) { hit in
+                        if measuring {
+                            if points.count == 2 { points = [] }
+                            points.append(hit)
+                        } else if !hub {
+                            add(at: hit)
+                        }
+                    }
+                    .onChange(of: store.robotRevision) { points = [] }
+                    Toggle(isOn: $measuring) { Label("Measure", systemImage: "ruler") }
+                        .onChange(of: measuring) { points = [] }
+                    if measuring { measurements }
+                } else if store.isConnected {
+                    Label("Open a robot in an updated Hub for 3D viewing.", systemImage: "cube")
+                } else {
+                    Button("Connect for 3D viewing", systemImage: "desktopcomputer") {
+                        store.isHubSheetPresented = true
                     }
                 }
-                .onChange(of: store.robotRevision) { points = [] }
-                Toggle(isOn: $measuring) { Label("Measure", systemImage: "ruler") }
-                    .onChange(of: measuring) { points = [] }
-                if measuring { measurements }
                 if store.isUsingHubSyncedRobotTags {
                     Picker("Mounts", selection: $showHub) {
                         Text("Hub project").tag(true)
@@ -46,12 +54,14 @@ struct RobotStudio: View {
                     .pickerStyle(.segmented)
                 }
             } footer: {
-                if measuring {
+                if store.robotRevision == nil {
+                    Text("You can enter measured mounts and print tags without a model.")
+                } else if measuring {
                     Text("Tap two points on the model. Measurements use the preview mesh. Verify on the robot.")
                 } else {
                     Text(hub
                         ? "Drag to orbit and pinch to zoom. Copy a Hub mount to edit it locally. Field scan uses Hub mounts while connected."
-                        : "Drag to orbit, pinch to zoom or tap a surface to add an up-facing tag. The arrow points forward.")
+                        : "Drag to orbit, pinch to zoom or tap a surface to add an up-facing tag. Arrows indicate the printed top. Check physical clearance.")
                 }
             }
             Section {

@@ -238,6 +238,8 @@ impl Workspace {
     pub fn publish(
         &mut self,
         geometry: &crate::geometry::Geometry,
+        scenes: &mut crate::render3d::Scenes,
+        effects: crate::render3d::Effects,
         robot_tags: Vec<ozton_analysis::project::RobotTag>,
     ) {
         if let Some(listener) = &self.listener {
@@ -250,11 +252,13 @@ impl Workspace {
                 return;
             }
             self.last_snapshot = Some(now);
-            listener.publish(
-                geometry.shared_robot(),
-                self.statuses(listener.has_recent_status_poll()),
-                robot_tags,
-            );
+            let watching = listener.has_recent_status_poll();
+            let robot = if watching {
+                crate::companion::RobotView::new(geometry, effects, scenes)
+            } else {
+                None
+            };
+            listener.publish(robot, self.statuses(watching), robot_tags);
         }
     }
 

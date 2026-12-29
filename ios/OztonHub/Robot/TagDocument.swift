@@ -82,9 +82,15 @@ extension ChassisTagMount {
         }
     }
 
-    private func drawMarker(in context: CGContext, center: CGPoint, edge: CGFloat) {
+    var whiteCells: [SIMD2<UInt32>] {
         let code = RobotTagFamily.codes[Int(id - RobotTagFamily.firstID)]
         let cells = RobotTagFamily.bitCells
+        return cells.enumerated().compactMap { index, cell in
+            code & (1 << (cells.count - 1 - index)) != 0 ? cell : nil
+        }
+    }
+
+    private func drawMarker(in context: CGContext, center: CGPoint, edge: CGFloat) {
         let pitch = edge / CGFloat(RobotTagFamily.widthAtBorder)
         context.saveGState()
         defer { context.restoreGState() }
@@ -93,7 +99,7 @@ extension ChassisTagMount {
         context.setFillColor(gray: 0, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: edge, height: edge))
         context.setFillColor(gray: 1, alpha: 1)
-        for (index, cell) in cells.enumerated() where code & (1 << (cells.count - 1 - index)) != 0 {
+        for cell in whiteCells {
             context.fill(CGRect(x: CGFloat(cell.x) * pitch, y: CGFloat(cell.y) * pitch, width: pitch, height: pitch))
         }
     }

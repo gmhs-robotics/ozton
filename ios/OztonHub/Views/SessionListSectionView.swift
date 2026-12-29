@@ -94,12 +94,14 @@ struct RobotPosition: View {
 
     var body: some View {
         if pose.count == 3 {
-            Picker("Field view", selection: $spatial) {
-                Text("3D").tag(true)
-                Text("2D").tag(false)
+            if store.robotRevision != nil {
+                Picker("Field view", selection: $spatial) {
+                    Text("3D").tag(true)
+                    Text("2D").tag(false)
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
-            if spatial {
+            if spatial && store.robotRevision != nil {
                 RobotViewer(store: store, tags: store.activeRobotTagMounts, pose: pose)
             } else {
                 Canvas { context, size in

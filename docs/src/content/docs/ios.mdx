@@ -6,7 +6,7 @@ section: "Tools and apps"
 
 import Figure from "../../components/Figure.astro";
 
-Open **Ozton → Tools** on an iPhone running iOS 17 or later. **Field scan**, **Robot & AprilTags**, and **Print tags** work offline. For your own project geometry, **Watch sessions** or **Simulation batches**, [pair with Ozton Hub](/docs/hub/#pair-an-iphone). Tapping a session or batch tool while offline opens pairing.
+Open **Ozton → Tools** on an iPhone running iOS 17 or later. Field scanning, manual tag setup and printing work offline. For 3D viewing, **Watch sessions** or **Simulation batches**, [pair with Ozton Hub](/docs/hub/#pair-an-iphone). Tapping a session or batch tool while offline opens pairing.
 
 To switch computers, open the connection controls in **Hub**. [**Forget Hub**](/docs/hub/#reconnect-or-remove-a-pairing) removes the saved pairing on this iPhone. Then scan the new computer’s code.
 
@@ -18,9 +18,11 @@ Open **Settings → Appearance** to preview Ozton and Catppuccin. Choose **Syste
 
 ## Inspect the robot in 3D
 
-Open **Tools → Robot & AprilTags**. The **28002A · Example** model is bundled with the app. To inspect your own assembly, pair with a current Hub and open the project’s **Robot** workspace. Look for **Hub robot** before taking measurements. A paired device can download the open project’s preview geometry. The app keeps that geometry in memory while connected.
+Pair with a current Hub and open the project’s **Robot** workspace. On iPhone, choose **Tools → Robot & AprilTags**. When **Hub robot** appears, drag to orbit or pinch to zoom. Choose **View** for a top, front, right or perspective view. Expand the image for full-screen inspection.
 
-Drag to orbit and pinch to zoom. Choose **View** for a top, front, right or perspective view. The arrow on the grid points forward. Turn on **Measure** and tap two surfaces to see the straight-line distance and the second point’s offsets from the chassis origin. The preview uses simplified geometry in the assembly’s rest position. Verify measurements against the physical robot.
+Hub renders each view using the desktop materials, lighting and shaders. The phone receives images and keeps a small in-memory cache of recent angles. Changing the assembly or graphics settings clears the cache, as does disconnecting. No robot CAD is bundled or downloaded. Turning the model and picking a surface require a live connection. If the Hub has no 3D support, you can still enter mount measurements and watch sessions in 2D.
+
+Turn on **Measure** and tap two surfaces to see their straight-line distance and the second point’s offsets from the chassis origin. Hub uses the displayed camera angle to find each point. Verify measurements against the physical robot.
 
 ## Watch a session
 
@@ -41,7 +43,7 @@ If the list is empty, check that you ran the batch in the connected Hub with the
 ### Place a tag
 
 1. Open **Tools → Robot & AprilTags**. Select **On device** if the Hub has project tags. Turn off **Measure**.
-2. Tap a mounting surface or **Add AprilTag**. Choose a unique `tag36h11` ID from 200 through 255. Tap the model to move the preview or enter measurements directly. **Tag overlay** shows the printed top with an arrow. Turn it off to check whether parts obstruct the tag.
+2. Tap a mounting surface in the paired 3D view or choose **Add AprilTag** to enter measurements manually. Choose a unique `tag36h11` ID from 200 through 255. Tap the model to move the preview or enter measurements directly. **Tag overlay** shows the printed top with an arrow. The overlay stays visible through other parts. Check for obstructions on the robot.
 3. Check the black edge length, height above the floor, and right and forward offsets in millimetres. Left and back are negative. The printed top faces forward at 0° and turns left with positive yaw.
 4. Tap **Save**. Use the tag’s menu to edit or remove it. **Share mount coordinates** exports a JSON file in Hub’s `robot_tags` format with metres and radians.
 

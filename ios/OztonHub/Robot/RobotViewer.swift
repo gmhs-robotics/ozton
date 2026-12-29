@@ -2,126 +2,140 @@ import SwiftUI
 
 struct RobotViewer: View {
     @Environment(\.oztonPalette) private var palette
+    @Environment(\.scenePhase) private var phase
     let store: CompanionStore
     var tags: [ChassisTagMount]
     var pose: [Double]?
     var points: [SIMD3<Float>] = []
     var onPick: ((SIMD3<Float>) -> Void)?
-    @State private var example: RobotMesh?
-    @State private var camera = RobotCamera(preset: .perspective)
+    @State private var camera = RobotCamera()
     @State private var showOverlay = true
     @State private var follow = false
     @State private var expanded = false
     @State private var failed = false
-    @State private var retry = 0
+    @State private var missed = false
+    @State private var displayed: Display?
+    @State private var requests: AsyncStream<RobotViewRequest>.Continuation?
+    @State private var pick: RobotViewRequest?
 
-    private var revision: UInt64? { store.isConnected ? store.robotRevision : nil }
-    private var mesh: RobotMesh? { revision == nil ? example : store.robotMesh }
+    private struct Display {
+        let frame: RobotFrame
+        let image: UIImage
+    }
+
+    private var revision: UInt64? { phase == .active ? store.robotRevision : nil }
+    private var request: RobotViewRequest? {
+        guard let revision else { return nil }
+        return RobotViewRequest(revision: revision, yaw: camera.yaw, pitch: camera.pitch,
+                                zoom: camera.zoom, pose: pose, follow: follow)
+    }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 6) {
             HStack {
-                Label(revision == nil ? "28002A · Example" : "Hub robot", systemImage: "cube")
-                    .font(.subheadline.weight(.semibold))
+                Label("Hub robot", systemImage: "cube").font(.subheadline.weight(.semibold))
                 Spacer()
                 Menu {
                     ForEach(RobotCamera.Preset.allCases, id: \.self) { preset in
-                        Button(preset.rawValue) { camera = RobotCamera(preset: preset) }
+                        Button(preset.rawValue) { camera.reset(preset) }
                     }
                 } label: {
                     Label("View", systemImage: "view.3d").frame(minHeight: 44)
                 }
-                Button("Reset view", systemImage: "arrow.counterclockwise") {
-                    camera = RobotCamera(preset: .perspective)
-                }
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44)
+                Button("Reset view", systemImage: "arrow.counterclockwise") { camera.reset(.perspective) }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.borderless)
-            ZStack {
-                RoundedRectangle(cornerRadius: 14).fill(palette.bg)
-                if let mesh {
-                    viewport(mesh)
-                        .clipShape(.rect(cornerRadius: 14))
-                        .overlay(alignment: .bottomTrailing) {
-                            Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
-                                expanded = true
-                            }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.borderless)
-                            .frame(width: 44, height: 44)
-                            .background(.regularMaterial, in: Circle())
-                            .padding(8)
-                        }
-                } else if failed {
-                    VStack {
-                        Text("Couldn’t load the robot.").font(.headline)
-                        Text("Check the project in Hub. Models must fit in 32 MB.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        Button("Try again") { retry += 1 }.buttonStyle(.bordered)
-                    }
-                } else {
-                    ProgressView("Loading robot")
+            viewport
+                .clipShape(.rect(cornerRadius: 14))
+                .overlay(alignment: .bottomTrailing) {
+                    Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { expanded = true }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .frame(width: 44, height: 44)
+                        .background(.regularMaterial, in: Circle())
+                        .padding(8)
                 }
-            }
-            .aspectRatio(1, contentMode: .fit)
             if pose != nil {
                 Toggle("Follow robot", isOn: $follow)
+            } else if !tags.isEmpty {
+                Toggle("Tag overlay", isOn: $showOverlay)
             }
-            if pose == nil && !tags.isEmpty {
-                Toggle(isOn: $showOverlay) {
-                    VStack(alignment: .leading) {
-                        Text("Tag overlay")
-                        Text(showOverlay ? "Shows tags through parts. Arrows mark printed tops." : "Check for parts blocking the tags.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 6)
-            }
-            if revision == nil {
-                Text("Sample geometry. Open Robot in a paired Hub project to see your own CAD.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            if missed { Text("Tap a visible robot surface to try again.").font(.caption) }
         }
         .fullScreenCover(isPresented: $expanded) {
             NavigationStack {
-                ZStack {
-                    palette.bg.ignoresSafeArea()
-                    if let mesh { viewport(mesh, inspectOnly: true) }
-                }
-                .navigationTitle(revision == nil ? "28002A · Example" : "Hub robot")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { expanded = false }
+                viewport.background(palette.bg.ignoresSafeArea())
+                    .navigationTitle("Hub robot")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { expanded = false }
+                        }
                     }
-                }
             }
         }
-        .task(id: Load(revision: revision, retry: retry)) {
-            failed = false
+        .task(id: revision) { await watch() }
+        .onChange(of: request) { _, view in
+            if let view { requests?.yield(view) }
+        }
+        .task(id: pick) {
+            guard let pick else { return }
+            defer { self.pick = nil }
             do {
-                if revision != nil {
-                    try await store.loadRobot()
-                } else if example == nil {
-                    example = try await RobotMesh.example()
+                if case .point(let hit) = try await store.robotView(pick) {
+                    missed = hit == nil
+                    if let hit { onPick?(hit) }
                 }
             } catch {
-                if !Task.isCancelled { failed = true }
+                if !Task.isCancelled { missed = true }
             }
         }
     }
 
-    private func viewport(_ mesh: RobotMesh, inspectOnly: Bool = false) -> some View {
-        RobotViewport(mesh: mesh, tags: tags, pose: pose, accent: palette.accent,
-                      camera: camera, points: points, follow: follow,
-                      overlay: pose == nil && showOverlay, onPick: inspectOnly ? nil : onPick)
-            .id(mesh.id)
-            .accessibilityLabel("3D robot, \(tags.count) mounted tags")
+    private var viewport: some View {
+        ZStack {
+            Rectangle().fill(palette.bg)
+            if failed {
+                Button("Retry robot view", systemImage: "arrow.clockwise") {
+                    if let request { requests?.yield(request) }
+                }.buttonStyle(.bordered)
+            } else if let displayed, displayed.frame.view.revision == revision {
+                RobotViewport(camera: $camera, frame: displayed.frame, image: displayed.image,
+                              tags: showOverlay ? tags : [], points: points,
+                              pick: expanded || onPick == nil ? nil : { value in
+                                  if pick == nil { pick = value }
+                              })
+            } else {
+                ProgressView("Loading robot")
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
     }
 
-    private struct Load: Equatable {
-        let revision: UInt64?
-        let retry: Int
+    // Finish the in-flight frame and coalesce all newer camera/pose changes into one request.
+    private func watch() async {
+        guard let request else {
+            displayed = nil
+            return
+        }
+        let (stream, continuation) = AsyncStream.makeStream(of: RobotViewRequest.self,
+                                                             bufferingPolicy: .bufferingNewest(1))
+        requests = continuation
+        defer { continuation.finish() }
+        continuation.yield(request)
+        for await view in stream {
+            do {
+                guard case .frame(let frame) = try await store.robotView(view),
+                      let image = UIImage(data: frame.jpeg) else { throw CompanionError.invalidResponse }
+                try Task.checkCancellation()
+                displayed = Display(frame: frame, image: image)
+                failed = false
+            } catch {
+                if Task.isCancelled { return }
+                failed = true
+            }
+        }
     }
 }

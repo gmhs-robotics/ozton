@@ -48,7 +48,7 @@ fn private_monitor_routes_require_the_listener_bearer() {
         assert!(s.starts_with("HTTP/1.1 200"));
         serde_json::from_str::<serde_json::Value>(s.split_once("\r\n\r\n").unwrap().1).unwrap()
     };
-    assert!(get("robot/1", &phone.token).starts_with("HTTP/1.1 404"));
+    assert!(get("robot/1", &phone.token).starts_with("HTTP/1.1 405"));
     let status = read("status");
     assert_eq!(status["robot_tags"][0]["id"], 200);
     assert_eq!(status["sessions"][0]["id"], 9);
@@ -60,6 +60,7 @@ fn private_monitor_routes_require_the_listener_bearer() {
 }
 
 #[test]
+#[ignore = "requires a WebGPU adapter"]
 fn published_robot_follows_the_loaded_assembly() {
     use std::{
         io::{Read, Write},
@@ -79,24 +80,66 @@ fn published_robot_follows_the_loaded_assembly() {
         .unwrap(),
     );
     let listener = Listener::start_live("127.0.0.1:0".parse().unwrap()).unwrap();
-    let get = |path: &str| {
+    let request = |path: &str, body: &str| {
         let mut stream = TcpStream::connect(listener.address).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        write!(stream, "GET /v1/{path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n", listener.token).unwrap();
+        let method = if body.is_empty() { "GET" } else { "POST" };
+        write!(stream, "{method} /v1/{path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", listener.token,body.len()).unwrap();
         let mut response = Vec::new();
         stream.read_to_end(&mut response).unwrap();
         response
     };
-    listener.publish(Some(model.clone()), vec![], vec![]);
-    let status = String::from_utf8(get("status")).unwrap();
-    let json: serde_json::Value =
-        serde_json::from_str(status.split_once("\r\n\r\n").unwrap().1).unwrap();
-    let route = format!("robot/{}", json["robot_revision"].as_u64().unwrap());
-    let mesh = get(&route);
-    assert!(mesh.starts_with(b"HTTP/1.1 200"));
-    assert!(mesh.ends_with(&model.mobile_mesh().unwrap()));
+    let view = RobotView {
+        model,
+        revision: 0,
+        renderer: crate::render3d::Remote::headless().unwrap(),
+        effects: crate::app::preferences::Preferences::default().effects(),
+        field: None,
+    };
+    listener.publish(Some(view.clone()), vec![], vec![]);
+    let status = || {
+        let response = String::from_utf8(request("status", "")).unwrap();
+        serde_json::from_str::<serde_json::Value>(response.split_once("\r\n\r\n").unwrap().1)
+            .unwrap()
+    };
+    let revision = status()["robot_revision"].as_u64().unwrap();
+    let route = format!("robot/{revision}");
+    let body = r#"{"yaw":0.65,"pitch":0.65,"zoom":1}"#;
+    let image = request(&route, body);
+    let split = image.windows(4).position(|s| s == b"\r\n\r\n").unwrap() + 4;
+    let headers = std::str::from_utf8(&image[..split]).unwrap();
+    assert!(headers.starts_with("HTTP/1.1 200"), "{headers}");
+    assert!(headers.contains("x-ozton-projection:"));
+    let jpeg = image::load_from_memory(&image[split..]).unwrap();
+    assert_eq!(jpeg.width(), robot::SIZE);
+    let hit = request(
+        &route,
+        r#"{"yaw":0.65,"pitch":0.65,"zoom":1,"pick":[-0.45,-0.044]}"#,
+    );
+    let hit = String::from_utf8(hit).unwrap();
+    let position: [f32; 3] = serde_json::from_str(hit.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let [right, forward, height] = position;
+    assert!(right < 0. && height > 0.);
+    let matrix: [f32; 16] = serde_json::from_str(
+        headers
+            .lines()
+            .find_map(|line| line.strip_prefix("x-ozton-projection: "))
+            .unwrap(),
+    )
+    .unwrap();
+    let ndc = glam::Mat4::from_cols_array(&matrix)
+        .project_point3(crate::scene::ground(right, forward, height));
+    assert!(ndc.truncate().distance(glam::vec2(-0.45, -0.044)) < 0.001);
+    let bad = request(&route, r#"{"yaw":0.65,"pitch":0.65,"zoom":0}"#);
+    assert!(bad.starts_with(b"HTTP/1.1 400"));
+    listener.publish(Some(view.clone()), vec![], vec![]);
+    assert_eq!(status()["robot_revision"], revision);
+    let mut next = view;
+    next.effects.reflections = !next.effects.reflections;
+    listener.publish(Some(next), vec![], vec![]);
+    assert!(request(&route, body).starts_with(b"HTTP/1.1 404"));
     listener.publish(None, vec![], vec![]);
-    assert!(get(&route).starts_with(b"HTTP/1.1 404"));
+    assert!(status().get("robot_revision").is_none());
 }

@@ -8,6 +8,8 @@ mod pairing;
 mod pose_wire;
 mod poses;
 mod recording;
+mod robot;
+pub(crate) use robot::RobotView;
 mod reference;
 mod tls;
 
@@ -169,7 +171,7 @@ struct Data {
     sessions: Vec<SessionStatus>,
     runs_dir: Option<PathBuf>,
     robot_tag: Option<ozton_analysis::project::RobotTag>,
-    robot: Option<Arc<crate::models::RobotModel>>,
+    robot: Option<RobotView>,
     robot_tags: Vec<ozton_analysis::project::RobotTag>,
     last_diagnostic_batch: Option<Instant>,
     last_status_poll: Option<Instant>,
@@ -390,7 +392,7 @@ impl Listener {
 
     pub fn publish(
         &self,
-        robot: Option<Arc<crate::models::RobotModel>>,
+        robot: Option<RobotView>,
         sessions: Vec<SessionStatus>,
         robot_tags: Vec<ozton_analysis::project::RobotTag>,
     ) {
@@ -399,7 +401,10 @@ impl Listener {
             .into_iter()
             .filter(|tag| tag.validate().is_ok())
             .collect();
-        data.robot = robot;
+        data.robot = robot.map(|mut next| {
+            next.publish(data.robot.as_ref());
+            next
+        });
         data.sessions = sessions;
         data.robot_tag = valid.first().copied();
         data.robot_tags = valid;

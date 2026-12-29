@@ -29,7 +29,7 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(3);
 pub(super) struct Connection {
     authorization: Arc<str>,
     pub(super) data: Arc<Mutex<Data>>,
-    downloads: Arc<Semaphore>,
+    pub(super) renders: Arc<Semaphore>,
     pub(super) uploads: Arc<Semaphore>,
 }
 
@@ -37,12 +37,15 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
     let state = Connection {
         authorization: format!("Bearer {token}").into(),
         data,
-        downloads: Arc::new(Semaphore::new(1)),
+        renders: Arc::new(Semaphore::new(1)),
         uploads: Arc::new(Semaphore::new(4)),
     };
     Router::new()
         .route("/v1/status", get(status))
-        .route("/v1/robot/{revision}", get(robot))
+        .route(
+            "/v1/robot/{revision}",
+            post(super::robot::render).layer(axum::extract::DefaultBodyLimit::max(2048)),
+        )
         .route("/v1/sessions/{id}", get(session))
         .route("/v1/batches/{id}/{offset}", get(batch))
         .route("/v1/cameras/{id}/frame", post(frame))
@@ -78,7 +81,7 @@ async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
         "robot_tag": data.robot_tag
     });
     if let Some(robot) = &data.robot {
-        payload["robot_revision"] = robot.mobile_revision().into();
+        payload["robot_revision"] = robot.revision.into();
     }
     if !data.robot_tags.is_empty() {
         payload["robot_tags"] = serde_json::json!(data.robot_tags);
@@ -203,36 +206,4 @@ fn replace<T>(
         value,
     });
     Ok(StatusCode::NO_CONTENT)
-}
-
-async fn robot(
-    State(state): State<Connection>,
-    Path(revision): Path<u64>,
-) -> Result<impl axum::response::IntoResponse, StatusCode> {
-    let model = state
-        .data
-        .lock()
-        .expect("companion data lock poisoned")
-        .robot
-        .clone()
-        .filter(|model| model.mobile_revision() == revision)
-        .ok_or(StatusCode::NOT_FOUND)?;
-    let permit = state
-        .downloads
-        .try_acquire_owned()
-        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let bytes = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        model.mobile_mesh()
-    })
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .ok_or(StatusCode::PAYLOAD_TOO_LARGE)?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        bytes,
-    ))
 }
