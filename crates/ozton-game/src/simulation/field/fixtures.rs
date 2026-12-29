@@ -51,20 +51,22 @@ impl FieldSpec {
         let [x, y] = f.half_extents_m;
         let (t, h) = (f.wall_thickness_m * 0.5, f.wall_height_m * 0.5);
         let use_cad = ["empty", MATCH.id, SKILLS.id].contains(&f.id.as_str());
+        // Interlocked tiles form a continuous, level surface. Use one solid
+        // contact patch across seams and omit the underside's molded detail.
+        sim.insert_collider(
+            bind(
+                ColliderBuilder::cuboid(x + 2.0 * t, y + 2.0 * t, 0.05)
+                    .translation(-Vector::Z * 0.05)
+                    .restitution(f.floor_restitution),
+                FLOOR,
+                f.floor_material,
+            ),
+            None,
+        );
         let ground = sim.insert_body(RigidBodyBuilder::fixed());
         if use_cad {
-            f.install_portable_cad(sim, ground, &bind);
+            f.install_portable_walls(sim, ground, &bind);
         } else {
-            sim.insert_collider(
-                bind(
-                    ColliderBuilder::cuboid(x + 2.0 * t, y + 2.0 * t, 0.05)
-                        .translation(-Vector::Z * 0.05)
-                        .restitution(f.floor_restitution),
-                    FLOOR,
-                    f.floor_material,
-                ),
-                None,
-            );
             // Mount the hinges on the perimeter body. Linked parts do not
             // collide with their own support, but still contact robots and pieces.
             for s in [-1.0, 1.0] {
@@ -98,16 +100,12 @@ impl FieldSpec {
             }
         }
         for (i, t) in f.toggles.iter().enumerate() {
-            // The bar can touch its seats but is constrained to the slots
-            // of the perimeter body. Keep the seats separate from that body.
-            if use_cad {
-                sim.insert_collider(bind(t.cad_mount(), WALL, surfaces::TOGGLE_SEAT), None);
-            } else {
-                for seat in t.seats() {
-                    sim.insert_collider(bind(seat, WALL, surfaces::TOGGLE_SEAT), None);
-                }
+            // The slot joint constrains the axle. Only the CAD-derived seats
+            // contact the bar here, so axle contacts cannot fight the joint.
+            for seat in t.seats() {
+                sim.insert_collider(bind(seat, WALL, surfaces::TOGGLE_SEAT), None);
             }
-            let (body, shape, hinge) = t.builders(use_cad);
+            let (body, shape, hinge) = t.builders();
             let (bar, _) = sim.insert(body, bind(shape, TOGGLE_BASE + i as u128, surfaces::TOGGLE));
             sim.insert_impulse_joint(ground, bar, hinge);
             handles.push(bar);
@@ -115,13 +113,13 @@ impl FieldSpec {
         handles
     }
 
-    fn install_portable_cad(
+    fn install_portable_walls(
         &self,
         sim: &mut PhysicsWorld,
         ground: RigidBodyHandle,
         bind: &impl Fn(ColliderBuilder, u128, ContactMaterial) -> ColliderBuilder,
     ) {
-        use crate::{catalog::render_geometry, portable};
+        use crate::portable;
 
         let [x, y] = self.half_extents_m.map(|h| h / portable::HALF_SPAN.value);
         let scale = Vector::new(x, y, 1.);
@@ -139,27 +137,6 @@ impl FieldSpec {
                 ),
                 Some(ground),
             );
-        }
-        let tile = cad::TILE.shape(scale);
-        for column in 0..6 {
-            for row in 0..6 {
-                let offset = |index| (f64::from(index) - 2.5) * render_geometry::TILE_PITCH;
-                // Keep the physical walking surface at the field datum.
-                let at = Pose::from_parts(
-                    Vector::new(x * offset(column), y * offset(row), 0.),
-                    Rotation::from_rotation_x(std::f64::consts::PI),
-                );
-                sim.insert_collider(
-                    bind(
-                        ColliderBuilder::new(tile.clone())
-                            .position(at)
-                            .restitution(self.floor_restitution),
-                        FLOOR,
-                        self.floor_material,
-                    ),
-                    None,
-                );
-            }
         }
     }
 }

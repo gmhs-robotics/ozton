@@ -1,13 +1,10 @@
 //! Collision geometry used by the physical field.
-use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+use core::f64::consts::{FRAC_PI_4, PI};
 
 use rapier3d_f64::prelude::*;
 
 use super::cad;
-use crate::{
-    catalog::{field, stack},
-    simulation::{GamePieceKind, GamePieceSpec, GoalSpec},
-};
+use crate::{catalog::field, simulation::GoalSpec};
 
 impl GoalSpec {
     pub(crate) fn cad_collider(&self) -> ColliderBuilder {
@@ -66,46 +63,5 @@ fn ring(inner: f64, outer: f64, half_height: f64) -> ColliderBuilder {
         ColliderBuilder::cylinder(half_height, outer)
     } else {
         ColliderBuilder::compound(shapes)
-    }
-}
-
-impl GamePieceSpec {
-    pub fn body(&self) -> RigidBodyBuilder {
-        let body = if self.static_body {
-            RigidBodyBuilder::fixed()
-        } else {
-            RigidBodyBuilder::dynamic()
-        };
-        body.pose(ozton_rigid_body::pose(self.pos_m, self.quat_xyzw))
-            .linear_damping(0.12)
-            .angular_damping(0.65)
-    }
-
-    pub fn collider(
-        &self,
-        material: &crate::simulation::field::setup::PieceMaterial,
-    ) -> ColliderBuilder {
-        self.shape
-            .as_ref()
-            .map_or_else(
-                || self.default_collider(),
-                |shape| ozton_rigid_body::collider(shape, Pose::IDENTITY),
-            )
-            .mass(self.mass_kg)
-            .restitution(material.restitution)
-    }
-
-    pub(super) fn default_collider(&self) -> ColliderBuilder {
-        let (mesh, radius, half) = match self.kind {
-            GamePieceKind::Cup => (&cad::CUP, stack::CUP_RADIUS_M, stack::CUP_HALF_LENGTH_M),
-            GamePieceKind::Pin => (&cad::PIN, stack::PIN_RADIUS_M, stack::PIN_HALF_LENGTH_M),
-            GamePieceKind::Custom(_) => {
-                return ColliderBuilder::cylinder(self.half_len_m, self.radius_m).position(
-                    Pose::from_parts(Vector::ZERO, Rotation::from_rotation_x(FRAC_PI_2)),
-                );
-            }
-        };
-        let radial = self.radius_m / radius;
-        ColliderBuilder::new(mesh.shape(Vector::new(radial, radial, self.half_len_m / half)))
     }
 }
