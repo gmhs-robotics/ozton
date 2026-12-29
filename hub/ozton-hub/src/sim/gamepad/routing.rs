@@ -6,7 +6,6 @@ pub(crate) enum Binding<Id> {
     #[default]
     Automatic,
     Unbound,
-    Keyboard,
     Screen,
     Gamepad(Id),
 }
@@ -37,7 +36,6 @@ impl Bindings {
     pub fn inputs(
         &mut self,
         devices: &Gamepads,
-        keyboard: ControllerInput,
         screen: ControllerInput,
         enabled: bool,
     ) -> [ControllerInput; 2] {
@@ -52,10 +50,8 @@ impl Bindings {
                     connected: false,
                     ..Default::default()
                 });
-            for (source, value) in [(Binding::Keyboard, keyboard), (Binding::Screen, screen)] {
-                if self.slot(source) == Some(slot) {
-                    input = combine(input, value);
-                }
+            if self.screen_slot() == Some(slot) {
+                input = combine(input, screen);
             }
             input.id = slot as u8;
             if previous[slot] != self.assigned[slot] {
@@ -70,10 +66,6 @@ impl Bindings {
             .iter()
             .position(|b| *b == source)
             .or_else(|| (self.bindings[0] == Binding::Automatic).then_some(0))
-    }
-
-    pub fn uses_keyboard(&self) -> bool {
-        self.slot(Binding::Keyboard).is_some()
     }
 
     pub fn screen_slot(&self) -> Option<usize> {
@@ -104,7 +96,6 @@ impl Bindings {
                 .and_then(|backend| backend.as_ref().ok())
                 .and_then(|pads| self.resolve(pads)[slot]),
             Binding::Gamepad(id) => Some(id),
-            Binding::Keyboard => return "Keyboard".into(),
             Binding::Screen => return "On-screen controls".into(),
             Binding::Unbound => return "Unbound".into(),
         };
@@ -114,14 +105,10 @@ impl Bindings {
             }
             return "Disconnected".into();
         }
-        match (
-            self.slot(Binding::Keyboard) == Some(slot),
-            self.screen_slot() == Some(slot),
-        ) {
-            (true, true) => "Keyboard + screen",
-            (true, false) => "Keyboard",
-            (false, true) => "On-screen controls",
-            _ => "Waiting for gamepad",
+        if self.screen_slot() == Some(slot) {
+            "On-screen controls"
+        } else {
+            "Waiting for gamepad"
         }
         .into()
     }
@@ -133,7 +120,6 @@ impl Bindings {
     ) -> Vec<(Binding<GamepadId>, String, bool)> {
         let mut choices = vec![
             (Binding::Automatic, "Automatic".into()),
-            (Binding::Keyboard, "Keyboard".into()),
             (Binding::Screen, "On-screen controls".into()),
             (Binding::Unbound, "Unbound".into()),
         ];
@@ -181,7 +167,7 @@ fn assign<Id: Copy + Eq, I: Iterator<Item = Id>>(
     assigned
 }
 
-/// A held button, stick or keyboard modifier must not follow a device into
+/// A held button or stick must not follow a device into
 /// a new session. Each slot releases independently during a handoff.
 fn gate(armed: &mut bool, enabled: bool, input: ControllerInput) -> ControllerInput {
     *armed = enabled && input.connected && (*armed || input == input.released());
@@ -195,15 +181,15 @@ fn gate(armed: &mut bool, enabled: bool, input: ControllerInput) -> ControllerIn
 #[cfg(test)]
 mod tests;
 
-fn combine(kb: ControllerInput, ui: ControllerInput) -> ControllerInput {
+fn combine(base: ControllerInput, ui: ControllerInput) -> ControllerInput {
     let pick = |a: i8, b: i8| if b != 0 { b } else { a };
     ControllerInput {
         id: 0,
-        connected: kb.connected || ui.connected,
-        left_x: pick(kb.left_x, ui.left_x),
-        left_y: pick(kb.left_y, ui.left_y),
-        right_x: pick(kb.right_x, ui.right_x),
-        right_y: pick(kb.right_y, ui.right_y),
-        buttons: kb.buttons | ui.buttons,
+        connected: base.connected || ui.connected,
+        left_x: pick(base.left_x, ui.left_x),
+        left_y: pick(base.left_y, ui.left_y),
+        right_x: pick(base.right_x, ui.right_x),
+        right_y: pick(base.right_y, ui.right_y),
+        buttons: base.buttons | ui.buttons,
     }
 }

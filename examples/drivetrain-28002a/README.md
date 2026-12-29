@@ -11,6 +11,6 @@ Drive a six-motor VEX V5 drivetrain in a 3D practice field. Ozton runs the Rust 
 
 3. In Hub, choose **Open** and select `ozton/examples/drivetrain-28002a/Cargo.toml`.
 4. Choose **Field → + Source → Simulation → Drive bundled demo**. The release includes the executable for this example. Rust, Xcode, Visual Studio build tools, Onshape credentials and a physical robot are optional for this demo.
-5. Click the field, hold **W** to drive forward, and press **←** or **→** to steer. **S** reverses. Release the keys to stop sending motion inputs. Choose **Stop & review** to save the run and open its replay.
+5. Drive with a V5 Controller or USB/Bluetooth gamepad, or expand **On-screen primary controller** in Driver Control. Choose **Stop & review** to save the run and open its replay.
 
 To try changes to the Rust program, install the [build prerequisites](../../docs/releases.md#install-or-upgrade) and use **Start practice** to compile and run your project. **Drive bundled demo** uses the stock firmware supplied with your Hub download.

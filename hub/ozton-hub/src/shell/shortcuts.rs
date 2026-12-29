@@ -145,12 +145,6 @@ impl Hub {
         if key.modifiers.alt || key.modifiers.platform {
             return;
         }
-        // The active keyboard driver owns the right stick, including after a viewport click.
-        if self.model.controller_target() == Some(id)
-            && self.model.field.tabs.iter().any(|tab| tab.id == id && matches!(&tab.source, Source::Simulation(sim) if sim.is_driver_active() && sim.pads.uses_keyboard()))
-        {
-            return;
-        }
         let direction = match key.key.as_str() {
             "left" => emath::vec2(-1., 0.),
             "right" => emath::vec2(1., 0.),
@@ -367,10 +361,6 @@ impl Hub {
         if !workspace_focused || m.modal_open() {
             return;
         }
-        if !e.is_held {
-            self.input.pressed.insert(k.key.clone());
-        }
-        self.input.modifiers = k.modifiers;
         if m.page == Page::Field {
             if let Some(id) = m.field.active {
                 if self.handle_replay_key(id, e, window, cx)

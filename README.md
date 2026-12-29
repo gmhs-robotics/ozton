@@ -81,7 +81,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 ## Try the simulator
 
-Download Ozton Hub, clone the matching release tag and drive the six-motor 28002A drivetrain with your keyboard. The desktop download includes the demo executable. See the [driving quickstart](examples/drivetrain-28002a/README.md).
+Download Ozton Hub, clone the matching release tag and drive the six-motor 28002A drivetrain with a gamepad or the on-screen controller. The desktop download includes the demo executable. See the [driving quickstart](examples/drivetrain-28002a/README.md).
 
 ## Getting Started
 
@@ -90,7 +90,7 @@ Download Ozton Hub, clone the matching release tag and drive the six-motor 28002
    ```sh
    nix run github:gmhs-robotics/ozton
    ```
-   To develop from a checkout, run `cargo run -p ozton-hub` from the repository root. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with **W/S** and **←/→**.
+   To develop from a checkout, run `cargo run -p ozton-hub` from the repository root. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with a V5 Controller, gamepad, or the on-screen controller.
 3. **Create a robot:** In Hub, choose **New**, enter a name, and select an empty folder. Hub writes a Cargo project with the pinned toolchain and `ozton` as its single dependency. Edit `src/main.rs` and use **Firmware → Build** to stage it. For an existing firmware project, add the Ozton dependency using a released tag:
    ```toml
    [dependencies]

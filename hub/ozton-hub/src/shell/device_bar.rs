@@ -106,9 +106,9 @@ impl Hub {
         };
 
         let hid = self.model.gamepads.count();
-        let ctrl_icon_color = if hid > 0 { p.green } else { p.muted };
+        let ctrl_icon_color = if hid > 0 { p.green } else { p.dimmer };
         let ctrl_label = match hid {
-            0 => "Keyboard".into(),
+            0 => "No gamepad".into(),
             1 => "Gamepad".into(),
             n => format!("{n} gamepads"),
         };
@@ -192,7 +192,7 @@ impl Hub {
             "top-controller",
             "controller",
             ctrl_icon_color,
-            true,
+            hid > 0,
             false,
             ctrl_label,
             "Driving inputs",

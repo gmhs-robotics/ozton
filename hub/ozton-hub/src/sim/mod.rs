@@ -555,7 +555,7 @@ impl Sim {
         None
     }
 
-    /// Poll keyboard & interactive virtual controller inputs and stream `CMD_CONTROLLER`
+    /// Poll gamepad & interactive virtual controller inputs and stream `CMD_CONTROLLER`
     /// over IPC whenever state changes or at 30 Hz.
     pub fn poll_driver_input(
         &mut self,
@@ -566,14 +566,10 @@ impl Sim {
         if !self.running() {
             return;
         }
-        let keyboard = ctx.keyboard_controller();
         let enabled = self.is_driver_active() && active_sim_source && ctx.active;
-        let inputs = self.pads.inputs(
-            pads,
-            keyboard,
-            std::mem::take(&mut self.ui_controller),
-            enabled,
-        );
+        let inputs = self
+            .pads
+            .inputs(pads, std::mem::take(&mut self.ui_controller), enabled);
         let refresh = self.last_controller_send.elapsed() >= CONTROLLER_SEND_INTERVAL;
         if refresh || inputs != self.last_sent_controllers {
             if let Some(bridge) = &self.bridge {
@@ -668,79 +664,70 @@ impl Sim {
             return;
         };
         let active_input = self.last_sent_controllers[slot];
-        ui.collapsing(if slot == 0 {"On-screen primary controller"} else {"On-screen partner controller"}, |ui| {
-            if !driver {
-                ui.label(
-                    "Switch to Driver Control to drive with keyboard or virtual controller.",
-                );
-            }
-            let mut next_ui = ControllerInput::default();
-            ui.row(|ui| {
-                ui.stack(|ui| {
-                    ui.row(|ui| {
-                        if hold_button(ui, "L1", (active_input.buttons & btn::L1) != 0, p) {
-                            next_ui.buttons |= btn::L1;
-                        }
-                        if hold_button(ui, "L2", (active_input.buttons & btn::L2) != 0, p) {
-                            next_ui.buttons |= btn::L2;
-                        }
-                    });
-                    let (lx, ly) = stick_pad(
-                        ui,
-                        "L Stick",
-                        active_input.left_x,
-                        active_input.left_y,
-                        p,
+        ui.collapsing(
+            if slot == 0 {
+                "On-screen primary controller"
+            } else {
+                "On-screen partner controller"
+            },
+            |ui| {
+                if !driver {
+                    ui.label(
+                        "Switch to Driver Control to drive with a gamepad or virtual controller.",
                     );
-                    next_ui.left_x = lx;
-                    next_ui.left_y = ly;
-                });
-
-
-
-                ui.stack(|ui| {
-                    ui.row(|ui| {
-                        if hold_button(ui, "R1", (active_input.buttons & btn::R1) != 0, p) {
-                            next_ui.buttons |= btn::R1;
-                        }
-                        if hold_button(ui, "R2", (active_input.buttons & btn::R2) != 0, p) {
-                            next_ui.buttons |= btn::R2;
-                        }
-                    });
-                    let (rx, ry) = stick_pad(
-                        ui,
-                        "R Stick",
-                        active_input.right_x,
-                        active_input.right_y,
-                        p,
-                    );
-                    next_ui.right_x = rx;
-                    next_ui.right_y = ry;
-                });
-            });
-
-
-            ui.row(|ui| {
-                for (label, mask) in [
-                    ("Up", btn::UP),
-                    ("Down", btn::DOWN),
-                    ("Left", btn::LEFT),
-                    ("Right", btn::RIGHT),
-                    ("X", btn::X),
-                    ("Y", btn::Y),
-                    ("A", btn::A),
-                    ("B", btn::B),
-                ] {
-                    if hold_button(ui, label, (active_input.buttons & mask) != 0, p) {
-                        next_ui.buttons |= mask;
-                    }
                 }
-            });
-            ui.label(
-                "Keys: WASD = L stick · Arrows = R stick · Q/E = L1/L2 · U/O or Shift/Ctrl = R1/R2 · Space/B, X, Y, Z = B/X/Y/A",
-            );
-            self.ui_controller = next_ui;
-        });
+                let mut next_ui = ControllerInput::default();
+                ui.row(|ui| {
+                    ui.stack(|ui| {
+                        ui.row(|ui| {
+                            if hold_button(ui, "L1", (active_input.buttons & btn::L1) != 0, p) {
+                                next_ui.buttons |= btn::L1;
+                            }
+                            if hold_button(ui, "L2", (active_input.buttons & btn::L2) != 0, p) {
+                                next_ui.buttons |= btn::L2;
+                            }
+                        });
+                        let (lx, ly) =
+                            stick_pad(ui, "L Stick", active_input.left_x, active_input.left_y, p);
+                        next_ui.left_x = lx;
+                        next_ui.left_y = ly;
+                    });
+
+                    ui.stack(|ui| {
+                        ui.row(|ui| {
+                            if hold_button(ui, "R1", (active_input.buttons & btn::R1) != 0, p) {
+                                next_ui.buttons |= btn::R1;
+                            }
+                            if hold_button(ui, "R2", (active_input.buttons & btn::R2) != 0, p) {
+                                next_ui.buttons |= btn::R2;
+                            }
+                        });
+                        let (rx, ry) =
+                            stick_pad(ui, "R Stick", active_input.right_x, active_input.right_y, p);
+                        next_ui.right_x = rx;
+                        next_ui.right_y = ry;
+                    });
+                });
+
+                ui.row(|ui| {
+                    for (label, mask) in [
+                        ("Up", btn::UP),
+                        ("Down", btn::DOWN),
+                        ("Left", btn::LEFT),
+                        ("Right", btn::RIGHT),
+                        ("X", btn::X),
+                        ("Y", btn::Y),
+                        ("A", btn::A),
+                        ("B", btn::B),
+                    ] {
+                        if hold_button(ui, label, (active_input.buttons & mask) != 0, p) {
+                            next_ui.buttons |= mask;
+                        }
+                    }
+                });
+                self.ui_controller = next_ui;
+            },
+        );
     }
 }
 
