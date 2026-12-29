@@ -4,7 +4,7 @@ Ozton is a SwiftUI companion for the desktop Hub. [Scan the field offline](../do
 
 ## Appearance and settings
 
-**Settings → Appearance** previews the desktop Ozton and Catppuccin palettes offline. System follows iOS, with separate choices for Ozton accents and Catppuccin dark variants. Length units apply to camera and robot position readouts. Capture mode, inferred boundary, telemetry overlay, and AprilTag detection persist. Reset preferences retains the local mount and Hub pairing.
+**Settings → Appearance** previews the desktop Ozton and Catppuccin palettes offline. System follows iOS, with separate choices for Ozton accents and Catppuccin dark variants. Length units apply to camera and robot position readouts. Capture mode, inferred boundary, telemetry overlay, and AprilTag detection persist. Reset preferences retains local mounts and Hub pairing.
 
 Run `cargo xtask themes` after editing either built-in desktop theme in `hub/ozton-hub/themes/`. CI checks the generated Swift colors with `cargo xtask themes --check`.
 
@@ -15,7 +15,8 @@ Run `cargo xtask themes` after editing either built-in desktop theme in `hub/ozt
   - Choose **Hub → Connect to Hub → Scan pairing QR** to connect to the desktop listener. **Manual pairing** accepts the URL, pairing token, and certificate fingerprint when camera access is unavailable. For Wi-Fi, USB tethering, or a pinned Tailscale connection, the fingerprint is scoped to the exact HTTPS origin.
   - All HTTP redirects are blocked (`CompanionSessionDelegate`) so pairing tokens and JPEG/pose payloads are never forwarded.
   - After a successful status response the app can save one pinned HTTPS origin, token, and certificate fingerprint in the device-only Keychain. The app tries the saved connection on launch. **Disconnect** leaves the pairing intact. **Forget Hub** deletes it from this phone. Unpinned connections last only for the session.
-- **Read-only monitoring**. The active app polls `GET /v1/status` for sessions, batches, and mounts. **Tools → Watch sessions** follows the desktop cursor in USB, simulation, and replay sessions. **Simulation batches** shows progress and per-seed results in finish order. Robot controls stay on the desktop.
+- **Robot & AprilTags**. Orbit the loaded Hub rest assembly or the bundled 28002A example. Measure between surfaces, place up-facing tags and share coordinates. Local edits and project mounts are separate. The scanner prefers project mounts when available. The app reads the previous single local mount as a one-item list.
+- **Read-only monitoring**. The active app polls `GET /v1/status` for sessions, batches, and mounts. **Tools → Watch sessions** follows the desktop cursor in USB, simulation, and replay sessions with 3D and 2D pose views. **Simulation batches** shows progress and per-seed results in finish order. Robot controls stay on the desktop.
 - **Pose sharing**. The phone analyzes the camera locally. **Send pose** posts a fresh calibrated fix. **Share live pose** sends timestamped fixes in ordered batches of up to 16 via `POST /v1/cameras/{id}/poses`, with no camera frames. The sender collects poses for up to 50 ms, buffers at most 32 pending poses, and sheds the oldest on pressure. Only one pose request is in flight. A transient failure gets one retry while the original poses and any robot references are still fresh. Sustained connection loss can leave gaps in the recording. A new sharing session gets a new camera ID.
 - **Offline field scan**. Open **Tools → Field scan** and grant camera access. Solid lines mark observed GPS sections. With a valid camera pose, dashed lines show the full mapped outline of each identified strip and the optional field boundary. Optional robot AprilTag outlines are mint.
 - **Diagnostics**. The paired app sends scanner lifecycle and capture rate summaries automatically to the Hub journal. Developer builds can collect bounded local per-frame data. See [DIAGNOSTICS.md](DIAGNOSTICS.md).
@@ -32,8 +33,8 @@ Run `cargo xtask themes` after editing either built-in desktop theme in `hub/ozt
 ## On-phone robot tag pose
 
 1. AprilTag scanning is **off (standby)** by default so GPS-only scanning skips AprilTag shader compilation, buffers, and GPU dispatch.
-2. In desktop **Robot → AprilTags**, configure an up-facing tag and save the project. On the paired iPhone, open **Tools → Print tags** and tap its ID to print with AirPrint. Verify the black edge length and leave the white margin intact.
-3. Enable **Robot tag pose** in **Tools → Field scan** or **Scan AprilTags** in **Settings**. Valid Hub mounts take precedence while connected. For offline use, choose **Local tag setup** and enter the ID, black edge length, height above the floor, right and forward offsets in metres, and printed top yaw in degrees (positive left).
+2. In desktop **Robot → AprilTags**, configure an up-facing tag and save the project. On the paired iPhone, open **Tools → Print tags** and select the IDs to print with AirPrint or share as a PDF. Verify the black edge length and leave the white margin intact.
+3. Enable **Robot tag pose** in **Tools → Field scan** or **Scan AprilTags** in **Settings**. Valid Hub mounts take precedence while connected. For offline use, open **Tools → Robot & AprilTags** and tap a surface or **Add AprilTag** and enter the ID, black edge length, height above the floor, right and forward offsets in millimetres, and printed top yaw in degrees (positive left).
 
 The phone composes robot position, heading, and reprojection RMS from a valid GPS camera pose and a unique matching tag detection in the same exposure, using the active tag mount. GPS and AprilTag use independent detectors. The scanner uses its own built-in field geometry and works without a Hub connection. **Send pose** and **Share live pose** transmit the robot reference alongside the camera pose over Wi-Fi or USB. A surveyed field and measured tag mount are needed to validate live accuracy.
 
@@ -67,3 +68,8 @@ xcodebuild -project "ios/Ozton Hub.xcodeproj" \
 
 - `Info.plist` sets `NSAllowsArbitraryLoads = true` because ATS has no CIDR exception for Tailscale `100.64.0.0/10` plaintext HTTP links; `CompanionProtocol.normalizeBaseURL` enforces the exact loopback/numeric-Tailscale plaintext restriction before any request is issued.
 - Verify actual 4K120 delivery, lighting and thermal behavior, and pose accuracy on a physical iPhone with a surveyed field and tag mount. USB tethering and Wi-Fi each require a route to the paired Hub listener.
+
+
+## Refresh the example assembly
+
+From the repository root run `OZTON_UPDATE_IOS_DEMO=1 cargo test --locked -p ozton-hub --lib mobile_drivetrain` after changing the 28002A CAD or mobile mesh encoding. The resource uses the same export path as the authenticated Hub endpoint. See the [mesh format](../hub/ozton-hub/companion/v1/README.md#robot-geometry).

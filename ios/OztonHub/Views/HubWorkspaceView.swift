@@ -85,6 +85,20 @@ struct HubWorkspaceView: View {
                 .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
             }
 
+            NavigationLink {
+                RobotStudio(store: store)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Robot & AprilTags", systemImage: "cube").font(.headline)
+                    Text(store.robotRevision == nil ? "No project geometry" : "3D model available")
+                        .foregroundStyle(palette.text)
+                    Text("\(store.syncedHubRobotTags.count) project tags")
+                        .foregroundStyle(palette.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(palette.panel, in: .rect(cornerRadius: 16))
+            }
             if let notice = store.pairingNotice { Text(notice) }
             Button("Disconnect") {
                 store.disconnect(clearToken: false)

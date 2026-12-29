@@ -48,7 +48,7 @@ private struct WatchSession: View {
                 ContentUnavailableView("Session unavailable", systemImage: "network.slash")
             } else if let frame {
                 if let pose = frame.pose {
-                    RobotPosition(pose: pose)
+                    RobotPosition(store: store, pose: pose)
                 } else {
                     ContentUnavailableView("Waiting for a pose", systemImage: "scope")
                 }
@@ -88,36 +88,47 @@ private struct WatchSession: View {
 struct RobotPosition: View {
     @Environment(\.oztonUnits) private var units
     @Environment(\.oztonPalette) private var palette
+    let store: CompanionStore
     let pose: [Double]
+    @State private var spatial = true
 
     var body: some View {
         if pose.count == 3 {
-            Canvas { context, size in
-                let side = min(size.width, size.height)
-                let scale = side / (2 * CGFloat(GPSField.portable.innerWallM))
-                let field = CGRect(x: 0, y: 0, width: side, height: side)
-                context.stroke(Path(field), with: .color(.secondary), lineWidth: 2)
-                var grid = Path()
-                for tile in 1..<6 {
-                    let offset = side * CGFloat(tile) / 6
-                    grid.move(to: CGPoint(x: offset, y: 0))
-                    grid.addLine(to: CGPoint(x: offset, y: side))
-                    grid.move(to: CGPoint(x: 0, y: offset))
-                    grid.addLine(to: CGPoint(x: side, y: offset))
-                }
-                context.stroke(grid, with: .color(.secondary.opacity(0.3)))
-                context.translateBy(x: field.midX + CGFloat(pose[0]) * scale, y: field.midY - CGFloat(pose[1]) * scale)
-                context.rotate(by: .radians(-pose[2]))
-                let arrow = Path { path in
-                    path.addLines([CGPoint(x: 0, y: -15), CGPoint(x: 11, y: 11),
-                                   CGPoint(x: 0, y: 6), CGPoint(x: -11, y: 11)])
-                    path.closeSubpath()
-                }
-                context.fill(arrow, with: .color(palette.accent))
-                context.stroke(arrow, with: .color(.primary))
+            Picker("Field view", selection: $spatial) {
+                Text("3D").tag(true)
+                Text("2D").tag(false)
             }
-            .aspectRatio(1, contentMode: .fit)
-            .accessibilityHidden(true)
+            .pickerStyle(.segmented)
+            if spatial {
+                RobotViewer(store: store, tags: store.activeRobotTagMounts, pose: pose)
+            } else {
+                Canvas { context, size in
+                    let side = min(size.width, size.height)
+                    let scale = side / (2 * CGFloat(GPSField.portable.innerWallM))
+                    let field = CGRect(x: 0, y: 0, width: side, height: side)
+                    context.stroke(Path(field), with: .color(.secondary), lineWidth: 2)
+                    var grid = Path()
+                    for tile in 1..<6 {
+                        let offset = side * CGFloat(tile) / 6
+                        grid.move(to: CGPoint(x: offset, y: 0))
+                        grid.addLine(to: CGPoint(x: offset, y: side))
+                        grid.move(to: CGPoint(x: 0, y: offset))
+                        grid.addLine(to: CGPoint(x: side, y: offset))
+                    }
+                    context.stroke(grid, with: .color(.secondary.opacity(0.3)))
+                    context.translateBy(x: field.midX + CGFloat(pose[0]) * scale, y: field.midY - CGFloat(pose[1]) * scale)
+                    context.rotate(by: .radians(-pose[2]))
+                    let arrow = Path { path in
+                        path.addLines([CGPoint(x: 0, y: -15), CGPoint(x: 11, y: 11),
+                                       CGPoint(x: 0, y: 6), CGPoint(x: -11, y: 11)])
+                        path.closeSubpath()
+                    }
+                    context.fill(arrow, with: .color(palette.accent))
+                    context.stroke(arrow, with: .color(.primary))
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .accessibilityHidden(true)
+            }
             LabeledContent("X", value: units.formatLength(meters: pose[0]))
             LabeledContent("Y", value: units.formatLength(meters: pose[1]))
             LabeledContent("Heading", value: "\((pose[2] * 180 / .pi).formatted(.number.precision(.fractionLength(1))))°")

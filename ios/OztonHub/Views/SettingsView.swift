@@ -4,7 +4,6 @@ struct SettingsView: View {
     @Environment(\.oztonPalette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: CompanionStore
-    @State private var showingMount = false
     @State private var confirmingReset = false
 
     var body: some View {
@@ -53,12 +52,12 @@ struct SettingsView: View {
                     Toggle(isOn: $store.detectRobotTags) {
                         label("Scan AprilTags", "viewfinder")
                     }
-                    Button { showingMount = true } label: {
+                    NavigationLink { RobotStudio(store: store) } label: {
                         LabeledContent {
-                            Text(store.robotTagMount.map { "Tag #\($0.id)" } ?? "Set up")
+                            Text(store.localTags.isEmpty ? "Set up" : String(store.localTags.count))
                                 .foregroundStyle(palette.accent)
                         } label: {
-                            label("Local mount", "cube")
+                            label("Robot & AprilTags", "cube")
                         }
                     }
                     if store.isUsingHubSyncedRobotTags {
@@ -67,7 +66,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Robot tracking")
                 } footer: {
-                    Text("Field scan uses the current project's tags when available. Your local mount stays on this iPhone.")
+                    Text("Field scan uses the current project's tags when available. Local mounts stay on this device.")
                 }
                 Section {
                     NavigationLink {
@@ -92,9 +91,6 @@ struct SettingsView: View {
                     }
                     .accessibilityLabel("Hub, \(store.connectionState.badgeTitle)")
                 }
-            }
-            .sheet(isPresented: $showingMount) {
-                RobotTagSetupView(mount: store.robotTagMount, save: store.setRobotTagMount)
             }
         }
     }

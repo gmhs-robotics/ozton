@@ -104,12 +104,14 @@ struct HubStatus: Hashable, Codable, Sendable {
     let batches: [HubBatch]?
     let robotTag: ChassisTagMount?
     let robotTags: [ChassisTagMount]?
+    var robotRevision: UInt64?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case sessions, batches
         case robotTag = "robot_tag"
         case robotTags = "robot_tags"
+        case robotRevision = "robot_revision"
     }
 
     init(

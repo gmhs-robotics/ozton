@@ -75,11 +75,18 @@
 		B80000000000000000000031 /* RobotPoseComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000031 /* RobotPoseComposer.swift */; };
 		B80000000000000000000040 /* RobotTagReferenceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000040 /* RobotTagReferenceView.swift */; };
 		B80000000000000000000041 /* RobotTagSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000041 /* RobotTagSetupView.swift */; };
+		BABCD0000000000000000005 /* TagDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000005 /* TagDocument.swift */; };
+		BABCD0000000000000000004 /* RobotViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000004 /* RobotViewport.swift */; };
+		BABCD0000000000000000003 /* RobotViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000003 /* RobotViewer.swift */; };
+		BABCD0000000000000000002 /* RobotStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000002 /* RobotStudio.swift */; };
+		BABCD0000000000000000001 /* RobotScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000001 /* RobotScene.swift */; };
+		BABCD0000000000000000000 /* RobotMesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000000 /* RobotMesh.swift */; };
 		B30000000000000000000002 /* MetalFieldVision.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000002 /* MetalFieldVision.swift */; };
 		B3000000000000000000000C /* CameraFrameProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000C /* CameraFrameProcessor.swift */; };
 		B3000000000000000000001A /* CameraCaptureFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000001A /* CameraCaptureFormat.swift */; };
 		B3000000000000000000001B /* CameraFrameDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000001B /* CameraFrameDelivery.swift */; };
 		B3000000000000000000000F /* apriltag-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000F /* apriltag-LICENSE.txt */; };
+		BABCD0000000000000000006 /* Drivetrain.ozmesh in Resources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000006 /* Drivetrain.ozmesh */; };
 		B30000000000000000000015 /* CameraIntrinsics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000015 /* CameraIntrinsics.swift */; };
 		B71000000000000000000003 /* CameraExposureClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000003 /* CameraExposureClock.swift */; };
 /* End PBXBuildFile section */
@@ -165,11 +172,18 @@
 		F80000000000000000000031 /* RobotPoseComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotPoseComposer.swift; path = "OztonHub/Vision/RobotPose/RobotPoseComposer.swift"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000040 /* RobotTagReferenceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagReferenceView.swift; path = "OztonHub/Views/RobotTagReferenceView.swift"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000041 /* RobotTagSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagSetupView.swift; path = "OztonHub/Views/RobotTagSetupView.swift"; sourceTree = SOURCE_ROOT; };
+		FABCD0000000000000000005 /* TagDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TagDocument.swift; path = "OztonHub/Robot/TagDocument.swift"; sourceTree = SOURCE_ROOT; };
+		FABCD0000000000000000004 /* RobotViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotViewport.swift; path = "OztonHub/Robot/RobotViewport.swift"; sourceTree = SOURCE_ROOT; };
+		FABCD0000000000000000003 /* RobotViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotViewer.swift; path = "OztonHub/Robot/RobotViewer.swift"; sourceTree = SOURCE_ROOT; };
+		FABCD0000000000000000002 /* RobotStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotStudio.swift; path = "OztonHub/Robot/RobotStudio.swift"; sourceTree = SOURCE_ROOT; };
+		FABCD0000000000000000001 /* RobotScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotScene.swift; path = "OztonHub/Robot/RobotScene.swift"; sourceTree = SOURCE_ROOT; };
+		FABCD0000000000000000000 /* RobotMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotMesh.swift; path = "OztonHub/Robot/RobotMesh.swift"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000002 /* MetalFieldVision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVision.swift; path = "OztonHub/Vision/MetalFieldVision.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000000C /* CameraFrameProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraFrameProcessor.swift; path = "OztonHub/Camera/CameraFrameProcessor.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000001A /* CameraCaptureFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraCaptureFormat.swift; path = "OztonHub/Camera/CameraCaptureFormat.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000001B /* CameraFrameDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraFrameDelivery.swift; path = "OztonHub/Camera/CameraFrameDelivery.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000000F /* apriltag-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = apriltag-LICENSE.txt; path = "OztonHub/Vision/AprilTag/apriltag-LICENSE.txt"; sourceTree = SOURCE_ROOT; };
+		FABCD0000000000000000006 /* Drivetrain.ozmesh */ = {isa = PBXFileReference; lastKnownFileType = file; name = Drivetrain.ozmesh; path = "OztonHub/Drivetrain.ozmesh"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000015 /* CameraIntrinsics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraIntrinsics.swift; sourceTree = "<group>"; };
 		F71000000000000000000003 /* CameraExposureClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraExposureClock.swift; path = "OztonHub/Camera/CameraExposureClock.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -203,6 +217,7 @@
 				E10000000000000000000006 /* Camera */,
 				E80000000000000000000001 /* Vision */,
 				F3000000000000000000000F /* apriltag-LICENSE.txt */,
+				FABCD0000000000000000006 /* Drivetrain.ozmesh */,
 				F40000000000000000000001 /* OztonTheme.swift */,
 				F00000000000000000000FA1 /* Palette.swift */,
 				F00000000000000000000FA0 /* Palettes.generated.swift */,
@@ -285,6 +300,12 @@
 				F40000000000000000000004 /* FieldScannerView.swift */,
 				F80000000000000000000040 /* RobotTagReferenceView.swift */,
 				F80000000000000000000041 /* RobotTagSetupView.swift */,
+				FABCD0000000000000000005 /* TagDocument.swift */,
+				FABCD0000000000000000004 /* RobotViewport.swift */,
+				FABCD0000000000000000003 /* RobotViewer.swift */,
+				FABCD0000000000000000002 /* RobotStudio.swift */,
+				FABCD0000000000000000001 /* RobotScene.swift */,
+				FABCD0000000000000000000 /* RobotMesh.swift */,
 				F40000000000000000000005 /* HubWorkspaceView.swift */,
 				F40000000000000000000006 /* SettingsView.swift */,
 				F00000000000000000000FA4 /* DiagnosticsView.swift */,
@@ -449,6 +470,7 @@
 			files = (
 				B10000000000000000000016 /* Assets.xcassets in Resources */,
 				B3000000000000000000000F /* apriltag-LICENSE.txt in Resources */,
+				BABCD0000000000000000006 /* Drivetrain.ozmesh in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -519,6 +541,12 @@
 				B40000000000000000000004 /* FieldScannerView.swift in Sources */,
 				B80000000000000000000040 /* RobotTagReferenceView.swift in Sources */,
 				B80000000000000000000041 /* RobotTagSetupView.swift in Sources */,
+				BABCD0000000000000000005 /* TagDocument.swift in Sources */,
+				BABCD0000000000000000004 /* RobotViewport.swift in Sources */,
+				BABCD0000000000000000003 /* RobotViewer.swift in Sources */,
+				BABCD0000000000000000002 /* RobotStudio.swift in Sources */,
+				BABCD0000000000000000001 /* RobotScene.swift in Sources */,
+				BABCD0000000000000000000 /* RobotMesh.swift in Sources */,
 				B71000000000000000000003 /* CameraExposureClock.swift in Sources */,
 				B40000000000000000000005 /* HubWorkspaceView.swift in Sources */,
 				B40000000000000000000006 /* SettingsView.swift in Sources */,

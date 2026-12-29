@@ -1,108 +1,143 @@
 import SwiftUI
 import UIKit
+import PDFKit
 
 struct TagPrintView: View {
     let store: CompanionStore
+    @State private var preferHub: Bool
+    @State private var selected = Set<ChassisTagMount>()
+    @State private var paper = TagDocument.Paper.letter
+    @State private var preview: Preview?
     @State private var problem: String?
+
+    init(store: CompanionStore, preferHub: Bool = true) {
+        self.store = store
+        _preferHub = State(initialValue: preferHub)
+    }
+
+    private var tags: [ChassisTagMount] {
+        preferHub && store.isUsingHubSyncedRobotTags ? store.syncedHubRobotTags : store.localTags
+    }
+
+    private var document: TagDocument {
+        TagDocument(tags: tags.filter { selected.contains($0) }, paper: paper)
+    }
 
     var body: some View {
         OztonList {
-            if !store.isConnected || store.syncedHubRobotTags.isEmpty {
-                ContentUnavailableView(
-                    "No Hub tags", systemImage: "qrcode",
-                    description: Text("Connect to Hub and place an AprilTag on the robot in the desktop project.")
-                )
+            if store.isUsingHubSyncedRobotTags {
+                Picker("Mounts", selection: $preferHub) {
+                    Text("Hub project").tag(true)
+                    Text("On device").tag(false)
+                }
+                .pickerStyle(.segmented)
+            }
+            if tags.isEmpty {
+                ContentUnavailableView("No tags", systemImage: "qrcode",
+                                       description: Text("Add a local mount or connect to a Hub project with AprilTags."))
+                NavigationLink("Robot & AprilTags") { RobotStudio(store: store) }
             } else {
                 Section {
-                    ForEach(store.syncedHubRobotTags, id: \.id) { tag in
+                    ForEach(tags, id: \.id) { tag in
                         Button {
-                            printTag(tag)
+                            if !selected.insert(tag).inserted { selected.remove(tag) }
                         } label: {
                             HStack {
-                                Canvas { context, size in
-                                    context.withCGContext { graphics in
-                                        tag.drawMarker(in: graphics, center: CGPoint(x: size.width / 2, y: size.height / 2),
-                                                       edge: size.width * 0.8)
-                                    }
-                                }
-                                .frame(width: 64, height: 64)
-                                .background(.white)
+                                Image(uiImage: tag.markerImage()).resizable().frame(width: 64, height: 64)
                                 VStack(alignment: .leading) {
-                                    Text("AprilTag \(tag.id)").font(.headline)
+                                    Text("AprilTag #\(tag.id)").font(.headline)
                                     Text("\(tag.sizeM * 1000, format: .number) mm black edge")
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "printer")
+                                Image(systemName: selected.contains(tag) ? "checkmark.circle.fill" : "circle")
                             }
                         }
-                        .accessibilityHint("Open AirPrint")
+                        .accessibilityAddTraits(selected.contains(tag) ? .isSelected : [])
                     }
+                    Button(selected.count == tags.count ? "Deselect all" : "Select all") {
+                        selected = selected.count == tags.count ? [] : Set(tags)
+                    }
+                } header: {
+                    Text("\(document.tags.count) selected")
                 } footer: {
-                    Text("Print at actual size. Measure the black edge after printing and keep the white margin on all four sides.")
+                    Text("One tag per page. Print at actual size, measure the black edge and keep the white margin on every side.")
+                }
+                Section {
+                    Button("AirPrint", systemImage: "printer") { printTags() }
+                        .disabled(document.tags.isEmpty)
+                    Picker("PDF paper", selection: $paper) {
+                        ForEach(TagDocument.Paper.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    if let oversized = document.tags.first(where: { !$0.fits(document.printable) }) {
+                        Text("Tag #\(oversized.id) won’t fit this PDF. Use AirPrint with larger paper.")
+                    } else {
+                        Button("Preview PDF", systemImage: "doc.text.magnifyingglass") {
+                            preview = Preview(document: document)
+                        }
+                        .disabled(document.tags.isEmpty)
+                        ShareLink(item: document, preview: SharePreview("Ozton AprilTags")) {
+                            Label("Share PDF", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(document.tags.isEmpty)
+                    }
                 }
             }
         }
         .navigationTitle("Print tags")
+        .toolbar(.visible, for: .navigationBar)
+        .onChange(of: tags, initial: true) { _, tags in selected = Set(tags) }
+        .sheet(item: $preview) { page in
+            NavigationStack {
+                TagPDFPreview(document: page.document)
+                    .navigationTitle(page.document.paper.rawValue)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { preview = nil }
+                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            ShareLink(item: page.document, preview: SharePreview("Ozton AprilTags"))
+                        }
+                    }
+            }
+        }
         .alert("Printing unavailable", isPresented: Binding(
             get: { problem != nil }, set: { if !$0 { problem = nil } }
         )) { Button("OK") {} } message: { Text(problem ?? "") }
     }
 
-    private func printTag(_ tag: ChassisTagMount) {
+    private struct Preview: Identifiable {
+        let id = UUID()
+        let document: TagDocument
+    }
+
+    private func printTags() {
         guard UIPrintInteractionController.isPrintingAvailable else {
             problem = "AirPrint is unavailable on this device."
             return
         }
         let controller = UIPrintInteractionController.shared
         let info = UIPrintInfo(dictionary: nil)
-        info.jobName = "Ozton · AprilTag \(tag.id)"
+        info.jobName = "Ozton AprilTags"
         info.outputType = .grayscale
         controller.printInfo = info
-        controller.printPageRenderer = TagPage(tag: tag)
+        controller.printPageRenderer = TagPages(tags: document.tags)
         controller.present(animated: true) { _, _, error in
             if let error { problem = error.localizedDescription }
         }
     }
 }
 
-private final class TagPage: UIPrintPageRenderer {
-    private let tag: ChassisTagMount
+private struct TagPDFPreview: UIViewRepresentable {
+    let document: TagDocument
 
-    init(tag: ChassisTagMount) {
-        self.tag = tag
-        super.init()
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.document = PDFDocument(data: document.pdf())
+        view.autoScales = true
+        return view
     }
 
-    override var numberOfPages: Int { 1 }
-
-    override func drawContentForPage(at pageIndex: Int, in contentRect: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext() else { return }
-        let edge = CGFloat(tag.sizeM) * 72 / 0.0254
-        let required = edge * CGFloat(RobotTagFamily.totalWidth) / CGFloat(RobotTagFamily.widthAtBorder)
-        guard required <= min(contentRect.width, contentRect.height) else {
-            ("Choose larger paper for AprilTag \(tag.id). The marker and margin must fit at actual size." as NSString)
-                .draw(in: contentRect, withAttributes: [.font: UIFont.systemFont(ofSize: 16)])
-            return
-        }
-        tag.drawMarker(in: context, center: CGPoint(x: contentRect.midX, y: contentRect.midY), edge: edge)
-    }
-}
-
-private extension ChassisTagMount {
-    func drawMarker(in context: CGContext, center: CGPoint, edge: CGFloat) {
-        let code = RobotTagFamily.codes[Int(id - RobotTagFamily.firstID)]
-        let cells = RobotTagFamily.bitCells
-        let pitch = edge / CGFloat(RobotTagFamily.widthAtBorder)
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.translateBy(x: center.x - edge / 2, y: center.y - edge / 2)
-        context.setShouldAntialias(false)
-        context.setFillColor(gray: 0, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: edge, height: edge))
-        context.setFillColor(gray: 1, alpha: 1)
-        for (index, cell) in cells.enumerated() where code & (1 << (cells.count - 1 - index)) != 0 {
-            context.fill(CGRect(x: CGFloat(cell.x) * pitch, y: CGFloat(cell.y) * pitch, width: pitch, height: pitch))
-        }
-    }
+    func updateUIView(_ view: PDFView, context: Context) {}
 }

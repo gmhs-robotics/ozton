@@ -255,6 +255,7 @@ impl Render for Hub {
         m.sync_ipc();
         m.poll_robot_sim_config();
         m.field.publish(
+            &m.preview_geometry,
             m.project
                 .as_ref()
                 .map_or_else(Vec::new, |proj| proj.all_robot_tags()),

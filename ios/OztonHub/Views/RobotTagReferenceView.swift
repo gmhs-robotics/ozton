@@ -33,16 +33,18 @@ struct RobotTagReferenceView: View {
                 LabeledContent("Reprojection RMS", value: String(format: "%.2f px", reference.reprojectionRMSEPx))
                 LabeledContent("Geometry score", value: reference.confidence.formatted(.number.precision(.fractionLength(2))))
             }
-            HStack {
-                Button(store.robotTagMount == nil ? "Local tag setup" : "Edit local tag") { showingSetup = true }
-                if store.robotTagMount != nil {
-                    Button("Clear local", role: .destructive) { store.clearRobotTagMount() }
-                }
-            }
-            .buttonStyle(.bordered)
+            Button("Robot & AprilTags") { showingSetup = true }
+                .buttonStyle(.bordered)
         }
         .sheet(isPresented: $showingSetup) {
-            RobotTagSetupView(mount: store.robotTagMount, save: store.setRobotTagMount)
+            NavigationStack {
+                RobotStudio(store: store)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingSetup = false }
+                        }
+                    }
+            }
         }
     }
 

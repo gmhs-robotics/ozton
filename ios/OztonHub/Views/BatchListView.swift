@@ -65,7 +65,7 @@ private struct BatchResults: View {
                     }
                     ForEach(runs) { run in
                         NavigationLink {
-                            SeedDetails(run: run)
+                            SeedDetails(store: store, run: run)
                         } label: {
                             VStack(alignment: .leading) {
                                 Text("Seed \(String(run.seed))").monospacedDigit()
@@ -108,6 +108,7 @@ private struct BatchResults: View {
 }
 
 private struct SeedDetails: View {
+    let store: CompanionStore
     let run: SeedResult
 
     var body: some View {
@@ -124,7 +125,7 @@ private struct SeedDetails: View {
                 }
             }
             if let pose = run.pose {
-                Section("Final position") { RobotPosition(pose: pose) }
+                Section("Final position") { RobotPosition(store: store, pose: pose) }
             }
         }
         .navigationTitle("Run details")

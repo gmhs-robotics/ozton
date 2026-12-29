@@ -22,6 +22,7 @@ Endpoints are read-only with respect to robot hardware.
 | Method and route | Body | Success |
 | --- | --- | --- |
 | `GET /v1/status` | Empty | 200 with [status JSON](status.json) |
+| `GET /v1/robot/{revision}` | Empty | 200 with binary rest assembly |
 | `GET /v1/sessions/{id}` | Empty | 200 with the current Field snapshot |
 | `GET /v1/batches/{id}/{offset}` | Empty | 200 with up to 32 run results |
 | `POST /v1/cameras/{id}/poses` | Raw OZLOG v5, 1–16 observations, up to 32 KiB | 204 |
@@ -41,6 +42,25 @@ received. Each page lists runs in finish order. A null `success` means the
 run has no pass/fail verdict. Results belong to the open project and are held
 in memory. A missing batch, out-of-range offset, or unavailable session
 snapshot returns 404.
+
+## Robot geometry
+
+When the project preview is loaded, status includes an optional unsigned
+`robot_revision`. Fetch the model only when a viewer opens or the revision
+changes. Discard it on disconnect. A revision is scoped to this server process.
+An absent or stale revision returns 404, an export over 32 MiB returns 413,
+and a concurrent export may return 429. Any paired client can read the
+geometry. No file paths, credentials or project writes are involved.
+
+The octet stream begins with ASCII `OZM1`. Each mesh group starts with three
+little-endian u32 counts for vertices, indices and instances. Each vertex has
+three f32 positions, three f32 normal components and four normalized RGBA
+bytes. Triangle indices are u32. Each instance is a column-major 4×4 f32
+matrix from mesh coordinates into Hub view coordinates (right, up, negative
+forward) in metres. All numbers are little-endian. Repeat until end of file.
+Clients validate lengths, indices and transforms before rendering. The phone
+accepts up to 16,384 instances. The sample asset and live preview share this
+encoding and use the existing simplified CAD meshes.
 
 ## Camera publishers
 

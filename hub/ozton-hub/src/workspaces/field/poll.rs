@@ -235,7 +235,11 @@ impl Workspace {
         self.devices.reset_capture();
     }
 
-    pub fn publish(&mut self, robot_tags: Vec<ozton_analysis::project::RobotTag>) {
+    pub fn publish(
+        &mut self,
+        geometry: &crate::geometry::Geometry,
+        robot_tags: Vec<ozton_analysis::project::RobotTag>,
+    ) {
         if let Some(listener) = &self.listener {
             // The phone samples at 5 Hz. Avoid requesting live viewport data
             // at the desktop render rate or while nobody is connected.
@@ -246,7 +250,11 @@ impl Workspace {
                 return;
             }
             self.last_snapshot = Some(now);
-            listener.publish(self.statuses(listener.has_recent_status_poll()), robot_tags);
+            listener.publish(
+                geometry.shared_robot(),
+                self.statuses(listener.has_recent_status_poll()),
+                robot_tags,
+            );
         }
     }
 

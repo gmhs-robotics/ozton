@@ -1,12 +1,12 @@
 ---
 title: "Ozton for iPhone"
-description: "Watch Hub sessions, review simulation batches, print AprilTags, and measure robot pose with an offline field scan."
+description: "Inspect a 3D robot, measure mount positions, place and print AprilTags, watch sessions, and scan the field."
 section: "Tools and apps"
 ---
 
 import Figure from "../../components/Figure.astro";
 
-Open **Ozton → Tools** on an iPhone running iOS 17 or later. **Field scan** works offline. For **Watch sessions**, **Simulation batches**, or **Print tags**, [pair with Ozton Hub](/docs/hub/#pair-an-iphone). You can also tap any of these tools to start pairing.
+Open **Ozton → Tools** on an iPhone running iOS 17 or later. **Field scan**, **Robot & AprilTags**, and **Print tags** work offline. For your own project geometry, **Watch sessions** or **Simulation batches**, [pair with Ozton Hub](/docs/hub/#pair-an-iphone). Tapping a session or batch tool while offline opens pairing.
 
 To switch computers, open the connection controls in **Hub**. [**Forget Hub**](/docs/hub/#reconnect-or-remove-a-pairing) removes the saved pairing on this iPhone. Then scan the new computer’s code.
 
@@ -14,13 +14,19 @@ To switch computers, open the connection controls in **Hub**. [**Forget Hub**](/
 
 Open **Settings → Appearance** to preview Ozton and Catppuccin. Choose **System** to follow the phone’s appearance, or use **Light** or **Dark**. Ozton offers four accent colors. Catppuccin uses Latte in light mode and your choice of Frappé, Macchiato, or Mocha in dark mode. The built-in themes work offline.
 
-**Length units** applies to position readouts in Field scan, Watch sessions, and batch results. Mount setup uses metres and print sizes use millimetres. **Camera** shows access and supported formats. **Diagnostics** shows the connection, scanner delivery counts, and app version. **Reset preferences** keeps the paired Hub and your local mount.
+**Length units** applies to position readouts in Field scan, Watch sessions, and batch results. Mount entry and print sizes use millimetres. **Camera** shows access and supported formats. **Diagnostics** shows the connection, scanner delivery counts, and app version. **Reset preferences** keeps the paired Hub and your local mounts.
+
+## Inspect the robot in 3D
+
+Open **Tools → Robot & AprilTags**. The **28002A · Example** model is bundled with the app. To inspect your own assembly, pair with a current Hub and open the project’s **Robot** workspace. Look for **Hub robot** before taking measurements. A paired device can download the open project’s preview geometry. The app keeps that geometry in memory while connected.
+
+Drag to orbit and pinch to zoom. Choose **View** for a top, front, right or perspective view. The arrow on the grid points forward. Turn on **Measure** and tap two surfaces to see the straight-line distance and the second point’s offsets from the chassis origin. The preview uses simplified geometry in the assembly’s rest position. Verify measurements against the physical robot.
 
 ## Watch a session
 
 1. On the desktop, open a simulation, replay, or USB session in **Field**.
 2. On iPhone, open **Tools → Watch sessions** and tap the session title.
-3. Follow the arrow on the field grid. Below it, check X and Y in your selected units, heading in degrees, and the session time. For a replay, pause or seek on the desktop to inspect the same instant on the phone.
+3. Follow the robot on the **3D** grid or choose **2D** for a top-down arrow. Both views use the desktop chassis pose. Turn on **Follow robot** for a close-up, or expand the view to full screen. The 3D model keeps its joints in the rest position. Below it, check X and Y in your selected units, heading in degrees, and the session time. For a replay, pause or seek on the desktop to inspect the same instant on the phone.
 
 **Waiting for a pose** means the session is available but has no position at the current time. Camera sessions appear in the list with their source type. Open those in desktop **Field**. The phone has no playback or robot controls.
 
@@ -32,18 +38,21 @@ If the list is empty, check that you ran the batch in the connected Hub with the
 
 ## Set up a robot AprilTag
 
+### Place a tag
+
+1. Open **Tools → Robot & AprilTags**. Select **On device** if the Hub has project tags. Turn off **Measure**.
+2. Tap a mounting surface or **Add AprilTag**. Choose a unique `tag36h11` ID from 200 through 255. Tap the model to move the preview or enter measurements directly.
+3. Check the black edge length, height above the floor, and right and forward offsets in millimetres. Left and back are negative. The printed top faces forward at 0° and turns left with positive yaw.
+4. Tap **Save**. Use the tag’s menu to edit or remove it. **Share mount coordinates** exports a JSON file in Hub’s `robot_tags` format with metres and radians.
+
+**Copy to device** opens a local draft of a Hub mount. If you already have that ID, choose **Update local copy**. Saving updates the local mount with the same ID. Changes on the phone stay local. Use desktop **Robot → AprilTags** and **Save Project** to change project mounts. Field scan uses the project’s valid mounts while connected and falls back to local mounts otherwise.
+
 ### Print a project tag
 
-1. In desktop **Robot → AprilTags**, choose **+ Add AprilTag** and click the mounting point on the robot. Check the ID, position, **Black square side**, and **Top yaw (CCW)**. Choose **Save Project**.
-2. On iPhone, open **Tools → Print tags**. Match the ID and black edge length to the project, then tap the tag to open AirPrint. If you see **No Hub tags**, check the connection and the open project's tag list.
-3. Print at actual size. Choose larger paper if the marker and margin do not fit. Measure the outer edge of the black square after printing. Keep the white margin on all four sides.
+1. Open **Tools → Print tags**. Choose **Hub project** or **On device** when both sources are available. Check the selected IDs and black edge lengths.
+2. Choose **AirPrint** or select A4 or US Letter and tap **Preview PDF** or **Share PDF**. Each page contains one marker with a white margin.
+3. Print at 100% scale. Choose larger paper if the marker and margin do not fit. Measure the outer edge of the black square after printing. Keep the white margin on all four sides.
 4. Mount the tag flat, facing up, with the printed top pointing in the configured direction. Check that all four corners are visible from the camera.
-
-### Use a local mount
-
-For offline tracking, open **Tools → Field scan → Local tag setup**. Enter the `tag36h11` ID (200–255), black edge length, height above the floor, and centre offsets right and forward from the robot origin. Use metres for lengths. Enter the printed top's yaw in degrees, with zero facing forward and positive angles turning left. Tap **Save**.
-
-While connected, the scanner uses valid project mounts from Hub when available. Otherwise it uses the local mount. Check **Robot tag pose** for the active source and IDs. **Edit local tag** changes only the mount on this phone.
 
 ## Scan the field
 
