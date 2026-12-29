@@ -31,7 +31,10 @@ fn placed_pins_start_supported_and_wake_on_impact() {
     let mut world = PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
     assert_eq!(world.sim_time_s, 0.);
     assert_eq!(world.evaluate_score(false).unwrap().state["placed_pins"], 5);
-    world.step(0.03, true);
+    let sleep_delay = rapier3d_f64::prelude::RigidBodyActivation::default_time_until_sleep();
+    world.step(3. * sleep_delay, true);
+    world.finish_step();
+    assert_eq!(world.evaluate_score(false).unwrap().state["placed_pins"], 5);
     let scene = &mut world.engine;
     assert!(
         scene
@@ -69,16 +72,17 @@ fn placed_pins_start_supported_and_wake_on_impact() {
 fn field_load_preserves_exact_placements_without_advancing_physics() {
     for id in ["override_match", "override_skills"] {
         let (layout, mut spec) = FieldRegistry::resolve(id).unwrap();
-        let scene = world::PhysicsScene::new(&spec, layout.as_ref());
+        let scene = world::PhysicsScene::new(&spec, layout.components());
         for (&h, p) in scene.pieces.iter().zip(&spec.pieces) {
             let body = &scene.sim.bodies[h];
             assert_eq!(body.translation().to_array(), p.pos_m);
-            assert!(body.is_sleeping());
+            assert!(body.is_dynamic());
+            assert!(!body.is_sleeping(), "{} spawned asleep", p.id);
         }
 
         // Edited layouts must not suspend a piece in midair.
         spec.pieces[0].pos_m[2] += 1.;
-        let edited = world::PhysicsScene::new(&spec, layout.as_ref());
+        let edited = world::PhysicsScene::new(&spec, layout.components());
         let cup = &edited.sim.bodies[edited.pieces[0]];
         assert!(!cup.is_sleeping());
         assert_eq!(cup.translation().z, spec.pieces[0].pos_m[2]);
@@ -100,8 +104,11 @@ fn moving_a_starting_cup_wakes_its_pin() {
         .unwrap();
     let cup = world.engine.pieces[cup];
     let pin = world.engine.pieces[pin];
+    let sleep_delay = rapier3d_f64::prelude::RigidBodyActivation::default_time_until_sleep();
+    world.step(3. * sleep_delay, true);
+    assert!(world.engine.sim.bodies[cup].is_sleeping());
+    assert!(world.engine.sim.bodies[pin].is_sleeping());
     let start = world.engine.sim.bodies[pin].translation();
-    world.step(0.006, true);
     world.engine.sim.bodies[cup].set_linvel(Vector::Z, true);
     world.step(0.03, true);
     let body = &world.engine.sim.bodies[pin];

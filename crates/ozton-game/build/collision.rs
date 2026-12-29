@@ -5,7 +5,7 @@ pub(super) fn compile(field: &Export, fixtures: &Export, out: &Path) -> Result<(
     let mut data = Vec::new();
     let mut code = String::new();
     // Give each perimeter side its own broad-phase bounds while preserving
-    // every triangle, including those on the diagonal at each corner.
+    // the shared boundary along the diagonal at each corner.
     let perimeter: Vec<_> = field.group("perimeter").collect();
     for (name, axis, sign) in [
         ("wall_east", 0, 1.),
@@ -18,6 +18,7 @@ pub(super) fn compile(field: &Export, fixtures: &Export, out: &Path) -> Result<(
             &mut code,
             name,
             perimeter.iter().copied(),
+            None,
             |triangle| {
                 let [x, _, z] = triangle
                     .into_iter()
@@ -27,14 +28,17 @@ pub(super) fn compile(field: &Export, fixtures: &Export, out: &Path) -> Result<(
             },
         )?;
     }
-    for name in [
-        "goal_alliance",
-        "goal_short",
-        "goal_tall",
-        "loader_body",
-        "loader_rail",
-    ] {
-        pack(&mut data, &mut code, name, fixtures.group(name), |_| true)?;
+    // Target the simulator contact tolerance (0.1 mm) in metre-space.
+    const LOADER_ERROR_M: f32 = 0.0001;
+    for name in ["loader_body", "loader_rail"] {
+        pack(
+            &mut data,
+            &mut code,
+            name,
+            fixtures.group(name),
+            Some(LOADER_ERROR_M),
+            |_| true,
+        )?;
     }
     fs::write(out.join("collision.bin"), data)?;
     fs::write(out.join("collision.rs"), code)?;
@@ -46,31 +50,62 @@ fn pack<'a>(
     code: &mut String,
     name: &str,
     meshes: impl Iterator<Item = &'a Mesh>,
+    error_m: Option<f32>,
     include: impl Fn([Point; 3]) -> bool,
 ) -> Result<(), Error> {
     let start = data.len();
     let mut indices = Vec::new();
-    let mut vertex_count = 0;
     for mesh in meshes {
-        let mut remap = vec![None; mesh.points.len()];
+        // Weld position-identical vertices split for rendering normals. Reduce
+        // each CAD part independently, keeping open edges and small components.
+        let vertices: Vec<_> = mesh
+            .points
+            .iter()
+            .map(|&[x, y, z]| [x as f32, -z as f32, y as f32])
+            .collect();
+        let mut faces = Vec::new();
         for &triangle in &mesh.triangles {
-            if !include(triangle.map(|i| mesh.points[i])) {
-                continue;
+            if include(triangle.map(|i| mesh.points[i])) {
+                for i in triangle {
+                    faces.push(u32::try_from(i).map_err(|_| "mesh index exceeds u32")?);
+                }
             }
-            for index in triangle {
-                let id = remap[index].get_or_insert_with(|| {
-                    let [x, y, z] = mesh.points[index];
-                    for coord in [x, -z, y] {
-                        data.extend_from_slice(&(coord as f32).to_le_bytes());
-                    }
-                    let id = vertex_count;
-                    vertex_count += 1;
-                    id
-                });
-                let id = u32::try_from(*id)
-                    .map_err(|_| format!("collision mesh {name} exceeds u32 indices"))?;
-                indices.extend_from_slice(&id.to_le_bytes());
-            }
+        }
+        if faces.is_empty() {
+            continue;
+        }
+        let (count, remap) = meshopt::generate_vertex_remap(&vertices, Some(&faces));
+        let mut vertices = meshopt::remap_vertex_buffer(&vertices, count, &remap);
+        let mut faces = meshopt::remap_index_buffer(Some(&faces), count, &remap);
+        if let Some(error) = error_m {
+            // Preserve open edges and penalize long, thin replacement triangles
+            // that can cut across the thin walls of the chute.
+            use meshopt::SimplifyOptions as Options;
+            faces = meshopt::simplify_decoder(
+                &faces,
+                &vertices,
+                0,
+                error,
+                Options::ErrorAbsolute | Options::LockBorder | Options::Regularize,
+                None,
+            );
+        }
+        if faces.is_empty() {
+            return Err(format!("empty collision part in {name}").into());
+        }
+        let used = meshopt::optimize_vertex_fetch_in_place(&mut faces, &mut vertices);
+        let offset = u32::try_from((data.len() - start) / 12)
+            .map_err(|_| "collision mesh exceeds u32 indices")?;
+        for i in faces {
+            indices.extend_from_slice(
+                &offset
+                    .checked_add(i)
+                    .ok_or("collision mesh exceeds u32 indices")?
+                    .to_le_bytes(),
+            );
+        }
+        for coord in vertices[..used].iter().flatten() {
+            data.extend_from_slice(&coord.to_le_bytes());
         }
     }
     if indices.is_empty() {

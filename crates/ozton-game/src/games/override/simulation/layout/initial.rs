@@ -112,7 +112,7 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
         if let Some(index) = GOAL_INDICES[i] {
             // Stock layouts share immutable goal and pin geometry.
             piece.pos_m[2] = *HEIGHTS[i].get_or_init(|| {
-                supported_height(field.goals[index].cad_collider().build(), &piece)
+                supported_height(field.goals[index].stock_collider().build(), &piece)
             });
         }
         field.pieces.push(piece);

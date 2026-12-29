@@ -5263,6 +5263,7 @@ version = "0.4.0"
 dependencies = [
  "glam 0.29.3",
  "gltf",
+ "meshopt",
  "ozton-math",
  "ozton-rigid-body",
  "rapier3d-f64",

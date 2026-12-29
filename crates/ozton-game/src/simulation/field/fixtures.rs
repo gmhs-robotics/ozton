@@ -90,7 +90,7 @@ impl FieldSpec {
         for (i, g) in f.goals.iter().enumerate() {
             if use_cad {
                 sim.insert_collider(
-                    bind(g.cad_collider(), GOAL + i as u128, surfaces::GOAL),
+                    bind(g.stock_collider(), GOAL + i as u128, surfaces::GOAL),
                     None,
                 );
                 continue;

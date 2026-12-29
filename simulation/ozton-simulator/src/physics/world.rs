@@ -61,8 +61,7 @@ pub(super) struct PhysicsScene {
 pub(crate) use ozton_rigid_body::{collider, pose};
 
 impl PhysicsScene {
-    pub fn new(field: &FieldSpec, layout: &dyn super::CompetitionField) -> Self {
-        let parts = layout.components();
+    pub fn new(field: &FieldSpec, parts: Option<&crate::field::setup::FieldComponents>) -> Self {
         let mut e = Self::default();
         e.sim.gravity = -Vector::Z * G;
         e.sim.integration_parameters = integration_parameters();
@@ -83,14 +82,6 @@ impl PhysicsScene {
         let material = parts.map(|c| &c.pieces).unwrap_or(&default_material);
         for piece in &field.pieces {
             e.insert_piece(piece, material);
-        }
-        if layout.starts_at_rest(field) {
-            // A new contact wakes a sleeping body in Rapier. Register the
-            // supports first, without integrating forces or moving anything.
-            e.sim.detect_collisions(&(), &());
-            for &handle in &e.pieces {
-                e.sim.bodies[handle].sleep();
-            }
         }
         e
     }

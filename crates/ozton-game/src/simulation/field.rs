@@ -110,10 +110,6 @@ pub trait CompetitionField: Send + Sync {
     fn components(&self) -> Option<&setup::FieldComponents> {
         None
     }
-    /// Whether this exact placement has known support for every starting piece.
-    fn starts_at_rest(&self, _spec: &FieldSpec) -> bool {
-        false
-    }
     fn id(&self) -> &str;
     fn name(&self) -> &str;
     fn build_spec(&self, mode: MatchMode) -> FieldSpec;

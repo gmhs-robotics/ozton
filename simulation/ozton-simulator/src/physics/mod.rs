@@ -151,7 +151,7 @@ impl PhysicsWorld {
         if let Some(c) = parts {
             c.place(&mut field_spec, seed);
         }
-        let mut engine = world::PhysicsScene::new(&field_spec, field_impl.as_ref());
+        let mut engine = world::PhysicsScene::new(&field_spec, parts);
         let robot_physics =
             robot::RobotPhysics::insert(&mut engine.sim, &robot, start_pose, &mut hulls);
         let battery = BatteryComponent::from_spec(robot.battery.as_ref());
@@ -351,7 +351,7 @@ impl PhysicsWorld {
     }
 
     pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) -> Result<(), crate::SpecError> {
-        let next = world::PhysicsScene::new(&self.field_spec, self.field_impl.as_ref());
+        let next = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
         self.validate_placement(&next, start_pose)?;
         self.sim_time_s = 0.0;
         self.rng = SimRng::new(self.seed);

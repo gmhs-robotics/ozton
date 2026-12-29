@@ -8,6 +8,7 @@ use crate::{
     parameters::{Error, Files},
 };
 
+#[cfg(feature = "simulation")]
 #[path = "collision.rs"]
 mod collision;
 #[path = "fixtures.rs"]
@@ -20,9 +21,8 @@ mod piece_geometry;
 pub fn measure(game: &mut Table, parts: &mut Files, out: &Path) -> Result<(), Error> {
     let field = Export::open("field.glb")?;
     let fixtures = Export::open("override.glb")?;
-    if std::env::var_os("CARGO_FEATURE_SIMULATION").is_some() {
-        collision::compile(&field, &fixtures, out)?;
-    }
+    #[cfg(feature = "simulation")]
+    collision::compile(&field, &fixtures, out)?;
     let rail = field.get("perimeter_perimeter")?;
     let [span, outer] = rail.range(|[x, _, z]| x.abs().max(z.abs()));
     let height = rail.range(|p| p[1])[1].max(field.get("perimeter_graphite")?.range(|p| p[1])[1]);
@@ -62,7 +62,7 @@ pub fn measure(game: &mut Table, parts: &mut Files, out: &Path) -> Result<(), Er
         ],
     )?;
 
-    fixtures::goals(&fixtures, part(parts, "goal")?)?;
+    fixtures::goals(&fixtures, part(parts, "goal")?, out)?;
     fixtures::toggle(&fixtures, part(parts, "toggle")?)?;
     fixtures::loader(&fixtures, part(parts, "loader")?, span)
 }
