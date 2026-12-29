@@ -1,5 +1,4 @@
-//! Headless parallel simulation runner, host binary builder, and autonomous
-//! parameter optimizer powered by Rayon and `ozton_simulator::protocol`.
+//! Headless parallel simulation runner.
 
 use std::{
     collections::BTreeMap,
@@ -26,7 +25,7 @@ use ozton_simulator::{
     },
 };
 use rayon::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::{
     BatchReport, BatchRolloutConfig, RolloutEvent, RolloutOutcome, RunError, build_host_sim_binary,
@@ -34,15 +33,10 @@ use crate::{
 
 static UNIQUE_SEQ: AtomicU64 = AtomicU64::new(1);
 
-mod candidates;
-pub use candidates::{
-    AutonCandidateEval, AutonOptConfig, AutonOptReport, ParamAxis, expand_param_candidates,
-    optimize_auton, rank_candidates,
-};
 mod rollout;
 pub use rollout::{SingleRolloutRequest, run_single_rollout};
 mod scoring;
-pub use scoring::{extract_competition_score, score_rollout_objective};
+pub use scoring::extract_competition_score;
 mod capture;
 use capture::analyze_rollout_capture;
 /// Generate a deterministic per-seed initial pose perturbation `(dx_m, dy_m, dheading_rad)`
@@ -92,14 +86,6 @@ fn build_rayon_pool(workers: usize, tasks: usize) -> Result<rayon::ThreadPool, R
 pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, RunError> {
     let profiles = ozton_simulator::behavior::Library::load(&cfg.project_root)?;
     run_batch(cfg, &profiles, false, None)
-}
-
-/// Run all seeds with one validated snapshot of the caller's behavior library.
-pub fn run_parallel_batch_with_profiles(
-    cfg: &BatchRolloutConfig,
-    profiles: &ozton_simulator::behavior::Library,
-) -> Result<BatchReport, RunError> {
-    run_batch(cfg, profiles, true, None)
 }
 
 /// Run the selected physics settings on every seed. Parallel workers have no shared writable SD.

@@ -1,13 +1,11 @@
-//! Headless simulation batches and autonomous parameter optimization.
+//! Headless simulation runs and batches.
 
 pub mod batch;
 mod host_build;
 use std::path::{Path, PathBuf};
 
 pub use batch::{
-    AutonCandidateEval, AutonOptConfig, AutonOptReport, ParamAxis, SingleRolloutRequest,
-    optimize_auton, pose_jitter_for_seed, run_parallel_batch, run_parallel_batch_with_profiles,
-    run_single_rollout,
+    SingleRolloutRequest, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
 };
 pub use host_build::{build_host_sim_binary, build_host_sim_binary_streaming, check_toolchain};
 pub use ozton_analysis::recording;

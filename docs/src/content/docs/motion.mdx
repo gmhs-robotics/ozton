@@ -21,8 +21,8 @@ Once your `drivetrain` has calibrated encoders, localization, and a registered s
 ```rust
 use ozton::prelude::*;
 
-let motion = Basic::new().with_settling(
-    SettlingConfig::new()
+let motion = Basic::new().with_stopping(
+    StoppingConfig::new()
         .with_position_tolerance(qty!(0.75 in))
         .with_heading_tolerance(qty!(2 deg)),
 );
@@ -104,7 +104,7 @@ Use `then_action` or `then_async` for mechanism actions between segments.
 - **Pure Pursuit** follows a fixed lookahead circle along the path (`Lookahead::fixed(qty!(0.23 m))`). Great default for most teams.
 - **Ramsete** and **LTV-LQR** track the timed path profile directly.
 - When building paths, Ozton runs a forward/backward wheel-acceleration pass so both left and right sides stay within `MotionLimits::with_wheel_acceleration` through turns.
-- `MotionConfig` groups settings cleanly into `DriveTuning`, `MotionLimits`, `RateFilters`, `SettlingConfig`, `MotionTiming`, `PathConfig`, and `ApproachConfig`.
+- `MotionConfig` groups settings cleanly into `DriveTuning`, `MotionLimits`, `RateFilters`, `StoppingConfig`, `MotionTiming`, `PathConfig`, and `ApproachConfig`.
 - `Swing` turns require both `MotionExecution` and `WheelActuation`.
 
 </details>
