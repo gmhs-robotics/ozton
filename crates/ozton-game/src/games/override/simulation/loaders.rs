@@ -32,7 +32,6 @@ pub struct Controls {
     pub west: bool,
 }
 
-// The stroke remains an estimate for the hand-operated slide.
 const X: f64 = loader::X;
 const Y: f64 = loader::Y;
 const FRONT: f64 = loader::FRONT;

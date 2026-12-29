@@ -40,23 +40,21 @@ fn pin_support(
     tilt: f64,
     support_height: f64,
 ) -> Result<Vec<Point>, Error> {
-    // Keep the full flat ends so an upright pin rests on a face.
+    // Keep the exact resting supports and sample both end polygons in
+    // matching directions. Mesh cuts contain hundreds of internal vertices.
     let (sin, cos) = tilt.sin_cos();
     let mut hull: Vec<_> = points
         .iter()
         .copied()
-        .filter(|p| {
-            (p[1] - bottom).abs() < MICRON
-                || (p[1] - top).abs() < MICRON
-                || (p[2] * sin - p[1] * cos - support_height).abs() < MICRON
-        })
+        .filter(|p| (p[2] * sin - p[1] * cos - support_height).abs() < MICRON)
         .map(|[x, y, z]| [x, -z, y])
         .collect();
-    let mut support = |[dx, dy, dz]: Point| -> Result<(), Error> {
+    let mut support = |[dx, dy, dz]: Point, cut: Option<f64>| -> Result<(), Error> {
         let dot = |[x, y, z]: Point| x * dx + y * dy + z * dz;
         let [x, y, z] = points
             .iter()
             .copied()
+            .filter(|p| cut.is_none_or(|y| (p[1] - y).abs() < MICRON))
             .max_by(|a, b| dot(*a).total_cmp(&dot(*b)))
             .ok_or("empty pin geometry")?;
         let vertex = [x, -z, y];
@@ -68,9 +66,11 @@ fn pin_support(
     const SIDES: usize = 16;
     for i in 0..SIDES {
         let (x, z) = (std::f64::consts::TAU * i as f64 / SIDES as f64).sin_cos();
-        support([x, 0., z])?;
+        for cut in [None, Some(bottom), Some(top)] {
+            support([x, 0., z], cut)?;
+        }
         for sign in [-1., 1.] {
-            support([x, sign, z])?;
+            support([x, sign, z], None)?;
         }
     }
     Ok(hull)
@@ -86,10 +86,10 @@ pub(super) fn sections(
 ) -> Result<Vec<Vec<Point>>, Error> {
     let points = || halves.iter().flat_map(|mesh| mesh.points.iter().copied());
     let section = |height| halves.iter().flat_map(move |mesh| mesh.slice(1, height));
-    let shoulder = |side: f64| -> Result<f64, Error> {
+    let recess = |side: f64, start: f64| -> Result<f64, Error> {
         let mut depths: Vec<_> = points()
             .map(|p| side * p[1])
-            .filter(|&depth| (0.0..half).contains(&depth))
+            .filter(|&depth| (start..half).contains(&depth))
             .collect();
         depths.sort_by(f64::total_cmp);
         depths.dedup_by(|a, b| (*a - *b).abs() < MICRON);
@@ -129,7 +129,18 @@ pub(super) fn sections(
             .map(|(depth, _)| depth * side)
             .ok_or_else(|| "missing recessed pin shoulder".into())
     };
-    let heights = [-half, shoulder(-1.)?, shoulder(1.)?, half];
+    // The nearly parallel tip is narrower than a straight line from
+    // shoulder to end. A second cut keeps it clear of the goal throat.
+    let lower = recess(-1., 0.)?;
+    let upper = recess(1., 0.)?;
+    let heights = [
+        -half,
+        recess(-1., -lower)?,
+        lower,
+        upper,
+        recess(1., upper)?,
+        half,
+    ];
     heights
         .windows(2)
         .map(|height| {

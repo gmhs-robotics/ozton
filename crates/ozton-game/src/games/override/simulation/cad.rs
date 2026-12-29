@@ -70,3 +70,32 @@ impl CadMesh {
         }
     }
 }
+
+#[expect(
+    clippy::expect_used,
+    reason = "each sheet must have a solid cross section"
+)]
+fn panels(sheets: &[&[[f64; 3]]]) -> SharedShape {
+    SharedShape::compound(
+        sheets
+            .iter()
+            .map(|panel| {
+                let vertices: Vec<_> = panel.iter().copied().map(Vector::from).collect();
+                (
+                    Pose::IDENTITY,
+                    SharedShape::convex_hull(&vertices).expect("solid loader panel"),
+                )
+            })
+            .collect(),
+    )
+}
+
+pub(crate) fn chute() -> SharedShape {
+    static BODY: OnceLock<SharedShape> = OnceLock::new();
+    BODY.get_or_init(|| panels(CHUTE)).clone()
+}
+
+pub(crate) fn rail() -> SharedShape {
+    static GUIDE: OnceLock<SharedShape> = OnceLock::new();
+    GUIDE.get_or_init(|| panels(RAIL)).clone()
+}

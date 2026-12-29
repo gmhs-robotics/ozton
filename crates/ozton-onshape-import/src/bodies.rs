@@ -229,7 +229,12 @@ fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64
             half_height_m: width_m * 0.5,
             radius_m,
         },
-        material: p.stock.and_then(|part| part.surface),
+        // Flex wheels share the traction axle model, but their tread is
+        // silicone. Preserve it when an offset axle becomes a rigid contact.
+        material: p.stock.and_then(|part| part.surface).or_else(|| {
+            p.is_flex
+                .then_some(ozton_robot_model::engineering::surfaces::FLEX)
+        }),
         restitution: cad::WHEEL_RESTITUTION,
         is_sensor: false,
         surface: ColliderSurface::AnisotropicWheel {

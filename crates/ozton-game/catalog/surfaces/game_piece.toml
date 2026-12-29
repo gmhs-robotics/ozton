@@ -1,1 +1,3 @@
-surface = "field_plastic"
+# Use the Toggle's measured Flex wheel contact as the estimate for molded
+# pins and cups. This selects a friction pair only. Piece masses are separate.
+surface = "abs"
