@@ -24,6 +24,7 @@ pub(super) struct RobotPhysics {
     pub joint_positions: Vec<f64>,
     pub mechanics: MechanicalNetwork,
     pub cables: BTreeMap<String, crate::components::mechanical::cable::InstalledCable>,
+    pub saved_loads: Vec<(RigidBodyHandle, Vector, Vector)>,
     pub rubber_bands: BTreeMap<String, InstalledBand>,
     pub flex: super::flex::Treads,
     pub wheel_colliders: Vec<AnisotropicCollider>,

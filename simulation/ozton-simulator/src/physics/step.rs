@@ -89,11 +89,19 @@ impl PhysicsWorld {
         let dt = std::mem::take(&mut self.engine.pending_dt_s);
         self.robot_physics
             .step_rubber_bands(&mut self.engine.sim.soft_bodies);
+        let bodies = &mut self.engine.sim.bodies;
         for cable in self.robot_physics.cables.values_mut() {
-            cable.step(&mut self.engine.sim.bodies, dt);
-        }
-        if !self.robot_physics.cables.is_empty() {
-            self.robot_physics.project(&mut self.engine.sim);
+            cable.update_tension(bodies, dt);
+            for (handle, force, torque) in cable.loads() {
+                let body = &mut bodies[handle];
+                self.robot_physics.saved_loads.push((
+                    handle,
+                    body.user_force(),
+                    body.user_torque(),
+                ));
+                body.add_force(force, true);
+                body.add_torque(torque, true);
+            }
         }
         self.engine.step(
             dt,
@@ -101,6 +109,15 @@ impl PhysicsWorld {
             self.field_impl.components(),
             self.robot.physics.fidelity.wheel_slip,
         );
+        // Rapier user loads persist. Unwind in reverse when lines share a link
+        // so we restore unrelated loads exactly, without accumulating roundoff.
+        for (handle, force, torque) in self.robot_physics.saved_loads.drain(..).rev() {
+            let body = &mut self.engine.sim.bodies[handle];
+            body.reset_forces(false);
+            body.reset_torques(false);
+            body.add_force(force, false);
+            body.add_torque(torque, false);
+        }
         self.robot_physics.capture(&self.engine.sim);
         self.step_contact_surfaces(dt);
         self.solve_chain_contacts(dt);
