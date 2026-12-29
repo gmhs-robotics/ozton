@@ -2,7 +2,6 @@
 use ozton_scene::articulation::Articulation;
 mod band_nets;
 mod chains;
-mod companion;
 mod glb;
 #[cfg(test)]
 mod inventory_tests;

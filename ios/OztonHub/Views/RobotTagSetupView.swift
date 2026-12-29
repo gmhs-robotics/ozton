@@ -30,10 +30,12 @@ struct RobotTagSetupView: View {
         NavigationStack {
             OztonList {
                 Section {
-                    RobotViewer(store: store, tags: otherTags + (mount.map { [$0] } ?? [])) { hit in
-                        right = Double(hit.x) * 1000
-                        forward = -Double(hit.z) * 1000
-                        height = Double(hit.y) * 1000
+                    if store.robotRevision != nil {
+                        RobotViewer(store: store, tags: otherTags + (mount.map { [$0] } ?? [])) { hit in
+                            right = Double(hit.x) * 1000
+                            forward = -Double(hit.z) * 1000
+                            height = Double(hit.y) * 1000
+                        }
                     }
                     Picker("Tag ID", selection: $id) {
                         ForEach(Array(RobotTagFamily.robotIDRange), id: \.self) { number in
@@ -53,7 +55,7 @@ struct RobotTagSetupView: View {
                 } header: {
                     Text("Up-facing tag36h11")
                 } footer: {
-                    Text("Tap the robot to move the tag. Verify the black edge and height above the floor on the real robot before scanning.")
+                    Text("When paired, tap the robot to move the tag. Verify the black edge and height above the floor on the real robot before scanning.")
                 }
                 Section {
                     decimal("Right (mm)", value: $right)

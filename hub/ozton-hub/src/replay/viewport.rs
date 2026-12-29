@@ -249,7 +249,3 @@ impl Replay {
         true
     }
 }
-
-fn draw_robot_grid() {
-    draw_floor_grid(0.95, 0.10, 0.50, -0.0005);
-}

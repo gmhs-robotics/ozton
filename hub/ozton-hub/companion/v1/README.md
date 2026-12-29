@@ -22,7 +22,7 @@ Endpoints are read-only with respect to robot hardware.
 | Method and route | Body | Success |
 | --- | --- | --- |
 | `GET /v1/status` | Empty | 200 with [status JSON](status.json) |
-| `GET /v1/robot/{revision}` | Empty | 200 with binary rest assembly |
+| `POST /v1/robot/{revision}` | JSON camera, optional pick, up to 2 KiB | 200 with JPEG or JSON hit |
 | `GET /v1/sessions/{id}` | Empty | 200 with the current Field snapshot |
 | `GET /v1/batches/{id}/{offset}` | Empty | 200 with up to 32 run results |
 | `POST /v1/cameras/{id}/poses` | Raw OZLOG v5, 1–16 observations, up to 32 KiB | 204 |
@@ -43,24 +43,32 @@ run has no pass/fail verdict. Results belong to the open project and are held
 in memory. A missing batch, out-of-range offset, or unavailable session
 snapshot returns 404.
 
-## Robot geometry
+## Robot views
 
-When the project preview is loaded, status includes an optional unsigned
-`robot_revision`. Fetch the model only when a viewer opens or the revision
-changes. Discard it on disconnect. A revision is scoped to this server process.
-An absent or stale revision returns 404, an export over 32 MiB returns 413,
-and a concurrent export may return 429. Any paired client can read the
-geometry. No file paths, credentials or project writes are involved.
+When Hub can render the open robot, status includes an optional unsigned
+`robot_revision`. An absent or obsolete revision returns 404. Refresh status
+and invalidate previous views when the revision changes. A busy renderer can
+return 429. Release all cached views on disconnect.
 
-The octet stream begins with ASCII `OZM1`. Each mesh group starts with three
-little-endian u32 counts for vertices, indices and instances. Each vertex has
-three f32 positions, three f32 normal components and four normalized RGBA
-bytes. Triangle indices are u32. Each instance is a column-major 4×4 f32
-matrix from mesh coordinates into Hub view coordinates (right, up, negative
-forward) in metres. All numbers are little-endian. Repeat until end of file.
-Clients validate lengths, indices and transforms before rendering. The phone
-accepts up to 16,384 instances. The sample asset and live preview share this
-encoding and use the existing simplified CAD meshes.
+Send a camera such as `{"yaw":0.65,"pitch":0.65,"zoom":1}`. Angles are in
+radians, with yaw around the up axis from the rear and pitch above the horizon
+(−1.57 to 1.57). Zoom ranges from 0.5 to 5. An optional `pose` in the same
+format as the session snapshot puts the robot on the field. Set `follow` to
+true for a close-up. The rest assembly follows the pose. Live joint and game
+object states are not included.
+
+Hub returns a square JPEG rendered by the desktop GPU pipeline. The
+`X-Ozton-Projection` header contains a JSON array of 16 numbers, a column-major
+matrix from robot-local (right, up, negative forward) metres to clip space.
+Use it to overlay tag and ruler annotations without sending local mounts.
+The app may reuse compressed inspection frames for identical camera requests
+within the current revision and connection. Network caches are disabled.
+
+For a surface pick, repeat the displayed inspection camera with a `pick` field
+containing normalized coordinates [x, y] from −1 to 1, positive right and up.
+Omit `pose`. Hub returns a JSON point [right, forward, height] in metres or
+`null` for a miss. Neither the request nor the response includes CAD, shaders,
+material definitions or executable code.
 
 ## Camera publishers
 

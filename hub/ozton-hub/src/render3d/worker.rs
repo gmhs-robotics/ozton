@@ -155,13 +155,16 @@ impl Viewport {
     }
 }
 
+mod remote;
+pub(crate) use remote::Remote;
+
 struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: SceneRenderer,
 }
 impl Gpu {
-    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    #[cfg(any(test, not(any(target_os = "linux", target_os = "freebsd"))))]
     async fn open() -> Result<Self, crate::HubError> {
         let adapter = wgpu::Instance::default()
             .request_adapter(&wgpu::RequestAdapterOptions {

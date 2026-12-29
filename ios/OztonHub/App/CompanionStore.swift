@@ -69,7 +69,6 @@ final class CompanionStore {
     private(set) var connectionState: ConnectionState = .disconnected {
         didSet {
             if oldValue.isConnected && !isConnected {
-                robotMesh = nil
                 robotRevision = nil
                 if !syncedHubRobotTags.isEmpty {
                     syncedHubRobotTags = []
@@ -109,8 +108,10 @@ final class CompanionStore {
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
     private(set) var localTags: [ChassisTagMount]
-    private(set) var robotRevision: UInt64?
-    private(set) var robotMesh: RobotMesh?
+    private let robotFrames = RobotFrameCache()
+    private(set) var robotRevision: UInt64? {
+        didSet { if oldValue != robotRevision { robotFrames.clear() } }
+    }
     private(set) var syncedHubRobotTags: [ChassisTagMount] = []
     private(set) var robotTagSessionID: UUID?
     private var referenceGate = RobotReferenceGate()
@@ -415,14 +416,19 @@ final class CompanionStore {
         if !isUsingHubSyncedRobotTags { rotateRobotTagSession() }
     }
 
-    func loadRobot() async throws {
-        guard isConnected, let revision = robotRevision, let configuration = activeConfiguration,
-              robotMesh == nil else { return }
+    func robotView(_ view: RobotViewRequest) async throws -> RobotReply {
+        guard isConnected, view.revision == robotRevision, let configuration = activeConfiguration else {
+            throw CancellationError()
+        }
+        if let cached = robotFrames.lookup(view) { return .frame(cached) }
         let generation = connectionGeneration
-        let mesh = try await client.robot(configuration, revision: revision)
+        let reply = try await client.robot(configuration, view: view)
         try Task.checkCancellation()
-        guard isConnected, connectionGeneration == generation, robotRevision == revision else { return }
-        robotMesh = mesh
+        guard isConnected, connectionGeneration == generation, view.revision == robotRevision else {
+            throw CancellationError()
+        }
+        if case .frame(let frame) = reply { robotFrames.insert(frame) }
+        return reply
     }
 
     private func rotateRobotTagSessionIfNeeded() {
@@ -692,7 +698,6 @@ final class CompanionStore {
             }
             if robotRevision != status.robotRevision {
                 robotRevision = status.robotRevision
-                robotMesh = nil
             }
             syncedHubRobotTags = status.validRobotTags
             lastStatusUpdatedAt = Date()

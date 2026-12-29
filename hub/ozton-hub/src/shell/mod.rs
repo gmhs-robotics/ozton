@@ -256,6 +256,8 @@ impl Render for Hub {
         m.poll_robot_sim_config();
         m.field.publish(
             &m.preview_geometry,
+            &mut self.scenes,
+            m.prefs.effects(),
             m.project
                 .as_ref()
                 .map_or_else(Vec::new, |proj| proj.all_robot_tags()),

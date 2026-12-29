@@ -16,7 +16,7 @@ use std::{
 
 mod worker;
 pub use glam::{vec2, vec3, vec4, Mat4, Quat, Vec2, Vec3};
-pub(crate) use worker::{Scenes, Viewport};
+pub(crate) use worker::{Remote, Scenes, Viewport};
 
 use crate::models::gpu::{GpuMeshData, GpuVertex};
 
@@ -494,4 +494,8 @@ pub fn draw_lit_box(transform: Mat4, size: Vec3, color: Color, metallic: f32, ro
             }
         }
     });
+}
+
+pub(crate) fn draw_robot_grid() {
+    draw_floor_grid(0.95, 0.10, 0.50, -0.0005);
 }
