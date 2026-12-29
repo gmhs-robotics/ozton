@@ -48,7 +48,7 @@ Rerun failed jobs for transient errors. Inspect any leftover draft and its files
 
 ## Mac builds
 
-The private Ozton release workflow uses a repository runner with the `self-hosted`, `macOS`, `ARM64` and `ozton-mac` labels. Only dispatch trusted revisions. The runner compiles Apple silicon and Intel targets sequentially, signs the app and produces a DMG and a portable archive for each target. It never launches the packaged executables. A successful build alone does not establish runtime compatibility.
+The release workflow selects a macOS runner based on repository visibility. Only dispatch trusted revisions. The runner compiles Apple silicon and Intel targets sequentially, signs the app and produces a DMG and a portable archive for each target. It never launches the packaged executables. A successful build alone does not establish runtime compatibility.
 
 To reproduce either package locally, use a Mac with Xcode, the Metal toolchain, rustup and Python 3.11 or newer. Run either command from the repository root. The files appear under `target/dist`.
 

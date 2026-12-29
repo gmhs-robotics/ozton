@@ -12,7 +12,7 @@ Use the launcher to open a project or go directly to **Field sessions**. Field t
 
 Under **Settings → Controls**, use **Controller (UI)** for [gamepad navigation](../../docs/src/content/docs/hub.mdx#controller-navigation) and **Keyboard** for shortcuts. Bumpers cycle workspaces, Field tabs and settings sections. Robot driving controls remain specific to the selected robot.
 
-See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls and private companion setup. See the [verification notes](companion/verification.md) for a loopback camera smoke test.
+See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls and private companion setup.
 
 ## Simulation performance
 
