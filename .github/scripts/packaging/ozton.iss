@@ -25,6 +25,7 @@ SignedUninstaller=yes
 [InstallDelete]
 Type: files; Name: "{app}\bin\ozton-cli.exe"
 Type: files; Name: "{app}\bin\ozton-hub.exe"
+Type: files; Name: "{app}\bin\ozton-drive-demo.exe"
 
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

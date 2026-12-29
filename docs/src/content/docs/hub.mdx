@@ -12,9 +12,10 @@ Choose the installer for your computer from [GitHub Releases](https://github.com
 
 | Computer | Install Hub | Build and simulation tools |
 | --- | --- | --- |
-| Windows x64 | Run the file ending in `-setup.exe`. Open **Ozton Hub** from Start. | [Rust via rustup](https://rustup.rs/) and the **Desktop development with C++** workload in Visual Studio Build Tools |
+| Windows x64 | Install through Microsoft Store when available, or run the GitHub `-setup.exe`. Open **Ozton Hub** from Start. | [Rust via rustup](https://rustup.rs/) and the **Desktop development with C++** workload in Visual Studio Build Tools |
 | Mac | Choose `aarch64` for Apple silicon or `x86_64` for Intel. Open the disk image and drag **Ozton Hub** to Applications. | [Rust via rustup](https://rustup.rs/) and Xcode Command Line Tools (`xcode-select --install`) |
 | Ubuntu 24.04 x86-64 | Install the `.deb` and open **Ozton Hub** from the applications menu. | `rustup` and `build-essential` |
+| Steam Deck and other x86-64 Linux | Install through Discover from Flathub when available, or use the GitHub `.flatpak` bundle. | [Rust installed inside the Flatpak](#flatpak-toolchain) |
 
 On a fresh Ubuntu laptop, open a terminal in the download folder. Substitute the version you downloaded.
 
@@ -35,13 +36,27 @@ Run `ozton` to open Hub or `ozton /path/to/1.log` to open a recording. The deskt
 
 ### Steam Deck
 
-1. In Desktop Mode, extract the Linux x86-64 `.tar.gz` to your home folder. Keep `bin` and `share` together. Add `bin/ozton` to Steam as a non-Steam game and choose a **Gamepad** layout in Steam Input. Run the native Linux executable at 1280 × 800.
-2. The portable archive needs Git, Cargo 1.97 or newer and a native C compiler and linker for simulation. Use [rustup](https://rustup.rs/) with Git and a system compiler, or [run the full Hub with Nix](#linux-with-nix-flakes) to get the bundled toolchain. You can open recordings without build tools.
+1. In Desktop Mode, install **Ozton Hub** from Discover when it is listed. To install a GitHub bundle, configure the [Flathub remote](https://flathub.org/setup) and run `flatpak install --user ./ozton-VERSION-x86_64-linux.flatpak`, substituting the downloaded version. Add **Ozton Hub** to Steam as a non-Steam game and choose a **Gamepad** layout in Steam Input.
+2. Install [the Flatpak toolchain](#flatpak-toolchain) when you are ready to build and simulate projects. You can open recordings without build tools. If you use the portable Linux archive, extract it to your home folder, keep `bin` and `share` together, and add `bin/ozton` to Steam. The archive needs host Git, the pinned Rust toolchain, and a native C compiler and linker.
 3. Choose **Clone from GitHub…** on the start screen or in the project menu. Enter `owner/repository` or an HTTPS GitHub URL. For a private repo, sign in through a Git credential helper first. Keep credentials out of the URL.
 4. In **Settings → Firmware Defaults**, choose **Check Cargo** to verify the project's compiler selection. Outside an active Nix shell, Hub uses the project's `flake.nix` when Nix is available. Otherwise the local Cargo installation handles the project, including rustup toolchain pins. Only check, build or simulate a trusted project. These actions can run project code and download dependencies.
 5. Go to **Field → + Source → Simulation** and expand the viewport for [driver controls](/docs/simulator/#fullscreen-driving).
 
 Hub clones into a new folder under `~/Ozton/owner/repository/` and opens the root Cargo package. It can restore a missing matching vendored SDK or place a packaged SDK alongside a checkout that references compatible `../ozton/` crates. The robot repository needs its own model at `cad/robot.ozcad` for simulation. Check out any other required local dependencies separately. Cloning never starts firmware or uploads to a Brain.
+
+### Flatpak toolchain
+
+The Flatpak supplies Git, a native compiler, and a linker through the Freedesktop SDK. Install the project's Rust toolchain inside the sandbox. In Desktop Mode, use a terminal:
+
+```sh
+flatpak run --command=sh best.eli.ozton.OztonHub
+export CARGO_HOME="$XDG_DATA_HOME/cargo" RUSTUP_HOME="$XDG_DATA_HOME/rustup"
+curl -fsSL https://sh.rustup.rs -o "$XDG_CACHE_HOME/ozton-rustup.sh"
+sh "$XDG_CACHE_HOME/ozton-rustup.sh" --no-modify-path --profile minimal --default-toolchain none
+exit
+```
+
+Restart Hub, open a trusted project from your home directory and choose **Settings → Firmware Defaults → Check Cargo**. Use the native Linux package when you need V5 serial upload or telemetry.
 
 ### V5 USB access on Linux
 

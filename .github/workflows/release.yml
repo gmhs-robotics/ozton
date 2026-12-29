@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Build Mac packages or rehearse the complete release on all platforms
+        description: Rehearse regular packages or build an isolated desktop demo
         type: choice
-        options: [macos, all]
+        options: [macos, all, demo]
         default: macos
         required: true
 
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   version:
-    if: github.event_name == 'push' || inputs.scope == 'all'
+    if: github.event_name == 'push' || inputs.scope != 'macos'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -55,14 +55,17 @@ jobs:
 
   robot:
     needs: version
+    if: inputs.scope != 'demo'
     uses: ./.github/workflows/rust.yml
 
   hub:
     needs: version
+    if: inputs.scope != 'demo'
     uses: ./.github/workflows/robot-hub.yml
 
   docs:
     needs: version
+    if: inputs.scope != 'demo'
     uses: ./.github/workflows/docs.yml
     with:
       release_version: ${{ needs.version.outputs.version }}
@@ -85,10 +88,14 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-        run: bash .github/scripts/build_macos.sh "$TARGET" dist
+          DEMO: ${{ inputs.scope == 'demo' }}
+        run: |
+          options=()
+          if [[ "$DEMO" == true ]]; then options+=(--include-demo); fi
+          bash .github/scripts/build_macos.sh "$TARGET" dist "${options[@]}"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: release-${{ matrix.target }}
+          name: ${{ inputs.scope == 'demo' && 'demo' || 'release' }}-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
           overwrite: true
@@ -131,17 +138,41 @@ jobs:
         run: cargo build --release --locked --target "$TARGET" -p ozton-hub
       - name: Build portable and native packages
         shell: bash
-        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist
+        env:
+          DEMO: ${{ inputs.scope == 'demo' }}
+          STORE_PUBLISH: ${{ vars.OZTON_MS_STORE_AUTO_PUBLISH }}
+          OZTON_MSIX_NAME: ${{ vars.OZTON_MSIX_NAME }}
+          OZTON_MSIX_PUBLISHER: ${{ vars.OZTON_MSIX_PUBLISHER }}
+          OZTON_MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.OZTON_MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          options=()
+          if [[ "$DEMO" == true ]]; then
+            options+=(--include-demo)
+          elif [[ "$RUNNER_OS" == Windows && "$STORE_PUBLISH" == true ]]; then
+            : "${OZTON_MSIX_NAME:?Set the Partner Center package name}"
+            : "${OZTON_MSIX_PUBLISHER:?Set the Partner Center publisher}"
+            : "${OZTON_MSIX_PUBLISHER_DISPLAY_NAME:?Set the Partner Center publisher display name}"
+          fi
+          python .github/scripts/package_desktop.py "$VERSION" "$TARGET" \
+            "target/$TARGET/release" dist "${options[@]}"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: release-${{ matrix.target }}
+          name: ${{ inputs.scope == 'demo' && 'demo' || 'release' }}-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
           overwrite: true
           compression-level: 0
 
+  flatpak:
+    needs: [version, desktop]
+    if: inputs.scope != 'demo'
+    uses: ./.github/workflows/build-flatpak.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
   firmware-example:
     needs: version
+    if: inputs.scope != 'demo'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -167,7 +198,7 @@ jobs:
           compression-level: 0
 
   checksums:
-    needs: [version, robot, hub, docs, macos, desktop, firmware-example]
+    needs: [version, robot, hub, docs, macos, desktop, flatpak, firmware-example]
     runs-on: ubuntu-24.04
     outputs:
       manifest: ${{ steps.hash.outputs.manifest }}
@@ -245,3 +276,13 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" SHA256SUMS "${assets[@]}" \
             --verify-tag --generate-notes --title "Ozton $VERSION" "${flags[@]}"
+
+  microsoft-store:
+    needs: [version, publish]
+    if: >-
+      github.repository == 'gmhs-robotics/ozton' &&
+      vars.OZTON_MS_STORE_AUTO_PUBLISH == 'true' &&
+      !contains(needs.version.outputs.version, '-rc.')
+    uses: ./.github/workflows/microsoft-store.yml
+    with:
+      tag: ${{ github.ref_name }}
