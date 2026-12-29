@@ -18,7 +18,7 @@ pub(super) fn ticks(session: &Session, from: f64, to: f64) -> impl Iterator<Item
                 | events::FIELD_SCORE
                 | events::BODY_POSES
                 | events::DISPLAY_FRAME
-        ) || (!has_bodies && name.starts_with("JOINT_POSITION ["))
+        ) || (!has_bodies && ozton_scene::reconstruction::relevant(name))
         {
             times.extend(
                 indices
@@ -27,6 +27,16 @@ pub(super) fn ticks(session: &Session, from: f64, to: f64) -> impl Iterator<Item
                     .filter(|&t| t > from && t < to),
             );
         }
+    }
+    // Sparse commands continue to move the mechanism between packets.
+    if !has_bodies
+        && session
+            .streams
+            .keys()
+            .any(|k| k == ozton_log::shaft::KIND || k.starts_with("MOTOR ["))
+    {
+        let step = ozton_log::shaft::PERIOD.as_secs_f64();
+        times.extend((1..((to - from) / step).ceil() as usize).map(|i| from + i as f64 * step));
     }
     times.sort_unstable_by(f64::total_cmp);
     times.dedup();

@@ -66,26 +66,6 @@ impl Cache {
         self.robots.poll(feedback);
     }
 
-    pub fn prepare_camera_field(
-        &mut self,
-        geometry: &mut Geometry,
-        game: ProjectGame,
-        feedback: &mut Feedback,
-    ) {
-        if geometry.key.is_empty() || geometry.game != game {
-            geometry.game = game;
-            let map = crate::field_map::field_map();
-            geometry.key = format!("{}/{}", map.identity.id, map.identity.revision);
-            let span = 2.0 * map.gps.inner_wall_m;
-            geometry.cfg = Config {
-                width_m: span,
-                length_m: span,
-                ..Config::default()
-            };
-            geometry.assets = self.field(game, &geometry.cfg, None, feedback);
-        }
-    }
-
     fn field(
         &mut self,
         game: ProjectGame,
@@ -114,16 +94,16 @@ impl Cache {
         project: Option<&Project>,
         spec: Option<&SimRobotSpec>,
         spec_revision: u64,
-        replay_joints: bool,
+        camera: bool,
         recording: Option<(usize, &log::Session)>,
         feedback: &mut Feedback,
     ) {
         let scene = project.map(|p| &p.scene);
         let simulation_joints = project
-            .filter(|_| replay_joints && spec.is_some())
+            .filter(|p| spec.is_some() && !p.simulation_replay_joints.is_empty())
             .map(|p| &p.simulation_replay_joints);
         let key = format!(
-            "{root:?}|{:?}|{scene:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
+            "{root:?}|{camera}|{:?}|{scene:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
             project.map(|p| p.game.id()),
             spec.is_some(),
             recording.map(|(index, session)| (index, std::ptr::from_ref(session))),
@@ -132,7 +112,7 @@ impl Cache {
             return;
         }
         geometry.key = key;
-        let mut cfg = scene.cloned().unwrap_or_default();
+        let mut cfg = scene.filter(|_| !camera).cloned().unwrap_or_default();
         let recorded = recording.and_then(|(_, s)| crate::sim_events::recorded_game_id(s));
         let registered = recorded.as_deref().and_then(ProjectGame::find);
         let game = registered
@@ -145,6 +125,11 @@ impl Cache {
             cfg.initial_objects = false;
         }
         [cfg.width_m, cfg.length_m] = game.half_extents_m().map(|v| (2. * v) as f32);
+        if camera {
+            let span = 2.0 * crate::field_map::field_map().gps.inner_wall_m;
+            cfg.width_m = span;
+            cfg.length_m = span;
+        }
         let dir = cfg
             .asset_dir
             .as_ref()

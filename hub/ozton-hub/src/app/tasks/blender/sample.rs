@@ -62,7 +62,7 @@ impl Export {
                     let frame = Frame::at(session, t);
                     if let Some(robot) = self.robot.as_ref().filter(|_| tick.robot) {
                         let mut snapshot = tracks.frame(geometry, out, seconds, true);
-                        Self::robot_frame(robot, frame, &mut snapshot)?;
+                        self.robot_frame(robot, frame, &mut snapshot)?;
                         snapshot.finish(cut);
                     }
                     if self.layout != scene::FieldLayout::Empty && tick.field {
@@ -122,11 +122,13 @@ impl Export {
     }
 
     fn robot_frame(
+        &self,
         robot: &crate::models::RobotModel,
         frame: Frame<'_>,
         snapshot: &mut Snapshot<'_>,
     ) -> Result<(), HubError> {
         let mut groups = std::collections::BTreeMap::<_, (Mat4, Vec<MeshDraw>)>::new();
+        let sample = robot.sample_recording(frame, self.cfg.clockwise_heading, true)?;
         let flexible = capture_geometry(|| {
             let collect = |key, mesh: &crate::models::gpu::GpuMesh, transform, local| {
                 groups
@@ -135,17 +137,7 @@ impl Export {
                     .1
                     .push((Arc::clone(mesh.data()), local, None));
             };
-            if let Some((pose, bodies)) = frame.robot_relative() {
-                robot.visit_sim(
-                    Mat4::IDENTITY,
-                    Some(&bodies),
-                    pose.world_transform().inverse(),
-                    None,
-                    collect,
-                );
-            } else {
-                robot.visit_recorded(Mat4::IDENTITY, frame.joints(), collect);
-            }
+            robot.visit_recorded(Mat4::IDENTITY, frame, &sample, collect);
         });
         for (key, (pose, parts)) in groups {
             let name = match key {

@@ -17,6 +17,7 @@ pub mod mcl;
 #[allow(warnings, clippy::all, clippy::undocumented_unsafe_blocks, clippy::unwrap_used)]
 mod ozlog_generated;
 mod pose;
+pub mod shaft;
 mod source;
 mod view;
 

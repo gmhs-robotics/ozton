@@ -66,6 +66,7 @@ struct FieldSceneState {
     show_handle: bool,
     gizmos: crate::scene::Gizmos,
     rows: usize,
+    reconstructing: bool,
 }
 
 impl Pane {
@@ -405,6 +406,7 @@ impl Hub {
                         show_handle: false,
                         gizmos: tab.replay.gizmos(),
                         rows: 0,
+                        reconstructing: false,
                     });
                     video = view.sync(camera, &mut tab.replay);
                     if let Some(aspect) = view.aspect() {
@@ -429,6 +431,13 @@ impl Hub {
                         show_handle,
                         gizmos: tab.replay.gizmos(),
                         rows: data.session.as_ref().map_or(0, |s| s.rows.len()),
+                        reconstructing: tab
+                            .geometry
+                            .robot()
+                            .zip(data.session.as_deref())
+                            .is_some_and(|(robot, s)| {
+                                robot.reconstruction.pending(s, tab.replay.t)
+                            }),
                     });
                     // The live transport is the fallback when field control is out of view.
                     let has_controls = controls_visible
@@ -478,6 +487,9 @@ impl Hub {
             );
         let hide_saved_strings =
             id == 0 && (robot_focus.is_some() || string.is_some() || m.robot_ui.adding.is_some());
+        if scene_key.as_ref().is_some_and(|state| state.reconstructing) {
+            w.request_animation_frame();
+        }
         pane.dirty |= pixels != pane.last_size
             || pane.time != time
             || pane.last_scene != scene_key

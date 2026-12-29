@@ -61,20 +61,9 @@ fn starting_bounds(robot: &SimRobotSpec) -> Option<Envelope> {
 // A powered wheel can be a raised roller. Use the solver's assembled shape
 // at the initial pose, and flag other powered wheels for mechanism review.
 fn wheel_paths(robot: &SimRobotSpec, grounded: bool) -> HashSet<&str> {
-    use ozton_rigid_body::{CONTACT_TOLERANCE_M, collider, pose};
-
     let mut drive = HashSet::new();
     for body in &robot.bodies {
-        let at = pose(body.initial_pos_local_m, body.initial_quat_xyzw);
-        if body.colliders.iter().any(|c| {
-            if c.is_sensor || !matches!(c.surface, ColliderSurface::AnisotropicWheel { .. }) {
-                return false;
-            }
-            let local = pose(c.local_pos_m, c.local_quat_xyzw);
-            !grounded
-                || collider(&c.shape, at * local).build().compute_aabb().mins.z
-                    <= CONTACT_TOLERANCE_M
-        }) {
+        if body.wheel_radius(grounded).is_some() {
             drive.extend(
                 robot
                     .joints
@@ -96,4 +85,24 @@ fn wheel_paths(robot: &SimRobotSpec, grounded: bool) -> HashSet<&str> {
         }
     }
     drive
+}
+
+impl crate::BodySpec {
+    /// Radius of a physical rolling surface, excluding raised mechanism
+    /// rollers when estimating wheel travel from the chassis trajectory.
+    pub fn wheel_radius(&self, grounded: bool) -> Option<f64> {
+        use ozton_rigid_body::{CONTACT_TOLERANCE_M, collider, pose};
+        let at = pose(self.initial_pos_local_m, self.initial_quat_xyzw);
+        self.colliders.iter().find_map(|c| {
+            let ColliderSurface::AnisotropicWheel { radius_m, .. } = c.surface else {
+                return None;
+            };
+            let local = pose(c.local_pos_m, c.local_quat_xyzw);
+            (!c.is_sensor
+                && (!grounded
+                    || collider(&c.shape, at * local).build().compute_aabb().mins.z
+                        <= CONTACT_TOLERANCE_M))
+                .then_some(radius_m)
+        })
+    }
 }

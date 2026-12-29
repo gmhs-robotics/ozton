@@ -52,7 +52,10 @@ pub(crate) fn draw_sim(
 
     // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
     if let Some(pose_3d) = truth_3d {
-        let world = chassis_3d(pose_3d, cfg, robot_model, bodies, gizmos.centers);
+        let recording = s
+            .filter(|_| bodies.is_none())
+            .map(|session| ozton_scene::replay::Frame::at(session, trail.cursor));
+        let world = chassis_3d(pose_3d, cfg, robot_model, bodies, recording, gizmos.centers);
         let contact = colliding && gizmos.collisions;
         if gizmos.outline || contact {
             let ring = if contact {

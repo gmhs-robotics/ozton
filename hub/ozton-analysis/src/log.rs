@@ -17,7 +17,7 @@ pub use convert::convert;
 pub use export::export;
 pub(crate) use export::json_value;
 pub use reader::{parse, read, read_streaming, RecordingIntegrity, StreamProgress};
-pub use row::{FieldValue, Row};
+pub use row::{FieldValue, PacketKey, Row};
 pub use writer::RecordingFile;
 
 #[derive(Default, Clone)]

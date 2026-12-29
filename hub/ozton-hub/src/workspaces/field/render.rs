@@ -3,7 +3,7 @@ use std::path::Path;
 
 use ozton_simulator::ScoreRecord;
 
-use super::{tab::Telemetry, Data, Source};
+use super::{tab::Telemetry, Source};
 use crate::{replay::Replay, scene, sim_events, App};
 
 impl Replay {
@@ -79,6 +79,7 @@ impl Replay {
             assets,
             robot,
             data.fallback_pose,
+            None,
             self.field_layout(data.layout),
             None,
         );
@@ -94,43 +95,29 @@ impl App {
             .and_then(Path::parent)
             .unwrap_or(Path::new("."));
         let project = self.project.as_ref();
-        let (spec, revision) = if project.is_some()
-            && self
-                .field
-                .tabs
-                .iter()
-                .any(|tab| matches!(tab.data, Some(Data::Telemetry(_))))
-        {
-            self.sim_config.robot_spec(root)
-        } else {
-            (None, 0)
-        };
+        let (spec, revision) =
+            if project.is_some() && self.field.tabs.iter().any(|tab| tab.data.is_some()) {
+                self.sim_config.robot_spec(root)
+            } else {
+                (None, 0)
+            };
         for tab in &mut self.field.tabs {
-            if matches!(tab.source, Source::Camera(_)) {
-                self.geometry_cache.prepare_camera_field(
-                    &mut tab.geometry,
-                    project.map(|p| p.game).unwrap_or_default(),
-                    &mut self.feedback,
-                );
+            if tab.data.is_none() {
                 continue;
             }
-            let Some(Data::Telemetry(data)) = &tab.data else {
-                continue;
-            };
             let recording = match &tab.source {
                 Source::Replay { run, index, .. } => {
                     run.sessions.get(*index).map(|s| (*index, s.as_ref()))
                 }
                 _ => None,
             };
-            let sim = data.simulator;
             self.geometry_cache.prepare(
                 &mut tab.geometry,
                 root,
                 project,
                 spec,
                 if spec.is_some() { revision } else { 0 },
-                !sim,
+                matches!(tab.source, Source::Camera(_)),
                 recording,
                 &mut self.feedback,
             );

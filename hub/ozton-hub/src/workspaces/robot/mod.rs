@@ -320,14 +320,10 @@ impl App {
                 }
                 let sim_running = self.field.sims().any(|sim| sim.running());
                 self.sim_config.physics_ui(ui, &root, sim_running);
-                let (spec, _) = self.sim_config.robot_spec(&root);
-                let sim_cad = spec
-                    .and_then(|spec| spec.cad.as_ref())
-                    .filter(|cad| root.join(&cad.glb_path).is_file());
                 if let Some(project) = &mut self.project {
-                    self.dirty |= self.editor.cad_ui(ui, project, &root, sim_cad);
+                    self.dirty |= editor::cad_ui(ui, project);
                     ui.card_section("Field defaults", false, |ui| {
-                        self.dirty |= self.editor.metadata_ui(ui, project, !sim_running);
+                        self.dirty |= editor::metadata_ui(ui, project, !sim_running);
                     });
                 }
             }

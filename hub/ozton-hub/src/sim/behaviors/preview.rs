@@ -140,6 +140,7 @@ impl Editor {
                     &geometry.cfg,
                     geometry.robot(),
                     scene::Gizmos::simulation(),
+                    None,
                 )
             };
             let camera = Camera3D {

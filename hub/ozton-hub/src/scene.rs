@@ -325,7 +325,8 @@ fn draw_inner(
             if let Some(model) = robot_model {
                 model.draw_recorded(
                     p.world_transform(cfg),
-                    ozton_analysis::mechanism_playback::at(s, t),
+                    ozton_scene::replay::Frame::at(s, t),
+                    cfg.clockwise_heading,
                 );
                 if gizmos.centers {
                     chassis::center_markers(p, cfg);
@@ -428,8 +429,9 @@ pub fn draw_live_robot(
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
     gizmos: Gizmos,
+    motion: Option<&ozton_scene::reconstruction::Frame>,
 ) {
-    chassis(Pose { x, y, h }, cfg, robot_model, gizmos);
+    chassis(Pose { x, y, h }, cfg, robot_model, gizmos, motion);
 }
 
 pub(crate) fn draw_setup(

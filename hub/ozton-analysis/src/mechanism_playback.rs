@@ -3,7 +3,7 @@ use ozton_log::{JointPosition, JointSource, JointUnit};
 
 use crate::log::{Row, Session};
 
-const MAX_GAP_S: f64 = 0.25;
+pub const MAX_GAP_S: f64 = 0.25;
 const PREFIX: &str = "JOINT_POSITION [";
 
 pub fn has_joints(session: &Session) -> bool {
@@ -53,7 +53,7 @@ pub fn at(session: &Session, time: f64) -> impl Iterator<Item = JointPosition<'_
         })
 }
 
-fn read_joint(row: &Row) -> Option<JointPosition<'_>> {
+pub fn read_joint(row: &Row) -> Option<JointPosition<'_>> {
     let source = match row.text("source") {
         "robot" => JointSource::Robot,
         "truth" | "simulation" => JointSource::Reference,

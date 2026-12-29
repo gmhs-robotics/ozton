@@ -145,7 +145,12 @@ impl MotorState {
     // Physical CAD mounting polarity (`mounted_reversed`, from Hub override) XOR
     // V5 SDK firmware direction (`reverse`, from `Motor::new(..., Direction::Reverse)`).
     fn direction(&self) -> f64 {
-        if self.reverse ^ self.mounted_reversed {
+        Self::shaft_direction(self.reverse, self.mounted_reversed)
+    }
+
+    /// Convert between SDK encoder coordinates and the CAD joint axis.
+    pub fn shaft_direction(reverse: bool, mounted_reversed: bool) -> f64 {
+        if reverse ^ mounted_reversed {
             -1.0
         } else {
             1.0

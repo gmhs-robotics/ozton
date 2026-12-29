@@ -10,16 +10,22 @@ pub(crate) enum SceneView {
 }
 
 impl SceneView {
-    pub(crate) fn preferred(session: &Session, streaming: bool) -> Option<Self> {
+    pub(crate) fn preferred(session: &Session, time: f64) -> Option<Self> {
         let simulation = session.streams.contains_key(sim_events::TRUTH_POSE_STREAM);
         let simulation_bodies = simulation && session.streams.contains_key(sim_events::BODY_POSES);
-        if !simulation_bodies && !mechanism_playback::has_joints(session) {
+        if !simulation_bodies
+            && !mechanism_playback::has_joints(session)
+            && !session.streams.keys().any(|name| {
+                ozton_scene::reconstruction::relevant(name)
+                    && !name.starts_with("LOCALIZATION_")
+                    && name != "TELEMETRY_GAP"
+            })
+        {
             return None;
         }
-        if streaming
-            || simulation
-            || session.streams.contains_key("LOCALIZATION_REGISTER")
-            || session.streams.contains_key(ozton_log::mcl::KIND)
+        if simulation
+            || ozton_scene::poses::estimate_at(session, time).is_some()
+            || session.latest(ozton_log::mcl::KIND, time).is_some()
         {
             Some(Self::Field)
         } else {
@@ -75,11 +81,6 @@ impl Replay {
             return;
         };
         let frame = ozton_scene::replay::Frame::at(session, self.t);
-        if let Some((pose, bodies)) = frame.robot_relative() {
-            let chassis = pose.world_transform();
-            robot.draw_sim_in_frame(Mat4::IDENTITY, Some(&bodies), chassis.inverse(), None);
-            return;
-        }
-        robot.draw_recorded(Mat4::IDENTITY, frame.joints());
+        robot.draw_recorded(Mat4::IDENTITY, frame, cfg.clockwise_heading);
     }
 }

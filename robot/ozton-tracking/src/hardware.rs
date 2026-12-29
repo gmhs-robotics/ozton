@@ -15,6 +15,9 @@ use vex_sdk::{
 };
 use vexide::smart::motor::MotorControl;
 
+mod shafts;
+pub use shafts::sample_shafts;
+
 /// Whether automatic reporting needs the V5 device table.
 pub const SAMPLING_ENABLED: bool =
     channel_enabled("MOTOR") || channel_enabled("DISTANCE") || channel_enabled("ROTATION");
@@ -55,11 +58,7 @@ pub fn sample(frame: Frame) {
     if !SAMPLING_ENABLED {
         return;
     }
-    let mut devices = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
-    // SAFETY: the buffer is the SDK's documented maximum device table length.
-    unsafe {
-        vexDeviceGetStatus(devices.as_mut_ptr());
-    }
+    let devices = devices();
     let targets = const { channel_enabled("MOTOR") }.then(crate::odometric::command_targets);
     let mut name_buf = String::new();
     for (index, kind) in devices.iter().take(21).enumerate() {
@@ -136,12 +135,7 @@ pub fn sample(frame: Frame) {
                 continue;
             }
             let mode = vexDeviceMotorModeGet(device);
-            let units = vexDeviceMotorEncoderUnitsGet(device);
-            let degrees = |value: f64| match units {
-                V5MotorEncoderUnits::kMotorEncoderDegrees => value,
-                V5MotorEncoderUnits::kMotorEncoderRotations => value * 360.0,
-                _ => f64::NAN,
-            };
+            let degrees = shafts::degrees_per_unit(device);
             let target_rpm = match mode {
                 V5MotorControlMode::kMotorControlModeVELOCITY
                 | V5MotorControlMode::kMotorControlModePROFILE => {
@@ -152,7 +146,7 @@ pub fn sample(frame: Frame) {
             let target_deg = match mode {
                 V5MotorControlMode::kMotorControlModeSERVO
                 | V5MotorControlMode::kMotorControlModePROFILE => {
-                    degrees(vexDeviceMotorTargetGet(device))
+                    degrees * vexDeviceMotorTargetGet(device)
                 }
                 _ => f64::NAN,
             };
@@ -162,7 +156,7 @@ pub fn sample(frame: Frame) {
                 vexDeviceMotorTemperatureGet(device),
                 vexDeviceMotorActualVelocityGet(device),
                 vexDeviceMotorTorqueGet(device),
-                degrees(vexDeviceMotorPositionGet(device)),
+                degrees * vexDeviceMotorPositionGet(device),
                 mode.0,
                 vexDeviceMotorBrakeModeGet(device).0,
                 target_rpm,
@@ -200,4 +194,13 @@ pub fn sample(frame: Frame) {
             "name={safe_name},port={port},measured_v={volts:.3},current_a={current:.3},temp_c={temperature:.2},rpm={rpm:.2},torque_nm={torque:.4},request_v={request_v:.3},position_deg={position:.3},command_mode={command_mode},request_rpm={request_rpm},request_deg={request_deg},brake_mode=sdk_{brake},sdk_mode={mode},over_temp={over_temp},current_limited={current_limited}"
         ));
     }
+}
+
+fn devices() -> [V5_DeviceType; V5_MAX_DEVICE_PORTS] {
+    let mut devices = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
+    // SAFETY: the buffer has the SDK's maximum device table length.
+    unsafe {
+        vexDeviceGetStatus(devices.as_mut_ptr());
+    }
+    devices
 }

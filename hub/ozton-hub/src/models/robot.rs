@@ -7,6 +7,7 @@ mod glb;
 #[cfg(test)]
 mod inventory_tests;
 mod measurement;
+mod playback;
 pub(crate) mod rigging;
 mod rubber_bands;
 mod simplify;
@@ -53,9 +54,11 @@ pub struct RobotModel {
     chains: HashMap<usize, chains::Run>,
     label_kinds: Vec<&'static str>,
     articulation: Articulation,
+    pub(crate) reconstruction: ozton_scene::reconstruction::Reconstruction,
     band_nets: Vec<band_nets::Net>,
     rubber_bands: Vec<rubber_bands::Band>,
     rigging: Vec<rigging::Line>,
+    motion_error: std::sync::OnceLock<()>,
     mounts: std::sync::OnceLock<HashMap<String, Vec<String>>>,
 }
 
@@ -186,10 +189,10 @@ impl RobotModel {
         }
         let mut model = Self::new(
             assembly,
-            z_up_to_view() * rebase,
             rebase,
             bindings,
             articulation,
+            ozton_scene::reconstruction::Reconstruction::new(spec)?,
             path,
             started,
         );
@@ -215,13 +218,14 @@ impl RobotModel {
 
     fn new(
         assembly: Assembly,
-        root: Mat4,
         rebase: Mat4,
         bindings: Vec<Option<Binding>>,
         articulation: Articulation,
+        reconstruction: ozton_scene::reconstruction::Reconstruction,
         path: &Path,
         started: Instant,
     ) -> Self {
+        let root = z_up_to_view() * rebase;
         let triangles: usize = assembly
             .instances
             .iter()
@@ -252,9 +256,11 @@ impl RobotModel {
             rebase,
             bindings,
             articulation,
+            reconstruction,
             band_nets: Vec::new(),
             rubber_bands: Vec::new(),
             rigging: Vec::new(),
+            motion_error: Default::default(),
             mounts: Default::default(),
         };
         crate::app::journal::event(
@@ -465,17 +471,7 @@ impl RobotModel {
         })
     }
 
-    pub fn draw_recorded<'a>(
-        &self,
-        world: Mat4,
-        observations: impl Iterator<Item = JointPosition<'a>>,
-    ) {
-        self.visit_recorded(world, observations, |_, mesh, transform, local| {
-            mesh.draw(transform * local);
-        });
-    }
-
-    pub(crate) fn visit_recorded<'a, 'b>(
+    fn visit_legacy<'a, 'b>(
         &'a self,
         world: Mat4,
         observations: impl Iterator<Item = JointPosition<'b>>,

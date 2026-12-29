@@ -17,6 +17,9 @@ impl<'a> Frame<'a> {
     pub fn at(session: &'a Session, seconds: f64) -> Self {
         Self { session, seconds }
     }
+    pub fn session(self) -> &'a Session {
+        self.session
+    }
     pub fn estimate(self) -> Option<poses::Pose> {
         poses::estimate_at(self.session, self.seconds)
     }
