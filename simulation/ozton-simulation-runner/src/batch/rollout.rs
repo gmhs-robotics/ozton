@@ -1,3 +1,4 @@
+use ozton_analysis::route::RouteEvent;
 use ozton_simulator::behavior::{Library, Report, Trace};
 
 use super::*;
@@ -268,35 +269,42 @@ pub(super) fn run_rollout(
                                 capture_result = w.append(bytes);
                             }
                             let row = log::Row::from_packet(&packet, rows.len() + 1);
-                            if row.kind == "EVENT"
-                                && let Some(text) =
-                                    row.label("message").or_else(|| row.label("text"))
-                            {
-                                expects_route |= text == "Autonomous route required"
-                                    || text.starts_with("Starting route");
-                                if text.contains("Completed route") && completed_event.is_none() {
-                                    completed_event = Some(text.to_owned());
-                                    if matches!(mode, RunMode::Autonomous) {
-                                        finish_us.get_or_insert(
-                                            row.timestamp_us
-                                                .unwrap_or_default()
-                                                .saturating_add(250_000),
-                                        );
-                                    }
-                                } else if (text.contains("stopped (")
-                                    || text.contains("Auton stopped")
-                                    || text.contains("Fault")
-                                    || (matches!(mode, RunMode::Autonomous)
-                                        && text.starts_with("Aborted route")))
-                                    && stopped_event.is_none()
-                                {
-                                    stopped_event = Some(text.to_owned());
-                                    finish_us.get_or_insert(
-                                        row.timestamp_us
-                                            .unwrap_or_default()
-                                            .saturating_add(250_000),
-                                    );
+                            let event = RouteEvent::read(&row);
+                            let stop = match event {
+                                Some((RouteEvent::Required | RouteEvent::Started, _)) => {
+                                    expects_route = true;
+                                    None
                                 }
+                                Some((RouteEvent::Completed, text)) => {
+                                    completed_event.get_or_insert_with(|| text.to_owned());
+                                    None
+                                }
+                                Some((RouteEvent::Aborted, _))
+                                    if !matches!(mode, RunMode::Autonomous) =>
+                                {
+                                    None
+                                }
+                                Some((_, text)) => Some(text),
+                                // Device faults are independent of the autonomous event source.
+                                None if row.kind == "EVENT" => row
+                                    .label("message")
+                                    .or_else(|| row.label("text"))
+                                    .filter(|text| {
+                                        text.starts_with("Fault ")
+                                            || text.starts_with("Control fault (")
+                                    }),
+                                None => None,
+                            };
+                            if let Some(text) = stop {
+                                stopped_event.get_or_insert_with(|| text.to_owned());
+                            }
+                            if stop.is_some()
+                                || (matches!(event, Some((RouteEvent::Completed, _)))
+                                    && matches!(mode, RunMode::Autonomous))
+                            {
+                                finish_us.get_or_insert_with(|| {
+                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000)
+                                });
                             }
                             rows.push(row);
                         }
