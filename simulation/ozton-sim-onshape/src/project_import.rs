@@ -117,6 +117,7 @@ impl PreparedImport {
                 bundle.import_legacy_hardware(robot, Default::default())?;
             }
         }
+        crate::port_mates::apply(&mut bundle, &scene, &mut report.warnings);
         let auto = bundle.auto_connect_ozton_bands();
         report.warnings.extend(auto.warnings);
         bundle.validate_hardware()?;
