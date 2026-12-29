@@ -56,7 +56,12 @@ impl RobotCadBundle {
             && let Some(bytes) = &doc.blob
         {
             let parts = crate::spec::parts::parts(cad, &doc);
-            crate::spec::fasteners::refine(&mut spec.bodies, &parts, bytes);
+            crate::spec::fasteners::refine(
+                &mut spec.bodies,
+                &parts,
+                bytes,
+                &self.constraints.motors,
+            );
             runs = crate::components::mechanical::chain::Run::detect(&spec, &parts, bytes);
         }
         // Explicitly disabled mates and custom ratios take precedence over

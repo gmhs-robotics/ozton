@@ -6,15 +6,13 @@ impl PhysicsWorld {
         for band in self.robot_physics.rubber_bands.values_mut() {
             band.set_resolution(&mut self.engine.sim, fidelity.band_segments());
         }
-        let friction = if fidelity.drag_and_stiction {
-            self.robot.physics.bearing_stiction_nm
-        } else {
-            0.
-        };
         self.robot_physics.mechanics.set_bearing_friction(
             &self.robot_physics.hinges,
             &mut self.engine.sim,
-            friction,
+            &self.motors,
+            fidelity
+                .drag_and_stiction
+                .then_some(self.robot.physics.bearing_stiction_nm),
         );
         let grouped = fidelity.resolution().contacts.interval_ms() > 1;
         let params = &mut self.engine.sim.integration_parameters;

@@ -6,6 +6,8 @@ impl MotorState {
             / (core::f64::consts::TAU * self.circuit_resistance_ohm())
     }
 
+    /// Return electromagnetic torque in joint coordinates. The mechanical
+    /// solver handles dry friction. SDK telemetry estimates cartridge output.
     pub fn compute_loaded_torque_with_fidelity(
         &mut self,
         actual_rpm: f64,
@@ -156,16 +158,21 @@ impl MotorState {
         self.filtered_current_a += (target_current - self.filtered_current_a) * alpha;
         let current = self.filtered_current_a.clamp(-i_max, i_max);
 
-        let mut torque = self.shaft_torque(current);
+        // The solver applies friction against the net load, including backdrive.
+        let mut torque = current * self.torque_per_amp();
         let omega = actual_rpm * core::f64::consts::TAU / 60.0;
         let max_power_w = self.gearset.max_power_w() * self.torque_scale * self.speed_scale;
-        if omega.abs() > 0.5 && torque * omega > max_power_w {
-            torque = max_power_w / omega;
+        // External bearing losses must not raise the cartridge power limit.
+        let internal = self.gearset.model().free_current_a * self.torque_per_amp();
+        let loss = internal.min(self.friction_torque_nm());
+        if torque * omega > max_power_w {
+            let cap = max_power_w / omega.abs() + loss;
+            torque = torque.clamp(-cap, cap);
         }
 
         self.applied_voltage_v = v_cmd;
         self.current_a = current.abs();
-        self.torque_nm = torque;
+        self.torque_nm = torque - torque.clamp(-loss, loss);
         self.step_thermal(dt, thermal_enabled);
         torque * direction
     }
@@ -182,10 +189,8 @@ impl MotorState {
         match mode {
             MotorBrakeMode::Coast => {
                 self.current_a = 0.0;
-                let t =
-                    -actual_rpm.signum() * 0.015 * tau_stall * (actual_rpm.abs() / 15.0).min(1.0);
-                self.torque_nm = t;
-                t
+                self.torque_nm = 0.;
+                0.
             }
             MotorBrakeMode::Brake => {
                 let frac = (actual_rpm / (max_rpm * 0.25)).clamp(-1.0, 1.0);
@@ -214,14 +219,30 @@ fn disabled_motor_backdrives_without_energizing_hold() {
     motor.hold_position_rev = 1.;
     for rpm in [0., 30., -30.] {
         let torque = motor.compute_loaded_torque_with_fidelity(rpm, 12., 0.001, 0.1, true, true);
-        if rpm == 0. {
-            assert_eq!(torque, 0.);
-        } else {
-            assert!(torque * rpm < 0.);
-        }
+        assert_eq!(torque, 0.);
+        assert!(motor.friction_torque_nm() > 0.);
         assert_eq!(motor.applied_voltage_v, 0.);
         assert_eq!(motor.current_a, 0.);
     }
     motor.mode = MotorControlMode::Voltage;
     assert!(motor.compute_loaded_torque_with_fidelity(0., 12., 0.001, 0.1, true, true) > 0.);
+}
+
+#[test]
+fn solver_receives_loss_once_and_reported_output_obeys_ratings() {
+    let mut motor = MotorState::new(MotorGearset::Green);
+    motor.mode = MotorControlMode::Voltage;
+    motor.target_voltage_mv = 12000;
+    for rpm in [0., 100., 150.] {
+        let mut effort = 0.;
+        for _ in 0..100 {
+            effort = motor.compute_loaded_torque_with_fidelity(rpm, 12., 0.001, 0.1, true, true);
+        }
+        assert!((effort - motor.friction_torque_nm() - motor.torque_nm).abs() < 1e-10);
+        assert!(motor.torque_nm <= motor.stall_torque_nm() + 1e-10);
+        assert!(
+            motor.torque_nm * rpm * core::f64::consts::TAU / 60.
+                <= motor.gearset.max_power_w() + 1e-10
+        );
+    }
 }

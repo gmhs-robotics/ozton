@@ -5,7 +5,9 @@ use super::{
     robot::RobotPhysics,
     world::{ROBOT, collider, pose},
 };
-use crate::{SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
+use crate::{
+    SimRobotSpec, components::mechanical::rubber_band::InstalledBand, engineering::surfaces::BANDS,
+};
 
 impl RobotPhysics {
     pub(super) fn install_supported_band_loops(
@@ -104,13 +106,16 @@ fn band_collider(band: &RubberBand) -> ColliderBuilder {
     robot_collider_material(
         ColliderBuilder::ball(band.loop_geometry().radius_m)
             .density(0.0)
+            // Soft-soft contacts combine collider coefficients directly. Rigid
+            // contacts use the material pair in MaterialHooks instead.
+            .friction(crate::friction_between(BANDS, BANDS).peak)
             .collision_groups(InteractionGroups::new(
                 Group::GROUP_2,
                 Group::ALL,
                 InteractionTestMode::And,
             )),
         ROBOT,
-        crate::engineering::surfaces::BANDS,
+        BANDS,
         false,
         false,
     )

@@ -7,6 +7,10 @@ pub struct MotorProfile {
     pub torque_scale: f64,
     pub speed_scale: f64,
     pub series_resistance_ohm: f64,
+    /// Installed shaft loss in equivalent amps, including its share of bearing drag.
+    /// Omit to use catalog no-load current plus the train bearing estimate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub friction_current_a: Option<f64>,
     pub rotor_inertia_kg_m2: Option<f64>,
     pub initial_temperature_c: Option<f64>,
     pub heat_capacity_j_per_c: Option<f64>,
@@ -18,6 +22,7 @@ impl Default for MotorProfile {
             torque_scale: 1.,
             speed_scale: 1.,
             series_resistance_ohm: 0.,
+            friction_current_a: None,
             rotor_inertia_kg_m2: None,
             initial_temperature_c: None,
             heat_capacity_j_per_c: None,
@@ -41,6 +46,9 @@ impl MotorProfile {
             && self
                 .initial_temperature_c
                 .is_none_or(|v| (-273.15..=MOTOR_MAX_TEMP_C).contains(&v))
+            && self
+                .friction_current_a
+                .is_none_or(|a| a.is_finite() && a >= 0.)
             && self.rotor_inertia_kg_m2.is_none_or(positive)
             && self.heat_capacity_j_per_c.is_none_or(positive)
             && self.thermal_resistance_c_per_w.is_none_or(positive)

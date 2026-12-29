@@ -20,16 +20,18 @@ impl MechanicalNetwork {
                 // A zero-speed constraint with a finite torque limit is a dry
                 // bearing. It can stick at rest and slip under an external load.
                 // Keep it independent of the hinge's viscous damper.
-                let h = hinges[train.joints[0].index]
-                    .as_ref()
-                    .expect("validated joint");
-                let bearing = GenericJointBuilder::new(JointAxesMask::empty())
-                    .local_axis1(h.axis)
-                    .local_axis2(h.inverse_reference * h.axis)
-                    .motor_velocity(JointAxis::AngX, 0., f64::MAX)
-                    .motor_max_force(JointAxis::AngX, 0.)
-                    .contacts_enabled(true);
-                train.bearing = Some(sim.insert_impulse_joint(h.parent, h.child, bearing));
+                for j in &train.joints {
+                    let h = hinges[j.index].as_ref().expect("validated joint");
+                    let bearing = GenericJointBuilder::new(JointAxesMask::empty())
+                        .local_axis1(h.axis)
+                        .local_axis2(h.inverse_reference * h.axis)
+                        .motor_velocity(JointAxis::AngX, 0., f64::MAX)
+                        .motor_max_force(JointAxis::AngX, 0.)
+                        .contacts_enabled(true);
+                    train
+                        .bearings
+                        .push(sim.insert_impulse_joint(h.parent, h.child, bearing));
+                }
                 // The impulse solver distributes torque across this train.
                 // Preserve the total rotor inertia in the same coordinates.
                 let inertia: f64 = train
@@ -68,15 +70,22 @@ impl MechanicalNetwork {
         &self,
         hinges: &[Option<Hinge>],
         sim: &mut RapierWorld,
-        torque: f64,
+        motors: &[crate::motor::MotorState],
+        bearing: Option<f64>,
     ) {
         for train in &self.trains {
-            if let Some(id) = train.bearing {
-                sim.impulse_joints
-                    .get_mut(id, true)
-                    .unwrap()
-                    .data
-                    .set_motor_max_force(JointAxis::AngX, torque);
+            let torque = bearing.map_or(0., |loss| train.friction_torque(motors, loss));
+            // Split trains distribute rotor inertia over their members. Share the
+            // same input torque budget so every member can stick during a solve.
+            if !train.bearings.is_empty() {
+                for (&id, member) in train.bearings.iter().zip(&train.joints) {
+                    let share = torque / (train.joints.len() as f64 * member.ratio.abs());
+                    sim.impulse_joints
+                        .get_mut(id, true)
+                        .unwrap()
+                        .data
+                        .set_motor_max_force(JointAxis::AngX, share);
+                }
                 continue;
             }
             // The catalog loss is referred to the train's input shaft, once.
@@ -91,6 +100,66 @@ impl MechanicalNetwork {
                 .unwrap();
             let dof = mb.link(root.id).unwrap().assembly_id();
             mb.frictions_mut()[dof] = torque;
+        }
+    }
+}
+
+impl GearTrain {
+    /// Reflect motor losses to the input shaft. A fitted motor's share of
+    /// the bearing loss is already included in its installed friction.
+    fn friction_torque(&self, motors: &[crate::motor::MotorState], bearing: f64) -> f64 {
+        if self.motors.is_empty() {
+            return bearing;
+        }
+        let share = bearing / self.motors.len() as f64;
+        self.motors
+            .iter()
+            .map(|&(port, shaft)| {
+                let motor = &motors[usize::from(port - 1)];
+                let extra = if motor.has_installed_friction() {
+                    0.
+                } else {
+                    share
+                };
+                motor.friction_torque_nm() * shaft.ratio.abs() + extra
+            })
+            .sum()
+    }
+}
+
+#[test]
+fn opposing_gears_add_friction_without_counting_installed_drag_twice() {
+    use crate::motor::{MotorGearset, MotorProfile, MotorState};
+    let mut motors = [
+        MotorState::new(MotorGearset::Green),
+        MotorState::new(MotorGearset::Blue),
+    ];
+    let mut train = GearTrain::default();
+    let bearing = 0.01;
+    assert_eq!(train.friction_torque(&motors, bearing), bearing);
+    for (index, ratio) in [1., -2.].into_iter().enumerate() {
+        train.motors.push((
+            index as u8 + 1,
+            Member {
+                index,
+                ratio,
+                efficiency: 1.,
+            },
+        ));
+    }
+    for fitted in 0..=motors.len() {
+        let expected = motors[0].friction_torque_nm()
+            + 2. * motors[1].friction_torque_nm()
+            + bearing * (2 - fitted) as f64 / 2.;
+        assert!((train.friction_torque(&motors, bearing) - expected).abs() < 1e-12);
+        if let Some(motor) = motors.get_mut(fitted) {
+            motor.configure(
+                MotorProfile {
+                    friction_current_a: Some(0.2),
+                    ..Default::default()
+                },
+                &Default::default(),
+            );
         }
     }
 }

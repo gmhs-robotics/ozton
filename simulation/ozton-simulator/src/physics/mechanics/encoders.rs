@@ -77,13 +77,40 @@ impl super::MechanicalNetwork {
                 fidelity.thermal_simulation,
                 fidelity.motor_current_limit,
             );
-            let loss = if fidelity.drag_and_stiction {
-                0.001 * *vel_radps + 0.004 * libm::tanh(*vel_radps / 1.5)
-            } else {
-                0.0
-            };
-            *vel_radps = (*vel_radps + ((torque - loss) / i_rotor) * dt).clamp(-200.0, 200.0);
+            let mut momentum = i_rotor * *vel_radps + torque * dt;
+            if fidelity.drag_and_stiction {
+                let limit = m.friction_torque_nm() * dt;
+                momentum -= momentum.clamp(-limit, limit);
+            }
+            *vel_radps = momentum / i_rotor;
             *pos_rad += *vel_radps * dt;
         }
+    }
+}
+
+#[test]
+fn free_shaft_sticks_and_stops_without_reversing() {
+    use crate::{
+        SimFidelity,
+        motor::{MotorControlMode, MotorGearset, MotorProfile, MotorState},
+    };
+    let mut network = super::MechanicalNetwork::default();
+    network.unassigned_motors.push((1, 0., 0.));
+    let mut motors = [MotorState::new(MotorGearset::Green)];
+    motors[0].configure(
+        MotorProfile {
+            friction_current_a: Some(0.2),
+            ..Default::default()
+        },
+        &Default::default(),
+    );
+    motors[0].mode = MotorControlMode::Voltage;
+    for (mv, moving) in [(200, false), (3000, true), (0, false)] {
+        motors[0].target_voltage_mv = mv;
+        for _ in 0..500 {
+            network.step_free_motors(&mut motors, 12., 0.001, SimFidelity::default());
+            assert!(network.unassigned_motors[0].2 >= 0.);
+        }
+        assert_eq!(network.unassigned_motors[0].2 > 0., moving);
     }
 }

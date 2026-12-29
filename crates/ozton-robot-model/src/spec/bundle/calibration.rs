@@ -27,18 +27,22 @@ impl SimRobotSpec {
                 .internal_resistance_ohm = resistance;
         }
         for motor in &self.motors {
-            let Some(e) = calibration
-                .motors
-                .get(&motor.port)
-                .and_then(|m| m.electrical)
-            else {
+            let Some(fit) = calibration.motors.get(&motor.port) else {
                 continue;
             };
             let profile = self.components.motors.entry(motor.id.clone()).or_default();
-            profile.speed_scale = motor.gearset.nominal_emf_v_per_rpm()
-                / (e.emf_v_per_rpm * self.physics.motor_speed_scale);
-            profile.series_resistance_ohm =
-                e.resistance_ohm - motor.gearset.armature_resistance_ohm();
+            let armature = motor.gearset.armature_resistance_ohm();
+            if let Some(e) = fit.electrical {
+                profile.speed_scale = motor.gearset.nominal_emf_v_per_rpm()
+                    / (e.emf_v_per_rpm * self.physics.motor_speed_scale);
+                profile.series_resistance_ohm = e.resistance_ohm - armature;
+            }
+            // At zero speed there is no back EMF. The bidirectional fit
+            // separates kS from the signed constant load (e.g. gravity).
+            if let Some(ff) = fit.feedforward {
+                profile.friction_current_a =
+                    Some(ff.ks_v / (armature + profile.series_resistance_ohm));
+            }
         }
         for sensor in &self.sensors {
             match sensor.kind {
