@@ -6,7 +6,7 @@ mod scoring;
 use gpui::{prelude::*, *};
 use ozton_simulator::games::override_game::{
     controls::drop_blocker,
-    loaders::{Controls, DropPlan, Entry, Lift, Loader, Pin, Status},
+    loaders::{Controls, DropPlan, Lift, Loader, Pin, Status},
     wire::{Details, ToggleState},
     Goal, GoalKind, LoaderId, ToggleId,
 };
@@ -344,7 +344,7 @@ fn anchored_popover(
         FieldPickTarget::Goal(_) | FieldPickTarget::Toggle(_) => 228. * scale,
     };
     let est_h = match target {
-        FieldPickTarget::Loader(_) if target.is_controllable_loader(status) => 176. * scale,
+        FieldPickTarget::Loader(_) if target.is_controllable_loader(status) => 228. * scale,
         _ => 126. * scale,
     };
     let margin = 10. * scale;
