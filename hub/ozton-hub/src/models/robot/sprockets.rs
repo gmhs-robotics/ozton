@@ -91,4 +91,3 @@ impl RobotModel {
         Ok((guides, extra))
     }
 }
-

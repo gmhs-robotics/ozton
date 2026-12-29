@@ -8,7 +8,7 @@
 - Reproduce simulator regressions with the reported run or replay when available. Derive behavior from CAD geometry, joints, contacts, and measured material or hardware data. Keep physical properties with the component or material that owns them. Avoid robot-specific outcomes encoded in the simulator. For performance regressions, profile the affected path and compare like-for-like runs.
 - Calibration must exercise the same production actuation, localization, motion-control, and safety implementations used on the robot, except for deliberate, explicitly identified characterization tests. Characterize and document hardware-specific tuning; do not present provisional gains as validated.
 - Preserve genuine safety invariants, mode-change cancellation, field containment, and hardware fault handling. Do not suppress errors or relax safeguards merely to make a test pass.
-- Review changes for correctness, API consistency, latency, resource usage, and edge cases. The old automated suite has been intentionally removed pending replacement; run the relevant builds, lint and formatting checks. Check CI and disclose any missing physical validation. Never claim production readiness when required verification is unavailable.
+- Review changes for correctness, API consistency, latency, resource usage, and edge cases. Run the relevant tests, builds, lint and formatting checks. Check CI and disclose any missing physical validation. Never claim production readiness when required verification is unavailable.
 - If a root cause or necessary hardware evidence is missing, report the blocker and what evidence is needed rather than shipping a guessed workaround. Temporary diagnostic instrumentation must be clearly identified and must not replace the production solution.
 
 ## Working in these repositories
@@ -54,3 +54,7 @@ Branding or interface changes start with the [Ozton branding guide](docs/src/con
 
 See the [maintainer map](docs/architecture.md) for task-specific entry points and dependency checks.
 
+## Integration
+
+- One writer works on clean `main`; parallel writers use task-scoped worktrees from the same base SHA with explicit file ownership and hand a fetchable commit, checks run, and unverified items to the lead.
+- Integration lands as a new commit on `main` (no force-push). Sync each platform's checkout to that exact SHA before building Ozton Hub. Preserve local edits and Xcode signing. Report the landed SHA, checks, and any missing physical hardware validation.

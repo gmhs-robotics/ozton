@@ -18,13 +18,3 @@ pub(super) fn in_frame(mut mesh: MeshMeasurement, transform: Mat4) -> MeshMeasur
     }
     mesh
 }
-
-#[cfg(test)]
-mod tests {
-    use std::{collections::BTreeMap, path::PathBuf};
-
-    use ozton_simulator::components::polycarbonate::{Polycarbonate, THICKNESS_0_070_IN_M};
-
-    use super::{super::glb::Assembly, in_frame};
-
-}

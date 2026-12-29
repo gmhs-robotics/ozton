@@ -1,4 +1,4 @@
-//! Exercise the same identities and mesh levels as the Robot viewport, without a GPU.
+//! Exercise the same identities as the Robot viewport, without a GPU.
 use std::{collections::BTreeMap, path::Path};
 
 use ozton_simulator::RobotCadBundle;
@@ -11,10 +11,6 @@ fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
     let spec = bundle.compile().unwrap();
     let model = RobotModel::load_sim(&spec, &bundle.meshes_path(), None).unwrap();
     let parts = crate::workspaces::robot::sim_config::parts::Inventory::build(&model, &bundle);
-    eprintln!(
-        "{} parts, {} VEX, {} sheets",
-        parts.total, parts.vex, parts.sheets
-    );
     assert_eq!(parts.total, parts.vex + parts.sheets);
     for row in &parts.rows {
         assert!(
@@ -39,11 +35,9 @@ fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
             unknown.push(&instance.label);
         }
     }
-    eprintln!("{} instances: {counts:?}", model.assembly.instances.len());
     assert!(unknown.is_empty(), "{unknown:?}");
     counts
 }
-
 
 #[test]
 fn drivetrain_inventory() {
@@ -54,4 +48,3 @@ fn drivetrain_inventory() {
     assert_eq!(counts["Shaft collar"], 14);
     assert_eq!(counts["Clear sheet"], 2);
 }
-

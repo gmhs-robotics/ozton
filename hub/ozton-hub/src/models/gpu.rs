@@ -105,15 +105,6 @@ impl GpuMesh {
             .iter()
             .map(|tri| tri.map(|i| self.data.vertices[i as usize].pos.map(f64::from)))
     }
-    #[cfg(test)]
-    pub(super) fn level_triangles(&self) -> Vec<usize> {
-        self.data
-            .detail
-            .iter()
-            .flat_map(|d| d.levels.iter())
-            .map(|(_, mesh)| mesh.indices.len() / 3)
-            .collect()
-    }
     pub fn with_levels(mut self, min: Vec3, max: Vec3, levels: Vec<(f32, Self)>) -> Self {
         Arc::get_mut(&mut self.data).expect("new mesh").detail = Some(Detail {
             center: (min + max) * 0.5,

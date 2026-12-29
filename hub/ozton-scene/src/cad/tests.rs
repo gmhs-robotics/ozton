@@ -58,7 +58,6 @@ fn reordered_surfaces_preserve_hardware_finishes() {
     assert_eq!(motor[5], "cartridge_blue");
 }
 
-
 #[test]
 fn component_labels_keep_product_details_and_discard_occurrence_numbers() {
     use ozton_onshape_import::vex_catalog::{part_label, passive_kind};
