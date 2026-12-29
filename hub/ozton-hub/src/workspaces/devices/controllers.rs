@@ -26,12 +26,13 @@ impl Hub {
         });
         let target = tabs
             .clone()
-            .find(|(t, _)| Some(t.id) == field.active)
+            .find(|(t, _)| Some(t.id) == field.input_target())
             .or_else(|| tabs.next());
         let mut panel = div().flex().flex_col().px_4().py_3().gap_3();
         let mut row = div().flex().flex_wrap().gap_2().items_center();
         if let Some((tab, sim)) = target {
             let id = tab.id;
+            let detached = tab.detached;
             row = row
                 .child(popup_button(
                     Trigger::new("drive-target")
@@ -59,10 +60,22 @@ impl Hub {
                 .child(
                     Button::Secondary
                         .component("drive-open", true, p)
-                        .child("Open in Field")
+                        .child(if detached {
+                            "Move to Main Window"
+                        } else {
+                            "Open in Field"
+                        })
                         .on_click(cx.listener(move |hub, _, w, cx| {
                             hub.focus.focus(w, cx);
-                            hub.dispatch(Command::FocusTab(id), w, cx);
+                            hub.dispatch(
+                                if detached {
+                                    Command::DetachFieldTab(id, false)
+                                } else {
+                                    Command::FocusTab(id)
+                                },
+                                w,
+                                cx,
+                            );
                         })),
                 );
             for (slot, label) in ["Primary", "Partner"].into_iter().enumerate() {

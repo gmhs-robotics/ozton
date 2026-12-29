@@ -62,24 +62,11 @@ impl App {
                             });
                         }
                         ui.menu("Recording", |ui| {
-                            ui.command_button(
-                                true,
-                                false,
-                                "Copy path",
-                                Command::CopyRecordingPath(run.path.clone()),
-                            );
-                            ui.command_button(
-                                true,
-                                false,
-                                "Open folder",
-                                Command::RevealRecording(run.path.clone()),
-                            );
-                            ui.command_button(
-                                true,
-                                false,
-                                "Save copy…",
-                                Command::SaveRecordingCopy(run.path.clone()),
-                            );
+                            for (label, _, command) in
+                                crate::shell::context_menus::recording_actions(&run.path)
+                            {
+                                ui.command_button(true, false, label, command);
+                            }
                             if has_route_history {
                                 ui.command_button(
                                     true,

@@ -31,7 +31,11 @@ pub(crate) fn button(
             hub.dispatch(command.clone(), window, cx);
         }))
 }
-pub(crate) fn source_label(tab: &crate::workspaces::field::Tab, max_width: f32) -> Stateful<Div> {
+fn source_label(
+    tab: &crate::workspaces::field::Tab,
+    max_width: f32,
+    show_tooltip: bool,
+) -> Stateful<Div> {
     let filename = tab.title();
     let title = match &tab.source {
         Source::Replay { run, .. } => runs_ui::recording_display_name(&run.path, None).0,
@@ -43,7 +47,9 @@ pub(crate) fn source_label(tab: &crate::workspaces::field::Tab, max_width: f32) 
         .max_w(ui_px(max_width))
         .truncate()
         .child(title)
-        .tooltip(move |w, cx| Tooltip::new(filename.clone()).build(w, cx))
+        .when(show_tooltip, |el| {
+            el.tooltip(move |w, cx| Tooltip::new(filename.clone()).build(w, cx))
+        })
 }
 
 pub(crate) fn source_glyph(source: &Source) -> &'static str {
@@ -298,7 +304,7 @@ impl Hub {
                 .justify_between()
                 .child(self.source_button("new", false, p, cx)),
         );
-        for tab in &self.model.field.tabs {
+        for tab in self.model.field.attached() {
             let id = tab.id;
             let active = self.model.page == Page::Field && Some(id) == self.model.field.active;
             body = body.child(
@@ -320,7 +326,11 @@ impl Hub {
                         source_glyph(&tab.source),
                         if active { p.accent } else { p.muted },
                     ))
-                    .child(source_label(tab, self.panels.nav))
+                    .child(source_label(
+                        tab,
+                        self.panels.nav,
+                        self.context_menu.is_none(),
+                    ))
                     .on_click(cx.listener(move |hub, _, w, cx| {
                         hub.menu = None;
                         hub.focus.focus(w, cx);

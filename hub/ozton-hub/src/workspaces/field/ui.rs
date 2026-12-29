@@ -3,7 +3,7 @@ mod layout;
 mod panes;
 mod referee;
 mod source_controls;
-use super::{Source, SplitMode, Workspace};
+use super::{Source, Workspace};
 use crate::{shell::Page, App, Form};
 
 impl App {
@@ -71,7 +71,7 @@ impl App {
 
     /// The selected Field session owns input, including when its view is detached.
     pub(crate) fn controller_target(&self) -> Option<u64> {
-        let id = self.field.active?;
+        let id = self.field.input_target()?;
         (self.page == Page::Field
             && self
                 .field
@@ -94,18 +94,20 @@ impl App {
 }
 
 impl Workspace {
-    pub(crate) fn visible(&self) -> Vec<u64> {
-        self.tabs
+    pub(crate) fn input_target(&self) -> Option<u64> {
+        self.detached_controller.or(self.active)
+    }
+
+    /// Devices can route controllers to a detached simulation without replacing a main tab.
+    pub(crate) fn select_simulation(&mut self, id: u64) {
+        if self
+            .tabs
             .iter()
-            .filter(|t| {
-                !t.detached
-                    && (Some(t.id) == self.active
-                        || match self.split_mode {
-                            SplitMode::Single => self.tiled && t.pinned,
-                            _ => Some(t.id) == self.secondary,
-                        })
-            })
-            .map(|t| t.id)
-            .collect()
+            .any(|tab| tab.id == id && tab.detached && matches!(tab.source, Source::Simulation(_)))
+        {
+            self.detached_controller = Some(id);
+        } else {
+            self.focus(id);
+        }
     }
 }

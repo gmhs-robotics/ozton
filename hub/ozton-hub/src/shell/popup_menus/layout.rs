@@ -14,10 +14,12 @@ impl Hub {
             items.push(
                 toggle_command(
                     label,
-                    !field.is_tiled() && field.split_mode == mode,
+                    !field.is_tiled() && field.split_mode() == mode,
                     Command::SplitField(None, mode),
                 )
-                .enabled(multiple || mode == SplitMode::Single),
+                .enabled(
+                    mode == SplitMode::Single || field.active.is_some_and(|id| field.can_split(id)),
+                ),
             );
         }
         items.push(
@@ -45,7 +47,7 @@ impl Hub {
                 None,
                 Command::DetachFieldTab(id, !tab.detached),
             ));
-            if matches!(tab.source, Source::Replay { .. }) {
+            if tab.can_duplicate() {
                 items.push(command(
                     "New view of session",
                     None,

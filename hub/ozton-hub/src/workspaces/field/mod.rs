@@ -8,6 +8,7 @@ pub(crate) mod evidence;
 pub(crate) mod field_controls;
 pub(crate) mod field_preview;
 pub(crate) mod gestures;
+mod groups;
 mod ipc;
 mod particles;
 mod poll;
@@ -49,11 +50,11 @@ pub(crate) struct Workspace {
     pub default_orthographic: Option<bool>,
     pub show_statistics: bool,
     pub active: Option<u64>,
-    pub secondary: Option<u64>,
+    detached_controller: Option<u64>,
+    split: Option<groups::Split>,
     pub last_replay: Option<u64>,
     next_id: u64,
     tiled: bool,
-    pub split_mode: SplitMode,
     /// None follows the layout default until the user opens or closes the inspector.
     pub inspector_open: Option<bool>,
     pub hide_timeline: bool,
@@ -320,69 +321,12 @@ impl Workspace {
             pinned: true,
             detached: false,
         });
-        self.focus(id);
+        self.join_focused_group(id);
         id
     }
 
-    pub fn focus(&mut self, id: u64) {
-        if let Some(tab) = self.tabs.iter().find(|tab| tab.id == id) {
-            // Keep the other viewport visible when focus moves to the second pane.
-            if self.secondary == Some(id) && self.split_mode != SplitMode::Single {
-                self.secondary = self.active.filter(|&active| active != id);
-            }
-            self.active = Some(id);
-            if matches!(tab.source, Source::Replay { .. }) {
-                self.last_replay = Some(id);
-            }
-        }
-    }
-
-    /// Opens an independent view sharing the same underlying replay source
-    /// with its own camera viewport, selection, and overlays.
-    pub fn new_view_of(&mut self, id: u64) -> Option<u64> {
-        let source =
-            self.tabs
-                .iter()
-                .find(|tab| tab.id == id)
-                .and_then(|tab| match &tab.source {
-                    Source::Replay { run, index, .. } => Some(Source::Replay {
-                        run: Arc::clone(run),
-                        index: *index,
-                        loader: None,
-                    }),
-                    _ => None,
-                })?;
-        let new_id = self.add(source);
-        self.secondary = Some(id);
-        if self.split_mode == SplitMode::Single {
-            self.split_mode = SplitMode::SplitRight;
-        }
-        Some(new_id)
-    }
-
-    pub fn set_split(&mut self, mode: SplitMode) {
-        self.split_mode = mode;
-        if mode == SplitMode::Single {
-            self.secondary = None;
-            self.tiled = false;
-        } else {
-            self.tiled = false;
-            if !self.tabs.iter().any(|tab| {
-                Some(tab.id) == self.secondary && !tab.detached && self.secondary != self.active
-            }) {
-                self.secondary = self
-                    .tabs
-                    .iter()
-                    .find(|tab| Some(tab.id) != self.active && !tab.detached)
-                    .map(|tab| tab.id);
-            }
-        }
-    }
-
     pub fn reset_layout(&mut self) {
-        self.split_mode = SplitMode::Single;
-        self.secondary = None;
-        self.tiled = false;
+        self.set_split(None, SplitMode::Single);
         self.inspector_open = None;
         self.hide_timeline = false;
     }
@@ -429,36 +373,11 @@ impl Workspace {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
-        self.tabs.remove(index);
-        if self.last_replay == Some(id) {
-            self.last_replay = self
-                .tabs
-                .iter()
-                .rev()
-                .find(|tab| matches!(tab.source, Source::Replay { .. }))
-                .map(|tab| tab.id);
+        if self.detached_controller == Some(id) {
+            self.detached_controller = None;
         }
-        if self.secondary == Some(id) {
-            self.secondary = self
-                .tabs
-                .iter()
-                .find(|tab| Some(tab.id) != self.active)
-                .map(|tab| tab.id);
-            if self.secondary.is_none() {
-                self.split_mode = SplitMode::Single;
-            }
-        }
-        if self.active == Some(id) {
-            self.active = None;
-            if let Some(neighbor) = self.tabs.get(index.min(self.tabs.len().saturating_sub(1))) {
-                self.focus(neighbor.id);
-                if self.split_mode != SplitMode::Single {
-                    self.set_split(self.split_mode);
-                    if self.secondary.is_none() {
-                        self.set_split(SplitMode::Single);
-                    }
-                }
-            }
+        if !self.tabs.remove(index).detached {
+            self.leave_group(id);
         }
     }
 

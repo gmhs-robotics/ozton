@@ -193,6 +193,8 @@ impl MenuItem {
 }
 
 pub(crate) struct ContextMenu {
+    pub window: WindowId,
+    pub focus: FocusHandle,
     pub position: Point<Pixels>,
     pub popup: Entity<PopupMenu>,
     pub _dismiss: Subscription,

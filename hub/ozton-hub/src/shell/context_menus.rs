@@ -3,6 +3,8 @@
 use crate::app::keybindings::ShortcutAction;
 mod field;
 pub(crate) mod hit_test;
+mod recording;
+pub(crate) use recording::recording_actions;
 mod robot;
 mod robot_add;
 
@@ -20,7 +22,7 @@ use crate::{
     workspaces::{
         field::{
             brain_overlay::{BrainCorner, BrainDock},
-            Source, SplitMode, Tab,
+            Source,
         },
         settings::SettingsSection,
     },
@@ -51,64 +53,6 @@ pub(crate) fn danger(
     value: Command,
 ) -> MenuItem {
     UiMenuItem::danger(label, glyph, value)
-}
-
-pub(super) fn build_tab_menu(id: u64, can_dup: bool, has_route_history: bool) -> Vec<MenuItem> {
-    let mut items = vec![
-        command("Focus Tab", Some("eye"), None, Command::FocusTab(id)),
-        command(
-            "Inspect Robot…",
-            Some("info"),
-            Some(ShortcutAction::InspectRobot),
-            Command::InspectRobot(Some(id)),
-        ),
-    ];
-    if has_route_history {
-        items.push(command(
-            "Render MP4 in Blender…",
-            Some("export"),
-            None,
-            Command::ExportBlender(Some(id)),
-        ));
-    }
-    if can_dup {
-        items.push(command(
-            "Export run report…",
-            Some("export"),
-            None,
-            Command::ExportRecordingReport(id),
-        ));
-        items.push(command(
-            "Open Second View",
-            Some("split"),
-            None,
-            Command::DuplicateTab(id),
-        ));
-    }
-    items.extend([
-        UiMenuItem::Separator,
-        command(
-            "Split Right",
-            Some("split"),
-            None,
-            Command::SplitField(Some(id), SplitMode::SplitRight),
-        ),
-        command(
-            "Split Below",
-            Some("split"),
-            None,
-            Command::SplitField(Some(id), SplitMode::SplitBelow),
-        ),
-        command(
-            "Detach Window",
-            Some("popout"),
-            None,
-            Command::DetachFieldTab(id, true),
-        ),
-        UiMenuItem::Separator,
-        danger("Close Tab", Some("close"), Command::CloseTab(id)),
-    ]);
-    items
 }
 
 pub(super) fn build_transport_menu(
@@ -195,7 +139,7 @@ pub(super) fn build_transport_menu(
         "Inspect Robot…",
         Some("info"),
         Some(ShortcutAction::InspectRobot),
-        Command::InspectRobot(None),
+        Command::InspectRobot(Some(id)),
     ));
     items
 }
@@ -268,10 +212,10 @@ impl Hub {
             })
             .collect::<Vec<_>>();
         let viewport = window.viewport_size();
-        let focus = self.focus.clone();
+        let focus = window.focused(cx).unwrap_or_else(|| self.focus.clone());
         let popup = PopupMenu::build(window, cx, |menu, _, _| {
             let menu = menu
-                .action_context(focus)
+                .action_context(focus.clone())
                 .scrollable(true)
                 .max_w((viewport.width - px(16.)).max(px(0.)).min(px(420.)))
                 .max_h((viewport.height - px(18.)).max(px(0.)));
@@ -293,6 +237,8 @@ impl Hub {
         });
         popup.focus_handle(cx).focus(window, cx);
         self.context_menu = Some(ContextMenu {
+            window: window.window_handle().window_id(),
+            focus,
             position,
             popup,
             _dismiss: dismiss,
@@ -300,11 +246,20 @@ impl Hub {
         cx.notify();
     }
 
-    pub(crate) fn render_context_menu(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        Some(self.context_menu.as_ref()?.render(cx, |hub, window, cx| {
+    pub(crate) fn render_context_menu(
+        &self,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let menu = self
+            .context_menu
+            .as_ref()
+            .filter(|menu| menu.window == window.window_handle().window_id())?;
+        let focus = menu.focus.clone();
+        Some(menu.render(cx, move |hub, window, cx| {
             hub.context_menu = None;
             hub.model.behaviors.view.cancel();
-            hub.focus.focus(window, cx);
+            focus.focus(window, cx);
             cx.stop_propagation();
             cx.notify();
         }))
@@ -352,19 +307,15 @@ impl Hub {
         items
     }
 
-    pub(crate) fn tab_menu_items(&self, id: u64) -> Vec<MenuItem> {
-        let tab = self.model.field.tabs.iter().find(|t| t.id == id);
-        let can_dup = tab.is_some_and(|t| matches!(t.source, Source::Replay { .. }));
-        let has_route_history = tab.is_some_and(Tab::has_route_history);
-        build_tab_menu(id, can_dup, has_route_history)
-    }
-
     pub(crate) fn transport_menu_items(&self, id: u64, duration: f64) -> Vec<MenuItem> {
         let tab = self.model.field.tabs.iter().find(|t| t.id == id);
         let is_replay = tab.is_some_and(|t| matches!(t.source, Source::Replay { .. }));
         let playing = tab.is_some_and(|t| t.replay.is_playing());
         let speed = tab.map_or(1.0, |t| t.replay.speed);
-        build_transport_menu(id, duration, is_replay, playing, speed)
+        self.with_recording_link(
+            id,
+            build_transport_menu(id, duration, is_replay, playing, speed),
+        )
     }
 
     pub(crate) fn terminal_menu_items(&self) -> Vec<MenuItem> {

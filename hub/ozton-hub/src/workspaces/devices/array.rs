@@ -378,12 +378,20 @@ impl Hub {
 
         if let Some(path) = &devices.last_fused_recording {
             let path_for_open = path.clone();
+            let path_menu = path.clone();
             let display = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| path.display().to_string());
             panel = panel.child(
                 div()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |hub, event: &MouseDownEvent, w, cx| {
+                            cx.stop_propagation();
+                            hub.open_recording_menu(&path_menu, event.position, w, cx);
+                        }),
+                    )
                     .flex()
                     .flex_wrap()
                     .items_center()

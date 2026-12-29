@@ -215,8 +215,25 @@ impl<'a, 'b> Form<'a, 'b> {
         let label = label.to_string();
         let key = self.key(&label);
         let enabled = enabled && self.enabled;
+        let recording = match &command {
+            Command::LoadRecording(path)
+            | Command::CopyRecordingLink(path)
+            | Command::CopyRecordingPath(path)
+            | Command::RevealRecording(path)
+            | Command::SaveRecordingCopy(path) => Some(path.clone()),
+            _ => None,
+        };
         let node = kind
             .component(("action", key), enabled, self.p)
+            .when_some(recording, |button, path| {
+                button.on_mouse_down(
+                    MouseButton::Right,
+                    self.cx.listener(move |hub, event: &MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        hub.open_recording_menu(&path, event.position, w, cx);
+                    }),
+                )
+            })
             .max_w_full()
             .label(label)
             .on_click(self.command_listener(command));

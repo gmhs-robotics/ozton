@@ -32,7 +32,7 @@ impl Hub {
         let mut tabs = Vec::new();
         for page in Page::ALL {
             if page == Page::Field && !model.field.tabs.is_empty() {
-                tabs.extend(model.field.tabs.iter().map(|tab| (page, Some(tab.id))));
+                tabs.extend(model.field.attached().map(|tab| (page, Some(tab.id))));
             } else if Command::Navigate(page).enabled(self) {
                 tabs.push((page, None));
             }

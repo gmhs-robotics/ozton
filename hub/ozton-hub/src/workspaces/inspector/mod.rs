@@ -226,7 +226,7 @@ impl Render for TechInspectorWindow {
                 .model
                 .prefs
                 .resolve_palette(&mut hub.model.themes, is_system_light(window));
-            let tab_id = hub.model.field.active;
+            let tab_id = hub.detached_inspector_target.or(hub.model.field.active);
             let tab = tab_id.and_then(|id| hub.model.field.tabs.iter().find(|t| t.id == id));
             let title = tab.map_or("No active session".to_owned(), |t| t.title());
             let t = tab.map_or(0.0, |t| t.replay.t);

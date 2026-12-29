@@ -78,7 +78,9 @@ impl Hub {
             }
             if scene {
                 let mut stage = div().flex_1().flex().flex_col().min_h_0().min_w_0();
-                if page == Page::Field {
+                if page == Page::Field
+                    && self.model.field.split_mode() == crate::workspaces::field::SplitMode::Single
+                {
                     let width = vw / self.model.prefs.ui_scale()
                         - self.panels.nav
                         - if sidebar && !layout.inspector_overlay {
@@ -86,7 +88,7 @@ impl Hub {
                         } else {
                             0.
                         };
-                    stage = stage.child(self.sessions(width, p, cx));
+                    stage = stage.child(self.sessions(self.model.field.active, width, p, cx));
                 }
                 center = center.child(stage.child(self.viewports(p, w, cx)));
             }

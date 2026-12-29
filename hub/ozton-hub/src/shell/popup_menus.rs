@@ -127,10 +127,10 @@ impl Hub {
                 Command::Navigate(page),
             )
         }));
-        if !self.model.field.tabs.is_empty() {
+        if self.model.field.attached().next().is_some() {
             items.push(MenuItem::Separator);
             items.push(MenuItem::header("Sources"));
-            items.extend(self.model.field.tabs.iter().map(|tab| {
+            items.extend(self.model.field.attached().map(|tab| {
                 let id = tab.id;
                 toggle_command(
                     tab.title(),
