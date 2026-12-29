@@ -185,6 +185,11 @@ fn simulation(hub: &Hub, id: u64, sim: &Sim) -> Vec<MenuItem> {
             manual,
         ),
         (
+            "Set simulation fidelity to driving",
+            S::SetFidelity(SimFidelity::driving()),
+            manual,
+        ),
+        (
             "Set simulation fidelity to realistic",
             S::SetFidelity(SimFidelity::realistic()),
             manual,

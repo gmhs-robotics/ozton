@@ -75,7 +75,7 @@ Hub and MCP build the simulated robot with `cargo build --release` for the local
 
 ### Simulation launch options
 
-Single runs and batches accept positive durations in seconds, including fractions. The simulator rounds up to a complete 1 ms physics tick. Durations must fit the V5 clock’s 32-bit millisecond range. Longer runs use more memory and recording space, especially across parallel seeds.
+Single runs and batches accept positive durations in seconds, including fractions. The simulator rounds up to a complete 1 ms SDK tick. Durations must fit the V5 clock’s 32-bit millisecond range. Longer runs use more memory and recording space, especially across parallel seeds.
 
 These environment variables configure the Simulation launcher. The robot process receives its usual SDK calls and does not inherit these variables.
 
@@ -128,7 +128,15 @@ Use **Edit timing** to change the periods. Zero skips a period. **Practice** run
 
 ### Simulation settings
 
-Use **Physics preset** to adjust simulation fidelity. Graphics are independent and can change during a timed match. Low, Medium, Standard, High and Ultra use 4, 6, 8, 12 and 16 passes per millisecond. **Passes per ms** accepts integers from 1 to 32. Changing a preset option shows **Custom** until the settings match a preset again. Use **Restore** to discard custom changes. The CPU impact indicator estimates solver cost. Use **Settings → Graphics** for realtime shadows, reflections, antialiasing, upscaling and frame statistics. Choose lighting in **Settings → Theme → World lighting**. To render a match in Blender, open **Export → Render MP4 in Blender…**.
+Use **Physics preset** to choose how often the simulator resolves contacts. The SDK, motor commands and sensors keep their 1 ms clock at every preset. **Speed** controls playback pacing separately.
+
+- **Driving** is the Hub default for practice and events with driver time. It resolves contacts every 4 ms with 10 solver passes and six segments per flexible span. It retains robot self-contact, band tension, roller inertia, current limits, motor heat and battery sag.
+- **Standard** is the default for autonomous-only runs. It resolves contacts every 1 ms with eight passes and twelve segments per span. Use it to verify route timing, narrow clearances and fast impacts. **High** and **Ultra** use 12 and 16 passes and enable individual chain-link collisions.
+- **Fast auton** uses the Driving cadence and disables chain tension, omni roller inertia, motor heat and battery simulation. Use it for initial screening. In **Behavior tests**, choose **Test physics** to override the session preset for a batch. Batches run unpaced and distribute seeds across workers.
+
+Custom project physics take precedence over mode defaults. **Passes per update** accepts 1–32. Changing individual options shows **Custom** until they match a preset. **Restore** reapplies the selected preset. **Use mode default** clears the session override. Physics stays fixed during timed runs. Lower contact rates can change trajectories. Check the final route at the intended competition settings.
+
+Use **Settings → Graphics** for realtime shadows, reflections, antialiasing, upscaling and frame statistics. Choose lighting in **Settings → Theme → World lighting**. To render a match in Blender, open **Export → Render MP4 in Blender…**.
 
 **Chain tension** allows the span to take up slack before the sprockets transmit load. With tension off, the sprockets stay coupled at their ideal speed ratio. **Individual link collisions** lets moving links push game pieces and react against the shafts. Standard enables tension. High and Ultra also enable link contacts. These options apply to recognized closed 276-2172 loops on two equal sprockets.
 

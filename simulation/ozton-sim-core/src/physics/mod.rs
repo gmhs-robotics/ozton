@@ -4,6 +4,7 @@
 //! enhanced determinism. Host math libraries can round a contact impulse
 //! differently and change which wheel slips on subsequent ticks.
 
+mod bounds;
 mod chain_contacts;
 mod contact_materials;
 mod contacts;
@@ -285,6 +286,7 @@ impl PhysicsWorld {
     }
 
     pub fn set_physics_params(&mut self, params: PhysicsParams) {
+        self.finish_step();
         self.robot.physics = params;
         self.apply_solver_settings();
         self.robot_physics
@@ -301,6 +303,7 @@ impl PhysicsWorld {
     }
 
     pub fn set_fidelity(&mut self, fidelity: SimFidelity) {
+        self.finish_step();
         self.robot.physics.fidelity = fidelity;
         self.apply_solver_settings();
         if !fidelity.thermal_simulation {

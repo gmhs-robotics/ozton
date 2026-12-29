@@ -4,7 +4,17 @@ use crate::components::wheel::omni::RollerBank;
 impl PhysicsWorld {
     pub(super) fn apply_solver_settings(&mut self) {
         let fidelity = self.robot.physics.fidelity;
+        for band in self.robot_physics.rubber_bands.values_mut() {
+            band.set_resolution(&mut self.engine.sim, fidelity.band_segments());
+        }
         let params = &mut self.engine.sim.integration_parameters;
+        // Keep the detailed model's 2 mm prediction. Interactive contacts use
+        // Rapier's 4:1 prediction to allowed-error ratio at robot scale.
+        params.normalized_prediction_distance = if fidelity.fast_dynamics {
+            4.0 * super::CONTACT_TOLERANCE_M
+        } else {
+            0.002
+        } / params.length_unit;
         params.num_solver_iterations = fidelity.solver_quality.iterations();
         params.num_internal_pgs_iterations = 1 + usize::from(fidelity.extra_contact_pass);
         params.num_internal_stabilization_iterations =
@@ -33,7 +43,11 @@ mod tests {
     fn old_fidelity_settings_keep_standard_solver() {
         let legacy: SimFidelity = serde_json::from_str(r#"{"sensor_noise":false}"#).unwrap();
         assert_eq!(legacy.solver_quality.iterations(), 8);
+        assert!(!legacy.fast_dynamics);
         assert!(legacy.roller_inertia);
+        let driving = SimFidelity::driving();
+        let json = serde_json::to_string(&driving).unwrap();
+        assert_eq!(serde_json::from_str::<SimFidelity>(&json).unwrap(), driving);
         assert!(!legacy.sensor_noise);
         assert!(serde_json::from_str::<SimFidelity>(r#"{"solver_quality":0}"#).is_err());
     }

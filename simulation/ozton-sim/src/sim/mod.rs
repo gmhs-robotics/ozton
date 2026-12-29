@@ -205,6 +205,9 @@ impl SimWorld {
             std::time::Duration::from_nanos(completed_ns) >= limit
         });
 
+        if finished {
+            self.physics.finish_step();
+        }
         self.publish_telemetry(now_ms, finished);
 
         if finished {

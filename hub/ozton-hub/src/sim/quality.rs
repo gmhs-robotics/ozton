@@ -1,69 +1,66 @@
-use gpui::{prelude::*, *};
 use ozton_sim_core::{spec::SolverQuality, SimFidelity};
 
 use super::{Form, Sim};
-use crate::theme::ui_px;
 
-const NAMES: [&str; 5] = ["Low", "Medium", "Standard", "High", "Ultra"];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Quality {
-    physics: SimFidelity,
-}
-
-impl Quality {
-    fn preset(i: usize) -> Self {
-        let mut f = if i == 0 {
-            SimFidelity::fast_auton()
-        } else {
-            SimFidelity::realistic()
-        };
-        f.solver_quality = SolverQuality::ALL[i];
-        f.roller_inertia = i >= 2;
-        f.link_collisions = i >= 3;
-        f.extra_contact_pass = i == 4;
-        f.extra_stabilization = i == 4;
-        Self { physics: f }
-    }
-
-    fn matching(self) -> Option<usize> {
-        (0..NAMES.len()).find(|&i| self == Self::preset(i))
-    }
-}
+mod preset;
+pub(super) use preset::Preset;
 
 impl Sim {
     pub(super) fn quality_settings(&mut self, ui: &mut Form) {
-        let mut settings = Quality {
-            physics: self.practice.fidelity,
-        };
-        let current = settings.matching();
-        let mut selected = current.or(self.practice.preset).unwrap_or(2);
+        let initial = self.fidelity();
+        let current = Preset::matching(initial);
+        let mut selected = current;
+        let mut auto = false;
         let editable = self.can_edit_physics();
         ui.enabled(editable, |ui| {
-            let custom = current.is_none().then_some("Custom");
-            let moved = ui.named_slider("Physics preset", &mut selected, &NAMES, custom);
-            let restore =
-                ui.enabled_action(custom.is_some(), format!("Restore {}", NAMES[selected]));
-            if moved || restore {
-                settings = Quality::preset(selected);
+            let custom = current.is_none().then(|| (None, "Custom".to_owned()));
+            ui.select(
+                "Physics preset",
+                &mut selected,
+                Preset::options().chain(custom),
+            );
+            if selected.is_none()
+                && ui.enabled_action(true, format!("Restore {}", self.practice.preset.name()))
+            {
+                selected = Some(self.practice.preset);
+            }
+            if self.practice.fidelity.is_some() {
+                auto = ui.enabled_action(true, "Use mode default");
             }
         });
-        self.practice.preset = Some(selected);
+        let mut settings = initial;
+        if let Some(preset) = selected {
+            self.practice.preset = preset;
+            settings = preset.physics();
+        }
         impact(ui, settings);
         if !editable {
             ui.weak("Physics is fixed during timed runs.");
         }
-        let f = &mut settings.physics;
+        let f = &mut settings;
         ui.enabled(editable, |ui| {
             ui.heading("Solver");
+            ui.toggle(&mut f.fast_dynamics, "Fast dynamics");
+            ui.weak(format!(
+                "{} Hz · {} segments per band span",
+                f.contact_hz(),
+                f.band_segments()
+            ));
+            if *f == SimFidelity::fast_auton() {
+                ui.weak("Omits chain tension, roller inertia, heat and battery sag.");
+            }
             let mut passes = f.solver_quality.iterations() as u8;
             if ui.row(|ui| {
-                ui.label("Passes per ms");
+                ui.label("Passes per update");
                 ui.number(&mut passes, Some(1..=32), "")
             }) {
                 f.solver_quality = SolverQuality::from_passes(passes).unwrap();
             }
-            ui.weak("1–32 passes. Fewer passes can change motion and contacts.");
+            if f.fast_dynamics
+                && usize::from(passes) < SimFidelity::driving().solver_quality.iterations()
+            {
+                ui.weak("Fewer than 10 passes can destabilize loaded joints.");
+            }
             ui.toggle(&mut f.extra_contact_pass, "Extra contact iteration");
             ui.toggle(&mut f.extra_stabilization, "Extra joint stabilization");
             ui.toggle(&mut f.warmstart_joints, "Reuse joint impulses");
@@ -86,21 +83,25 @@ impl Sim {
                 ui.weak("Disabling heat cools motors. Disabling battery drain restores charge.");
             }
         });
-        self.apply_fidelity(*f);
+        if auto {
+            self.apply_fidelity(None);
+        } else if *f != initial {
+            self.apply_fidelity(Some(*f));
+        }
     }
 }
 
 // Relative cost classes describe the work enabled, never sampled utilization.
-fn impact(ui: &mut Form, Quality { physics: f }: Quality) {
+fn impact(ui: &mut Form, f: SimFidelity) {
+    let passes = f.solver_quality.iterations() * f.contact_hz();
     let level = if f.extra_contact_pass
         || f.extra_stabilization
         || f.link_collisions
-        || f.solver_quality.iterations() > 8
+        || passes > SolverQuality::Standard.iterations() * SimFidelity::realistic().contact_hz()
     {
         2
-    } else if f.solver_quality.iterations() > 4
-        || f.roller_inertia
-        || f.chain_tension
+    } else if !f.fast_dynamics
+        || passes > SolverQuality::Low.iterations() * SimFidelity::realistic().contact_hz()
         || !f.contact_recycling
         || !f.contact_clustering
     {
@@ -108,45 +109,30 @@ fn impact(ui: &mut Form, Quality { physics: f }: Quality) {
     } else {
         0
     };
-    let p = ui.p;
-    ui.weak("Estimated impact");
-    ui.push(
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .gap_1()
-            .bg(p.raised)
-            .rounded_md()
-            .p_2()
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .text_size(ui_px(11.))
-                    .child("CPU")
-                    .child(["Low", "Medium", "High"][level]),
-            )
-            .child(div().flex().gap_1().children((0..3).map(|i| {
-                div().flex_1().h(ui_px(4.)).rounded_sm().bg(if i <= level {
-                    p.accent
-                } else {
-                    p.border
-                })
-            }))),
-    );
+    crate::theme::inspector_row(ui, "Estimated CPU", ["Low", "Medium", "High"][level], true);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Quality, SolverQuality};
+    use super::{Sim, SimFidelity};
+    use crate::sim::SimMode;
     #[test]
-    fn physics_presets_round_trip() {
-        for i in 0..5 {
-            let mut q = Quality::preset(i);
-            assert_eq!(q.matching(), Some(i));
-            q.physics.solver_quality = SolverQuality::from_passes(7).unwrap();
-            assert_eq!(q.matching(), None);
-        }
+    fn driving_default_follows_mode_without_overwriting_custom_physics() {
+        let mut sim = Sim::default();
+        sim.mode = SimMode::Driver;
+        assert_eq!(sim.fidelity(), SimFidelity::driving());
+        sim.mode = SimMode::Autonomous;
+        assert_eq!(sim.fidelity(), SimFidelity::realistic());
+        sim.mode = SimMode::Match;
+        sim.practice.timing.driver_s = 60;
+        assert_eq!(sim.fidelity(), SimFidelity::driving());
+        sim.practice.timing.driver_s = 0;
+        assert_eq!(sim.fidelity(), SimFidelity::realistic());
+        sim.apply_fidelity(Some(SimFidelity::fast_auton()));
+        sim.mode = SimMode::Driver;
+        assert_eq!(sim.fidelity(), SimFidelity::fast_auton());
+        sim.practice.project_fidelity.sensor_noise = false;
+        sim.apply_fidelity(None);
+        assert_eq!(sim.fidelity(), sim.practice.project_fidelity);
     }
 }

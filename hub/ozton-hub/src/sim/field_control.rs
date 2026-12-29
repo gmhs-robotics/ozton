@@ -185,10 +185,13 @@ impl Sim {
                     SimMode::Disabled => competition::DISABLED,
                     SimMode::Match => return false,
                 };
+                let previous = self.fidelity();
+                self.mode = mode;
                 if let Some(bridge) = &self.bridge {
+                    if previous != self.fidelity() {
+                        bridge.send(ipc::SimCommand::Fidelity(self.fidelity()));
+                    }
                     bridge.send(ipc::SimCommand::SetCompetition(flags));
-                } else {
-                    self.mode = mode;
                 }
             }
             SimulationCommand::ResetRobot | SimulationCommand::ResetField if self.running() => {
@@ -212,7 +215,7 @@ impl Sim {
                 }
             }
             SimulationCommand::SetFidelity(fidelity) if self.can_edit_physics() => {
-                self.apply_fidelity(fidelity);
+                self.apply_fidelity(Some(fidelity));
             }
             _ => return false,
         }

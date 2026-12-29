@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{engineering::bulk, physics::CONTACT_TOLERANCE_M};
 
+mod resolution;
 mod routing;
 
 pub(crate) struct InstalledBand {
@@ -16,6 +17,7 @@ pub(crate) struct InstalledBand {
     band: RubberBand,
     rest_span_m: f64,
     particle_mass_kg: f64,
+    mesh: resolution::BandMesh,
 }
 
 struct Spans {
@@ -152,51 +154,26 @@ impl InstalledBand {
             mount_colliders,
             mounts,
         } = spans;
-        let geometry = band.loop_geometry();
-        let num_points = points.len();
-        let particle_mass_kg = bulk::BANDS.density_kg_m3()
-            * PI
-            * band.loop_geometry().radius_m.powi(2)
-            * 2.
-            * rest_span_m
-            / num_points as f64;
-        let edges: Vec<_> = (0..num_points as u32)
-            .filter(|i| !(*i as usize + 1).is_multiple_of(SPAN_POINTS))
-            .map(|i| [i, i + 1])
-            .collect();
-        let mut links = edges.clone();
-        if closed {
-            links.extend([
-                [SPAN_SEGMENTS as u32, SPAN_POINTS as u32],
-                [num_points as u32 - 1, 0],
-            ]);
-        }
-        let handle = sim.insert_soft_body(
-            SoftBodyBuilder::new(rest_points)
-                .edges(edges)
-                .tension_only()
-                .wire(links)
-                .particle_mass(particle_mass_kg)
-                .particle_radius(geometry.radius_m)
-                .surface_collider(collider.contact_skin(geometry.radius_m))
-                .self_contacts(true)
-                .can_sleep(false),
-        );
-        let soft = sim.soft_bodies.get_mut(handle).expect("inserted band");
-        for (i, point) in points.into_iter().enumerate() {
-            soft.set_particle_position(i, point);
-        }
-        for (body, ends) in mounts {
-            for particle in ends {
-                soft.attach_particle(particle, body, &sim.bodies);
-            }
-        }
+        let mesh = resolution::BandMesh {
+            rest_points,
+            collider,
+            closed,
+            bodies: mounts.map(|(body, _)| body),
+            radius_m: band.loop_geometry().radius_m,
+            mass_kg: bulk::BANDS.density_kg_m3()
+                * PI
+                * band.loop_geometry().radius_m.powi(2)
+                * 2.
+                * rest_span_m,
+        };
+        let (handle, particle_mass_kg) = mesh.insert(sim, points);
         let installed = Self {
             handle,
             mount_colliders,
             band: band.clone(),
             rest_span_m,
             particle_mass_kg,
+            mesh,
         };
         installed.update_elasticity(&mut sim.soft_bodies);
         installed
@@ -204,8 +181,9 @@ impl InstalledBand {
 
     pub(crate) fn update_elasticity(&self, soft_bodies: &mut SoftBodySet) {
         let soft = soft_bodies.get_mut(self.handle).expect("installed band");
-        let spacing = (span_length(soft.particle_positions().take(SPAN_POINTS))
-            + span_length(soft.particle_positions().skip(SPAN_POINTS)))
+        let span_points = soft.num_particles() / 2;
+        let spacing = (span_length(soft.particle_positions().take(span_points))
+            + span_length(soft.particle_positions().skip(span_points)))
             * 0.5;
         let extension = spacing - self.rest_span_m;
         let stiffness = if extension > f64::EPSILON {
@@ -221,7 +199,7 @@ impl InstalledBand {
         };
         // Linearize the pin-to-pin curve with a secant through the relaxed length. The two
         // tension-only spans act in parallel. Each span's springs act in series.
-        let edge_stiffness = stiffness * SPAN_SEGMENTS as f64 / 2.0;
+        let edge_stiffness = stiffness * (span_points - 1) as f64 / 2.0;
         let reduced_mass = self.particle_mass_kg / 2.0;
         let frequency = (edge_stiffness / reduced_mass).sqrt() / TAU;
         let softness = SpringCoefficients::new(frequency, 1.0);

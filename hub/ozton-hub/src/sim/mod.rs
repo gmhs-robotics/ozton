@@ -307,7 +307,7 @@ impl Sim {
             .and_then(|r| SimRobotSpec::discover(r).ok())
             .map(|spec| {
                 if changed_project {
-                    self.practice.fidelity = spec.physics.fidelity;
+                    self.practice.project_fidelity = spec.physics.fidelity;
                 }
 
                 let game = self.game;
@@ -367,7 +367,7 @@ impl Sim {
     pub fn load_params(&self, mut params: PhysicsParams) {
         if self.running() {
             if let Some(bridge) = &self.bridge {
-                params.fidelity = self.practice.fidelity;
+                params.fidelity = self.fidelity();
                 bridge.send(ipc::SimCommand::LoadParams(Box::new(params)));
             }
         }
@@ -619,7 +619,7 @@ impl Sim {
         }
         settings.set(
             "OZTON_SIM_FIDELITY",
-            serde_json::to_string(&self.practice.fidelity)?,
+            serde_json::to_string(&self.fidelity())?,
         );
         settings.remove("OZTON_SIM_START_POSE");
         if self.practice.custom {

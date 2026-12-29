@@ -36,7 +36,11 @@ pub(super) fn robot_collider_material(
     }
     collider
         .user_data(data)
-        .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+        .active_hooks(if tag == super::world::ROBOT {
+            ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS
+        } else {
+            ActiveHooks::MODIFY_SOLVER_CONTACTS
+        })
 }
 
 pub(super) fn tag(collider: &Collider) -> u128 {
@@ -59,14 +63,16 @@ pub(super) fn is_optically_clear(collider: &Collider) -> bool {
 pub(super) struct MaterialHooks<'a> {
     pub robot: &'a super::robot::RobotPhysics,
     pub dt: f64,
+    pub bounds: &'a super::bounds::Bounds,
 }
 
 impl PhysicsHooks for MaterialHooks<'_> {
     fn filter_contact_pair(&self, context: &PairFilterContext<'_>) -> Option<SolverFlags> {
-        if self
-            .robot
-            .fits
-            .contains(context.collider1, context.collider2)
+        if !self.bounds.intersects(context)
+            || self
+                .robot
+                .fits
+                .contains(context.collider1, context.collider2)
         {
             return None;
         }
