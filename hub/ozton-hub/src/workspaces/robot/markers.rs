@@ -129,7 +129,7 @@ impl Hub {
                         ];
                         fill_quad(&mid, rgb(0x14151A), w);
 
-                        let mut border = PathBuilder::stroke(px(if *selected { 2.2 } else { 1.4 }));
+                        let mut border = PathBuilder::stroke(px(if *selected { 2. } else { 1. }));
                         border.move_to(pos(outer[0]));
                         for pt in &outer[1..] {
                             border.line_to(pos(*pt));
@@ -163,29 +163,25 @@ impl Hub {
             .size_full(),
         );
 
-        // Clickable AprilTag ID pills
+        // Keep hit areas inside each projected tile so packed neighbors stay selectable.
         for tag in &tags {
             let idx = tag.index;
             let id = tag.id;
-            let selected = tag.selected;
+            let side = tag
+                .outer
+                .windows(2)
+                .map(|edge| edge[0].distance(edge[1]))
+                .fold(f32::INFINITY, f32::min)
+                .max(4.);
             scene = scene.child(
                 div()
                     .id(("tag-pin", idx))
                     .absolute()
-                    .left(px(tag.top_tip.x - 22.))
-                    .top(px(tag.top_tip.y - 18.))
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(if selected { p.accent } else { p.yellow })
-                    .bg(p.panel)
-                    .font_family(crate::theme::mono_font())
-                    .text_size(px(10.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(if selected { p.accent } else { p.yellow })
+                    .left(px(tag.center.x - side * 0.5))
+                    .top(px(tag.center.y - side * 0.5))
+                    .size(px(side))
                     .cursor_pointer()
-                    .child(format!("#{id}"))
+                    .tooltip(move |w, cx| Tooltip::new(format!("AprilTag #{id}")).build(w, cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |hub, _, _, cx| {
                         hub.model.robot_ui.set_section(RobotSection::AprilTags);

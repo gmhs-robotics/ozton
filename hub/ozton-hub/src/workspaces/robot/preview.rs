@@ -126,7 +126,7 @@ impl App {
             return vec![];
         };
         let tags = project.all_robot_tags();
-        let active_idx = self.robot_ui.active_tag_index;
+        let active = self.robot_ui.selection.as_ref();
         let mut out = Vec::new();
         for (index, tag) in tags.into_iter().enumerate() {
             if tag.validate().is_err() {
@@ -170,7 +170,7 @@ impl App {
                 inner,
                 center,
                 top_tip,
-                selected: index == active_idx,
+                selected: active == Some(&super::RobotSelection::AprilTag(index)),
             });
         }
         out

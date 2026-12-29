@@ -85,35 +85,37 @@ impl Picker {
             return false;
         }
         ui.scope(path, |ui| {
-            ui.strong("Assign VEX part");
-            if ui.text(&mut self.query, "Search by name or SKU") {
-                self.page = 0;
-            }
-            let matches: Vec<_> = products::all()
-                .iter()
-                .filter(|p| p.matches(&self.query))
-                .collect();
-            let range = super::parts::page(ui, &mut self.page, matches.len());
-            for product in &matches[range] {
-                let selected = ui.scope(&product.key, |ui| {
-                    ui.label(&product.name);
-                    ui.row(|ui| {
-                        let select = ui.button("Assign");
-                        if !product.skus.is_empty() {
-                            ui.weak(product.skus.join(" · "));
-                        } else {
-                            ui.weak("Product family");
-                        }
-                        select
-                    })
-                });
-                if selected {
-                    assign(bundle, path, Some(product));
-                    self.changing = false;
-                    return true;
+            ui.section("Assign VEX part", self.changing, |ui| {
+                if ui.text(&mut self.query, "Search by name or SKU") {
+                    self.page = 0;
                 }
-            }
-            false
+                let matches: Vec<_> = products::all()
+                    .iter()
+                    .filter(|p| p.matches(&self.query))
+                    .collect();
+                let range = super::parts::page(ui, &mut self.page, matches.len());
+                for product in &matches[range] {
+                    let selected = ui.scope(&product.key, |ui| {
+                        ui.label(&product.name);
+                        ui.row(|ui| {
+                            let select = ui.button("Assign");
+                            if !product.skus.is_empty() {
+                                ui.weak(product.skus.join(" · "));
+                            } else {
+                                ui.weak("Product family");
+                            }
+                            select
+                        })
+                    });
+                    if selected {
+                        assign(bundle, path, Some(product));
+                        self.changing = false;
+                        return true;
+                    }
+                }
+                false
+            })
+            .unwrap_or_default()
         })
     }
 }

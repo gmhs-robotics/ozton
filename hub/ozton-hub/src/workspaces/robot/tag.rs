@@ -36,7 +36,7 @@ pub(super) fn ui(
             "Fit tags to the model, then mount the printed tags in the same positions on your robot.".to_owned()
         } else {
             format!(
-                "{} tag{} published to paired iPhone when scanning the field.",
+                "{} mounted tag{}. Save to share the layout with a paired iPhone.",
                 tags.len(),
                 if tags.len() == 1 { "" } else { "s" }
             )
