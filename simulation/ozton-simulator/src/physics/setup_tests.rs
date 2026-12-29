@@ -128,7 +128,48 @@ fn a_hinge_does_not_disable_contact_between_its_links() {
     }
 }
 
-mod driving;
-mod traction;
+// Two free channel flanges with the thickness and stowed clearance of the
+// imported aluminum stock. No joints, fixed supports or prescribed motion.
+#[test]
+fn sustained_load_cannot_push_one_channel_flange_through_another() {
+    use rapier3d_f64::prelude::{ColliderBuilder, RigidBodyBuilder, Vector};
+    const THICKNESS: f64 = 0.001575;
+    const CLEARANCE: f64 = 0.0000125;
+    let tick = PHYSICS_TICK.as_secs_f64();
+    for fidelity in [SimFidelity::driving(), SimFidelity::realistic()] {
+        let mut robot = drivetrain();
+        robot.physics.fidelity = fidelity;
+        let mut world = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+        let engine = &mut world.engine;
+        let [a, b] = [-1., 1.].map(|side| {
+            let center = Vector::Z + Vector::Y * (side * (THICKNESS + CLEARANCE) / 2.);
+            engine
+                .sim
+                .insert(
+                    RigidBodyBuilder::dynamic()
+                        .translation(center)
+                        .soft_ccd_prediction(engine.ccd_prediction),
+                    ColliderBuilder::cuboid(0.0062, THICKNESS / 2., 0.127).mass(0.31),
+                )
+                .0
+        });
+        // Apply a 48 N compressive test load on the 1 ms motor clock.
+        for _ in 0..250 {
+            let impulse = Vector::Y * (48. * tick);
+            world.engine.sim.bodies[a].apply_impulse(impulse, true);
+            world.engine.sim.bodies[b].apply_impulse(-impulse, true);
+            world.step(tick, true);
+            let separation = world.engine.sim.bodies[b].translation().y
+                - world.engine.sim.bodies[a].translation().y;
+            assert!(
+                separation > THICKNESS / 2.,
+                "flange separation {separation} m at {} Hz",
+                fidelity.contact_hz()
+            );
+        }
+    }
+}
 
 mod articulation;
+mod driving;
+mod traction;

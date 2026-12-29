@@ -27,8 +27,12 @@ pub(crate) fn integration_parameters() -> IntegrationParameters {
     parameters.normalized_max_corrective_velocity /= PART_LENGTH_M;
     parameters.normalized_max_linear_velocity /= PART_LENGTH_M;
     parameters.soft_bodies.recovery.recovery_pace /= PART_LENGTH_M;
-    parameters.contact_softness.natural_frequency = 200.0;
-    parameters.static_contact_softness.natural_frequency = 200.0;
+    // Overdamped contacts can compress past the center of a thin wall under
+    // sustained load. Keep moving parts critically damped at both cadences.
+    const CONTACT_HZ: f64 = 200.0;
+    parameters.contact_softness.natural_frequency = CONTACT_HZ;
+    parameters.contact_softness.damping_ratio = 1.0;
+    parameters.static_contact_softness.natural_frequency = CONTACT_HZ;
     parameters
 }
 

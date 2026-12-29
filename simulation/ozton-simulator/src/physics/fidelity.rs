@@ -26,7 +26,7 @@ impl PhysicsWorld {
             0.002
         } / params.length_unit;
         params.num_solver_iterations = fidelity.solver_quality.iterations();
-        // At the longer Driving timestep use Rapier's default contact springs
+        // At the longer Driving timestep use Rapier's default static contacts
         // and predict contacts in the joint solve. Hard CCD independently
         // clamps links after the solve, which can pull an assembly apart.
         let settings = if fidelity.fast_dynamics {
@@ -34,7 +34,6 @@ impl PhysicsWorld {
         } else {
             super::world::integration_parameters()
         };
-        params.contact_softness = settings.contact_softness;
         params.static_contact_softness = settings.static_contact_softness;
         params.max_ccd_substeps = if fidelity.fast_dynamics {
             0
