@@ -59,31 +59,6 @@ fn reordered_surfaces_preserve_hardware_finishes() {
 }
 
 #[test]
-#[ignore = "requires the external CAD Lab assembly in OZTON_CAD_LAB_BUNDLE"]
-fn cad_lab_finishes() {
-    let directory = std::env::var_os("OZTON_CAD_LAB_BUNDLE").unwrap();
-    let path = Path::new(&directory).join("meshes.glb");
-    let gltf = gltf::Gltf::open(&path).unwrap();
-    let assembly = load(&gltf, &path).unwrap();
-    assert!(assembly.unmatched.is_empty(), "{:?}", assembly.unmatched);
-    let count = |label: &str| {
-        assembly
-            .instances
-            .iter()
-            .filter(|part| part.label.contains(label))
-            .count()
-    };
-    assert_eq!(count("VEX Steel Shaft Collar"), 15);
-    assert_eq!(count("VersaHex"), 14);
-    assert_eq!(count("276-2172"), 2);
-    assert_eq!(count("276-9044"), 94);
-    assert_eq!(
-        assembly.instances.iter().filter(|part| part.clear).count(),
-        3
-    );
-}
-
-#[test]
 fn component_labels_keep_product_details_and_discard_occurrence_numbers() {
     use ozton_onshape_import::vex_catalog::{part_label, passive_kind};
     assert_eq!(

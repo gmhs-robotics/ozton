@@ -29,7 +29,7 @@ Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `cra
 - **Change recording data.** [Simulation recording](../hub/ozton-analysis/src/recording.rs) handles the OZLOG stream shared by live capture, replay and batch runs. [ScoreRecord](../crates/ozton-game/src/simulation/field/record.rs) carries a version, game and field IDs, match totals, referee evidence and a game-owned JSON `state`. Give new state fields compatible defaults. Keep piece kind and variant codes stable within each game. The stream header identifies the game even without scores. Older score frames are converted inside `ozton-game`.
 - **Change contact physics.** [ozton-rigid-body](../crates/ozton-rigid-body) compiles the shared material and contact catalogs and provides collider helpers. [Field surface assignments](../crates/ozton-game/catalog/surfaces) belong to `ozton-game`. The solver lives in `ozton-simulator` and the [hardware catalog](../crates/ozton-robot-model/catalog) lives in `ozton-robot-model`.
 - **Change field rendering.** `ozton-scene` uses the shared geometry and [versioned vision map](../crates/ozton-game/catalog/vision.md). Regenerate the typed Swift constants with the command in the map README. Desktop scene construction lives in `ozton-hub/src/scene/` and GPU work in `render3d/`. Check both consumers after any format change.
-- **Change companion observations.** Start with `companion/v1/` and `ios/OztonHub/App/`. `RobotReferenceGate` decides which observations to accept. `RobotTagMountStorage` persists mounts. Use the Xcode simulator for interface checks and a phone for camera validation.
+- **Change companion observations.** Start with [the companion protocol](../hub/ozton-hub/companion/v1/README.md) and `ios/OztonHub/App/`. `RobotReferenceGate` decides which observations to accept. `RobotTagMountStorage` persists mounts. Use the Xcode simulator for interface checks and a phone for camera validation.
 - **Change deployment.** `ozton-analysis/src/project/starter.rs` scaffolds the robot application. `ozton-analysis/src/deploy/` stages firmware in Hub and verifies artifacts for Hub and MCP. `ozton-v5` owns binary conversion and device transport. A build or test must never initiate an upload.
 
 ## Distribution checks
@@ -49,4 +49,4 @@ cargo check --manifest-path simulation/vex-sdk-mock/Cargo.toml --locked --all-ta
 bun run --cwd docs build
 ```
 
-Use the [agent workflow](agent-workflow.md) for platform checks and [Hub command guide](../hub/ozton-hub/AGENTS.md) for recording analysis.
+Use the [Hub command guide](../hub/ozton-hub/AGENTS.md) for recording analysis.

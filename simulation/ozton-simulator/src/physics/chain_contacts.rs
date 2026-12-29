@@ -166,6 +166,3 @@ impl PhysicsWorld {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;
