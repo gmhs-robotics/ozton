@@ -617,18 +617,10 @@ impl Sim {
             "OZTON_SIM_FIDELITY",
             serde_json::to_string(&self.fidelity())?,
         );
-        settings.remove("OZTON_SIM_START_POSE");
-        if self.practice.custom {
-            let [x, y, h] = self.start_pose();
-            settings.set("OZTON_SIM_START_POSE", format!("{x},{y},{h}"));
-        }
+        settings.set_start(self.launch_start());
         settings.set("OZTON_SIM_SOCKET", socket_path.to_string_lossy());
         settings.set("OZTON_SIM_FIELD", self.effective_field_id());
         settings.set("OZTON_SIM_ROUTE", &self.route);
-        settings.set(
-            "OZTON_SIM_ALLIANCE",
-            self.practice.alliance.unwrap_or("auto"),
-        );
         settings.set("OZTON_SIM_MODE", self.mode.env_name());
         settings.set("OZTON_SIM_SPEED", self.speed.env_name());
         settings.set("OZTON_SIM_SEED", self.seed.to_string());

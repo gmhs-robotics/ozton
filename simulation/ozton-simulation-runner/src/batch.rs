@@ -85,23 +85,23 @@ fn build_rayon_pool(workers: usize, tasks: usize) -> Result<rayon::ThreadPool, R
 /// Run a batch sweep across multiple seeds concurrently using Rayon.
 pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, RunError> {
     let profiles = ozton_simulator::behavior::Library::load(&cfg.project_root)?;
-    run_batch(cfg, &profiles, false, None)
+    run_batch(cfg, &profiles, None)
 }
 
 /// Run the selected physics settings on every seed. Parallel workers have no shared writable SD.
-pub fn run_batch_with_fidelity(
+pub fn run_draft_batch(
     cfg: &BatchRolloutConfig,
     profiles: &ozton_simulator::behavior::Library,
     fidelity: ozton_simulator::SimFidelity,
+    start: ozton_simulator::launch::Start,
 ) -> Result<BatchReport, RunError> {
-    run_batch(cfg, profiles, true, Some(fidelity))
+    run_batch(cfg, profiles, Some((fidelity, start)))
 }
 
 fn run_batch(
     cfg: &BatchRolloutConfig,
     profiles: &ozton_simulator::behavior::Library,
-    require_draft_support: bool,
-    fidelity: Option<ozton_simulator::SimFidelity>,
+    draft: Option<(ozton_simulator::SimFidelity, ozton_simulator::launch::Start)>,
 ) -> Result<BatchReport, RunError> {
     profiles.validate_route(&cfg.route)?;
     rollout_duration(cfg.duration_s)?;
@@ -117,7 +117,7 @@ fn run_batch(
     let binary = build_host_sim_binary(&cfg.project_root)?;
     let pool = build_rayon_pool(cfg.workers, cfg.seeds.len())?;
     let mut env = BTreeMap::new();
-    if let Some(f) = fidelity {
+    if let Some((f, _)) = draft {
         env.insert("OZTON_SIM_FIDELITY".into(), serde_json::to_string(&f)?);
     }
     if let Some(mode) = &cfg.mode {
@@ -169,7 +169,7 @@ fn run_batch(
                     env_overrides: &env,
                     robot_spec: Some(&spec),
                 };
-                rollout::run_rollout(&req, profiles, require_draft_support, false)
+                rollout::run_rollout(&req, profiles, draft.map(|(_, start)| start), false)
                     .inspect(|outcome| progress.record(index, outcome))
             })
             .collect::<Result<Vec<_>, RunError>>()

@@ -13,7 +13,24 @@ pub struct Settings {
     values: BTreeMap<String, String>,
 }
 
+/// Explicit choices from the interactive session, shared with behavior sweeps.
+/// An absent pose or alliance selects the route default, even with CLI overrides.
+#[derive(Clone, Copy, Default)]
+pub struct Start {
+    pub pose: Option<[f64; 3]>,
+    pub alliance: Option<&'static str>,
+}
+
 impl Settings {
+    pub fn set_start(&mut self, start: Start) {
+        self.remove("OZTON_SIM_POSE_JITTER");
+        self.remove("OZTON_SIM_START_POSE");
+        if let Some([x, y, h]) = start.pose {
+            self.set("OZTON_SIM_START_POSE", format!("{x},{y},{h}"));
+        }
+        self.set("OZTON_SIM_ALLIANCE", start.alliance.unwrap_or("auto"));
+    }
+
     /// Read the caller's CLI overrides without forwarding their environment to firmware.
     pub fn from_environment() -> Self {
         let values = std::env::vars_os()
@@ -124,6 +141,23 @@ impl Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn session_start_supersedes_environment_before_per_seed_jitter() {
+        let mut settings = Settings::default();
+        settings.set("OZTON_SIM_POSE_JITTER", "1,1,0");
+        settings.set("OZTON_SIM_ALLIANCE", "red");
+        settings.set_start(Start {
+            pose: Some([0.25, -1., 0.5]),
+            alliance: Some("blue"),
+        });
+        assert_eq!(settings.get("OZTON_SIM_START_POSE"), Some("0.25,-1,0.5"));
+        assert_eq!(settings.get("OZTON_SIM_ALLIANCE"), Some("blue"));
+        assert!(settings.get("OZTON_SIM_POSE_JITTER").is_none());
+        settings.set_start(Start::default());
+        assert_eq!(settings.get("OZTON_SIM_ALLIANCE"), Some("auto"));
+        assert!(settings.get("OZTON_SIM_START_POSE").is_none());
+    }
+
     #[test]
     fn project_card_is_persistent_and_can_be_ejected() {
         let root = tempfile::tempdir().unwrap();
