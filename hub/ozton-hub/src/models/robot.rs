@@ -10,7 +10,7 @@ mod rigging;
 mod rubber_bands;
 mod simplify;
 mod sprockets;
-mod tags;
+pub(crate) mod tags;
 
 use std::{
     collections::{BTreeMap, HashMap},

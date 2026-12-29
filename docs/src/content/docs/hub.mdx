@@ -128,6 +128,14 @@ In **Field**, select a replay and open **Recording diagnostics** in the Inspecto
 
 When you open a recording, its Field tab appears immediately and the timeline grows as the file loads. Right-click the viewport or session tab and choose **Inspect Robot** to open the separate Trace, State, Console, and Profiler window.
 
+## Place robot AprilTags
+
+In **Robot → Tracking**, enter the number of tags to add and the side length of the black square, then choose **Place automatically**. Hub searches upward-facing surfaces on parts rigidly attached to the chassis, including fixed motor housings and batteries. Use **Choose surface** to limit placement to a particular face.
+
+Rigid prints can overhang the mount. Hub checks the entire print, including its white border, against the imported CAD pose and existing tags. It adds the complete batch when it finds enough clear positions and unused tag IDs from 200 to 255. Save the project to sync the layout to a paired iPhone.
+
+Check overhang clearance through the physical mechanism's full travel before taping the prints in place.
+
 ## Calibrate a robot
 
 1. Use the same application, firmware revision, robot and route for every run. Use the `logging` preset to capture route events, registered poses, tracking, path, motor, joint and sensor data. Start a new recording for each run. Record at least one simulation and one real execution through route completion. Use the same alliance, side and surveyed starting pose. Hub compares all recorded starts within 75 mm and 5°. Check the physical placement too.

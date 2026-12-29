@@ -4,6 +4,8 @@ use ozton_robot_model::{OztonConnectorKind, RobotCadBundle};
 
 use super::state::{RobotInteraction, RobotSelection};
 use crate::{
+    models::robot::tags::{DEFAULT_SIZE_M, IDS, SIZES_M},
+    shell::commands::Command,
     ui::form::units::{AngleUnit, LengthUnit},
     Form,
 };
@@ -48,6 +50,14 @@ pub(super) fn ui(
         .into_iter()
         .flat_map(|b| {
             b.constraints.connectors.iter().filter_map(move |c| {
+                if !b
+                    .constraints
+                    .bodies
+                    .iter()
+                    .any(|body| body.is_chassis && body.id == c.body_id)
+                {
+                    return None;
+                }
                 let tag = c.ozton_tag()?;
                 if tag.kind != OztonConnectorKind::Tag {
                     return None;
@@ -85,15 +95,28 @@ pub(super) fn ui(
 
     let active = interaction.adding == Some(super::Addition::Tags);
     ui.panel(|ui| {
-        ui.strong("Fit tags to a face");
+        ui.strong("Place AprilTags");
+        ui.row(|ui| {
+            ui.label("Tag count");
+            ui.number(
+                interaction.tag_count.get_or_insert(1),
+                Some(1..=IDS.count()),
+                "",
+            );
+        });
         ui.quantity_unit(
             "Black square side",
-            interaction.tag_size_m.get_or_insert(0.0635),
+            interaction.tag_size_m.get_or_insert(DEFAULT_SIZE_M),
             LengthUnit::In,
-            Some(0.01..=0.50),
+            Some(SIZES_M),
         );
-        ui.weak("Choose a flat top face on the chassis. Each print includes a white border.");
-        ui.weak("Several visible tags help iPhone tracking.");
+        ui.weak("Use flat top faces on fixed parts. Rigid prints may overhang the mount.");
+        ui.command_button(
+            bundle.is_some(),
+            false,
+            "Place automatically",
+            Command::PlaceAprilTags,
+        );
         if ui.action(
             true,
             active,
@@ -159,7 +182,7 @@ pub(super) fn ui(
                 "Black square side",
                 &mut tag.size_m,
                 LengthUnit::In,
-                Some(0.01..=0.50),
+                Some(SIZES_M),
             ) {
                 changed = true;
             }
