@@ -47,16 +47,22 @@ struct RobotViewer: View {
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.borderless)
-            viewport
-                .clipShape(.rect(cornerRadius: 14))
-                .overlay(alignment: .bottomTrailing) {
-                    Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { expanded = true }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .frame(width: 44, height: 44)
-                        .background(.regularMaterial, in: Circle())
-                        .padding(8)
+            Group {
+                if expanded {
+                    Color.clear.aspectRatio(1, contentMode: .fit)
+                } else {
+                    viewport
                 }
+            }
+            .clipShape(.rect(cornerRadius: 14))
+            .overlay(alignment: .bottomTrailing) {
+                Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { expanded = true }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .frame(width: 44, height: 44)
+                    .background(.regularMaterial, in: Circle())
+                    .padding(8)
+            }
             if pose != nil {
                 Toggle("Follow robot", isOn: $follow)
             } else if !tags.isEmpty {
@@ -75,10 +81,6 @@ struct RobotViewer: View {
                         }
                     }
             }
-        }
-        .task(id: revision) { await watch() }
-        .onChange(of: request) { _, view in
-            if let view { requests?.yield(view) }
         }
         .task(id: pick) {
             guard let pick else { return }
@@ -112,6 +114,11 @@ struct RobotViewer: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
+        // The visible viewport owns the stream, including when the sheet covers the list.
+        .task(id: revision) { await watch() }
+        .onChange(of: request) { _, view in
+            if let view { requests?.yield(view) }
+        }
     }
 
     // Finish the in-flight frame and coalesce all newer camera/pose changes into one request.

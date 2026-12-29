@@ -35,7 +35,6 @@ struct RobotStudio: View {
                             add(at: hit)
                         }
                     }
-                    .onChange(of: store.robotRevision) { points = [] }
                     Toggle(isOn: $measuring) { Label("Measure", systemImage: "ruler") }
                         .onChange(of: measuring) { points = [] }
                     if measuring { measurements }
@@ -117,6 +116,7 @@ struct RobotStudio: View {
                 }
             }
         }
+        .onChange(of: store.robotRevision) { points = [] }
         .navigationTitle("Robot & AprilTags")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
