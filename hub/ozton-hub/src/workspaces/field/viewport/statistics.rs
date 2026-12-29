@@ -7,7 +7,11 @@ pub(super) fn overlay(viewport: &Viewport, sim: Option<&Sim>, p: Palette) -> Div
     let mut panel = div()
         .absolute()
         .left_3()
-        .bottom_3()
+        .when_else(
+            sim.is_some(),
+            |panel| panel.top(crate::theme::ui_px(68.)),
+            |panel| panel.bottom_3(),
+        )
         .max_w_full()
         .bg(p.panel)
         .px_2()
