@@ -26,6 +26,8 @@ type ModeHook<R> = Box<dyn FnMut(&mut R, CompetitionMode)>;
 /// Runs competition lifecycle, UI route selection, lazy localization, and automatic telemetry.
 pub struct Runtime<R, E = crate::control_error::ControlError> {
     pub(super) robot: R,
+    #[cfg(not(target_os = "vexos"))]
+    host_route: Option<BoundRoute<R, E>>,
     routes: Vec<Route<R, E>>,
     bound_routes: Vec<BoundRoute<R, E>>,
     ui_factory: Option<UiFactory>,
@@ -45,6 +47,8 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
     pub fn new(robot: R) -> Self {
         Self {
             robot,
+            #[cfg(not(target_os = "vexos"))]
+            host_route: None,
             routes: Vec::new(),
             bound_routes: Vec::new(),
             ui_factory: None,
@@ -150,6 +154,11 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
             );
         }
 
+        #[cfg(not(target_os = "vexos"))]
+        {
+            self.host_route = super::host::launch(&self.routes);
+        }
+
         if let Some(starter) = self.localization_starter.take() {
             self.localization = Some(starter(self.localization_period));
         }
@@ -186,6 +195,10 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
     }
 
     pub(super) fn selected_route(&self) -> Option<BoundRoute<R, E>> {
+        #[cfg(not(target_os = "vexos"))]
+        if let Some(route) = &self.host_route {
+            return Some(route.clone());
+        }
         self.selector
             .action()
             .and_then(|id| self.bound_routes.get(id))

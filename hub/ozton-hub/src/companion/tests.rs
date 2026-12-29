@@ -40,7 +40,14 @@ fn private_monitor_routes_require_the_listener_bearer() {
         stream.read_to_string(&mut response).unwrap();
         response
     };
-    for url in ["robot/1", "status", "sessions/9", "batches/1/0"] {
+    for url in [
+        "robot/1",
+        "status",
+        "sessions/9",
+        "batches/1/0",
+        "jobs",
+        "jobs/1",
+    ] {
         assert!(get(url, "invalid").starts_with("HTTP/1.1 401"));
     }
     let read = |url| {
@@ -50,6 +57,9 @@ fn private_monitor_routes_require_the_listener_bearer() {
     };
     assert!(get("robot/1", &phone.token).starts_with("HTTP/1.1 405"));
     let status = read("status");
+    assert_eq!(status["jobs"], serde_json::json!([]));
+    assert_eq!(read("jobs"), serde_json::json!([]));
+    assert!(get("jobs/1", &phone.token).starts_with("HTTP/1.1 404"));
     assert_eq!(status["robot_tags"][0]["id"], 200);
     assert_eq!(status["sessions"][0]["id"], 9);
     assert!(status["sessions"][0].get("frame").is_none());

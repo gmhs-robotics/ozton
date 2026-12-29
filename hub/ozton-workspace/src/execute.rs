@@ -26,7 +26,13 @@ pub fn execute(
     let mut input = (tool.decode)(request.arguments)?;
     // Serialize project mutations across concurrent HTTP sessions, including
     // read-modify-write operations.
-    let _writer = if tool.read_only {
+    // Simulation jobs own their worker leases and isolated outputs. A synchronous
+    // wait must never hold the writer lock needed to submit or cancel another job.
+    let _writer = if tool.read_only
+        || matches!(
+            name,
+            "sim_job_submit" | "sim_job_cancel" | "sim_batch" | "sim_routes"
+        ) {
         None
     } else {
         let dir = crate::instance::runtime_dir();
@@ -166,6 +172,10 @@ mod tests {
                 .unwrap_err()
                 .to_string()
         };
+        for name in ["sim_job_submit", "sim_routes", "sim_job_cancel"] {
+            assert_eq!(rejected(name), "This session is read-only");
+        }
+        assert!(execute(request("sim_job_status", json!({})), None, true).is_ok());
         assert_eq!(rejected("decode"), "Unknown operation");
         assert_eq!(rejected("sim_import_onshape"), "This session is read-only");
         assert_eq!(

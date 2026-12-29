@@ -28,9 +28,7 @@ use ozton_simulator::{
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use crate::{
-    BatchReport, BatchRolloutConfig, RolloutEvent, RolloutOutcome, RunError, build_host_sim_binary,
-};
+use crate::{BatchReport, BatchRolloutConfig, RolloutEvent, RolloutOutcome, RunError};
 
 static UNIQUE_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -69,114 +67,20 @@ pub fn pose_jitter_for_seed(
     (dx, dy, dh)
 }
 
-fn build_rayon_pool(workers: usize, tasks: usize) -> Result<rayon::ThreadPool, RunError> {
-    let num_threads = if workers == 0 {
-        std::thread::available_parallelism()
-            .map(usize::from)
-            .unwrap_or(4)
-    } else {
-        workers
-    };
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(num_threads.min(tasks))
-        .build()
-        .map_err(|e| RunError::Sim(format!("Failed to build Rayon thread pool: {e}")))
-}
-
-/// Run a batch sweep across multiple seeds concurrently using Rayon.
+pub mod jobs;
 pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, RunError> {
-    let profiles = ozton_simulator::behavior::Library::load(&cfg.project_root)?;
-    run_batch(cfg, &profiles, None)
+    jobs::Plan::batch(cfg.clone()).wait(None)
 }
 
-/// Run the selected physics settings on every seed. Parallel workers have no shared writable SD.
 pub fn run_draft_batch(
     cfg: &BatchRolloutConfig,
     profiles: &ozton_simulator::behavior::Library,
     fidelity: ozton_simulator::SimFidelity,
     start: ozton_simulator::launch::Start,
 ) -> Result<BatchReport, RunError> {
-    run_batch(cfg, profiles, Some((fidelity, start)))
-}
-
-fn run_batch(
-    cfg: &BatchRolloutConfig,
-    profiles: &ozton_simulator::behavior::Library,
-    draft: Option<(ozton_simulator::SimFidelity, ozton_simulator::launch::Start)>,
-) -> Result<BatchReport, RunError> {
-    profiles.validate_route(&cfg.route)?;
-    rollout_duration(cfg.duration_s)?;
-    if cfg.seeds.is_empty() {
-        return Err(RunError::Sim(
-            "BatchRolloutConfig.seeds must not be empty".into(),
-        ));
-    }
-
-    let progress = progress::Progress::start(cfg);
-    let spec =
-        SimRobotSpec::discover(&cfg.project_root).map_err(|e| RunError::Sim(e.to_string()))?;
-    let binary = build_host_sim_binary(&cfg.project_root)?;
-    let pool = build_rayon_pool(cfg.workers, cfg.seeds.len())?;
-    let mut env = BTreeMap::new();
-    if let Some((f, _)) = draft {
-        env.insert("OZTON_SIM_FIDELITY".into(), serde_json::to_string(&f)?);
-    }
-    if let Some(mode) = &cfg.mode {
-        env.insert("OZTON_SIM_MODE".into(), mode.clone());
-    }
-    if let Some(timing) = cfg.timing {
-        env.insert("OZTON_SIM_TIMING".into(), serde_json::to_string(&timing)?);
-    }
-    let captures = if profiles.assigned(&cfg.route).is_empty() {
-        None
-    } else {
-        env.insert("OZTON_SIM_DISPLAY".into(), "0".into());
-        let dir = cfg
-            .project_root
-            .join("runs")
-            .join(format!("batch-{}", rollout::next_unique_tag()));
-        std::fs::create_dir_all(&dir)?;
-        Some(dir)
-    };
-
-    let outcomes: Vec<RolloutOutcome> = pool.install(|| {
-        cfg.seeds
-            .par_iter()
-            .enumerate()
-            .map(|(index, &seed)| {
-                let jitter = if cfg.pose_jitter_m > 0.0 || cfg.heading_jitter_rad > 0.0 {
-                    Some(pose_jitter_for_seed(
-                        seed,
-                        cfg.pose_jitter_m,
-                        cfg.heading_jitter_rad,
-                    ))
-                } else {
-                    None
-                };
-                let log = captures
-                    .as_ref()
-                    .map(|dir| dir.join(format!("{index}-{seed}.log")));
-                let req = SingleRolloutRequest {
-                    binary: &binary,
-                    project_root: &cfg.project_root,
-                    field_id: &cfg.field_id,
-                    route: &cfg.route,
-                    duration_s: cfg.duration_s,
-                    seed,
-                    pose_jitter: jitter,
-                    physics_params: None,
-                    params_file: None,
-                    save_log_path: log.as_deref(),
-                    env_overrides: &env,
-                    robot_spec: Some(&spec),
-                };
-                rollout::run_rollout(&req, profiles, draft.map(|(_, start)| start), false)
-                    .inspect(|outcome| progress.record(index, outcome))
-            })
-            .collect::<Result<Vec<_>, RunError>>()
-    })?;
-
-    Ok(summarize_batch(&outcomes, &cfg.field_id, &cfg.route))
+    let mut plan = jobs::Plan::batch(cfg.clone());
+    plan.draft = Some((fidelity, start));
+    plan.wait(Some(profiles))
 }
 
 fn summarize_batch(outcomes: &[RolloutOutcome], field_id: &str, route: &str) -> BatchReport {

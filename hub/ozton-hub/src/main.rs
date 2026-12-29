@@ -4,6 +4,7 @@ use std::{
 };
 
 use clap::Parser;
+mod jobs;
 
 // Terminal rendering of docs/public/assets/mark.svg.
 const MARK: &str = "      ##############
@@ -26,6 +27,8 @@ const MARK: &str = "      ##############
     about = "Open Ozton Hub or serve local MCP clients"
 )]
 struct Launch {
+    #[command(subcommand)]
+    command: Option<jobs::Command>,
     /// Mirror this process's diagnostic journal to stderr as JSON lines.
     #[arg(long, visible_alias = "log", short = 'v')]
     logging: bool,
@@ -53,7 +56,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if launch.logging {
         ozton_workspace::journal::enable_stderr();
     }
-    if launch.mcp {
+    if let Some(command) = launch.command {
+        jobs::execute(command)?;
+    } else if launch.mcp {
         let mut settings = ozton_hub::mcp_settings()?;
         if let Some(host) = launch.mcp_host {
             settings.host = host;

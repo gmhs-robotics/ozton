@@ -38,6 +38,22 @@ impl Backend {
         settings: Settings,
         client: &str,
     ) -> Result<Value, WorkspaceError> {
+        // Even explicit-path clients should use the shared scheduler when available.
+        if settings.standalone
+            && !self.embedded
+            && self.hub.is_none()
+            && matches!(
+                request.name.as_str(),
+                "sim_routes"
+                    | "sim_job_submit"
+                    | "sim_job_status"
+                    | "sim_job_cancel"
+                    | "sim_run"
+                    | "sim_batch"
+            )
+        {
+            self.hub = Connection::connect(client, settings.read_only, true)?;
+        }
         self.authorize(settings, client)?;
         if let Some(hub) = self.hub.as_mut() {
             let result = hub.execute(request);

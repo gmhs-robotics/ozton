@@ -23,6 +23,8 @@ Endpoints are read-only with respect to robot hardware.
 | --- | --- | --- |
 | `GET /v1/status` | Empty | 200 with status JSON |
 | `POST /v1/robot/{revision}` | JSON camera, optional pick, up to 2 KiB | 200 with JPEG or JSON hit |
+| `GET /v1/jobs` | Empty | 200 with active and recent job reports |
+| `GET /v1/jobs/{id}` | Empty | 200 with one job report |
 | `GET /v1/sessions/{id}` | Empty | 200 with the current Field snapshot |
 | `GET /v1/batches/{id}/{offset}` | Empty | 200 with up to 32 run results |
 | `POST /v1/cameras/{id}/poses` | Raw OZLOG v5, 1–16 observations, up to 32 KiB | 204 |
@@ -43,6 +45,29 @@ run has no pass/fail verdict. Results belong to the open project and are held
 in memory. A missing batch, out-of-range offset, or unavailable session
 snapshot returns 404.
 
+## Simulation jobs
+
+[Example status](status.json) includes optional `jobs` for the listener’s project.
+Use an opaque string ID. Older servers can omit this array. Job states are
+`queued`, `running`, `completed`, `failed` and `cancelled`. The summary includes
+a label, kind, total, completed count, active worker count, passed and failed
+counts, optional start time (Unix milliseconds), ETA (seconds), best summary
+and last error. The completed count includes all verdicts. The remainder after
+subtracting passed and failed is ungraded. Cancellation can be pending until
+the workers exit. Refresh status at most once a second.
+
+Both job endpoints return the same summaries plus `workers`, `runs` in finish
+order, `leaderboard`, `failure_counts` and `saved_logs` paths on the host.
+Worker, route selection and candidate indices start at zero. The leaderboard
+groups by selection and candidate so two starts for the same label stay
+separate. Each entry includes the requested start pose and any explicit
+setup, alliance and side. Runs include nullable points and per-seed
+`pose_jitter` in metres, metres and radians. Each worker reports its
+route, field, seed, candidate, elapsed simulated seconds and nullable pose.
+Runs include the batch result fields plus route, field, candidate and nullable
+log path. Counts by reason can overlap. No log bytes are served. Missing,
+expired and unrelated job IDs return 404. Only GET is supported for jobs.
+
 ## Robot views
 
 When Hub can render the open robot, status includes an optional unsigned
@@ -54,8 +79,14 @@ Send a camera such as `{"yaw":0.65,"pitch":0.65,"zoom":1}`. Angles are in
 radians, with yaw around the up axis from the rear and pitch above the horizon
 (−1.57 to 1.57). Zoom ranges from 0.5 to 5. An optional `pose` in the same
 format as the session snapshot puts the robot on the field. Set `follow` to
-true for a close-up. The rest assembly follows the pose. Live joint and game
-object states are not included.
+true for a close-up. A pose alone moves the rest assembly.
+
+For a live simulation, add `job` (string) and `worker` (run index) to the
+camera request. Omit `pick`. Hub requests a coherent robot and piece sample
+from that simulator and renders its articulated assembly. A 404 can mean
+the first sample is pending or the worker has finished. Refresh the worker list
+and retry while active. Keep one render in flight and avoid caching live frames.
+Sampling stops two seconds after the last request.
 
 Hub returns a square JPEG rendered by the desktop GPU pipeline. The
 `X-Ozton-Projection` header contains a JSON array of 16 numbers, a column-major

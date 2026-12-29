@@ -16,6 +16,7 @@ pub(crate) fn commands() -> impl Iterator<Item = &'static Command> {
     recordings::COMMANDS
         .iter()
         .chain(project::COMMANDS)
+        .chain(simulation::COMMANDS)
         .chain(DESKTOP)
 }
 
@@ -76,3 +77,5 @@ const DESKTOP: &[Command] = &[
 
 mod project;
 mod recordings;
+
+mod simulation;

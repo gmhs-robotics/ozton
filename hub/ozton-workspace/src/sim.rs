@@ -1,13 +1,12 @@
 //! Headless simulation sessions, batch runs, and competition field selection.
 
 mod catalog;
-use std::{collections::BTreeMap, path::Path};
+pub(crate) mod jobs;
+pub(crate) mod sweep;
+use std::path::Path;
 
 pub use catalog::fields;
-use ozton_simulation_runner::{
-    build_host_sim_binary, run_parallel_batch, run_single_rollout, BatchRolloutConfig,
-    SingleRolloutRequest,
-};
+use ozton_simulation_runner::{batch::jobs::Plan, run_parallel_batch, BatchRolloutConfig};
 use ozton_simulator::{FieldRegistry, SimRng, SimRobotSpec};
 use serde_json::{json, Value};
 
@@ -78,32 +77,30 @@ pub fn run_with_options(
     let field_id = resolve_field_id(project_root, &spec, route, field_opt)?;
     FieldRegistry::resolve(&field_id)?;
 
-    let binary = build_host_sim_binary(project_root)?;
-
     let runs_dir = project_root.join("runs");
     std::fs::create_dir_all(&runs_dir)
         .map_err(|e| format!("Could not create runs directory: {e}"))?;
     let capture_path = runs_dir.join(crate::capture_name("sim"));
 
-    let mut env_overrides = BTreeMap::new();
-    if let Some(mode) = options.mode {
-        env_overrides.insert("OZTON_SIM_MODE".into(), mode);
-    }
-    let req = SingleRolloutRequest {
-        binary: &binary,
-        project_root,
-        field_id: &field_id,
-        route,
+    let mut plan = Plan::batch(BatchRolloutConfig {
+        project_root: project_root.into(),
+        field_id: field_id.clone(),
+        route: route.into(),
+        seeds: vec![seed],
         duration_s,
-        seed,
-        pose_jitter: None,
-        physics_params: None,
-        params_file: None,
-        save_log_path: Some(&capture_path),
-        env_overrides: &env_overrides,
-        robot_spec: Some(&spec),
-    };
-    let outcome = run_single_rollout(&req)?;
+        pose_jitter_m: 0.,
+        heading_jitter_rad: 0.,
+        workers: 1,
+        mode: options.mode,
+        timing: None,
+    });
+    plan.kind = "single";
+    plan.single_log = Some(capture_path.clone());
+    let outcome = plan
+        .wait(None)?
+        .outcomes
+        .pop()
+        .ok_or("No simulation result")?;
 
     let summary = crate::log::read(&capture_path)
         .ok()

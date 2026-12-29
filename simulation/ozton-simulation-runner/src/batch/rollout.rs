@@ -2,6 +2,9 @@ use ozton_analysis::route::RouteEvent;
 use ozton_simulator::behavior::{Library, Report, Trace};
 
 use super::*;
+mod launch;
+mod process;
+mod telemetry;
 
 /// Request options for `run_single_rollout`.
 #[derive(Clone, Debug)]
@@ -20,14 +23,6 @@ pub struct SingleRolloutRequest<'a> {
     pub robot_spec: Option<&'a SimRobotSpec>,
 }
 
-struct TempFileGuard(PathBuf);
-
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 pub(super) fn next_unique_tag() -> u64 {
     let seq = UNIQUE_SEQ.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
@@ -40,7 +35,9 @@ pub(super) fn next_unique_tag() -> u64 {
 /// Run a single headless simulation rollout against a pre-built robot binary.
 pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, RunError> {
     let profiles = Library::load(req.project_root)?;
-    run_rollout(req, &profiles, None, true)
+    let _permit = jobs::try_worker()?
+        .ok_or_else(|| RunError::Sim("No simulation worker available".into()))?;
+    run_rollout(req, &profiles, None, true, None)
 }
 
 pub(super) fn run_rollout(
@@ -48,8 +45,9 @@ pub(super) fn run_rollout(
     profiles: &Library,
     draft_start: Option<ozton_simulator::launch::Start>,
     project_card: bool,
+    monitor: Option<&jobs::live::Monitor<'_>>,
 ) -> Result<RolloutOutcome, RunError> {
-    use ozton_simulator::local_socket::{UnixListener, UnixStream, temp_root};
+    use ozton_simulator::local_socket::{UnixListener, temp_root};
 
     let game = ozton_simulator::games::ProjectGame::read(req.project_root)?;
     game.layout(req.field_id)?;
@@ -67,86 +65,35 @@ pub(super) fn run_rollout(
     } else {
         None
     };
-    let tag = next_unique_tag();
+    let cancelled = || monitor.is_some_and(|m| m.cancel.is_cancelled());
 
     let socket_dir = tempfile::Builder::new()
         .prefix("ozton-sim-")
         .tempdir_in(temp_root())?;
     let socket_path = socket_dir.path().join("ipc.sock");
 
-    let mut _params_guard: Option<TempFileGuard> = None;
-    let params_file_path: Option<PathBuf> = if let Some(p) = req.params_file {
-        Some(p.to_path_buf())
-    } else if let Some(params) = req.physics_params {
-        let tmp_params = std::env::temp_dir().join(format!("ozton-sim-params-{tag}.json"));
-        crate::save_physics_params(&tmp_params, params)?;
-        _params_guard = Some(TempFileGuard(tmp_params.clone()));
-        Some(tmp_params)
-    } else {
-        None
-    };
-
     let listener = UnixListener::bind(&socket_path)
         .map_err(|e| RunError::Sim(format!("Could not bind sim IPC socket: {e}")))?;
     listener.set_nonblocking(true)?;
 
-    let assigned = !profiles.assigned(req.route).is_empty();
-    let trace = req
-        .save_log_path
-        .map(Trace::path)
-        .unwrap_or_else(|| socket_dir.path().join("behavior.jsonl"));
-    let mut settings = ozton_simulator::launch::Settings::from_environment();
-    settings.set(Library::LAUNCH_SETTING, serde_json::to_string(profiles)?);
-    settings.remove(Trace::ENV);
-    if assigned {
-        settings.set(Trace::ENV, std::path::absolute(&trace)?.to_string_lossy());
-    }
-    let scene = if req.save_log_path.is_some() {
-        "1"
-    } else {
-        "0"
-    };
-    settings.set("OZTON_SIM_SOCKET", socket_path.to_string_lossy());
-    settings.set("OZTON_SIM_ROUTE", req.route);
-    settings.set("OZTON_SIM_FIELD", req.field_id);
-    settings.set("OZTON_SIM_SPEED", "sprint");
-    settings.set("OZTON_SIM_SCENE", scene);
-    settings.set("OZTON_SIM_DISPLAY", scene);
-    settings.set("OZTON_SIM_SEED", req.seed.to_string());
-    settings.set("OZTON_SIM_DURATION_S", duration_s.to_string());
-
-    if let Some(start) = draft_start {
-        settings.set_start(start);
-    }
-    if let Some((dx, dy, dh)) = req.pose_jitter {
-        settings.set("OZTON_SIM_POSE_JITTER", format!("{dx:.6},{dy:.6},{dh:.6}"));
-    }
-    if let Some(p) = &params_file_path {
-        settings.set("OZTON_SIM_PARAMS_FILE", p.to_string_lossy());
-    }
-    for (k, v) in req.env_overrides {
-        settings.set(k, v);
-    }
-    // Parallel rollouts must never race to create the same firmware log.
-    if !project_card {
-        settings.remove("OZTON_SIM_SD_DIRECTORY");
-    } else if settings.get("OZTON_SIM_SD_DIRECTORY").is_none() {
-        settings.mount_project_sd(req.project_root)?;
-    }
-    let mut cmd = Command::new(req.binary);
-    settings.configure_child(&mut cmd)?;
-    let mut output = ozton_simulator::launch::Output::redirect(&mut cmd)?;
-    cmd.current_dir(req.project_root);
-    // A recorded run needs the firmware's own diagnostics if it terminates
-    // before the last telemetry frame. Keep parallel workers quiet.
-    if req.save_log_path.is_none() {
-        cmd.stderr(Stdio::null());
-    }
-
+    let launch::Launch {
+        mut cmd,
+        output,
+        field,
+        trace,
+    } = launch::prepare(
+        req,
+        profiles,
+        socket_dir.path(),
+        draft_start,
+        project_card,
+        monitor,
+        duration_s,
+    )?;
     let clock =
         crate::recording::SimulationClock::new(req.robot_spec.map(|spec| spec.name.as_str()))?
             .with_game(game)
-            .with_field(settings.get("OZTON_SIM_FIELD").unwrap_or(req.field_id));
+            .with_field(&field);
     let mut metadata = Vec::new();
     clock.encode_source(&mut metadata)?;
     let mut receiver = Decoder::default();
@@ -164,197 +111,44 @@ pub(super) fn run_rollout(
         None
     };
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| RunError::Sim(format!("Could not start simulated robot binary: {e}")))?;
-
-    let wait_start = Instant::now();
-    let mut stream: UnixStream = loop {
-        match listener.accept() {
-            Ok((s, _)) => {
-                let timeout = Some(Duration::from_millis(25));
-                if let Err(e) = s
-                    .set_nonblocking(false)
-                    .and_then(|()| s.set_read_timeout(timeout))
-                    .and_then(|()| s.set_write_timeout(timeout))
-                {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(e.into());
-                }
-                break s;
-            }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                if let Ok(Some(status)) = child.try_wait() {
-                    let reason = ozton_simulator::launch::start_failure(socket_dir.path())
-                        .unwrap_or_else(|| {
-                            format!(
-                                "Simulated robot exited ({status}) before connecting to IPC socket"
-                            )
-                        });
-                    return Err(RunError::Sim(format!("Seed {}: {reason}", req.seed)));
-                }
-                if wait_start.elapsed() > Duration::from_secs(10) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(RunError::Sim(
-                        "Timed out waiting for simulated robot to connect".into(),
-                    ));
-                }
-                std::thread::sleep(Duration::from_millis(4));
-            }
-            Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(RunError::Sim(format!("Sim socket accept failed: {e}")));
-            }
-        }
-    };
-
-    let mut frames = FrameDecoder::with_capacity(16_384);
-    let mut tmp = [0u8; 16_384];
-    let mut truth = Vec::<TruthSnapshot>::with_capacity(2048);
-    let mut latest_score: Option<ScoreRecord> = None;
-    let mut expects_route = false;
-    let mut completed_event: Option<String> = None;
-    let mut stopped_event: Option<String> = None;
-    let mut finish_us = None;
-    use crate::recording::{SceneEncoder, SceneFrame};
-    let mut scene = SceneEncoder::default();
-    let mut capture_result = Ok(());
-    let mut draft_ready = false;
+    let (child, mut stream) =
+        process::Robot::connect(&mut cmd, listener, socket_dir.path(), req.seed, cancelled)?;
     let start = Instant::now();
-    let deadline = start + duration + Duration::from_secs(5);
-
-    'capture: loop {
-        if Instant::now() >= deadline {
-            let quit_frame = encode_frame(CMD_QUIT, &[]);
-            let _ = stream.write_all(&quit_frame);
-            break;
-        }
-
-        match stream.read(&mut tmp) {
-            Ok(0) => {
-                capture_result = capture_result.and(frames.finish());
-                break;
-            }
-            Ok(n) => frames.push(&tmp[..n]),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
-                ) =>
-            {
-                continue;
-            }
-            Err(e) => {
-                capture_result = capture_result.and(Err(e));
-                break;
-            }
-        }
-
-        while let Some((kind, body)) = frames.next_frame() {
-            match kind {
-                ozton_simulator::protocol::MSG_BEHAVIOR_DRAFT_READY if body.is_empty() => {
-                    draft_ready = true;
-                }
-                MSG_OZLOG | ozton_simulator::protocol::MSG_STDOUT => {
-                    let mut consume = |bytes: &[u8]| {
-                        receiver.push(bytes);
-                        for packet in receiver.by_ref() {
-                            let bytes = packet.bytes();
-                            if let Some(w) = log_writer.as_mut()
-                                && capture_result.is_ok()
-                            {
-                                capture_result = w.append(bytes);
-                            }
-                            let row = log::Row::from_packet(&packet, rows.len() + 1);
-                            let event = RouteEvent::read(&row).map(|m| (m.event, m.raw));
-                            let stop = match event {
-                                Some((RouteEvent::Required | RouteEvent::Started, _)) => {
-                                    expects_route = true;
-                                    None
-                                }
-                                Some((RouteEvent::Completed, text)) => {
-                                    completed_event.get_or_insert_with(|| text.to_owned());
-                                    None
-                                }
-                                Some((RouteEvent::Aborted, _))
-                                    if !matches!(mode, RunMode::Autonomous) =>
-                                {
-                                    None
-                                }
-                                Some((_, text)) => Some(text),
-                                // Device faults are independent of the autonomous event source.
-                                None if row.kind == "EVENT" => row
-                                    .label("message")
-                                    .or_else(|| row.label("text"))
-                                    .filter(|text| {
-                                        text.starts_with("Fault ")
-                                            || text.starts_with("Control fault (")
-                                    }),
-                                None => None,
-                            };
-                            if let Some(text) = stop {
-                                stopped_event.get_or_insert_with(|| text.to_owned());
-                            }
-                            if stop.is_some()
-                                || (matches!(event, Some((RouteEvent::Completed, _)))
-                                    && matches!(mode, RunMode::Autonomous))
-                            {
-                                finish_us.get_or_insert_with(|| {
-                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000)
-                                });
-                            }
-                            rows.push(row);
-                        }
-                    };
-                    if kind == MSG_OZLOG {
-                        consume(body);
-                    } else if let Err(error) = output.read_until(body, consume) {
-                        capture_result = capture_result.and(Err(error));
-                        break 'capture;
-                    }
-                }
-                _ => {
-                    if log_writer.is_none() && !matches!(kind, MSG_TRUTH | MSG_SCORE) {
-                        continue;
-                    }
-                    let Some(frame) = SceneFrame::decode(kind, body) else {
-                        if kind == MSG_SCORE {
-                            latest_score = None;
-                        }
-                        continue;
-                    };
-                    if let SceneFrame::Truth(snap) = &frame {
-                        if draft_start.is_some() && !draft_ready {
-                            break 'capture;
-                        }
-                        // End on a fixed simulation timestamp, independent of CPU speed
-                        // and the number of frames returned by each socket read.
-                        if finish_us.is_some_and(|end| snap.time_us >= end) {
-                            let _ = stream.write_all(&encode_frame(CMD_QUIT, &[]));
-                            break 'capture;
-                        }
-                        truth.push(*snap);
-                    }
-                    if let Some(writer) = log_writer.as_mut() {
-                        capture_result =
-                            capture_result.and_then(|()| writer.append(scene.encode(&frame)?));
-                    }
-                    if let SceneFrame::Score(score) = frame {
-                        latest_score = Some(score);
-                    }
-                }
-            }
+    let capture_result = telemetry::receive(
+        req,
+        &mut stream,
+        output,
+        receiver,
+        &mut rows,
+        &mut log_writer,
+        monitor,
+        mode,
+        draft_start,
+        start,
+        duration,
+    );
+    drop(stream);
+    child.finish(cancelled());
+    let sync_result = log_writer.map_or(Ok(()), |mut writer| writer.sync());
+    let telemetry::Capture {
+        truth,
+        latest_score,
+        expects_route,
+        completed_event,
+        stopped_event,
+        selected,
+        draft_ready,
+    } = capture_result?;
+    sync_result?;
+    if let Some(m) = monitor {
+        jobs::check(m.cancel)?;
+        if m.binding.is_some() && !selected {
+            return Err(RunError::Sim(format!(
+                "No matching route start for {:?}. Check sim_routes, mode and SDK revision.",
+                req.route
+            )));
         }
     }
-
-    drop(stream);
-    let _ = child.kill();
-    let _ = child.wait();
-    let sync_result = log_writer.map_or(Ok(()), |mut writer| writer.sync());
-    capture_result.and(sync_result)?;
     if draft_start.is_some() && !draft_ready {
         return Err(RunError::Sim(
             "Update the project SDK to test the in-memory behavior draft.".into(),
@@ -393,7 +187,7 @@ pub(super) fn run_rollout(
     if let Some(goal) = goal {
         goal.evaluate(&mut outcome);
     }
-    if assigned {
+    if let Some(trace) = trace {
         let report = Report::read(&trace)
             .map_err(|e| RunError::Sim(format!("Behavior trace {}: {e}", trace.display())))?;
         if report.events.is_empty() {
