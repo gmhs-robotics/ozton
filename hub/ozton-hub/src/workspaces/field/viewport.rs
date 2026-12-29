@@ -15,6 +15,8 @@ use crate::{
     App as Model,
 };
 
+mod statistics;
+
 #[derive(Default)]
 pub(crate) struct Pane {
     pub dirty: bool,
@@ -699,51 +701,15 @@ impl Hub {
         }
         let cube_hover = pane.cube_hover;
         let replay = m.replay(id).unwrap();
-        if replay.show_statistics {
-            let mut stats = div()
-                .absolute()
-                .left_3()
-                .bottom_3()
-                .bg(p.panel)
-                .px_2()
-                .py_1()
-                .text_sm()
-                .text_color(p.text);
-            if let Some(frame) = &pane.gpu.stats {
-                let cadence = pane.gpu.cadence.frame_seconds().map_or_else(
-                    || "Idle".to_owned(),
-                    |seconds| {
-                        format!(
-                            "{:.0} FPS · {:.1} ms/frame",
-                            1.0 / seconds,
-                            seconds * 1000.0
-                        )
-                    },
-                );
-                let peak = pane
-                    .gpu
-                    .cadence
-                    .peak()
-                    .map_or_else(String::new, |interval| {
-                        format!(" · {:.1} ms peak", interval.as_secs_f64() * 1000.)
-                    });
-                let [width, height] = frame.size;
-                let worker_ms = frame.worker_time.as_secs_f64() * 1000.0;
-                let draws = &frame.draws;
-                stats = stats
-                    .child(
-                        div().child(format!("{cadence}{peak} · {worker_ms:.1} ms render worker")),
-                    )
-                    .child(div().child(format!(
-                        "{width} × {height} px · {} triangles · {} draw calls",
-                        draws.triangles, draws.calls
-                    )));
-            } else {
-                stats = stats.child("Awaiting scene frame");
-            }
-            scene = scene.child(stats);
-        }
+        let show_statistics = replay.show_statistics;
         let cube = gizmos.cube.then(|| replay.cube(p, cube_hover));
+        if show_statistics {
+            let sim = m.field.tabs.iter().find_map(|tab| match &tab.source {
+                Source::Simulation(sim) if tab.id == id && sim.running() => Some(sim.as_ref()),
+                _ => None,
+            });
+            scene = scene.child(statistics::overlay(&pane.gpu, sim, p));
+        }
         let matrix = pane.matrix;
         scene = scene
             .child(self.gestures(id, &focus, cx))

@@ -1,14 +1,13 @@
 //! Linux process CPU usage, RSS memory, and physics step timing profiler
 //! for `ozton-sim` live hardware statistics.
 
-use ozton_simulator::{PhysicsWorld, protocol::SimHardwareStats};
+use ozton_simulator::{PhysicsWorld, physics::PHYSICS_TICK, protocol::SimHardwareStats};
 
 /// Tracks wall time, process CPU time, and physics step durations to report
 /// live CPU utilization, memory RSS, and realtime speed factor.
 pub struct ResourceProfiler {
     last_wall_ns: u64,
     last_cpu_us: u64,
-    last_sim_s: f64,
     step_time_accum_ns: u64,
     step_count: u64,
     last_cpu_pct: f32,
@@ -21,18 +20,21 @@ impl ResourceProfiler {
         Self {
             last_wall_ns: initial_wall_ns,
             last_cpu_us: read_process_cpu_us(),
-            last_sim_s: 0.0,
             step_time_accum_ns: 0,
             step_count: 0,
             last_cpu_pct: 0.0,
             last_step_us: 0.0,
-            last_realtime_ratio: 1.0,
+            last_realtime_ratio: 0.0,
         }
     }
 
     pub fn record_step_duration_ns(&mut self, dur_ns: u64) {
         self.step_time_accum_ns = self.step_time_accum_ns.saturating_add(dur_ns);
         self.step_count = self.step_count.saturating_add(1);
+    }
+
+    pub(super) fn sample_due(&self, wall_ns: u64) -> bool {
+        wall_ns.saturating_sub(self.last_wall_ns) >= 200_000_000
     }
 
     pub fn sample(
@@ -48,17 +50,15 @@ impl ResourceProfiler {
             let wall_dt_us = (wall_dt_ns / 1_000).max(1);
             self.last_cpu_pct = ((cpu_dt_us as f64 / wall_dt_us as f64) * 100.0) as f32;
 
-            let sim_dt_s = (physics.sim_time_s - self.last_sim_s).max(0.0);
-            let wall_dt_s = (wall_dt_ns as f64 * 1e-9).max(1e-6);
-            self.last_realtime_ratio = (sim_dt_s / wall_dt_s).clamp(0.0, 999.0) as f32;
-
-            if self.step_count > 0 {
-                self.last_step_us =
-                    (self.step_time_accum_ns as f64 / (self.step_count as f64 * 1000.0)) as f32;
-            }
+            let simulated_ns = self.step_count as f64 * PHYSICS_TICK.as_nanos() as f64;
+            self.last_realtime_ratio = (simulated_ns / wall_dt_ns as f64) as f32;
+            self.last_step_us = if self.step_count > 0 {
+                (self.step_time_accum_ns as f64 / (self.step_count as f64 * 1000.0)) as f32
+            } else {
+                0.0
+            };
             self.last_wall_ns = wall_ns;
             self.last_cpu_us = cpu_us;
-            self.last_sim_s = physics.sim_time_s;
             self.step_time_accum_ns = 0;
             self.step_count = 0;
         }
@@ -126,4 +126,34 @@ fn read_process_rss_kib() -> u64 {
 #[cfg(not(target_os = "linux"))]
 fn read_process_rss_kib() -> u64 {
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn physics_rate_counts_completed_ticks_per_wall_second() {
+        let bundle = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
+        let robot = ozton_simulator::RobotCadBundle::load_from_dir(&bundle, None)
+            .unwrap()
+            .compile()
+            .unwrap();
+        let world = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+        let mut profiler = ResourceProfiler::new(0);
+        for _ in 0..100 {
+            profiler.record_step_duration_ns(1_500_000);
+        }
+
+        assert!(!profiler.sample_due(199_000_000));
+        assert!(profiler.sample_due(200_000_000));
+        let sample = profiler.sample(200_000_000, 100_000, &world);
+        assert_eq!(sample.realtime_ratio, 0.5);
+        assert_eq!(sample.sim_step_us, 1500.0);
+
+        let stalled = profiler.sample(400_000_000, 100_000, &world);
+        assert_eq!(stalled.realtime_ratio, 0.0);
+        assert_eq!(stalled.sim_step_us, 0.0);
+    }
 }

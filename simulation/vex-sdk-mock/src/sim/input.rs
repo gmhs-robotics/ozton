@@ -148,11 +148,11 @@ impl SimWorld {
                 }
                 HubCommand::RechargeBattery => {
                     self.physics.recharge_battery();
-                    self.last_stats_ms = now_ms - 250.0;
+                    self.stats_dirty = true;
                 }
                 HubCommand::CoolMotors => {
                     self.physics.cool_motors();
-                    self.last_stats_ms = now_ms - 250.0;
+                    self.stats_dirty = true;
                 }
                 HubCommand::ResetWorld => {
                     // The running firmware and IPC clocks stay monotonic across a
@@ -165,7 +165,7 @@ impl SimWorld {
                     self.physics.sim_time_s = elapsed;
                     self.last_truth_ms = now_ms - 16.0;
                     self.last_score_ms = now_ms - 200.0;
-                    self.last_stats_ms = now_ms - 250.0;
+                    self.stats_dirty = true;
                 }
                 HubCommand::Quit => self.exit(),
             }
