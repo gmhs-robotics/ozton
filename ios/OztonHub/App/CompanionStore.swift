@@ -28,7 +28,7 @@ enum ConnectionState: Equatable, Sendable {
 }
 
 enum RemoteToolDestination: Hashable, Sendable {
-    case liveSessions, batches, tags
+    case liveSessions, batches
 }
 
 enum SendPoseState: Equatable, Sendable {
@@ -66,7 +66,18 @@ final class CompanionStore {
     private var pendingFieldScanLaunch = false
     var pendingRemoteDestination: RemoteToolDestination?
 
-    private(set) var connectionState: ConnectionState = .disconnected
+    private(set) var connectionState: ConnectionState = .disconnected {
+        didSet {
+            if oldValue.isConnected && !isConnected {
+                robotMesh = nil
+                robotRevision = nil
+                if !syncedHubRobotTags.isEmpty {
+                    syncedHubRobotTags = []
+                    rotateRobotTagSession()
+                }
+            }
+        }
+    }
     private(set) var batches: [HubBatch] = []
     private(set) var pairingNotice: String?
     private(set) var hasSavedPairing = false
@@ -97,7 +108,9 @@ final class CompanionStore {
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
-    private(set) var robotTagMount: ChassisTagMount?
+    private(set) var localTags: [ChassisTagMount]
+    private(set) var robotRevision: UInt64?
+    private(set) var robotMesh: RobotMesh?
     private(set) var syncedHubRobotTags: [ChassisTagMount] = []
     private(set) var robotTagSessionID: UUID?
     private var referenceGate = RobotReferenceGate()
@@ -179,7 +192,7 @@ final class CompanionStore {
         self.poller = StatusPoller()
         self.publisher = CameraPublisher(transport: client)
         self.companionDiagnostics = CompanionDiagnostics(client: client)
-        self.robotTagMount = RobotTagMountStorage.load(from: defaults)
+        self.localTags = RobotTagMountStorage.load(from: defaults)
         self.hubURLInput = defaults.string(forKey: Self.savedHubURLKey) ?? ""
         self.selectedTheme = defaults.string(forKey: Self.themeKey).flatMap(OztonTheme.init(rawValue:)) ?? .ozton
         self.darkVariant = defaults.string(forKey: Self.variantKey).flatMap(CatppuccinDark.init(rawValue:)) ?? .mocha
@@ -357,10 +370,6 @@ final class CompanionStore {
         oneShotCameraID = nil
         sendPoseState = .idle
         connectionState = .disconnected
-        if !syncedHubRobotTags.isEmpty {
-            syncedHubRobotTags = []
-            rotateRobotTagSession()
-        }
         if clearToken {
             pairingTokenInput = ""
             certificateFingerprintInput = ""
@@ -391,26 +400,29 @@ final class CompanionStore {
         if isConnected, !syncedHubRobotTags.isEmpty {
             return syncedHubRobotTags
         }
-        return robotTagMount.map { [$0] } ?? []
+        return localTags
     }
 
     var isUsingHubSyncedRobotTags: Bool {
         isConnected && !syncedHubRobotTags.isEmpty
     }
 
-    func setRobotTagMount(_ mount: ChassisTagMount) {
-        guard mount.isValid else { return }
-        if mount == robotTagMount { return }
-        robotTagMount = mount
-        RobotTagMountStorage.save(mount, to: defaults)
-        rotateRobotTagSession()
+    func updateLocalTags(_ mounts: [ChassisTagMount]) {
+        guard mounts != localTags, mounts.allSatisfy(\.isValid),
+              Set(mounts.map(\.id)).count == mounts.count else { return }
+        localTags = mounts
+        RobotTagMountStorage.save(mounts, to: defaults)
+        if !isUsingHubSyncedRobotTags { rotateRobotTagSession() }
     }
 
-    func clearRobotTagMount() {
-        guard robotTagMount != nil else { return }
-        robotTagMount = nil
-        RobotTagMountStorage.save(nil, to: defaults)
-        rotateRobotTagSession()
+    func loadRobot() async throws {
+        guard isConnected, let revision = robotRevision, let configuration = activeConfiguration,
+              robotMesh == nil else { return }
+        let generation = connectionGeneration
+        let mesh = try await client.robot(configuration, revision: revision)
+        try Task.checkCancellation()
+        guard isConnected, connectionGeneration == generation, robotRevision == revision else { return }
+        robotMesh = mesh
     }
 
     private func rotateRobotTagSessionIfNeeded() {
@@ -677,6 +689,10 @@ final class CompanionStore {
                 pairingTokenInput = ""
                 certificateFingerprintInput = ""
                 isHubSheetPresented = false
+            }
+            if robotRevision != status.robotRevision {
+                robotRevision = status.robotRevision
+                robotMesh = nil
             }
             syncedHubRobotTags = status.validRobotTags
             lastStatusUpdatedAt = Date()

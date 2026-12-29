@@ -38,7 +38,10 @@ actor CompanionClient: CompanionTransport {
         self.now = now
     }
 
-    private static func makeSession(delegate: CompanionSessionDelegate) -> URLSession {
+    private static func makeSession(
+        delegate: CompanionSessionDelegate,
+        resourceTimeout: TimeInterval = CompanionProtocol.statusRequestTimeout
+    ) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
@@ -47,7 +50,7 @@ actor CompanionClient: CompanionTransport {
         configuration.httpShouldSetCookies = false
         configuration.waitsForConnectivity = false
         configuration.timeoutIntervalForRequest = CompanionProtocol.statusRequestTimeout
-        configuration.timeoutIntervalForResource = CompanionProtocol.statusRequestTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
         return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
 
@@ -74,6 +77,21 @@ actor CompanionClient: CompanionTransport {
         lastStatusRequest = (configuration.baseURL, configuration.tlsPin, currentDate)
 
         return try await monitor(configuration, path: "status")
+    }
+
+    func robot(_ configuration: CompanionConfiguration, revision: UInt64) async throws -> RobotMesh {
+        let request = makeAuthorizedRequest(
+            url: configuration.baseURL.appending(path: "v1/robot/\(revision)"),
+            method: "GET", token: configuration.token, timeout: 15
+        )
+        let delegate = CompanionSessionDelegate(pin: configuration.tlsPin)
+        let transfer = Self.makeSession(delegate: delegate, resourceTimeout: 30)
+        defer { transfer.invalidateAndCancel() }
+        let (file, response) = try await transfer.download(for: request, delegate: delegate)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let http = response as? HTTPURLResponse else { throw CompanionError.invalidResponse }
+        try validateHTTPStatus(response: http, expected: 200)
+        return try await RobotMesh.read(file)
     }
 
     func monitor<T: Decodable & Sendable>(_ configuration: CompanionConfiguration, path: String) async throws -> T {

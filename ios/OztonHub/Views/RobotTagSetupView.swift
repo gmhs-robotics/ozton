@@ -2,50 +2,81 @@ import SwiftUI
 
 struct RobotTagSetupView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var id: Int?
+    @State private var id: UInt32
     @State private var size: Double?
     @State private var height: Double?
     @State private var right: Double?
     @State private var forward: Double?
     @State private var yaw: Double?
-    let save: (ChassisTagMount) -> Void
+    let store: CompanionStore
+    let original: ChassisTagMount?
 
-    init(mount: ChassisTagMount?, save: @escaping (ChassisTagMount) -> Void) {
-        _id = State(initialValue: mount.map { Int($0.id) })
-        _size = State(initialValue: mount?.sizeM)
-        _height = State(initialValue: mount?.heightM)
-        _right = State(initialValue: mount?.rightM)
-        _forward = State(initialValue: mount?.forwardM)
-        _yaw = State(initialValue: mount.map { $0.topYawRad * 180 / .pi })
-        self.save = save
+    init(store: CompanionStore, original: ChassisTagMount?, draft: ChassisTagMount) {
+        self.store = store
+        self.original = original
+        _id = State(initialValue: draft.id)
+        _size = State(initialValue: draft.sizeM * 1000)
+        _height = State(initialValue: draft.heightM * 1000)
+        _right = State(initialValue: draft.rightM * 1000)
+        _forward = State(initialValue: draft.forwardM * 1000)
+        _yaw = State(initialValue: draft.topYawRad * 180 / .pi)
+    }
+
+    private var otherTags: [ChassisTagMount] {
+        store.localTags.filter { $0.id != original?.id }
     }
 
     var body: some View {
         NavigationStack {
             OztonList {
                 Section {
-                    LabeledContent("Tag ID (200–255)") {
-                        TextField("200–255", value: $id, format: .number)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .accessibilityLabel("Tag ID")
+                    RobotViewer(store: store, tags: otherTags + (mount.map { [$0] } ?? [])) { hit in
+                        right = Double(hit.x) * 1000
+                        forward = -Double(hit.z) * 1000
+                        height = Double(hit.y) * 1000
                     }
-                    decimal("Black edge size (m)", value: $size)
-                    decimal("Tag height above floor (m)", value: $height)
+                    Picker("Tag ID", selection: $id) {
+                        ForEach(Array(RobotTagFamily.robotIDRange), id: \.self) { number in
+                            if !otherTags.contains(where: { $0.id == number }) {
+                                Text("#\(number)").tag(number)
+                            }
+                        }
+                    }
+                    decimal("Black edge (mm)", value: $size)
+                    Menu("Standard sizes") {
+                        Button("2.5 in") { size = 63.5 }
+                        Button("3 in") { size = 76.2 }
+                        Button("4 in") { size = 101.6 }
+                        Button("100 mm") { size = 100 }
+                    }
+                    decimal("Height (mm)", value: $height)
                 } header: {
                     Text("Up-facing tag36h11")
+                } footer: {
+                    Text("Tap the robot to move the tag. Verify the black edge and height above the floor on the real robot before scanning.")
                 }
                 Section {
-                    decimal("Center right of origin (m)", value: $right)
-                    decimal("Center forward of origin (m)", value: $forward)
-                    decimal("Printed top yaw (degrees)", value: $yaw)
+                    decimal("Right (mm)", value: $right)
+                    decimal("Forward (mm)", value: $forward)
+                    decimal("Top yaw (°)", value: $yaw)
+                    HStack {
+                        Button("Left 90°", systemImage: "rotate.left") { yaw = (yaw ?? 0) + 90 }
+                        Spacer()
+                        Button("Right 90°", systemImage: "rotate.right") { yaw = (yaw ?? 0) - 90 }
+                    }
+                    .buttonStyle(.borderless)
+                    if mount == nil {
+                        Text("Enter all measurements with a positive edge and height.").foregroundStyle(.red)
+                    }
                 } header: {
-                    Text("Local robot mount")
+                    Text("From the chassis origin")
                 } footer: {
-                    Text("Stored locally on this iPhone. Measure from the robot origin. Use negative offsets for left or behind. Zero yaw points forward, and positive yaw turns left.")
+                    Text("Left and back are negative. The printed top faces forward at 0° and turns left with positive yaw. Saved on this device.")
                 }
             }
-            .navigationTitle("Tag mount setup")
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(original == nil ? "Add AprilTag" : "Edit AprilTag")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -53,7 +84,7 @@ struct RobotTagSetupView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         guard let mount else { return }
-                        save(mount)
+                        store.updateLocalTags((otherTags + [mount]).sorted { $0.id < $1.id })
                         dismiss()
                     }
                     .disabled(mount == nil)
@@ -64,7 +95,7 @@ struct RobotTagSetupView: View {
 
     private func decimal(_ title: String, value: Binding<Double?>) -> some View {
         LabeledContent(title) {
-            TextField("Enter value", value: value, format: .number)
+            TextField("Required", value: value, format: .number.precision(.fractionLength(0...3)))
                 .keyboardType(.numbersAndPunctuation)
                 .multilineTextAlignment(.trailing)
                 .accessibilityLabel(title)
@@ -72,12 +103,12 @@ struct RobotTagSetupView: View {
     }
 
     private var mount: ChassisTagMount? {
-        guard let id, let tagID = UInt32(exactly: id), let size, let height,
-              let right, let forward, let yaw else { return nil }
-        let mount = ChassisTagMount(
-            id: tagID, sizeM: size, heightM: height, rightM: right, forwardM: forward,
+        guard let size, let height, let right, let forward, let yaw else { return nil }
+        let tag = ChassisTagMount(
+            id: id, sizeM: size / 1000, heightM: height / 1000,
+            rightM: right / 1000, forwardM: forward / 1000,
             topYawRad: yaw.truncatingRemainder(dividingBy: 360) * .pi / 180
         )
-        return mount.isValid ? mount : nil
+        return tag.isValid ? tag : nil
     }
 }

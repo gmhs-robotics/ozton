@@ -30,29 +30,22 @@ struct ToolsView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(palette.muted)
 
-                        Button {
-                            store.isFieldScanPresented = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Field scan")
-                                        .font(.headline)
-                                        .foregroundStyle(palette.text)
-                                    Text("Find the field with your camera")
-                                        .font(.subheadline)
-                                        .foregroundStyle(palette.muted)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(palette.muted)
-                            }
-                            .padding(16)
-                            .frame(minHeight: 84)
-                            .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
+                        Button { store.isFieldScanPresented = true } label: {
+                            card("Field scan", "Find the field with your camera", "viewfinder")
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Field scan. Find the field with your camera.")
+                        NavigationLink {
+                            RobotStudio(store: store)
+                        } label: {
+                            card("Robot & AprilTags", "Inspect 3D geometry and place tags", "cube")
+                        }
+                        .buttonStyle(.plain)
+                        NavigationLink {
+                            TagPrintView(store: store)
+                        } label: {
+                            card("Print tags", "AirPrint or share a full-size PDF", "printer")
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     // REQUIRES HUB (supported remote tools only)
@@ -65,8 +58,6 @@ struct ToolsView: View {
                             remoteTool(.batches, "Simulation batches", "square.stack.3d.up", "\(store.batches.count)")
                             Divider().padding(.leading, 16)
                             remoteTool(.liveSessions, "Watch sessions", "play.rectangle", "\(store.sessions.count)")
-                            Divider().padding(.leading, 16)
-                            remoteTool(.tags, "Print tags", "printer", "\(store.syncedHubRobotTags.count)")
                         }
                         .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
                     }
@@ -89,8 +80,6 @@ struct ToolsView: View {
                             .navigationTitle("Watch sessions")
                     case .batches:
                         BatchListView(store: store)
-                    case .tags:
-                        TagPrintView(store: store)
                     }
                 }
                 .toolbar(.visible, for: .navigationBar)
@@ -106,6 +95,23 @@ struct ToolsView: View {
                 }
             }
         }
+    }
+
+    private func card(_ title: String, _ detail: String, _ icon: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.title2).foregroundStyle(palette.accent)
+                .frame(width: 44, height: 44)
+                .background(palette.accent.opacity(0.12), in: .rect(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(palette.text)
+                Text(detail).font(.subheadline).foregroundStyle(palette.muted)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(palette.muted)
+        }
+        .padding(16)
+        .background(palette.panel, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
     }
 
     private func remoteTool(_ tool: RemoteToolDestination, _ name: String, _ symbol: String, _ count: String) -> some View {
