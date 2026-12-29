@@ -4,7 +4,7 @@ use rapier3d_f64::prelude::*;
 
 use super::{Cable, CableState, route::Route};
 mod contact;
-use crate::{JointKind, SimRobotSpec};
+use crate::SimRobotSpec;
 
 /// Linear and angular impulse per unit line impulse, combined for each body.
 /// Combining before computing effective mass matters for moving pulley blocks.
@@ -14,19 +14,9 @@ struct Pull {
     torque: Vector,
 }
 
-struct Drum {
-    joint: usize,
-    parent: usize,
-    child: usize,
-    axis: Vector,
-    radius: f64,
-}
-
 pub struct InstalledCable {
-    selected_only: bool,
-    route: Route<usize>,
+    pub(super) route: Route<usize>,
     pulls: Vec<Pull>,
-    drum: Option<Drum>,
     poses: Vec<Pose>,
     length: f64,
     rigidity: f64,
@@ -41,48 +31,23 @@ impl InstalledCable {
         robot: &SimRobotSpec,
         links: &BTreeMap<String, RigidBodyHandle>,
     ) -> Self {
-        let mut pulls = Vec::<Pull>::new();
-        let mut index = |body: &str| {
-            let handle = links[body];
-            pulls
-                .iter()
-                .position(|p| p.handle == handle)
-                .unwrap_or_else(|| {
-                    pulls.push(Pull {
-                        handle,
-                        force: Vector::ZERO,
-                        torque: Vector::ZERO,
-                    });
-                    pulls.len() - 1
-                })
-        };
-        let route = cable
-            .route(robot, |c| index(&c.body_id))
-            .expect("validated cable route");
-        let drum = cable.winch.as_ref().map(|w| {
-            let (joint, j) = robot
-                .joints
-                .iter()
-                .enumerate()
-                .find(|(_, j)| j.id == w.joint)
-                .expect("validated drum joint");
-            let JointKind::Revolute { axis, .. } = j.kind;
-            Drum {
-                joint,
-                parent: index(&j.parent_body),
-                child: index(&j.child_body),
-                axis: Vector::from(axis).normalize(),
-                radius: if w.reverse { -w.radius_m } else { w.radius_m },
-            }
-        });
-        let path_m = cable.initial_path_m(robot).expect("validated cable path");
+        let initial = super::CablePath::new(cable, robot).expect("validated cable path");
+        let path_m = initial.length_m().expect("validated cable length");
+        // One entry per rigid body, shared by every span bearing on it.
+        let pulls: Vec<_> = initial
+            .bodies
+            .iter()
+            .map(|(id, _)| Pull {
+                handle: links[id],
+                force: Vector::ZERO,
+                torque: Vector::ZERO,
+            })
+            .collect();
         Self {
-            route,
+            route: initial.route,
             poses: vec![Pose::IDENTITY; pulls.len()],
             pulls,
-            drum,
             length: cable.length_m,
-            selected_only: cable.selected_only,
             rigidity: cable.rope.axial_rigidity(),
             strength: cable.rope.properties().2,
             radius: cable.rope.properties().0 * 0.5,
@@ -127,20 +92,15 @@ impl InstalledCable {
         }
     }
 
-    pub fn step(&mut self, bodies: &mut RigidBodySet, positions: &[f64], dt: f64) {
+    pub fn step(&mut self, bodies: &mut RigidBodySet, dt: f64) {
         if self.state.broken {
             return;
         }
-        let free = self.length
-            - self
-                .drum
-                .as_ref()
-                .map_or(0.0, |w| positions[w.joint] * w.radius);
         self.measure(bodies);
         if self.state.broken {
             return;
         }
-        let slack = free - self.state.path_m;
+        let slack = self.length - self.state.path_m;
         let previous_losses = self.state.derailed.len();
         for (i, g) in self.route.guides.iter_mut().enumerate() {
             let Some(r) = g.release else { continue };
@@ -163,16 +123,10 @@ impl InstalledCable {
             // A dropped pulley changes the path immediately and can only shorten it.
             if self.state.derailed.len() != previous_losses {
                 self.measure(bodies);
-                self.state.slack_m = free - self.state.path_m;
+                self.state.slack_m = self.length - self.state.path_m;
             }
             return;
         }
-        if let Some(w) = &self.drum {
-            let torque = bodies[self.pulls[w.parent].handle].rotation() * w.axis * w.radius;
-            self.pulls[w.parent].torque += torque;
-            self.pulls[w.child].torque -= torque;
-        }
-
         // Backward Euler for a unilateral spring. J is the negative extension
         // gradient. Solve T = EA/L * (extension - dt Jv - dt² J M⁻¹ Jᵀ T).
         let mut speed = 0.0;
@@ -183,8 +137,8 @@ impl InstalledCable {
             inverse_mass += ozton_rigid_body::inverse_mass(body, p.force, p.torque);
         }
         let tension =
-            (-slack - dt * speed).max(0.0) / (free / self.rigidity + dt * dt * inverse_mass);
-        if free <= 0.0 || !tension.is_finite() || tension >= self.strength {
+            (-slack - dt * speed).max(0.0) / (self.length / self.rigidity + dt * dt * inverse_mass);
+        if !tension.is_finite() || tension >= self.strength {
             self.state.broken = true;
             return;
         }

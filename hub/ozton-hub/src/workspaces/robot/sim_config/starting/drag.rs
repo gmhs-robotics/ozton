@@ -98,6 +98,6 @@ impl SimConfigPanel {
         } else {
             return;
         }
-        self.update_pose(profiles);
+        self.update_pose(profiles, false);
     }
 }

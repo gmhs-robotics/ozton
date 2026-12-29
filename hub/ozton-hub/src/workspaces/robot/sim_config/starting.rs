@@ -18,13 +18,22 @@ impl SimConfigPanel {
     pub(crate) fn selected_joint(&self) -> Option<&str> {
         self.pose.selection.as_deref()
     }
-    fn update_pose(&mut self, components: ComponentProfiles) {
+    fn update_pose(&mut self, components: ComponentProfiles, settled: bool) {
         let Some(bundle) = &self.bundle else { return };
         let mut next = bundle.clone();
         let p = &mut next.overrides.components;
         p.start_joints_rad = components.start_joints_rad;
         p.start_slides_m = components.start_slides_m;
         p.start_free_bodies = components.start_free_bodies;
+        if !settled {
+            let Some(spec) = &self.spec else { return };
+            if let Err(e) = spec.follow_strings(p) {
+                self.pose.message = Some(e.to_string());
+                return;
+            }
+        } else {
+            p.cables = components.cables;
+        }
         match next.compile() {
             Ok(spec) => {
                 self.spec = Some(spec);
@@ -54,7 +63,7 @@ impl SimConfigPanel {
         }
         match result {
             Ok(Ok(profiles)) => {
-                self.update_pose(profiles);
+                self.update_pose(profiles, true);
                 if self.pose.message.is_none() {
                     self.pose.message =
                         Some("Gravity preview applied to the draft. Save to use this pose.".into());
@@ -74,7 +83,7 @@ impl SimConfigPanel {
         }
         let profiles = &bundle.overrides.components;
         if ui.button("Reset all to CAD") {
-            self.update_pose(ComponentProfiles::default());
+            self.update_pose(ComponentProfiles::default(), false);
             return;
         }
         let Some(spec) = self.spec.as_ref() else {

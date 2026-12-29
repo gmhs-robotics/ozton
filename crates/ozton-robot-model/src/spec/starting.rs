@@ -62,6 +62,13 @@ impl SimRobotSpec {
         {
             return Ok(BTreeMap::new());
         }
+        self.poses_for(profiles)
+    }
+
+    pub(crate) fn poses_for(
+        &self,
+        profiles: &crate::components::ComponentProfiles,
+    ) -> Result<BTreeMap<String, Pose>, ModelError> {
         let rest: BTreeMap<_, _> = self
             .bodies
             .iter()

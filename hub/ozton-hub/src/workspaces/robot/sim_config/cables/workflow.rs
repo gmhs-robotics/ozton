@@ -55,7 +55,6 @@ fn nodes(line: &Cable) -> impl Iterator<Item = &String> {
 
 pub(super) fn reroute(old: &Cable, mut new: Cable) -> Cable {
     new.length_m = old.length_m;
-    new.winch.clone_from(&old.winch);
     new.rope = old.rope;
     new
 }

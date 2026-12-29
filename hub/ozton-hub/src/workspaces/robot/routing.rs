@@ -126,6 +126,10 @@ impl Drawing {
         self.paused = false;
     }
 
+    pub(super) fn start_turns(&self) -> f64 {
+        self.pull.as_ref().map_or(0., Pull::start_turns)
+    }
+
     pub(super) fn hint(&self) -> &'static str {
         if self.paused {
             "Paused · Space to resume"

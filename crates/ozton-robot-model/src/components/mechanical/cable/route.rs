@@ -1,6 +1,10 @@
 use rapier3d_f64::prelude::Vector;
 
-use super::{Cable, Release, Winding, geometry::Site};
+use super::{
+    Cable, Release, Winding,
+    geometry::Site,
+    support::Contact::{Endpoint, Guide as GuideContact},
+};
 use crate::{CadConnector, SimRobotSpec};
 
 pub fn connector<'a>(
@@ -61,7 +65,7 @@ impl Cable {
     pub(super) fn route<P: Copy>(
         &self,
         robot: &SimRobotSpec,
-        mut bind: impl FnMut(&CadConnector) -> P,
+        mut bind: impl FnMut(&str) -> P,
     ) -> Result<Route<P>, crate::ModelError> {
         let find = |id: &str| connector(robot, id);
         let start = find(&self.start)?;
@@ -69,13 +73,20 @@ impl Cable {
         if start.id == end.id {
             return Err("choose two distinct cable ends".into());
         }
-        let mut site = |c: &CadConnector, winding| {
-            Site::bind(robot, c, bind(c), winding, self.rope.properties().0 * 0.5)
+        let mut site = |c: &CadConnector, winding, terminal| {
+            Site::bind(
+                robot,
+                c,
+                &mut bind,
+                winding,
+                self.rope.properties().0 * 0.5,
+                terminal,
+            )
         };
         let spacers = self
             .spacers
             .iter()
-            .map(|id| site(find(id)?, Some(Winding::Positive)))
+            .map(|id| site(find(id)?, Some(Winding::Positive), GuideContact))
             .collect::<Result<Vec<_>, _>>()?;
         let mut guides = Vec::new();
         if !self.spacers.is_empty()
@@ -128,25 +139,25 @@ impl Cable {
                     None
                 },
                 angle: None,
-                entry: site(entry, p.winding)?,
-                exit: site(exit, p.winding)?,
+                entry: site(entry, p.winding, GuideContact)?,
+                exit: site(exit, p.winding, GuideContact)?,
                 wrap_m: p.wrap_m,
                 release: p.release,
                 elapsed: 0.0,
                 derailed: false,
             });
         }
-        if let Some(w) = &self.winch
-            && (!w.radius_m.is_finite()
-                || w.radius_m <= 0.0
-                || !robot
-                    .joints
-                    .iter()
-                    .any(|j| j.id == w.joint && j.parent_body == start.body_id))
-        {
-            return Err(
-                "choose a positive drum radius and a joint mounted on the start support".into(),
-            );
+        // Old files may name a drive joint. Never apply a second length
+        // correction or silently substitute a stationary tie for a missing rim.
+        if let Some(w) = &self.winch {
+            let surface = support(robot, start);
+            if !robot.joints.iter().any(|j| {
+                j.id == w.joint && surface.as_ref().is_some_and(|p| p.body_id == j.child_body)
+            }) {
+                return Err(
+                    "Legacy winding needs a tie on the rotating surface. Redraw the string.".into(),
+                );
+            }
         }
         // Drawings saved before off-axis tie holes were recognized stored these as points.
         let terminal = |c, surface: bool| {
@@ -155,59 +166,14 @@ impl Cable {
         };
         Ok(Route {
             spacers,
-            start: site(start, terminal(start, self.surface_start))?
-                .attach(start, self.start_tie)?,
+            start: site(
+                start,
+                terminal(start, self.surface_start || self.winch.is_some()),
+                Endpoint(self.start_tie),
+            )?,
             guides,
             angles: Vec::new(),
-            end: site(end, terminal(end, self.surface_end))?.attach(end, self.end_tie)?,
+            end: site(end, terminal(end, self.surface_end), Endpoint(self.end_tie))?,
         })
-    }
-
-    /// Taut path at the initial pose. Manual guide routes retain the CAD reference pose.
-    pub fn initial_path_m(&self, robot: &SimRobotSpec) -> Result<f64, crate::ModelError> {
-        let poses = if self.selected_only {
-            robot.starting_poses()?
-        } else {
-            Default::default()
-        };
-        let mut route = self.route(robot, |c| {
-            if let Some(p) = poses.get(&c.body_id) {
-                return *p;
-            }
-            let b = robot.bodies.iter().find(|b| b.id == c.body_id).unwrap();
-            ozton_rigid_body::pose(b.initial_pos_local_m, b.initial_quat_xyzw)
-        })?;
-        route
-            .follow(|pose| pose)
-            .and_then(|_| route.visit(|pose| pose, |_, _, _, _| {}, |_| {}))
-            .ok_or_else(|| "No clear tangent. Check spacer spacing and alignment.".into())
-    }
-
-    pub fn validate(&self, robot: &SimRobotSpec) -> Result<(), crate::ModelError> {
-        let (diameter, modulus, strength) = self.rope.properties();
-        if [
-            diameter,
-            modulus,
-            strength,
-            self.length_m,
-            self.rope.axial_rigidity() / self.length_m,
-        ]
-        .iter()
-        .any(|&x| !x.is_finite() || x <= 0.0)
-        {
-            return Err(
-                "length, diameter, modulus and breaking force must be positive and finite".into(),
-            );
-        }
-        if self
-            .spacers
-            .iter()
-            .enumerate()
-            .any(|(i, id)| id == &self.start || id == &self.end || self.spacers[..i].contains(id))
-        {
-            return Err("Choose distinct endpoints and spacers.".into());
-        }
-        self.initial_path_m(robot)?;
-        Ok(())
     }
 }

@@ -59,6 +59,9 @@ impl PhysicsWorld {
                 .start_slides_m
                 .insert(id.clone(), (a + travel).clamp(a, b));
         }
+        for (id, cable) in &mut result.cables {
+            world.robot_physics.cables[id].save_contacts(cable);
+        }
         Ok(result)
     }
 }

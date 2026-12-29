@@ -15,8 +15,14 @@ pub(super) struct Site<P> {
     pub tie: Option<super::Tie>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum End {
+    Start,
+    Finish,
+}
+
 pub(super) struct Arc {
-    pub terminal: bool,
+    pub terminal: Option<End>,
     pub center: Vector,
     pub axis: Vector,
     pub radial: Vector,
@@ -38,7 +44,7 @@ impl<P: Copy> Site<P> {
         let end = exit - self.center;
         let angle = self.axis.dot(radial.cross(end)).atan2(radial.dot(end));
         Arc {
-            terminal: false,
+            terminal: None,
             center: self.center,
             axis: self.axis,
             radial,
