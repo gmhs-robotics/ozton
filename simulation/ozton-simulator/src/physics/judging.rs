@@ -36,7 +36,7 @@ pub(super) struct Judging {
 impl PhysicsWorld {
     pub(super) fn reset_judging(&mut self) {
         self.judging = Judging::default();
-        self.judging.colliders = self.scoring_colliders();
+
         // A prism taller than the largest link, recentered on each collider,
         // gives an unbounded vertical projection without clipping raised arms.
         let h = self
@@ -67,12 +67,18 @@ impl PhysicsWorld {
                 ));
             }
         }
+        self.refresh_judging_robot();
         let Some(referee) = self.field_impl.referee() else {
             return;
         };
         self.install_slides(referee.slides(&self.field_spec));
-        self.measure_robot();
         self.judging.referee = Some(referee);
+    }
+
+    pub(super) fn refresh_judging_robot(&mut self) {
+        self.judging.colliders = self.scoring_colliders();
+        self.judging.previous_links.clear();
+        self.measure_robot();
     }
 
     fn frame(&self) -> Frame<'_> {
