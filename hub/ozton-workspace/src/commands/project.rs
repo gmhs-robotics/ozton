@@ -49,19 +49,18 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "sim-run",
-        tool: tool!("Run a single headless 3D physics simulation. Modes include auton, driver, match, coding_skills and driver_skills. Use 63 seconds for timed skills. Inventory defaults to regulation. Stress inventory is for characterization only.", false, false;
+        tool: tool!("Run a single headless 3D physics simulation. Modes include auton, driver, match, coding_skills and driver_skills. Use 63 seconds for timed skills.", false, false;
             directory: Option<String>,
             route: Option<String>,
             field: Option<String>,
             duration_s: Option<f64>,
             seed: Option<u64>,
             mode: Option<String>,
-            inventory: Option<String>,
         ),
     },
     Command {
         name: "sim-batch",
-        tool: tool!("Run a parallel Rayon batch of headless 3D simulations across seeds with optional pose jitter. Use mode coding_skills or driver_skills for 63 seconds. Each assigned run saves a replay. Stress inventory is for characterization only.", false, false;
+        tool: tool!("Run a parallel Rayon batch of headless 3D simulations across seeds with optional pose jitter. Use mode coding_skills or driver_skills for 63 seconds. Each assigned run saves a replay.", false, false;
             directory: Option<String>,
             route: Option<String>,
             field: Option<String>,
@@ -71,7 +70,6 @@ pub(super) const COMMANDS: &[Command] = &[
             workers: Option<usize>,
             heading_jitter_deg: Option<f64>,
             mode: Option<String>,
-            inventory: Option<String>,
         ),
     },
     Command {

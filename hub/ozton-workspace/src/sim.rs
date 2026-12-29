@@ -41,7 +41,6 @@ pub fn default_route_for_project(project_root: &Path) -> String {
 #[derive(Default)]
 pub struct Options {
     mode: Option<String>,
-    stress: bool,
 }
 impl Options {
     pub fn parse(args: &[String], offset: usize) -> Result<Self, crate::WorkspaceError> {
@@ -57,12 +56,7 @@ impl Options {
                 );
             }
         };
-        let stress = match args.get(offset + 1).map(String::as_str) {
-            None | Some("regulation") => false,
-            Some("stress") => true,
-            _ => return Err("Choose regulation or stress inventory".into()),
-        };
-        Ok(Self { mode, stress })
+        Ok(Self { mode })
     }
 }
 
@@ -95,9 +89,6 @@ pub fn run_with_options(
     let mut env_overrides = BTreeMap::new();
     if let Some(mode) = options.mode {
         env_overrides.insert("OZTON_SIM_MODE".into(), mode);
-    }
-    if options.stress {
-        env_overrides.insert("OZTON_SIM_BEHAVIOR_STRESS".into(), "1".into());
     }
     let req = SingleRolloutRequest {
         binary: &binary,
@@ -192,7 +183,6 @@ pub fn batch(
     let seeds: Vec<u64> = (0..count).map(|_| rng.next_u64()).collect();
 
     let cfg = BatchRolloutConfig {
-        behavior_stress: options.stress,
         mode: options.mode,
         timing: None,
         project_root: project_root.to_path_buf(),

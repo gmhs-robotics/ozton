@@ -6,11 +6,10 @@ mod reporting;
 
 const HOLD_S: f64 = 0.5;
 
-/// A graph rechecks its gate on each attempt and owns all retry timing.
-#[derive(Default, Clone, Copy)]
-struct Attempt {
-    stress: bool,
-    velocity: Option<[f64; 3]>,
+/// A profile owns its timing and retries. Manual commands may queue a batch.
+enum Source {
+    Manual,
+    Profile { velocity: Option<[f64; 3]> },
 }
 
 struct Job {
@@ -18,7 +17,7 @@ struct Job {
     velocity: Vector,
     next: f64,
     accepted: bool,
-    stress: bool,
+    manual: bool,
 }
 
 #[derive(Default)]
@@ -28,6 +27,7 @@ pub struct Stock {
     targets: [f64; 4],
     active: bool,
     hold_until: [f64; 2],
+    scripted_lifts: [bool; 2],
     jobs: [Option<Job>; 2],
     pub last: Option<String>,
 }
@@ -59,6 +59,7 @@ impl Stock {
             .jobs
             .iter()
             .flatten()
+            .filter(|j| j.manual)
             .map(|j| counts(&j.plan, j.plan.quantity));
         for taken in std::iter::once(self.used).chain(reserved) {
             for (n, used) in stock.iter_mut().zip(taken) {
@@ -73,21 +74,20 @@ impl Stock {
         id: &str,
         f: &Frame,
     ) -> Result<Option<Release>, crate::simulation::GameError> {
-        self.submit(DropPlan::parse(id)?, f, None)
+        self.submit(DropPlan::parse(id)?, f, Source::Manual)
     }
 
     pub fn behavior(
         &mut self,
         item: &serde_json::Value,
         velocity: Option<[f64; 3]>,
-        stress: bool,
         f: &Frame<'_>,
     ) -> Result<Release, crate::simulation::GameError> {
         let plan: DropPlan = serde_json::from_value(item.clone())?;
         if plan.quantity != 1 || plan.cancel || (!plan.cup && plan.pin.is_none()) {
             return Err("Each sequence entry must be one pin, cup or nested pair".into());
         }
-        self.submit(plan, f, Some(Attempt { stress, velocity }))?
+        self.submit(plan, f, Source::Profile { velocity })?
             .ok_or_else(|| "Waiting for raised loader".into())
     }
 
@@ -95,13 +95,15 @@ impl Stock {
         &mut self,
         plan: DropPlan,
         f: &Frame<'_>,
-        behavior: Option<Attempt>,
+        source: Source,
     ) -> Result<Option<Release>, crate::simulation::GameError> {
-        let Attempt {
-            stress,
-            velocity: curve,
-        } = behavior.unwrap_or_default();
-        if !enabled(f) {
+        // Scripted drops are governed by their profile during either enabled phase.
+        let (manual, curve) = match source {
+            Source::Manual => (true, None),
+            Source::Profile { velocity } => (false, velocity),
+        };
+        let manual_enabled = enabled(f);
+        if f.phase == Phase::Disabled || (manual && !manual_enabled) {
             return Err("Match loading is closed this period".into());
         }
 
@@ -136,7 +138,7 @@ impl Stock {
         if plan.quantity == 0 || !(0.05..=60.).contains(&plan.interval_s) {
             return Err("Use a positive quantity and a 0.05–60 s interval".into());
         }
-        if !stress
+        if manual
             && counts(&plan, plan.quantity)
                 .into_iter()
                 .zip(self.available(f))
@@ -150,13 +152,18 @@ impl Stock {
         let velocity = plan.velocity(curve)?;
         let release = plan.release(f, velocity);
         self.lifts[end] = lift;
-        if behavior.is_some() && release.is_none() {
-            // Raise the carriage without queuing an unconditional future release.
-            self.hold_until[end] = f.time_s + HOLD_S;
-            return Ok(None);
+        if !manual {
+            if !manual_enabled {
+                self.scripted_lifts[end] = true;
+            }
+            if release.is_none() {
+                // Raise the carriage without queuing a release that could outlive its gate.
+                self.hold_until[end] = f.time_s + HOLD_S;
+                return Ok(None);
+            }
         }
         self.jobs[end] = Some(Job {
-            stress,
+            manual,
             plan,
             velocity,
             next: f.time_s,
@@ -187,8 +194,8 @@ impl Stock {
             }
             return;
         }
-        for (n, used) in self.used.iter_mut().zip(counts(&job.plan, 1)) {
-            if !job.stress {
+        if job.manual {
+            for (n, used) in self.used.iter_mut().zip(counts(&job.plan, 1)) {
                 *n += used;
             }
         }
@@ -208,11 +215,15 @@ impl Stock {
     }
 
     pub fn observe(&mut self, f: &Frame) {
-        if !enabled(f) {
-            if self.jobs.iter().any(Option::is_some) {
-                self.last = Some("Loading closed · cancelled remaining drops".into());
-                self.jobs = [None, None];
-            }
+        let manual_enabled = enabled(f);
+        if manual_enabled || f.phase == Phase::Disabled {
+            self.scripted_lifts = [false; 2];
+        }
+        if !manual_enabled && self.jobs.iter().any(Option::is_some) {
+            self.last = Some("Loading closed · cancelled remaining drops".into());
+            self.jobs = [None, None];
+        }
+        if !manual_enabled && !self.scripted_lifts.contains(&true) {
             // Stop the operator at the measured height when the period ends.
             if self.active {
                 self.active = false;
@@ -225,6 +236,9 @@ impl Stock {
         }
         self.active = true;
         for end in 0..2 {
+            if !manual_enabled && !self.scripted_lifts[end] {
+                continue;
+            }
             let i = index(f, end);
             let back = self.jobs[end]
                 .as_ref()
@@ -246,3 +260,6 @@ impl Stock {
         self.targets[i]
     }
 }
+
+#[cfg(test)]
+mod tests;

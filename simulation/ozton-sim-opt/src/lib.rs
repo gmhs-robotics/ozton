@@ -41,8 +41,6 @@ pub struct BatchRolloutConfig {
     pub pose_jitter_m: f64,
     pub heading_jitter_rad: f64,
     #[serde(default)]
-    pub behavior_stress: bool,
-    #[serde(default)]
     pub mode: Option<String>,
     #[serde(default)]
     pub timing: Option<ozton_sim_core::competition::MatchTiming>,

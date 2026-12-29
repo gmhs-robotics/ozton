@@ -8,7 +8,6 @@ use ozton_sim_core::{
 pub(super) struct Session {
     route: String,
     seed: u64,
-    stress: bool,
     runner: Runner,
     trace: Option<Trace>,
     partner: Option<ControllerInput>,
@@ -24,15 +23,13 @@ impl Session {
         if draft.is_none() && doc.assigned(route).is_empty() {
             return None;
         }
-        let stress = super::launch::settings().get("OZTON_SIM_BEHAVIOR_STRESS") == Some("1");
-        let runner = Runner::new(&doc, route, seed, stress).expect("validated behaviors");
+        let runner = Runner::new(&doc, route, seed).expect("validated behaviors");
         let trace = super::launch::settings()
             .get(Trace::ENV)
             .map(|path| Trace::create(Path::new(path)).expect("create behavior trace"));
         Some(Self {
             route: route.to_owned(),
             seed,
-            stress,
             runner,
             trace,
             partner: None,
@@ -43,7 +40,7 @@ impl Session {
         doc: &Library,
         time_s: f64,
     ) -> Result<(), ozton_sim_core::SimulationError> {
-        let next = Runner::new(doc, &self.route, self.seed, self.stress)?;
+        let next = Runner::new(doc, &self.route, self.seed)?;
         self.runner.replace(next, time_s);
         Ok(())
     }

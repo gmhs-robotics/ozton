@@ -600,7 +600,6 @@ impl Sim {
             .map(|manifest| manifest.name);
         let trace = ozton_sim_core::behavior::Trace::path(&capture_path);
         let mut settings = ozton_sim_core::launch::Settings::from_environment();
-        settings.remove("OZTON_SIM_BEHAVIOR_STRESS");
         settings.set(
             ozton_sim_core::behavior::Library::LAUNCH_SETTING,
             serde_json::to_string(profiles)?,
@@ -609,9 +608,6 @@ impl Sim {
             ozton_sim_core::behavior::Trace::ENV,
             std::path::absolute(trace)?.to_string_lossy(),
         );
-        if self.behaviors.stress {
-            settings.set("OZTON_SIM_BEHAVIOR_STRESS", "1");
-        }
         self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
         settings.remove("OZTON_SIM_TIMING");
         if let Some(timing) = self.practice.active {

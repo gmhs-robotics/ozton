@@ -29,7 +29,6 @@ pub struct Runner {
     start: f64,
     seed: u64,
     rng: SimRng,
-    stress: bool,
     events: Vec<Event>,
     next: f64,
 }
@@ -37,7 +36,6 @@ struct Tick<'a> {
     world: &'a mut PhysicsWorld,
     elapsed: f64,
     rng: &'a mut SimRng,
-    stress: bool,
     profile: &'a str,
     events: &'a mut Vec<Event>,
     partner: &'a mut Option<ControllerInput>,
@@ -54,12 +52,7 @@ impl Tick<'_> {
     }
 }
 impl Runner {
-    pub fn new(
-        doc: &Library,
-        route: &str,
-        seed: u64,
-        stress: bool,
-    ) -> Result<Self, crate::SimulationError> {
+    pub fn new(doc: &Library, route: &str, seed: u64) -> Result<Self, crate::SimulationError> {
         let instances = doc
             .compile_route(route)?
             .into_iter()
@@ -76,7 +69,6 @@ impl Runner {
             start: 0.,
             seed,
             rng: SimRng::new(seed),
-            stress,
             events: vec![],
             next: 0.,
         };
@@ -95,7 +87,7 @@ impl Runner {
             profile: String::new(),
             node: String::new(),
             kind: "reset".into(),
-            detail: format!("seed={} stress={}", self.seed, self.stress),
+            detail: format!("seed={}", self.seed),
         });
     }
 
@@ -180,7 +172,6 @@ impl Runner {
                 world,
                 elapsed: time - self.start,
                 rng: &mut self.rng,
-                stress: self.stress,
                 profile: &inst.name,
                 events: &mut self.events,
                 partner,
@@ -233,13 +224,13 @@ fn live_reordering_preserves_profile_state_and_changes_evaluation_order() {
     library
         .routes
         .insert("route".into(), vec!["First".into(), "Second".into()]);
-    let mut runner = Runner::new(&library, "route", 42, false).unwrap();
+    let mut runner = Runner::new(&library, "route", 42).unwrap();
     runner.instances[0].states.push(State {
         count: 3,
         ..Default::default()
     });
     library.routes.get_mut("route").unwrap().reverse();
-    runner.replace(Runner::new(&library, "route", 42, false).unwrap(), 0.1);
+    runner.replace(Runner::new(&library, "route", 42).unwrap(), 0.1);
     assert_eq!(runner.instances[0].name, "Second");
     assert_eq!(runner.instances[1].name, "First");
     assert_eq!(runner.instances[1].states[0].count, 3);

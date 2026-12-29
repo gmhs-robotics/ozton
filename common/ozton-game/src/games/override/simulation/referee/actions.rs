@@ -1,4 +1,4 @@
-//! Manual and behavior-driven releases share the same per-match stock.
+//! Manual and behavior-driven releases share the same physical loaders.
 use super::*;
 
 impl Referee for Judge {
@@ -31,10 +31,9 @@ impl Referee for Judge {
         &mut self,
         item: &serde_json::Value,
         velocity: Option<[f64; 3]>,
-        stress: bool,
         f: &Frame<'_>,
     ) -> Result<Release, crate::simulation::GameError> {
-        self.stock.behavior(item, velocity, stress, f)
+        self.stock.behavior(item, velocity, f)
     }
     fn pending(&self, f: &Frame) -> Option<Release> {
         self.stock.pending(f)

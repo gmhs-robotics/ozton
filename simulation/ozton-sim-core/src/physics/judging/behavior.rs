@@ -8,7 +8,6 @@ impl PhysicsWorld {
         &mut self,
         item: &serde_json::Value,
         velocity: Option<[f64; 3]>,
-        stress: bool,
     ) -> Result<std::ops::Range<usize>, crate::SimulationError> {
         let mut judge = self
             .judging
@@ -17,7 +16,7 @@ impl PhysicsWorld {
             .ok_or("No referee for this field")?;
         let start = self.pieces.len();
         let result = judge
-            .behavior(item, velocity, stress, &self.frame())
+            .behavior(item, velocity, &self.frame())
             .map_err(crate::SimulationError::from)
             .and_then(|release| self.release(judge.as_mut(), release));
         self.judging.referee = Some(judge);
