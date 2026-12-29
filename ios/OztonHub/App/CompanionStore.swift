@@ -77,6 +77,7 @@ final class CompanionStore {
             }
         }
     }
+    private(set) var jobs: [SimulationJob]?
     private(set) var batches: [HubBatch] = []
     private(set) var pairingNotice: String?
     private(set) var hasSavedPairing = false
@@ -355,6 +356,7 @@ final class CompanionStore {
         connectionGeneration &+= 1
         activeConfiguration = nil
         sessions = []
+        jobs = nil
         batches = []
         pendingSave = false
         schemaVersion = nil
@@ -661,6 +663,7 @@ final class CompanionStore {
             let previousHubTags = syncedHubRobotTags
             schemaVersion = status.schemaVersion
             sessions = status.sessions
+            jobs = status.jobs
             batches = status.batches ?? []
             if pendingSave {
                 pendingSave = false

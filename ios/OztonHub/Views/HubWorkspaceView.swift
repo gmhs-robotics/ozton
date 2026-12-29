@@ -86,6 +86,16 @@ struct HubWorkspaceView: View {
             }
 
             NavigationLink {
+                SimulationJobs(store: store)
+                    .toolbar(.visible, for: .navigationBar)
+            } label: {
+                LabeledContent("Simulation jobs", value: "\(store.jobs?.filter(\.active).count ?? 0) active")
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 16)
+                    .background(palette.panel, in: .rect(cornerRadius: 16))
+            }
+
+            NavigationLink {
                 RobotStudio(store: store)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {

@@ -6,6 +6,8 @@ struct RobotViewer: View {
     let store: CompanionStore
     var tags: [ChassisTagMount]
     var pose: [Double]?
+    var job: String?
+    var worker: Int?
     var points: [SIMD3<Float>] = []
     var onPick: ((SIMD3<Float>) -> Void)?
     @State private var camera = RobotCamera()
@@ -27,7 +29,7 @@ struct RobotViewer: View {
     private var request: RobotViewRequest? {
         guard let revision else { return nil }
         return RobotViewRequest(revision: revision, yaw: camera.yaw, pitch: camera.pitch,
-                                zoom: camera.zoom, pose: pose, follow: follow)
+                                zoom: camera.zoom, pose: pose, follow: follow, job: job, worker: worker)
     }
 
     var body: some View {
@@ -63,7 +65,7 @@ struct RobotViewer: View {
                     .background(.regularMaterial, in: Circle())
                     .padding(8)
             }
-            if pose != nil {
+            if pose != nil || job != nil {
                 Toggle("Follow robot", isOn: $follow)
             } else if !tags.isEmpty {
                 Toggle("Tag overlay", isOn: $showOverlay)
@@ -99,7 +101,9 @@ struct RobotViewer: View {
     private var viewport: some View {
         ZStack {
             Rectangle().fill(palette.bg)
-            if failed {
+            if failed && job != nil {
+                ProgressView("Waiting for a live frame")
+            } else if failed {
                 Button("Retry robot view", systemImage: "arrow.clockwise") {
                     if let request { requests?.yield(request) }
                 }.buttonStyle(.bordered)
@@ -116,6 +120,13 @@ struct RobotViewer: View {
         .aspectRatio(1, contentMode: .fit)
         // The visible viewport owns the stream, including when the sheet covers the list.
         .task(id: revision) { await watch() }
+        .task(id: job == nil ? nil : revision) {
+            guard job != nil, revision != nil else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                if !Task.isCancelled, let request { requests?.yield(request) }
+            }
+        }
         .onChange(of: request) { _, view in
             if let view { requests?.yield(view) }
         }

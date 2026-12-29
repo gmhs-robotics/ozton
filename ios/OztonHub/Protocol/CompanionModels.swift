@@ -102,13 +102,14 @@ struct HubStatus: Hashable, Codable, Sendable {
     let schemaVersion: Int
     let sessions: [HubSession]
     let batches: [HubBatch]?
+    let jobs: [SimulationJob]?
     let robotTag: ChassisTagMount?
     let robotTags: [ChassisTagMount]?
     var robotRevision: UInt64?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
-        case sessions, batches
+        case sessions, batches, jobs
         case robotTag = "robot_tag"
         case robotTags = "robot_tags"
         case robotRevision = "robot_revision"
@@ -123,6 +124,7 @@ struct HubStatus: Hashable, Codable, Sendable {
         self.schemaVersion = schemaVersion
         self.sessions = sessions
         self.batches = nil
+        self.jobs = nil
         self.robotTag = robotTag
         self.robotTags = robotTags
     }
