@@ -25,6 +25,9 @@ impl Hub {
         };
         let drawing = self.model.robot_ui.drawing.as_ref();
         let mut overlay = self.model.robot_overlay(matrix, rect);
+        let outlines = drawing
+            .map(|d| d.outlines(matrix, rect))
+            .unwrap_or_default();
         let trace = drawing.map(|d| d.preview(matrix, rect)).unwrap_or_default();
         let line_color = if self.model.robot_ui.section == RobotSection::Model
             && self.model.robot_ui.collider_body.is_none()
@@ -153,6 +156,22 @@ impl Hub {
                         }
                     }
 
+                    for ring in &outlines {
+                        let Some((first, rest)) = ring.split_first() else {
+                            continue;
+                        };
+                        for (width, color) in [(3., p.panel), (1.5, p.text)] {
+                            let mut outline = PathBuilder::stroke(px(width));
+                            outline.move_to(pos(*first));
+                            for &point in rest {
+                                outline.line_to(pos(point));
+                            }
+                            outline.close();
+                            if let Ok(path) = outline.build() {
+                                w.paint_path(path, color);
+                            }
+                        }
+                    }
                     if !trace.is_empty() {
                         let mut path = PathBuilder::stroke(px(2.5));
                         for &(a, b) in &trace {

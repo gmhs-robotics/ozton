@@ -32,7 +32,11 @@ fn optional<T: Default>(ui: &mut Form, label: &str, value: &mut Option<T>) {
 pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable) {
     material(ui, &mut line.rope);
     let points = &cad.connectors;
+    let before = line.start.clone();
     pick(ui, points, "Start", &mut line.start);
+    if before != line.start {
+        line.start_tie = None;
+    }
     optional(ui, "Wind on a drum", &mut line.winch);
     if let Some(w) = &mut line.winch {
         let current = cad
@@ -60,7 +64,11 @@ pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable) {
                 }
             }
         }
+        let before = line.end.clone();
         pick(ui, points, "End", &mut line.end);
+        if before != line.end {
+            line.end_tie = None;
+        }
         ui.weak("Only selected spacers can catch this string. Change a connector to move it to another depth.");
         return;
     }
@@ -100,7 +108,11 @@ pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable) {
     if ui.button("Add pulley") {
         line.pulleys.push(Pulley::default());
     }
+    let before = line.end.clone();
     pick(ui, points, "End", &mut line.end);
+    if before != line.end {
+        line.end_tie = None;
+    }
 }
 
 fn material(ui: &mut Form, rope: &mut Rope) {

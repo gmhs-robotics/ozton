@@ -38,13 +38,10 @@ impl SimConfigPanel {
                                 .spec
                                 .as_ref()
                                 .and_then(|spec| support(spec, connector(spec, id).ok()?));
-                            let shape = match col.map(|c| &c.shape) {
-                                Some(ozton_robot_model::ColliderShape::Cylinder {
-                                    radius_m,
-                                    ..
-                                }) => format!("Ø {:.2} mm", radius_m * 2000.),
-                                _ => "Point endpoint".into(),
-                            };
+                            let shape = col.map_or_else(
+                                || "Point endpoint".into(),
+                                |p| format!("Ø {:.2} mm", p.radius_m * 2000.),
+                            );
                             ui.label(format!("{} · {shape}", c.name));
                         } else {
                             ui.label(format!("{} · {}", i + 1, c.name));

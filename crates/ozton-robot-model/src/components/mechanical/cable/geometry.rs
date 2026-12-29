@@ -12,9 +12,11 @@ pub(super) struct Site<P> {
     /// Oriented in the direction of positive travel around a guide.
     pub axis: Vector,
     pub radius: f64,
+    pub tie: Option<super::Tie>,
 }
 
 pub(super) struct Arc {
+    pub terminal: bool,
     pub center: Vector,
     pub axis: Vector,
     pub radial: Vector,
@@ -25,14 +27,18 @@ impl<P: Copy> Site<P> {
     pub(super) fn world(mut self, pose: Pose) -> Self {
         self.center = pose.transform_point(self.center);
         self.axis = pose.rotation * self.axis;
+        if let Some(tie) = &mut self.tie {
+            tie.radial = (pose.rotation * Vector::from(tie.radial)).into();
+        }
         self
     }
 
-    fn arc(self, entry: Vector, exit: Vector) -> Arc {
+    pub(super) fn arc(self, entry: Vector, exit: Vector) -> Arc {
         let radial = entry - self.center;
         let end = exit - self.center;
         let angle = self.axis.dot(radial.cross(end)).atan2(radial.dot(end));
         Arc {
+            terminal: false,
             center: self.center,
             axis: self.axis,
             radial,
@@ -85,7 +91,12 @@ fn skew<P: Copy>(a: Site<P>, b: Site<P>, start: bool, end: bool) -> Option<[Vect
 
 // Endpoints slide to the closest point on the surface along the outgoing span.
 // Parallel guides share a normal. Signed radii select external or crossed tangents.
-fn tangent<P: Copy>(a: Site<P>, b: Site<P>, start: bool, end: bool) -> Option<[Vector; 2]> {
+pub(super) fn tangent<P: Copy>(
+    a: Site<P>,
+    b: Site<P>,
+    start: bool,
+    end: bool,
+) -> Option<[Vector; 2]> {
     if a.radius > 0. && b.radius > 0. && a.axis.cross(b.axis).length_squared() > 1e-12 {
         return skew(a, b, start, end);
     }
@@ -129,7 +140,7 @@ fn tangent<P: Copy>(a: Site<P>, b: Site<P>, start: bool, end: bool) -> Option<[V
 
 impl<P: Copy> Route<P> {
     /// Resolve all contacts in the current pose. Arc length is analytic, independent
-    /// of display tessellation. Endpoints have no wrap length.
+    /// of display tessellation. Terminal arcs use the same tangent and length calculation as guides.
     pub(super) fn visit(
         &self,
         pose: impl Fn(P) -> Pose,
@@ -148,7 +159,12 @@ impl<P: Copy> Route<P> {
             .chain([None])
         {
             let next = world(guide.map_or(self.end, |g| g.entry));
-            let [x, y] = tangent(prev, next, entry.is_none(), guide.is_none())?;
+            let (a, b, [x, y]) =
+                super::terminal::span(prev, next, entry.is_none(), guide.is_none())?;
+            if let Some(turn) = a.terminal_arc(x, true) {
+                length += turn.angle * a.radius;
+                arc(turn);
+            }
             if prev.radius > 0.
                 && let Some(incoming) = entry
             {
@@ -158,6 +174,10 @@ impl<P: Copy> Route<P> {
             }
             span(prev.body, x, next.body, y);
             length += x.distance(y);
+            if let Some(turn) = b.terminal_arc(y, false) {
+                length += turn.angle * b.radius;
+                arc(turn);
+            }
             if let Some(g) = guide {
                 length += g.wrap_m;
                 prev = world(g.exit);

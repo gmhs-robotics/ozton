@@ -35,6 +35,7 @@ pub(crate) fn position(robot: &SimRobotSpec, c: &CadConnector) -> Vector {
         .transform_point(c.position_body_m.into())
 }
 
+#[derive(Clone)]
 pub(super) struct Guide<P> {
     pub entry: Site<P>,
     pub exit: Site<P>,
@@ -46,6 +47,7 @@ pub(super) struct Guide<P> {
     pub angle: Option<f64>,
 }
 
+#[derive(Clone)]
 pub(super) struct Route<P> {
     pub start: Site<P>,
     pub spacers: Vec<Site<P>>,
@@ -54,7 +56,7 @@ pub(super) struct Route<P> {
     pub end: Site<P>,
 }
 
-pub use super::support::support;
+pub use super::support::{Profile, support};
 impl Cable {
     pub(super) fn route<P: Copy>(
         &self,
@@ -146,12 +148,18 @@ impl Cable {
                 "choose a positive drum radius and a joint mounted on the start support".into(),
             );
         }
+        // Drawings saved before off-axis tie holes were recognized stored these as points.
+        let terminal = |c, surface: bool| {
+            (surface || (self.selected_only && support(robot, c).is_some()))
+                .then_some(Winding::Positive)
+        };
         Ok(Route {
             spacers,
-            start: site(start, self.surface_start.then_some(Winding::Positive))?,
+            start: site(start, terminal(start, self.surface_start))?
+                .attach(start, self.start_tie)?,
             guides,
             angles: Vec::new(),
-            end: site(end, self.surface_end.then_some(Winding::Positive))?,
+            end: site(end, terminal(end, self.surface_end))?.attach(end, self.end_tie)?,
         })
     }
 

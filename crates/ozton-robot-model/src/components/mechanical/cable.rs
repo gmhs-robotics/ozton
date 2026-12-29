@@ -7,7 +7,10 @@ mod contact_path;
 mod geometry;
 mod installed;
 mod path;
-pub use path::{CablePath, Pull};
+mod terminal;
+pub use path::CablePath;
+mod pull;
+pub use pull::Pull;
 pub mod route;
 mod slide;
 mod support;
@@ -60,11 +63,16 @@ pub struct Cable {
     /// Selected round supports that can intercept a free span.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spacers: Vec<String>,
-    /// Slide each anchor to the closest surface point on its support.
+    /// Use a round profile at this end. Untied centers slide to the nearest point.
     #[serde(default)]
     pub surface_start: bool,
     #[serde(default)]
     pub surface_end: bool,
+    /// Body-local rim attachment and the side chosen while pulling the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_tie: Option<Tie>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_tie: Option<Tie>,
     pub start: String,
     #[serde(default)]
     pub pulleys: Vec<Pulley>,
@@ -129,5 +137,14 @@ pub enum Winding {
     Negative,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tie {
+    pub radial: [f64; 3],
+    pub winding: Option<Winding>,
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tie_tests;
