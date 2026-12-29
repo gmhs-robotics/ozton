@@ -139,6 +139,16 @@ impl PhysicsHooks for MaterialHooks<'_> {
         let body1 = context.rigid_body1.and_then(|h| context.bodies.get(h));
         let body2 = context.rigid_body2.and_then(|h| context.bodies.get(h));
         let normal = *contacts.normal;
+        let velocity = |collider: &Collider, body: Option<&RigidBody>, subshape, point| {
+            collider
+                .deformable_mesh_ref()
+                .and_then(|mesh| self.bounds.band_velocity(mesh, subshape, point))
+                .unwrap_or_else(|| body.map_or(Vector::ZERO, |body| body.velocity_at_point(point)))
+        };
+        let relative_velocity = |point: &SolverContact| {
+            velocity(a, body1, contacts.manifold.subshape1, point.anchor1)
+                - velocity(b, body2, contacts.manifold.subshape2, point.anchor2)
+        };
         // Keep the wide field prediction envelope for fast bodies. Within an
         // assembly, Rapier's usual four slops plus one step of closing motion
         // avoids solving stationary clearances as speculative constraints.
@@ -148,9 +158,7 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 if point.dist <= margin {
                     return true;
                 }
-                let v1 = body1.map_or(Vector::ZERO, |body| body.velocity_at_point(point.anchor1));
-                let v2 = body2.map_or(Vector::ZERO, |body| body.velocity_at_point(point.anchor2));
-                point.dist + (v2 - v1).dot(normal) * self.dt <= margin
+                point.dist - relative_velocity(point).dot(normal) * self.dt <= margin
             });
             if contacts.solver_contacts.is_empty() {
                 return;
@@ -181,9 +189,7 @@ impl PhysicsHooks for MaterialHooks<'_> {
             .solver_contacts
             .iter()
             .fold(0.0_f64, |slip, point| {
-                let v1 = body1.map_or(Vector::ZERO, |body| body.velocity_at_point(point.anchor1));
-                let v2 = body2.map_or(Vector::ZERO, |body| body.velocity_at_point(point.anchor2));
-                let relative = v1 - v2;
+                let relative = relative_velocity(point);
                 slip.max((relative - normal * relative.dot(normal)).length())
             });
         let pair = friction_between(material(a), material(b));

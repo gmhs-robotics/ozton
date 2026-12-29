@@ -9,7 +9,13 @@ use super::robot::RobotPhysics;
 pub(super) struct Bounds {
     rigid: Coarena<Aabb>,
     local: Coarena<Aabb>,
-    bands: Vec<(SoftBodyHandle, Vec<Aabb>)>,
+    bands: Vec<(SoftBodyHandle, Vec<BandEdge>)>,
+}
+
+struct BandEdge {
+    bounds: Aabb,
+    points: [Vector; 2],
+    velocities: [Vector; 2],
 }
 
 impl Default for Bounds {
@@ -84,11 +90,35 @@ impl Bounds {
             let margin = padding + speed * dt.max(sim.integration_parameters.dt);
             let mesh = soft.collision_mesh().expect("band wire");
             edges.extend(mesh.indices().iter().map(|&[a, b, _]| {
-                let a = inv.transform_point(mesh.vertex(soft, a as usize));
-                let b = inv.transform_point(mesh.vertex(soft, b as usize));
-                Aabb::new(a.min(b), a.max(b)).loosened(margin)
+                let vertices = [a as usize, b as usize];
+                let points = vertices.map(|v| mesh.vertex(soft, v));
+                let [a, b] = points.map(|point| inv.transform_point(point));
+                BandEdge {
+                    bounds: Aabb::new(a.min(b), a.max(b)).loosened(margin),
+                    points,
+                    velocities: vertices.map(|v| mesh.vertex_velocity(soft, v)),
+                }
             }));
         }
+    }
+
+    pub(super) fn band_velocity(
+        &self,
+        mesh: SoftMeshRef,
+        subshape: u32,
+        point: Vector,
+    ) -> Option<Vector> {
+        let (_, edges) = self.bands.iter().find(|(id, _)| *id == mesh.body)?;
+        let edge = edges.get(subshape as usize)?;
+        let [a, b] = edge.points;
+        let span = b - a;
+        let length_sq = span.length_squared();
+        let t = if length_sq > f64::EPSILON {
+            ((point - a).dot(span) / length_sq).clamp(0., 1.)
+        } else {
+            0.5
+        };
+        Some(edge.velocities[0].lerp(edge.velocities[1], t))
     }
 
     pub(super) fn intersects(&self, ctx: &PairFilterContext) -> bool {
@@ -106,7 +136,7 @@ impl Bounds {
             && let Some((_, edges)) = self.bands.iter().find(|(id, _)| *id == mesh.body)
         {
             let a = a.loosened(other.contact_skin());
-            return edges.iter().any(|e| a.intersects(e));
+            return edges.iter().any(|edge| a.intersects(&edge.bounds));
         }
         true
     }
