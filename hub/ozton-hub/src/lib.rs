@@ -22,7 +22,7 @@ pub(crate) mod theme;
 pub(crate) mod ui;
 pub(crate) mod workspaces;
 
-pub(crate) use app::{open_dialog, preferences::prefs_path, storage::write_json, value_ui, App};
+pub(crate) use app::{preferences::prefs_path, storage::write_json, value_ui, App};
 use ozton_scene::field_map;
 use ozton_workspace::project;
 pub(crate) use ui::Form;

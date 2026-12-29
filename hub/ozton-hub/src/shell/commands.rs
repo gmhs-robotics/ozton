@@ -223,11 +223,16 @@ impl Hub {
         if !command.enabled(self) {
             return false;
         }
-        if self.using_gamepad() {
-            if let Some(purpose) = Purpose::for_command(self, &command) {
-                self.choose_path(purpose, cx);
-                return true;
+        if let Some(purpose) = Purpose::for_command(self, &command) {
+            if self.native_picker_open {
+                return false;
             }
+            if self.using_gamepad() {
+                self.choose_path(purpose, cx);
+            } else {
+                self.choose_native_path(purpose, command, window, cx);
+            }
+            return true;
         }
         match command {
             Command::Action(action) => {
@@ -391,7 +396,7 @@ impl Hub {
             }
             Command::ApplySimulationPhysics => self.model.apply_running_simulation_physics(),
             Command::RefreshV5 => self.model.v5.trigger_refresh(),
-            Command::CompareRecordings => self.model.compare_dialog(),
+            Command::CompareRecordings => return false,
             Command::ExportBlender(id) => {
                 let Some(id) = id.or(self.model.field.active) else {
                     return false;
@@ -452,7 +457,7 @@ impl Hub {
                 let Some(project) = &mut self.model.creation else {
                     return false;
                 };
-                project.choose_folder(cx);
+                project.clone_repository(cx);
             }
             Command::CancelNewProject => {
                 if self

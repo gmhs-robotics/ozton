@@ -32,12 +32,6 @@ use crate::{
     },
 };
 
-pub(crate) fn open_dialog(ext: &[&str]) -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("Supported files", ext)
-        .pick_file()
-}
-
 #[derive(Default)]
 pub(crate) struct App {
     pub(crate) deployment: deploy::Deployment,

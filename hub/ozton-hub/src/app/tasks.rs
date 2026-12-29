@@ -14,7 +14,7 @@ use ozton_workspace::{analysis, log, project};
 use serde_json::{json, Value};
 pub(crate) use stream::{StreamPoll, StreamingRun};
 
-use crate::{open_dialog, shell::Page, workspaces::field::Source, write_json, App};
+use crate::{shell::Page, workspaces::field::Source, write_json, App};
 
 #[derive(Clone)]
 pub(crate) struct RunEntry {
@@ -253,15 +253,6 @@ impl App {
         self.page = Page::Field;
     }
 
-    pub(crate) fn open_recording(&mut self) {
-        if let Some(paths) = rfd::FileDialog::new()
-            .add_filter("Ozton logs", &["log"])
-            .pick_files()
-        {
-            self.field.pending_recordings.extend(paths);
-        }
-    }
-
     pub(crate) fn run_recording(&mut self) {
         if let Some((run, index)) = self.field.recording() {
             let duration = run.sessions.get(index).map_or(0.0, |s| s.duration);
@@ -280,20 +271,6 @@ impl App {
                     self.page = Page::Field;
                 }
             }
-        } else if let Some(path) = open_dialog(&["log"]) {
-            self.start_streaming_run(path, true);
-        }
-    }
-
-    pub(crate) fn compare_dialog(&mut self) {
-        if self.recordings.busy() {
-            return;
-        }
-        if let Some(paths) = rfd::FileDialog::new()
-            .add_filter("Ozton logs", &["log"])
-            .pick_files()
-        {
-            self.compare_recordings(paths);
         }
     }
 
@@ -302,22 +279,6 @@ impl App {
             self.fail("Select at least two recordings for comparison");
         } else if !self.recordings.busy() {
             self.recordings.start(Job::Compare(paths));
-        }
-    }
-
-    pub(crate) fn import_dialog(&mut self) {
-        if self.recordings.busy() {
-            return;
-        }
-        if self.root().is_some() {
-            if let Some(paths) = rfd::FileDialog::new()
-                .add_filter("Ozton logs", &["log"])
-                .pick_files()
-            {
-                self.import_recordings(paths);
-            }
-        } else {
-            self.open_recording();
         }
     }
 

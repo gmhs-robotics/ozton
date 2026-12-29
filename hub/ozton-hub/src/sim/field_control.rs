@@ -174,11 +174,6 @@ impl Sim {
                     bridge.send(ipc::SimCommand::SetCompetition(competition::DISABLED));
                 }
             }
-            SimulationCommand::MountSd if !self.locked() => {
-                if let Some(directory) = rfd::FileDialog::new().pick_folder() {
-                    self.mount_sd(directory);
-                }
-            }
             SimulationCommand::EjectSd if !self.locked() => self.sd_card = SdCard::Ejected,
             SimulationCommand::ProjectSd if !self.locked() => self.sd_card = SdCard::Project,
             SimulationCommand::SetMode(mode)

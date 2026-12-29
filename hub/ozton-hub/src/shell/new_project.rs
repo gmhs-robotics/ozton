@@ -105,20 +105,10 @@ impl NewProject {
         !self.github && !self.writing() && !self.name.trim().is_empty()
     }
 
-    pub(crate) fn choose_folder(&mut self, cx: &mut Context<Hub>) {
-        if self.writing() || self.name.trim().is_empty() {
+    pub(super) fn clone_repository(&mut self, cx: &mut Context<Hub>) {
+        if !self.github || self.writing() || self.name.trim().is_empty() {
             return;
         }
-        if self.github {
-            self.clone_repository(cx);
-            return;
-        }
-        if let Some(root) = rfd::FileDialog::new().pick_folder() {
-            self.create(root, cx);
-        }
-    }
-
-    fn clone_repository(&mut self, cx: &mut Context<Hub>) {
         let cancel = ozton_analysis::deploy::CancellationToken::new();
         self.state = Creation::Cloning(cancel.clone());
         let name = self.name.clone();

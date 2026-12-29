@@ -62,6 +62,7 @@ pub(crate) enum Menu {
 }
 
 pub(crate) struct Hub {
+    native_picker_open: bool,
     driver: Option<driver::Fullscreen>,
     controller: controller::Navigation,
     pub(crate) menu: Option<Menu>,
@@ -197,6 +198,7 @@ impl Hub {
             inspector_window_open: false,
             inspector_preview: Default::default(),
             rules: Default::default(),
+            native_picker_open: false,
             detached: HashSet::new(),
             fields: Fields::default(),
             focus,
