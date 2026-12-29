@@ -69,3 +69,38 @@ fn untouched_override_toggles_stay_on_their_initial_face() {
         }
     }
 }
+
+#[test]
+fn upright_pins_start_at_first_contact_with_the_cad_rim() {
+    use ozton_rigid_body::CONTACT_TOLERANCE_M;
+    use rapier3d_f64::parry::query::intersection_test;
+
+    let (_, field) = crate::simulation::field::FieldRegistry::resolve("override_match").unwrap();
+    let mut count = 0;
+    for goal in &field.goals {
+        let Some(piece) = field.pieces.iter().find(|p| p.pos_m[..2] == goal.center_m) else {
+            continue;
+        };
+        let rim = goal.cad_collider().build();
+        let pin = piece.collider(&Default::default()).build();
+        let intersects = |dz: f64| {
+            let mut at = pose(piece.pos_m, piece.quat_xyzw);
+            at.translation.z += dz;
+            intersection_test(&at, pin.shape(), rim.position(), rim.shape())
+                .unwrap()
+                .intersecting
+        };
+        assert!(
+            !intersects(CONTACT_TOLERANCE_M),
+            "embedded pin at {}",
+            goal.id
+        );
+        assert!(
+            intersects(-CONTACT_TOLERANCE_M),
+            "floating pin at {}",
+            goal.id
+        );
+        count += 1;
+    }
+    assert_eq!(count, 5);
+}
