@@ -23,6 +23,20 @@ impl App {
         if self.robot_ui.adding.is_some() {
             return traces;
         }
+        if let Some(frame) = self.sim_config.motion_frame() {
+            for (id, segments) in frame.bodies.values().flat_map(|b| &b.cable_segments) {
+                let spans = segments
+                    .iter()
+                    .filter_map(|segment| {
+                        let [a, b] = segment
+                            .map(|[x, y, z]| project_point(matrix, rect, scene::ground(x, y, z)));
+                        Some((a?.0, b?.0))
+                    })
+                    .collect();
+                traces.saved.push((id.clone(), spans));
+            }
+            return traces;
+        }
         let draft = (self.robot_ui.section == RobotSection::Parts)
             .then(|| self.sim_config.draft_string())
             .flatten();

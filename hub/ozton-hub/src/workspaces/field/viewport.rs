@@ -385,7 +385,11 @@ impl Hub {
         let fps = m.prefs.graphics.fps;
         let mut scene_key = None;
         let (geometry, time, continuous) = if id == 0 {
-            (&m.preview_geometry, 0., false)
+            (
+                &m.preview_geometry,
+                m.sim_config.motion_frame().map_or(0., |frame| frame.time),
+                false,
+            )
         } else {
             let Some(tab) = m.field.tab_mut(id) else {
                 return div();
@@ -517,6 +521,7 @@ impl Hub {
                     if id == 0 {
                         let g = &m.preview_geometry;
                         let appearance = SetupAppearance {
+                            motion: m.sim_config.motion_frame().map(|f| &f.bodies),
                             bundle: m.sim_config.bundle(),
                             occurrences: m.selected_cad_occurrences(),
                             bands: m.robot_ui.selected().iter().filter_map(|item| match item {

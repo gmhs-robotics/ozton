@@ -89,14 +89,30 @@ impl App {
             .preview_spec()
             .and_then(|spec| spec.starting_poses().ok())
             .unwrap_or_default();
+        let string_spec = self
+            .sim_config
+            .preview_spec()
+            .filter(|_| !poses.is_empty() && self.robot_ui.adding == Some(super::Addition::String));
         let mut pins = Vec::new();
         for conn in super::sim_config::mate_connectors(&bundle.constraints.connectors) {
             if self.robot_ui.drawing.is_some() && !self.robot_ui.connectors.contains(&conn.id) {
                 continue;
             }
-            let pos_3d = poses.get(&conn.body_id).map_or_else(
+            // A drum mate can be exported on its stationary mount. Resolve
+            // the same material point used when installing the string.
+            let support = string_spec.and_then(|spec| {
+                ozton_robot_model::components::mechanical::cable::route::support(spec, conn)
+            });
+            let (owner, point) =
+                support.map_or((conn.body_id.as_str(), conn.position_body_m.into()), |p| {
+                    (
+                        p.body_id,
+                        p.to_body.transform_point(conn.position_body_m.into()),
+                    )
+                });
+            let pos_3d = poses.get(owner).map_or_else(
                 || connector_drivetrain_pos(bundle, conn),
-                |p| p.transform_point(conn.position_body_m.into()).to_array(),
+                |p| p.transform_point(point).to_array(),
             );
             let pt = scene::ground(pos_3d[0] as f32, pos_3d[1] as f32, pos_3d[2] as f32);
             if let Some((position, depth)) = project_point(matrix, rect, pt) {
@@ -111,7 +127,7 @@ impl App {
                         display_name: conn.display_name(),
                         ozton_type: tag.map(|t| t.kind.short_label().to_owned()),
                         owner: conn.owner.clone(),
-                        body_id: conn.body_id.clone(),
+                        body_id: owner.to_string(),
                         position,
                         depth,
                     });

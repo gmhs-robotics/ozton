@@ -12,6 +12,7 @@ pub(super) struct Hinge {
     pub axis: Vector,
     pub inverse_reference: Rotation,
     pub native: Option<MultibodyLinkId>,
+    pub impulse: Option<ImpulseJointHandle>,
     pub armature: f64,
 }
 
@@ -96,20 +97,23 @@ impl RobotPhysics {
             } else {
                 sim.insert_multibody_joint(parent, child, joint.build())
             };
-            if native.is_none() {
+            let impulse = if native.is_none() {
                 let damping = j.damping;
                 if damping > 0. {
                     joint = joint
                         .motor_model(JointAxis::AngX, MotorModel::ForceBased)
                         .motor_velocity(JointAxis::AngX, 0., damping);
                 }
-                sim.insert_impulse_joint(parent, child, joint);
-            }
+                Some(sim.insert_impulse_joint(parent, child, joint))
+            } else {
+                None
+            };
 
             self.hinges.push(Some(Hinge {
                 parent,
                 child,
                 axis,
+                impulse,
                 native: native.map(|_| *sim.multibody_joints.rigid_body_link(child).unwrap()),
                 armature: 0.,
                 inverse_reference: (q_p.inverse() * q_c).normalize().inverse(),

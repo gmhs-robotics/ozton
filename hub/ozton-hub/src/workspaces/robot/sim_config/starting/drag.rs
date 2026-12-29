@@ -18,6 +18,26 @@ impl SimConfigPanel {
         if self.pose.pending.is_some() || width <= 0. {
             return;
         }
+        self.pose.target_entry = None;
+        self.pose.picking = false;
+        if let Some(motion) = &self.pose.motion {
+            let Some(j) = spec
+                .joints
+                .iter()
+                .find(|j| Some(&j.id) == self.pose.selection.as_ref())
+            else {
+                return;
+            };
+            let JointKind::Revolute { limits_rad, .. } = j.kind;
+            self.pose.drag = Some(Drag {
+                x,
+                initial: motion.frame.as_ref().map_or(motion.target, |f| f.angle),
+                per_pixel: limits_rad.map_or(std::f64::consts::TAU, |[lo, hi]| hi - lo)
+                    / f64::from(width),
+                moved: false,
+            });
+            return;
+        }
         let p = &spec.components;
         let (id, offsets, range) =
             if let Some(j) = spec.joints.iter().find(|j| j.child_body == body) {
@@ -76,10 +96,35 @@ impl SimConfigPanel {
         else {
             return;
         };
-        let mut profiles = bundle.overrides.components.clone();
+        let mut profiles;
         if let Some(j) = spec.joints.iter().find(|j| j.id == *id) {
             let JointKind::Revolute { limits_rad, .. } = j.kind;
             let angle = limits_rad.map_or(value, |[lo, hi]| value.clamp(lo, hi));
+            self.pose.target_entry = None;
+            if self.pose.physics {
+                if self.pose.motion.is_none()
+                    && angle
+                        == spec
+                            .components
+                            .start_joints_rad
+                            .get(id)
+                            .copied()
+                            .unwrap_or_default()
+                {
+                    return;
+                }
+                if !angle.is_finite() {
+                    return;
+                }
+                self.pose.message = None;
+                let motion = self.pose.motion.get_or_insert_with(|| {
+                    super::motion::Motion::new(spec.clone(), id.clone(), self.revision, angle)
+                });
+                motion.target = angle;
+                motion.resume();
+                return;
+            }
+            profiles = bundle.overrides.components.clone();
             if profiles.start_joints_rad.get(id).copied() == Some(angle) {
                 return;
             }
@@ -91,6 +136,7 @@ impl SimConfigPanel {
                 }
             }
         } else if let Ok([a, b]) = spec.slide_limits(id) {
+            profiles = bundle.overrides.components.clone();
             let value = value.clamp(a, b);
             if profiles.start_slides_m.insert(id.clone(), value) == Some(value) {
                 return;

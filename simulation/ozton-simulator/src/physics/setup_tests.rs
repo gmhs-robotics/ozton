@@ -183,4 +183,5 @@ fn sustained_load_cannot_push_one_channel_flange_through_another() {
 
 mod articulation;
 mod driving;
+mod posing;
 mod traction;
