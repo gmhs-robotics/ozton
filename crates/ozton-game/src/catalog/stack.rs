@@ -1,13 +1,9 @@
 //! Override stacks. CAD halves share a divider origin, ordered lower then upper.
-use super::initial::NESTED_PIN_CLEARANCE_M;
 
 include!(concat!(env!("OUT_DIR"), "/piece_geometry.rs"));
 
-/// Solver separation along the cup axis, measured between the two dividers.
-pub const NESTED_PIN_OFFSET_M: f64 = {
-    assert!(NESTED_PIN_CLEARANCE_M >= 0.);
-    NESTED_PIN_CONTACT_M + NESTED_PIN_CLEARANCE_M
-};
+/// Distance between dividers at first contact along the common axis.
+pub const NESTED_PIN_OFFSET_M: f64 = NESTED_PIN_CONTACT_M;
 
 /// Position a pin relative to the nominal cup center, before independent loader offsets.
 pub fn nested_pin_center_m(center: [f64; 3], axis: [f64; 3], below: bool) -> [f64; 3] {

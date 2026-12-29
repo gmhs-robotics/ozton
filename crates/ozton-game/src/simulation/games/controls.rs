@@ -30,7 +30,8 @@ pub struct ItemNode {
     pub adjustments: &'static [&'static str],
     pub west_side: fn(&str, &str, Option<&str>) -> bool,
     pub default_item: fn(bool) -> Value,
-    pub starter: fn(bool) -> Vec<Value>,
+    /// Field zone and game item for a one-shot driver behavior.
+    pub starter: fn(bool) -> (&'static str, Value),
     pub adjust: fn(&mut Value, &str),
     pub describe: fn(&Value) -> String,
     pub edit: fn(&mut dyn GameUi, &mut Value),

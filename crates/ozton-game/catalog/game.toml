@@ -58,8 +58,6 @@ bit_cells = [
 ]
 
 [initial]
-# Solver clearance above the calculated contact height for nested releases.
-nested_pin_clearance_m = 0.0005
 goal_pin_clearance_m = 0.002
 # x, y, yaw in degrees, lying, pin color variant, on goal.
 pins = [
