@@ -1,5 +1,6 @@
-//! Replace legacy screw boxes when the bundled mesh identifies both the shank
-//! and the bearing face. Keep the crown contour for clearance between heads.
+//! Recover screw heads, asymmetric nut retainers and motor housings from CAD.
+//! Legacy imports approximated retainers as round nuts, filling rail clearances.
+mod contour;
 use std::collections::HashMap;
 
 use glam::Vec3;
@@ -10,13 +11,22 @@ use super::{
     parts::{Part, pose},
 };
 
-pub(super) fn refine(bodies: &mut [BodySpec], parts: &[Part<'_>], bytes: &[u8]) {
+pub(super) fn refine(
+    bodies: &mut [BodySpec],
+    parts: &[Part<'_>],
+    bytes: &[u8],
+    motors: &[super::CadMotorSpec],
+) {
     let mut profiles = HashMap::new();
     for part in parts {
-        if !part
-            .label
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|s| matches!(s, "Screw" | "Bolt"))
+        let retainer = part.label.to_ascii_lowercase().contains("nut retainer");
+        let housing = motors.iter().any(|m| m.occurrence == part.path);
+        let contour = retainer || housing;
+        if !contour
+            && !part
+                .label
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|s| matches!(s, "Screw" | "Bolt"))
         {
             continue;
         }
@@ -31,7 +41,10 @@ pub(super) fn refine(bodies: &mut [BodySpec], parts: &[Part<'_>], bytes: &[u8]) 
         let Some((index, template)) = matches.next() else {
             continue;
         };
-        if matches.next().is_some() || !matches!(template.shape, ColliderShape::Box { .. }) {
+        if matches.next().is_some()
+            || !(matches!(template.shape, ColliderShape::Box { .. })
+                || retainer && matches!(template.shape, ColliderShape::Cylinder { .. }))
+        {
             continue;
         }
         let local = pose(body.initial_pos_local_m, body.initial_quat_xyzw).inverse() * part.world;
@@ -40,25 +53,47 @@ pub(super) fn refine(bodies: &mut [BodySpec], parts: &[Part<'_>], bytes: &[u8]) 
         if !scale.abs_diff_eq(Vec3::ONE, 1e-5) {
             continue;
         }
-        let profile = profiles.entry(part.mesh.index()).or_insert_with(|| {
-            let mut primitives = part.mesh.primitives();
-            let primitive = primitives.next()?;
-            if primitives.next().is_some() {
-                return None;
-            }
-            let reader = primitive.reader(|b| (b.index() == 0).then_some(bytes));
-            fastener_profile(reader.read_positions()?.map(Vec3::from))
-        });
+        let profile = profiles
+            .entry((part.mesh.index(), contour))
+            .or_insert_with(|| {
+                if contour {
+                    return contour::profile(part, bytes);
+                }
+                let mut primitives = part.mesh.primitives();
+                let primitive = primitives.next()?;
+                if primitives.next().is_some() {
+                    return None;
+                }
+                let reader = primitive.reader(|b| (b.index() == 0).then_some(bytes));
+                Some(Vec::from(fastener_profile(
+                    reader.read_positions()?.map(Vec3::from),
+                )?))
+            });
         let Some(sections) = profile else { continue };
-        let colliders = sections.each_ref().map(|(z, shape)| {
-            let mut col = template.clone();
-            col.local_pos_m = local.transform_point3(Vec3::Z * *z).as_dvec3().to_array();
-            col.local_quat_xyzw = rotation.as_dquat().normalize().to_array();
-            col.shape = shape.clone();
-            col
-        });
+        let colliders = sections
+            .iter()
+            .map(|(z, shape)| {
+                let mut col = template.clone();
+                col.local_pos_m = local.transform_point3(Vec3::Z * *z).as_dvec3().to_array();
+                col.local_quat_xyzw = rotation.as_dquat().normalize().to_array();
+                col.shape = shape.clone();
+                col
+            })
+            .collect::<Vec<_>>();
         body.colliders.splice(index..=index, colliders);
     }
+}
+
+fn hull(points: &[Vector]) -> Option<ColliderShape> {
+    if points.len() < 4 || points.iter().any(|p| !p.is_finite()) {
+        return None;
+    }
+    let (vertices, _) = try_convex_hull(points).ok()?;
+    if vertices.len() < 4 {
+        return None;
+    }
+    let points_m = vertices.into_iter().map(|p| p.to_array()).collect();
+    Some(ColliderShape::ConvexPoints { points_m })
 }
 
 pub fn fastener_profile(points: impl Iterator<Item = Vec3>) -> Option<[(f32, ColliderShape); 2]> {
@@ -90,11 +125,7 @@ pub fn fastener_profile(points: impl Iterator<Item = Vec3>) -> Option<[(f32, Col
     if !(tip < 0. && top > 0. && shaft > 0. && shaft < head && shoulder == head) {
         return None;
     }
-    let (vertices, _) = try_convex_hull(&crown).ok()?;
-    if vertices.len() < 4 {
-        return None;
-    }
-    let points_m = vertices.into_iter().map(|p| p.to_array()).collect();
+    let head_shape = hull(&crown)?;
     Some([
         (
             tip * 0.5,
@@ -103,7 +134,7 @@ pub fn fastener_profile(points: impl Iterator<Item = Vec3>) -> Option<[(f32, Col
                 radius_m: shaft.into(),
             },
         ),
-        (0., ColliderShape::ConvexPoints { points_m }),
+        (0., head_shape),
     ])
 }
 
@@ -115,6 +146,46 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn cad_motor_boxes_follow_their_housing_mesh() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
+        let mut bundle = crate::RobotCadBundle::load_from_dir(&root, None).unwrap();
+        // Legacy fixtures predate per-occurrence proxies. Supply one of
+        // the chassis motor boxes as it would appear in a current import.
+        let path = bundle
+            .constraints
+            .motors
+            .iter()
+            .find(|motor| motor.is_5_5w)
+            .unwrap()
+            .occurrence
+            .clone();
+        let chassis = bundle
+            .constraints
+            .bodies
+            .iter_mut()
+            .find(|b| b.occurrences.contains(&path))
+            .unwrap();
+        let mut proxy = chassis.colliders[0].clone();
+        proxy.occurrence = path.clone();
+        chassis.colliders.push(proxy);
+        let spec = bundle.compile().unwrap();
+        let housing = spec
+            .bodies
+            .iter()
+            .flat_map(|b| &b.colliders)
+            .filter(|c| c.occurrence == path)
+            .collect::<Vec<_>>();
+        // A single hull fills the step next to the mounting face.
+        assert!(housing.len() > 1);
+        assert!(
+            housing
+                .iter()
+                .all(|c| matches!(c.shape, ColliderShape::ConvexPoints { .. }))
+        );
+    }
 
     #[test]
     fn opposed_domed_heads_clear_at_their_crowns_but_still_collide_at_the_rims() {

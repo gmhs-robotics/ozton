@@ -56,44 +56,11 @@ pub fn fit_custom_mesh_colliders(
     // decompose once at import time via VHACD. Thin sheets are affinely thickened along their
     // minimal axis during voxelization (exact because affine maps preserve convexity) then unscaled.
     let convexity = (mesh_volume / hull_vol).clamp(0.0, 1.0);
-    if convexity < 0.85 && triangles.len() >= 12 {
-        let (scale_vec, inv_scale_vec) = thin_axis_normalization(&pts);
-        let scaled_pts: Vec<Vector> = pts
-            .iter()
-            .map(|p| Vector::new(p.x * scale_vec.x, p.y * scale_vec.y, p.z * scale_vec.z))
-            .collect();
-        let params = VHACDParameters {
-            concavity: 0.015,
-            resolution: 64,
-            max_convex_hulls: MAX_VHACD_HULLS,
-            fill_mode: rapier3d_f64::parry::transformation::voxelization::FillMode::FloodFill {
-                detect_cavities: false,
-            },
-            ..VHACDParameters::default()
-        };
-        // Use source triangles for the final hulls. Voxel boundaries expand
-        // mating parts into one another, especially at small mechanical stops.
-        let decomp = VHACD::decompose(&params, &scaled_pts, triangles, true);
-        let mut hulls = Vec::new();
-        for (hv, _) in decomp.compute_exact_convex_hulls(&scaled_pts, triangles) {
-            let unscaled: Vec<Vector> = hv
-                .into_iter()
-                .map(|v| {
-                    Vector::new(
-                        v.x * inv_scale_vec.x,
-                        v.y * inv_scale_vec.y,
-                        v.z * inv_scale_vec.z,
-                    )
-                })
-                .collect();
-            let reduced = reduce_hull_vertices(&unscaled, MAX_VHACD_VERTS_PER_HULL);
-            if reduced.len() >= 4 {
-                hulls.push(ColliderShape::ConvexPoints { points_m: reduced });
-            }
-        }
-        if hulls.len() >= 2 {
-            return Some(hulls);
-        }
+    if convexity < 0.85
+        && triangles.len() >= 12
+        && let Some(hulls) = decompose(&pts, triangles)
+    {
+        return Some(hulls);
     }
 
     // Convex non-boxy part (angled plates, gussets, beveled wedges, rounded brackets): tight convex hull.
@@ -105,6 +72,47 @@ pub fn fit_custom_mesh_colliders(
     }
 
     None
+}
+
+/// Small recesses in stock parts can matter even when the total missing
+/// volume falls below the custom part classifier's threshold.
+pub(super) fn decompose(pts: &[Vector], triangles: &[[u32; 3]]) -> Option<Vec<ColliderShape>> {
+    let (scale_vec, inv_scale_vec) = thin_axis_normalization(pts);
+    let scaled_pts: Vec<Vector> = pts
+        .iter()
+        .map(|p| Vector::new(p.x * scale_vec.x, p.y * scale_vec.y, p.z * scale_vec.z))
+        .collect();
+    let params = VHACDParameters {
+        concavity: 0.015,
+        resolution: 64,
+        max_convex_hulls: MAX_VHACD_HULLS,
+        fill_mode: rapier3d_f64::parry::transformation::voxelization::FillMode::FloodFill {
+            detect_cavities: false,
+        },
+        ..VHACDParameters::default()
+    };
+    // Use source triangles for the final hulls. Voxel boundaries expand
+    // mating parts into one another, especially at small mechanical stops.
+    let decomp = VHACD::decompose(&params, &scaled_pts, triangles, true);
+    let mut hulls = Vec::new();
+    for (hv, _) in decomp.compute_exact_convex_hulls(&scaled_pts, triangles) {
+        let unscaled: Vec<Vector> = hv
+            .into_iter()
+            .map(|v| {
+                Vector::new(
+                    v.x * inv_scale_vec.x,
+                    v.y * inv_scale_vec.y,
+                    v.z * inv_scale_vec.z,
+                )
+            })
+            .collect();
+        let reduced = reduce_hull_vertices(&unscaled, MAX_VHACD_VERTS_PER_HULL);
+        if reduced.len() >= 4 {
+            hulls.push(ColliderShape::ConvexPoints { points_m: reduced });
+        }
+    }
+
+    (hulls.len() >= 2).then_some(hulls)
 }
 
 fn thin_axis_normalization(pts: &[Vector]) -> (Vector, Vector) {

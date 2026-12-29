@@ -276,7 +276,6 @@ impl PhysicsWorld {
     pub fn set_physics_params(&mut self, params: PhysicsParams) {
         self.finish_step();
         self.robot.physics = params;
-        self.apply_solver_settings();
         self.robot_physics
             .update_mass(&mut self.engine.sim, &self.robot);
         self.sync_mechanical_encoders();
@@ -286,6 +285,7 @@ impl PhysicsWorld {
                 m.cool_down();
             }
         }
+        self.apply_solver_settings();
         if !params.fidelity.battery_simulation {
             self.recharge_battery();
         }

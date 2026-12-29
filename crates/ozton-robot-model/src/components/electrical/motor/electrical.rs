@@ -44,9 +44,17 @@ impl MotorState {
         self.stall_torque_nm() / (self.gearset.rated_current_a() - self.no_load_current_a())
     }
 
-    pub(super) fn shaft_torque(&self, current: f64) -> f64 {
-        let loss = self.no_load_current_a();
-        (current - current.clamp(-loss, loss)) * self.torque_per_amp()
+    /// A measured or authored installed loss already includes the bearings.
+    pub fn has_installed_friction(&self) -> bool {
+        self.profile.friction_current_a.is_some()
+    }
+
+    /// Coulomb limit for the mechanical solver, even with the bridge open.
+    pub fn friction_torque_nm(&self) -> f64 {
+        self.profile
+            .friction_current_a
+            .unwrap_or_else(|| self.no_load_current_a())
+            * self.torque_per_amp()
     }
 
     // Only EXP has a measured, speed-dependent motoring cap. Braking is independent.

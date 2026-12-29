@@ -72,8 +72,24 @@ fn routed_loop_installs_two_deformable_spans_and_records_them() {
             .rigid_body_link(w.robot_physics.links[&rotor])
             .is_none()
     );
-    // A fast free span needs fresh contacts even at stationary anchors.
+    use crate::engineering::surfaces::BANDS;
     let band = w.robot_physics.rubber_bands["roller"].handle();
+    let (_, collider) = w
+        .engine
+        .sim
+        .colliders
+        .iter()
+        .find(|(_, c)| {
+            c.deformable_mesh_ref()
+                .is_some_and(|mesh| mesh.body == band)
+        })
+        .unwrap();
+    assert_eq!(contact_materials::material(collider), BANDS);
+    assert_eq!(
+        collider.friction(),
+        crate::friction_between(BANDS, BANDS).peak
+    );
+    // A fast free span needs fresh contacts even at stationary anchors.
     w.engine
         .sim
         .soft_bodies

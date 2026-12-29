@@ -32,6 +32,7 @@ fn passive_parts_do_not_acquire_dynamics_from_products_they_fit() {
         ("Shaft Spacer", "Spacer"),
         ("Pillow Block Bearing", "Bearing"),
         ("#8-32 Nylock Nut", "Nut"),
+        ("1-Post Hex Nut Retainer (276-6482)", "Retainer"),
         ("#8-32 x 1/2\" Star Drive Screw", "Screw"),
         ("1 x 1 x 15 Aluminum Angle", "Angle"),
         ("Alignment Bracket Half", "Bracket"),

@@ -15,7 +15,7 @@ use crate::{components::gear::GearMesh, spec::shafts::Member};
 #[derive(Default)]
 struct GearTrain {
     // Only split trains need a separate bearing and explicit ratio projection.
-    bearing: Option<rapier3d_f64::prelude::ImpulseJointHandle>,
+    bearings: Vec<rapier3d_f64::prelude::ImpulseJointHandle>,
     inertia: f64,
     root_pos: f64,
     root_vel: f64,
@@ -110,7 +110,7 @@ impl PhysicsWorld {
                 } else {
                     1.
                 };
-                if train.bearing.is_none() {
+                if train.bearings.is_empty() {
                     // Apply torque only at the actual motor. Rapier transmits
                     // the load through the coupled joint coordinates.
                     steps[shaft.index].effort += m_tau * power_eff;
@@ -119,7 +119,7 @@ impl PhysicsWorld {
                 }
             }
 
-            if train.bearing.is_none() {
+            if train.bearings.is_empty() {
                 continue;
             }
             // Split trains span different Rapier trees or impulse joints.

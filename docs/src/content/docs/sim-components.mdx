@@ -12,6 +12,8 @@ Rapier solves rigid gear ratios directly when all shafts share a multibody. A sh
 
 On a disabled robot, the motor model resists back-driving passively. A selected hold mode cannot power the shaft while disabled. For a counterwinch to restrain a lift, route the line to its drum and check when it goes taut. A slack or missing line transmits no torque.
 
+With **Friction & drag** enabled, each motor resists back-driving up to its dry friction torque. Set `friction_current_a` per motor to the installed loss in equivalent amps, including its share of bearing drag. Zero removes that motor’s share. Omitting the field uses the catalog no-load current and the train’s bearing estimate. A bidirectional calibration replaces the configured value at load time with the fitted static voltage divided by total motor circuit resistance. The constant load voltage stays separate.
+
 ## Supported VEX gear & wheel families
 
 | Family | Sizes | Notes |
@@ -60,7 +62,7 @@ To customize backlash, rolling resistance, motor resistance, or sensor limits wi
       "wheel-body": { "peak_slip_mps": 0.07 }
     },
     "motors": {
-      "left-front": { "series_resistance_ohm": 0.08, "initial_temperature_c": 32.0 }
+      "left-front": { "friction_current_a": 0.14, "series_resistance_ohm": 0.08, "initial_temperature_c": 32.0 }
     },
     "imus": { "heading": { "calibration_ms": 1500 } },
     "distances": { "front": { "half_angle_rad": 0.03, "min_return": 0.1 } }
@@ -132,7 +134,7 @@ of a fixed turn. Colliders that overlap that turn are excluded from contact with
 
 If Hub cannot measure the grooves, place two part-owned mate connectors at the bottoms of opposite grooves on each outside face in the Onshape assembly. For a 30-tooth pair, name them `OZTON_SPROCKET_LEFT_30_A`, `OZTON_SPROCKET_LEFT_30_B`, `OZTON_SPROCKET_RIGHT_30_A`, and `OZTON_SPROCKET_RIGHT_30_B`. Reimport and select the sprockets again, or choose the pairs under **Choose named grooves** while adding a roller.
 
-Each closed loop runs along two opposite grooves and returns across both outside faces. Ozton spaces loops as evenly as the available grooves permit. For example, five loops occupy ten grooves per sprocket. The visible bands use the catalog width and thickness and share their geometry with rubber contact surfaces. Grip uses the simulator’s traction-rubber profile. The end turns rotate with the sprockets. Both free spans are deformable and transfer contact forces through their groove attachments. Band deflection, slippage out of grooves, and hardware-specific grip require physical validation.
+Each closed loop runs along two opposite grooves and returns across both outside faces. Ozton spaces loops as evenly as the available grooves permit. For example, five loops occupy ten grooves per sprocket. The visible bands use the catalog width and thickness and share their geometry with rubber contact surfaces. Grip uses the simulator’s traction-rubber profile. Rigid contacts use the surface pair and slip speed. Band-to-band contacts use the rubber pair’s peak coefficient. The end turns rotate with the sprockets. Both free spans are deformable and transfer contact forces through their groove attachments. Band deflection, slippage out of grooves, and hardware-specific grip require physical validation.
 
 ## Route a cable through a cascading lift
 

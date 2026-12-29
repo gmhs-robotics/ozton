@@ -169,7 +169,7 @@ let diameter = calibration.drive_diameter(measured_diameter);
 let front = calibration.range(DistanceTracker::mounted(hw.front_range));
 ```
 
-Use the same width in host-side path generation. Wrap mounted pods with `calibration.wheel(index, pod)` in tracking order. Pass `calibration.velocity(imu_port, config)` to the velocity estimator. For an identified axis, `calibration.motor(port)` supplies a shaft feedforward model and the constant load voltage separately. The application chooses a response time for `velocity_pi` or `position_pid`. These are model-derived starting points. Verify loop timing, limits and loaded stability before enabling them. Hub leaves controller selection and deployment to the team.
+Use the same width in host-side path generation. Wrap mounted pods with `calibration.wheel(index, pod)` in tracking order. Pass `calibration.velocity(imu_port, config)` to the velocity estimator. For an identified axis, `calibration.motor(port)` supplies a shaft feedforward model and the constant load voltage separately. Simulation uses the bidirectional fit’s static voltage to estimate installed shaft friction when loading the project. The saved component defaults remain editable. The application chooses a response time for `velocity_pi` or `position_pid`. These are model-derived starting points. Verify loop timing, limits and loaded stability before enabling them. Hub leaves controller selection and deployment to the team.
 
 ## Terminal and Output
 

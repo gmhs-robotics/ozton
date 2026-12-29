@@ -116,19 +116,12 @@ impl Net {
                 } else {
                     &samples[half..]
                 };
+                let mounted = transform * strip;
                 for pair in span.windows(2) {
-                    let a = Vec3::from_array(pair[0]);
-                    let b = Vec3::from_array(pair[1]);
-                    if let Some(direction) = (b - a).try_normalize() {
-                        let segment = Mat4::from_rotation_translation(
-                            glam::Quat::from_rotation_arc(Vec3::X, direction),
-                            (a + b) * 0.5,
-                        );
-                        draw_box(
-                            body_to_view * segment,
-                            Vec3::new(a.distance(b), size.y, size.z),
-                            color,
-                        );
+                    let a = body_to_view.transform_point3(Vec3::from_array(pair[0]));
+                    let b = body_to_view.transform_point3(Vec3::from_array(pair[1]));
+                    if let Some(segment) = span_frame(mounted, a, b) {
+                        draw_box(segment, Vec3::new(a.distance(b), size.y, size.z), color);
                     }
                 }
                 continue;
@@ -136,4 +129,33 @@ impl Net {
             draw_box(transform * strip, size, color);
         }
     }
+}
+
+/// Bend the installed strip toward the sampled tangent, retaining the roll
+/// of the groove around the axle even when the tangent stays unchanged.
+fn span_frame(mounted: Mat4, a: Vec3, b: Vec3) -> Option<Mat4> {
+    let tangent = (b - a).try_normalize()?;
+    let axis = mounted.x_axis.truncate().normalize();
+    let bend = glam::Quat::from_rotation_arc(axis, tangent);
+    let width = bend * mounted.y_axis.truncate().normalize();
+    let normal = tangent.cross(width).normalize();
+    Some(Mat4::from_cols(
+        tangent.extend(0.),
+        normal.cross(tangent).extend(0.),
+        normal.extend(0.),
+        ((a + b) * 0.5).extend(1.),
+    ))
+}
+
+#[test]
+fn sampled_span_turns_with_the_groove_and_follows_deflection() {
+    let mounted = Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    for end in [Vec3::X, Vec3::X + Vec3::Y] {
+        let frame = span_frame(mounted, Vec3::ZERO, end).unwrap();
+        assert!(frame
+            .transform_vector3(Vec3::X)
+            .abs_diff_eq(end.normalize(), 1e-6));
+        assert!(frame.transform_vector3(Vec3::Y).abs_diff_eq(Vec3::Z, 1e-6));
+    }
+    assert!(span_frame(mounted, Vec3::X, Vec3::X).is_none());
 }

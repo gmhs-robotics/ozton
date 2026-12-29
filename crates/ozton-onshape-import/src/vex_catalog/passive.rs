@@ -64,6 +64,7 @@ pub(super) fn classify(label: &str) -> Option<&'static str> {
     if let Some(kind) = aliases(&[
         ("screw", "Screw"),
         ("bolt", "Bolt"),
+        ("retainer", "Retainer"),
         ("nut", "Nut"),
         ("nylock", "Nut"),
         ("nyloc", "Nut"),
@@ -73,7 +74,6 @@ pub(super) fn classify(label: &str) -> Option<&'static str> {
         ("rivet", "Rivet"),
         ("standoff", "Standoff"),
         ("spacer", "Spacer"),
-        ("retainer", "Retainer"),
     ]) {
         return Some(kind);
     }
