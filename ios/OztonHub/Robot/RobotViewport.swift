@@ -9,6 +9,7 @@ struct RobotViewport: UIViewRepresentable {
     let camera: RobotCamera
     let points: [SIMD3<Float>]
     let follow: Bool
+    let overlay: Bool
     let onPick: ((SIMD3<Float>) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -32,6 +33,7 @@ struct RobotViewport: UIViewRepresentable {
         private var markers = SCNNode()
         private var pins = SCNNode()
         private var points: [SIMD3<Float>] = []
+        private var overlay = false
         private var mounts: [ChassisTagMount] = []
         private var pick: ((SIMD3<Float>) -> Void)?
         private var selected: RobotCamera?
@@ -87,10 +89,11 @@ struct RobotViewport: UIViewRepresentable {
                 zoom = 1
                 positionCamera()
             }
-            if input.tags != mounts {
+            if input.tags != mounts || input.overlay != overlay {
+                overlay = input.overlay
                 mounts = input.tags
                 markers.removeFromParentNode()
-                markers = RobotScene.markers(mounts)
+                markers = RobotScene.markers(mounts, overlay: overlay, accent: UIColor(input.accent))
                 robot.addChildNode(markers)
             }
             if points != input.points {
