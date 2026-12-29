@@ -1,4 +1,69 @@
 use super::*;
+
+#[test]
+fn only_the_meshing_gears_get_a_contact_exception() {
+    use rapier3d_f64::prelude::Vector;
+
+    let mut robot = drivetrain();
+    let template = robot
+        .bodies
+        .iter()
+        .flat_map(|b| &b.colliders)
+        .next()
+        .unwrap()
+        .clone();
+    let relation = &robot.connections[0];
+    let slots = [&relation.joint_a, &relation.joint_b].map(|id| {
+        let joint = robot.joints.iter().find(|j| j.id == *id).unwrap();
+        let gear = robot
+            .components
+            .gears
+            .values()
+            .find(|g| g.joint_id == *id)
+            .unwrap();
+        assert!(!gear.occurrence.is_empty());
+        let body = robot
+            .bodies
+            .iter_mut()
+            .find(|b| b.id == joint.child_body)
+            .unwrap();
+        let pose = world::pose(body.initial_pos_local_m, body.initial_quat_xyzw);
+        let index = body.colliders.len();
+        // Overlap both gear envelopes and a second pair of cylindrical parts.
+        for (height, occurrence) in [(0.4, gear.occurrence.clone()), (0.5, vec![id.clone()])] {
+            body.colliders.push(crate::ColliderSpec {
+                shape: ColliderShape::Cylinder {
+                    half_height_m: 0.01,
+                    radius_m: 0.02,
+                },
+                surface: ColliderSurface::Standard,
+                local_pos_m: pose.inverse_transform_point(Vector::Z * height).to_array(),
+                occurrence,
+                ..template.clone()
+            });
+        }
+        (body.id.clone(), index)
+    });
+    let w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    let physics = &w.robot_physics;
+    let pair = |offset: usize| {
+        slots
+            .each_ref()
+            .map(|(id, i)| w.engine.sim.bodies[physics.links[id]].colliders()[i + offset])
+    };
+    let [a, b] = pair(0);
+    assert!(physics.fits.contains(a, b));
+    let [x, y] = pair(1);
+    assert!(!physics.fits.contains(x, y));
+    let mut chain = w.robot.clone();
+    chain.connections[0].kind = crate::ConnectionKind::Chain {
+        ratio_b_per_a: 1.,
+        slack_rad: 0.,
+    };
+    let fits = interfaces::Fits::build(&w.engine.sim, &chain, &physics.links, &physics.colliders);
+    assert!(!fits.contains(a, b));
+}
+
 #[test]
 fn bad_hull_identifies_body_and_occurrence() {
     let mut robot = drivetrain();

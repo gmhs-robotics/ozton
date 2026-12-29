@@ -3,6 +3,25 @@ use rapier3d_f64::prelude::Vector;
 use super::*;
 
 #[test]
+fn contact_patch_yaw_drag_requires_floor_support() {
+    let mut world = PhysicsWorld::new(drivetrain(), "empty", (0., 0., 0.), 1).unwrap();
+    let chassis = world.robot_physics.chassis;
+    // Isolate the contact pass from joint forces and bearing friction.
+    let yaw_after_contacts = |w: &mut PhysicsWorld| {
+        w.engine.sim.bodies[chassis].set_angvel(Vector::Z, true);
+        w.step_contact_surfaces(0.001);
+        w.engine.sim.bodies[chassis].angvel().z
+    };
+    assert_eq!(yaw_after_contacts(&mut world), 1.);
+    world.engine.sim.bodies[chassis].set_angvel(Vector::ZERO, true);
+    world.step(0.1, true);
+    world.finish_step();
+    assert!(yaw_after_contacts(&mut world) < 1.);
+    world.robot.physics.fidelity.drag_and_stiction = false;
+    assert_eq!(yaw_after_contacts(&mut world), 1.);
+}
+
+#[test]
 fn a_powered_wheel_against_a_stop_stays_grounded() {
     let mut robot = drivetrain();
     robot.physics.fidelity = SimFidelity::performance();

@@ -102,7 +102,6 @@ impl PhysicsWorld {
             self.robot.physics.fidelity.wheel_slip,
         );
         self.robot_physics.capture(&self.engine.sim);
-        self.robot_physics.flex.solve(&mut self.engine.sim, dt);
         self.step_contact_surfaces(dt);
         self.solve_chain_contacts(dt);
         for cable in self.robot_physics.cables.values_mut() {

@@ -8,7 +8,25 @@ use rapier3d_f64::{
     prelude::*,
 };
 
-use crate::SimRobotSpec;
+use crate::{ColliderShape, ColliderSpec, ColliderSurface, ConnectionKind, SimRobotSpec};
+
+struct GearSeat<'a> {
+    body: &'a str,
+    occurrence: &'a [String],
+}
+
+impl GearSeat<'_> {
+    fn matches(&self, body: &str, part: &ColliderSpec) -> bool {
+        // Older CAD proxies and unbound compound shafts can lack a part ID.
+        self.body == body
+            && matches!(part.shape, ColliderShape::Cylinder { .. })
+            && part.surface == ColliderSurface::Standard
+            && (self.occurrence.is_empty()
+                || part.occurrence.is_empty()
+                || self.occurrence == part.occurrence)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Fits(PairSet<(ColliderHandle, ColliderHandle)>);
 impl Fits {
@@ -22,20 +40,38 @@ impl Fits {
         installed: &[(ColliderHandle, usize, usize)],
     ) -> Self {
         let mut fits = Self::default();
-        if robot.cad.is_none() {
+        let Some(cad) = &robot.cad else {
             return fits;
-        }
-        let child = |id: &str| {
-            robot
-                .joints
-                .iter()
-                .find(|j| j.id == id)
-                .map(|j| j.child_body.as_str())
         };
-        let coupled: HashSet<_> = robot
+        let meshes: Vec<_> = robot
             .connections
             .iter()
-            .filter_map(|c| Some((child(&c.joint_a)?, child(&c.joint_b)?)))
+            .filter(|c| matches!(c.kind, ConnectionKind::GearRelation { .. }))
+            .filter_map(|c| {
+                let joint = |id: &str| robot.joints.iter().position(|j| j.id == id);
+                let a = joint(&c.joint_a)?;
+                let b = joint(&c.joint_b)?;
+                // A recovered chain supersedes the CAD ratio mate.
+                if cad
+                    .chain_runs
+                    .iter()
+                    .any(|r| r.joints == [a, b] || r.joints == [b, a])
+                {
+                    return None;
+                }
+                Some([a, b].map(|index| {
+                    let j = &robot.joints[index];
+                    let gear = robot
+                        .components
+                        .gears
+                        .values()
+                        .find(|g| g.joint_id == j.id && g.meshes.contains(&c.id));
+                    GearSeat {
+                        body: &j.child_body,
+                        occurrence: gear.map_or(&[], |g| g.occurrence.as_slice()),
+                    }
+                }))
+            })
             .collect();
         let mut axes = BTreeMap::new();
         for j in &robot.joints {
@@ -111,9 +147,10 @@ impl Fits {
                 if !mounted && c.dist >= -super::CONTACT_TOLERANCE_M {
                     return;
                 }
-                let meshing = matches!(m.colliders[u].shape, crate::ColliderShape::Cylinder { .. })
-                    && matches!(n.colliders[v].shape, crate::ColliderShape::Cylinder { .. })
-                    && (coupled.contains(&(l, r)) || coupled.contains(&(r, l)));
+                let meshing = meshes.iter().any(|[a, b]| {
+                    (a.matches(l, &m.colliders[u]) && b.matches(r, &n.colliders[v]))
+                        || (b.matches(l, &m.colliders[u]) && a.matches(r, &n.colliders[v]))
+                });
                 if !mounted
                     && !meshing
                     && !manual.contains(&(first, second))
