@@ -130,6 +130,8 @@ Use **Edit timing** to change the periods. Zero skips a period. **Practice** run
 
 Open **Simulation Settings → Physics quality**. Move **Preset** right for more detail. Driver, autonomous and match runs default to **Realtime** unless the project sets a different value. The SDK, motors and sensors tick every millisecond at all levels. **Run speed** controls pacing separately. Realtime targets 1× on typical drives. Heavy contacts and CPU load can slow a run. Check measured speed and physics time per tick during a run.
 
+When you load or reset an Override field, the simulator lets the starting pieces settle under gravity before the robot and match clock start. Pieces at rest wake on impact. Resetting only the robot preserves the field as played.
+
 | Preset | Contact rate | Solver substeps per update | Segments per band span | Suggested use |
 | --- | --- | --- | --- | --- |
 | Performance | 250 Hz | 10 | 6 | Screen large batches |

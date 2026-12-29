@@ -142,6 +142,9 @@ fn robot_reset_preserves_play_while_field_reset_rewinds_it() {
     let mut world = PhysicsWorld::new(drivetrain(), "override_match", start, 1).unwrap();
     let positions = |w: &PhysicsWorld| w.pieces.iter().map(|p| p.pos_m).collect::<Vec<_>>();
     let initial = positions(&world);
+    // Disturb a starting piece, as the undisturbed field starts at rest.
+    let piece = world.engine.pieces[0];
+    world.engine.sim.bodies[piece].set_linvel(rapier3d_f64::prelude::Vector::Z, true);
     world.step(0.5, true);
     world.finish_step();
     let played = positions(&world);
