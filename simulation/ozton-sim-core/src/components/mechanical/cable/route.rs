@@ -3,7 +3,7 @@ use rapier3d_f64::prelude::Vector;
 use super::{Cable, Release};
 use crate::{CadConnector, SimRobotSpec};
 
-pub(super) fn connector<'a>(
+pub(crate) fn connector<'a>(
     robot: &'a SimRobotSpec,
     id: &str,
 ) -> Result<&'a CadConnector, crate::SimulationError> {
@@ -25,7 +25,7 @@ pub(super) fn connector<'a>(
     Ok(c)
 }
 
-pub(super) fn position(robot: &SimRobotSpec, c: &CadConnector) -> Vector {
+pub(crate) fn position(robot: &SimRobotSpec, c: &CadConnector) -> Vector {
     let b = robot
         .bodies
         .iter()

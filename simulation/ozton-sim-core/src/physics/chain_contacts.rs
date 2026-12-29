@@ -109,12 +109,7 @@ impl PhysicsWorld {
                 continue;
             };
             let lead = first - second;
-            let filter = QueryFilter::default().exclude_sensors().groups(
-                crate::components::contact::groups(
-                    &self.robot.components.self_contacts,
-                    &run.carrier,
-                ),
-            );
+            let filter = QueryFilter::default().exclude_sensors();
             let pitch = run.drive.pitch();
             // One oriented envelope per pin-to-pin section, at the bearing
             // diameter and outside plate width of the 276-2172 link.
@@ -138,6 +133,9 @@ impl PhysicsWorld {
                 for (_, other) in sim.intersect_aabb_conservative(link.compute_aabb(&at), filter) {
                     if other.parent() == Some(carrier)
                         || other.parent() == Some(hinge.child)
+                        || self.robot_physics.hinges[b]
+                            .as_ref()
+                            .is_some_and(|h| other.parent() == Some(h.child))
                         || !other.is_enabled()
                     {
                         continue;

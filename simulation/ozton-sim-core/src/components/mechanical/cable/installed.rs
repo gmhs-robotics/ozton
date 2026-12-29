@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use rapier3d_f64::prelude::*;
 
 use super::{Cable, CableState, route::Route};
+mod contact;
 use crate::{JointKind, SimRobotSpec};
 
 #[derive(Clone, Copy)]
@@ -33,6 +34,7 @@ pub(crate) struct InstalledCable {
     drum: Option<Drum>,
     length: f64,
     rigidity: f64,
+    radius: f64,
     strength: f64,
     pub state: CableState,
 }
@@ -88,6 +90,7 @@ impl InstalledCable {
             length: cable.length_m,
             rigidity: cable.rope.axial_rigidity(),
             strength: cable.rope.properties().2,
+            radius: cable.rope.properties().0 * 0.5,
             state: CableState {
                 path_m,
                 slack_m: (cable.length_m - path_m).max(0.0),

@@ -198,6 +198,46 @@ fn preserve_configuration(
     let body_ids: HashSet<&str> = constraints.bodies.iter().map(|b| b.id.as_str()).collect();
     let sensor_ids: HashSet<&str> = constraints.sensors.iter().map(|s| s.id.as_str()).collect();
 
+    let present = |path: &Vec<String>| {
+        same_assembly
+            && constraints
+                .bodies
+                .iter()
+                .any(|body| body.occurrences.contains(path))
+    };
+    ov.components.finishes.retain(|(path, _)| present(path));
+    ov.components
+        .mounting_fits
+        .retain(|pair| pair.iter().all(present));
+    ov.components
+        .start_joints_rad
+        .retain(|id, _| same_assembly && joint_ids.contains(id.as_str()));
+    ov.components
+        .start_free_bodies
+        .retain(|id, _| same_assembly && body_ids.contains(id.as_str()));
+    ov.components
+        .start_slides_m
+        .retain(|id, _| same_assembly && ov.components.slides.contains_key(id));
+    ov.components.zip_ties.retain(|id, pair| {
+        let valid = same_assembly
+            && pair
+                .anchors
+                .iter()
+                .all(|id| constraints.connectors.iter().any(|c| c.id == *id));
+        if !valid {
+            warnings.push(format!("Removed zip tie {id} because its anchors changed"));
+        }
+        valid
+    });
+    if let Some(wheels) = &ov.drive_wheels
+        && (!same_assembly
+            || wheels
+                .iter()
+                .any(|path| !constraints.wheels.iter().any(|w| w.occurrence == *path)))
+    {
+        ov.drive_wheels = None;
+        warnings.push("Drive wheel selection changed. Check the detected drivetrain.".into());
+    }
     ov.part_assignments.retain(|assignment| {
         let keep = same_assembly
             && constraints

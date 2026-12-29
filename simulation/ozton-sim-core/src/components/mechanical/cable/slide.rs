@@ -62,11 +62,7 @@ impl LinearSlide {
                 c.rotation.inverse() * p.rotation * rotation,
             ))
             .limits(JointAxis::LinX, [-travel, rail.length() - travel])
-            .contacts_enabled(crate::components::contact::enabled(
-                &robot.components.self_contacts,
-                &lower.body_id,
-                &pin.body_id,
-            ));
+            .contacts_enabled(true);
         sim.insert_impulse_joint(parent, child, joint);
     }
 }

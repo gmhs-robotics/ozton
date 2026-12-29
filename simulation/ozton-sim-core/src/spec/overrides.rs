@@ -99,6 +99,8 @@ pub struct CadOverrides {
     /// CAD occurrences explicitly identified as custom parts in the Robot inspector.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub custom_parts: BTreeSet<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drive_wheels: Option<BTreeSet<Vec<String>>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part_assignments: Vec<CadPartAssignment>,
 
@@ -150,6 +152,7 @@ impl Default for CadOverrides {
             contact_materials: Vec::new(),
             custom_parts: BTreeSet::new(),
             part_assignments: Vec::new(),
+            drive_wheels: None,
             drivetrain_origin: None,
             motor_assignments: BTreeMap::new(),
             gear_relations: BTreeMap::new(),

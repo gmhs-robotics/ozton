@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::engineering::monofilament_80lb as cable;
 
 mod installed;
-mod route;
+pub(crate) mod route;
 mod slide;
 
 pub(crate) use installed::InstalledCable;

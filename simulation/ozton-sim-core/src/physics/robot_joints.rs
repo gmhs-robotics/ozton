@@ -58,11 +58,7 @@ impl RobotPhysics {
             let mut joint = GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES)
                 .local_frame1(Pose::from_parts(j.parent_anchor_m.into(), basis1))
                 .local_frame2(Pose::from_parts(j.child_anchor_m.into(), basis2))
-                .contacts_enabled(crate::components::contact::enabled(
-                    &robot.components.self_contacts,
-                    &j.parent_body,
-                    &j.child_body,
-                ));
+                .contacts_enabled(true);
             if let Some([lo, hi]) = limits_rad {
                 joint = joint.limits(JointAxis::AngX, [lo, hi]);
             }

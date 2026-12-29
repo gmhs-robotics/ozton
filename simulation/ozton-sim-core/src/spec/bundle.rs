@@ -253,9 +253,44 @@ impl RobotCadBundle {
         self.bundle_dir.join(&self.manifest.meshes_file)
     }
 
+    pub fn drive_wheels(&self) -> impl Iterator<Item = &CadWheelSpec> {
+        self.constraints.wheels.iter().filter(|w| {
+            self.overrides.drive_wheels.as_ref().map_or_else(
+                || {
+                    w.center_onshape_m[2] - w.radius_m
+                        <= self.constraints.wheel_contact_z_onshape_m + 0.001
+                },
+                |paths| paths.contains(&w.occurrence),
+            )
+        })
+    }
+
+    pub fn wheel_origin(&self) -> DrivetrainOrigin {
+        let fallback = self.constraints.default_drivetrain_origin;
+        if self.overrides.drive_wheels.is_none() {
+            return fallback;
+        }
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 2];
+        for w in self.drive_wheels() {
+            for i in 0..2 {
+                lo[i] = lo[i].min(w.center_onshape_m[i]);
+                hi[i] = hi[i].max(w.center_onshape_m[i]);
+            }
+            lo[2] = lo[2].min(w.center_onshape_m[2] - w.radius_m);
+        }
+        if !lo[2].is_finite() {
+            return fallback;
+        }
+        DrivetrainOrigin {
+            position_in_onshape_m: [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, lo[2]],
+            ..fallback
+        }
+    }
+
     pub fn effective_drivetrain_origin(&self) -> DrivetrainOrigin {
         self.overrides
             .drivetrain_origin
-            .unwrap_or(self.constraints.default_drivetrain_origin)
+            .unwrap_or_else(|| self.wheel_origin())
     }
 }
