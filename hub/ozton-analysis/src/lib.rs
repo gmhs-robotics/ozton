@@ -13,6 +13,7 @@ pub mod pose_comparison;
 pub mod project;
 pub mod recording;
 pub mod recording_timing;
+pub mod route;
 pub mod synchronized;
 pub mod tuning;
 

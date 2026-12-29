@@ -23,7 +23,6 @@ In simulation and body-pose replay, a chain wrapping two equal sprockets advance
 
 Select a clear sheet to see its measured gauge. **Use polycarbonate** applies the material to the selected occurrence. For previously saved sheets, select the part in the viewport and choose **Use CAD thickness** to restore both gauge and developed area. The gauge comes from opposing faces, so bending a sheet does not turn the depth of the bend into its thickness.
 
-
 An optional `materials.json` beside `meshes.glb` contains an array of overrides. Use the complete occurrence path and one catalog ID for each original primitive in GLB order.
 
 ```json

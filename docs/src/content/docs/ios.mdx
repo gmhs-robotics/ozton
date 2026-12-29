@@ -4,7 +4,6 @@ description: "Inspect a 3D robot, measure mount positions, place and print April
 section: "Tools and apps"
 ---
 
-import Figure from "../../components/Figure.astro";
 
 Open **Ozton → Tools** on an iPhone running iOS 17 or later. Field scanning, manual tag setup and printing work offline. For 3D viewing, **Watch sessions** or **Simulation batches**, [pair with Ozton Hub](/docs/hub/#pair-an-iphone). Tapping a session or batch tool while offline opens pairing.
 
@@ -60,15 +59,9 @@ If the list is empty, check that you ran the batch in the connected Hub with the
 
 Open **Tools → Field scan**, allow camera access, and frame the VEX GPS wall strips. Solid lines mark observed sections. Dashed lines show the mapped outline once the scanner has a fix. If you see **No fix**, bring more of the wall strips into view and check for glare or obstructions.
 
-<Figure
-  src="/images/gps-scanner-fixture.jpg"
-  alt="Synthetic field showing VEX GPS strips along the perimeter walls"
-  caption="The scanner uses the wall strips to locate the camera in field coordinates."
-/>
-
 To track a robot, turn on **Robot tag pose**. The scanner needs a valid GPS camera pose and a unique match for a configured tag in the same frame. Check **Matched tag** before using the robot position. If the tag leaves the frame, camera tracking can continue.
 
-To [record in Hub](/docs/hub/#record-an-iphone-pose-stream), tap **Share live pose** and keep the scanner in the foreground. **Send pose** sends a single fresh fix. Sharing poses leaves camera previews off by default.
+To [record in Hub](/docs/hub/#record-an-iphone-pose-stream), tap **Share live pose** and keep the scanner in the foreground. **Send pose** sends a single fresh fix. Camera images stay on the phone.
 
 ## Build in Xcode
 

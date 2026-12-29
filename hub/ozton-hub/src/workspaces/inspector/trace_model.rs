@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use ozton_analysis::route::RouteEvent;
+
 use crate::{
     log::{FieldValue, Row, Session},
     scene, sim_events,
@@ -227,26 +229,6 @@ fn extract_mode_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) {
     }
 }
 
-fn parse_quoted_route_name(message: &str) -> String {
-    if let Some(start) = message.find('"') {
-        let rest = &message[start + 1..];
-        if let Some(end) = rest.find('"') {
-            return rest[..end].to_owned();
-        }
-    }
-    message
-        .trim_start_matches("Starting route")
-        .trim_start_matches("Completed route")
-        .trim_start_matches("Failed route")
-        .trim_start_matches("Aborted route")
-        .trim()
-        .split(',')
-        .next()
-        .unwrap_or("route")
-        .trim()
-        .to_owned()
-}
-
 type RouteStart = (String, f64, String, Vec<(String, String)>);
 
 fn extract_route_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> usize {
@@ -319,9 +301,12 @@ fn extract_route_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> 
                     },
                 });
             }
-            "EVENT" if row.text("source") == "autonomous" => {
-                let msg = row.text("message");
-                if msg.starts_with("Starting route") {
+            "EVENT" => {
+                let Some(route) = RouteEvent::read(row) else {
+                    continue;
+                };
+                let (event, msg) = (route.event, route.raw);
+                if event == RouteEvent::Started {
                     if let Some((name, start, call, details)) = active.take() {
                         count += 1;
                         out.push(TraceSpan {
@@ -339,22 +324,22 @@ fn extract_route_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> 
                             },
                         });
                     }
-                    let name = parse_quoted_route_name(msg);
+                    let name = route.display_name();
                     active = Some((
                         name,
                         t,
                         "EVENT [autonomous]".into(),
                         vec![("event".into(), msg.to_owned())],
                     ));
-                } else if msg.starts_with("Completed route")
-                    || msg.starts_with("Failed route")
-                    || msg.starts_with("Aborted route")
-                    || msg.contains("timed out")
-                {
-                    let status = classify_outcome(msg);
+                } else if event != RouteEvent::Required {
+                    let status = if event == RouteEvent::Completed {
+                        SpanStatus::Ok
+                    } else {
+                        SpanStatus::Failed
+                    };
                     let (name, start, call, mut details) = active.take().unwrap_or_else(|| {
                         (
-                            parse_quoted_route_name(msg),
+                            route.display_name(),
                             t,
                             "EVENT [autonomous]".into(),
                             Vec::new(),

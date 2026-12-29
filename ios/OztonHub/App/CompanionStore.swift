@@ -96,14 +96,6 @@ final class CompanionStore {
     private(set) var liveFrame: LiveCameraFrame?
     private(set) var captureProfile: CameraCaptureProfile?
     private(set) var overlay = ScannerOverlayState()
-    var includeCameraPreview = false {
-        didSet {
-            guard includeCameraPreview != oldValue else { return }
-            publishRequestedAt = Date()
-            publisher.setPreviewEnabled(includeCameraPreview)
-            captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview)
-        }
-    }
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
@@ -377,11 +369,6 @@ final class CompanionStore {
         }
     }
 
-    func manualRefresh() async {
-        guard activeConfiguration != nil else { return }
-        _ = await refreshStatusOnce()
-    }
-
     func refreshCameraAvailability() {
         cameraAvailability = cameraAccess.currentAvailability()
     }
@@ -536,7 +523,6 @@ final class CompanionStore {
         captureService.setDetectRobotTags(detectRobotTags)
         rotateRobotTagSessionIfNeeded()
         captureService.setCollectDiagnostics(isRecordingDiagnostics)
-        captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview)
 
         let (frames, continuation) = AsyncStream.makeStream(
             of: LiveCameraFrame.self,
@@ -565,14 +551,7 @@ final class CompanionStore {
                     let takeReference: @MainActor () -> RobotReference? = { [weak self] in
                         self?.takeRobotReference(reference, exposure: exposure)
                     }
-                    if self.includeCameraPreview {
-                        if let jpeg = frame.jpeg {
-                            self.publisher.submitEncodedFrame(
-                                jpeg, at: frame.capturedAt, poseEstimate: pose,
-                                captureTimeUnixUs: frame.exposureUnixUs, takeRobotReference: takeReference
-                            )
-                        }
-                    } else if let pose {
+                    if let pose {
                         self.publisher.submitPoseObservation(
                             pose, capturedAt: frame.capturedAt, captureTimeUnixUs: frame.exposureUnixUs,
                             takeRobotReference: takeReference
@@ -629,22 +608,19 @@ final class CompanionStore {
         guard isPreviewing, isSceneActive, connectionGeneration == generation, isConnected else { return }
         publishRequestedAt = Date()
         _ = publisher.start(
-            configuration: configuration, previewEnabled: includeCameraPreview,
+            configuration: configuration,
             isRobotReferenceVerified: { [weak self] lockID in self?.isRobotReferenceEligible(lockID) == true }
         ) { [weak self] error in
             guard let self else { return }
-            self.captureService.setStreamingEnabled(false)
             self.poller.stop()
             self.companionDiagnostics.stop()
             self.connectionState = .authorizationFailed(
                 error.errorDescription ?? "Hub rejected the pairing token."
             )
         }
-        captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview)
     }
 
     func stopStreamingToHub(reason: String? = nil) {
-        captureService.setStreamingEnabled(false)
         publisher.stop(reason: reason)
     }
 

@@ -25,8 +25,7 @@ struct ScannerMetrics: Equatable, Sendable {
     var delivery: CameraDeliveryMetrics? = nil
 }
 
-/// A single analyzed camera capture. `jpeg` is only populated when live Hub streaming
-/// is actively enabled and the transport cadence allows an upload.
+/// One analyzed camera capture.
 struct LiveCameraFrame: Sendable {
     let id: UInt64
     let capturedAt: Date
@@ -34,7 +33,6 @@ struct LiveCameraFrame: Sendable {
     let exposureUnixUs: Int64?
     let analysis: FieldAnalysis
     let metrics: ScannerMetrics
-    let jpeg: EncodedFrame?
     let robotReference: RobotReference?
     let detectRobotTags: Bool
 
@@ -44,7 +42,6 @@ struct LiveCameraFrame: Sendable {
         captureUnixUs: UInt64,
         analysis: FieldAnalysis,
         metrics: ScannerMetrics,
-        jpeg: EncodedFrame?,
         robotReference: RobotReference? = nil,
         detectRobotTags: Bool = false,
         exposureUnixUs: Int64? = nil
@@ -55,24 +52,21 @@ struct LiveCameraFrame: Sendable {
         self.exposureUnixUs = exposureUnixUs
         self.analysis = analysis
         self.metrics = metrics
-        self.jpeg = jpeg
         self.robotReference = robotReference
         self.detectRobotTags = detectRobotTags
     }
 }
 
 /// Runs on the serial analysis queue independently from camera delivery.
-/// Keeps Metal pipelines and workspaces warm and never encodes JPEGs on the local-only path.
+/// Keeps Metal pipelines and workspaces warm between captures.
 final class CameraFrameProcessor {
     private lazy var vision = MetalFieldVision.make()
     private let clock = ContinuousClock()
     private var nextID: UInt64 = 0
     private var lastCaptureUnixUs: UInt64 = 0
-    private var nextJPEGEncodeAt: ContinuousClock.Instant?
     private var recentFrameInstants: [ContinuousClock.Instant] = []
 
     func resetSessionMetrics() {
-        nextJPEGEncodeAt = nil
         recentFrameInstants.removeAll(keepingCapacity: true)
     }
 
@@ -81,7 +75,6 @@ final class CameraFrameProcessor {
         orientation: CGImagePropertyOrientation,
         intrinsics: CameraIntrinsics?,
         detectRobotTags: Bool,
-        encodeJPEGForStreaming: Bool,
         capturedAt callbackTime: Date = Date(),
         collectDiagnostics: Bool = false,
         robotTagMount: ChassisTagMount? = nil,
@@ -139,19 +132,6 @@ final class CameraFrameProcessor {
         let gpuMs = (vision?.lastGPUTime ?? 0) * 1000.0
         let commandMs = (vision?.lastCommandTime ?? 0) * 1000.0
 
-        // Only encode a network JPEG when Hub streaming is explicitly active and the
-        // 5 FPS transport interval has elapsed, keeping local scanning zero-JPEG.
-        var encodedJPEG: EncodedFrame?
-        if encodeJPEGForStreaming {
-            let now = clock.now
-            if nextJPEGEncodeAt == nil || now >= nextJPEGEncodeAt! {
-                nextJPEGEncodeAt = now + .milliseconds(200)
-                encodedJPEG = try? FrameEncoder.encode(pixelBuffer: buffer, orientation: orientation)
-            }
-        } else {
-            nextJPEGEncodeAt = nil
-        }
-
         let end = clock.now
         let totalDuration = start.duration(to: end)
         let totalMs = Double(totalDuration.components.seconds) * 1000.0
@@ -200,7 +180,6 @@ final class CameraFrameProcessor {
             captureUnixUs: monotonicUnixUs,
             analysis: analysis,
             metrics: metrics,
-            jpeg: encodedJPEG,
             robotReference: robotReference,
             detectRobotTags: detectRobotTags,
             exposureUnixUs: exposureUnixUs

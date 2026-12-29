@@ -141,10 +141,10 @@ struct FieldMapIdentity: Hashable, Codable, Sendable {
     let revision: Int
 }
 
-/// Camera basis and normalized upright-JPEG intrinsics for Hub 3D view alignment.
+/// Camera basis and normalized upright camera intrinsics for Hub 3D view alignment.
 ///
 /// Direction vectors are unit and perpendicular in Ozton field `(right, forward, up)`
-/// order. `fx` and `cx` are fractions of the transmitted upright JPEG width; `fy` and
+/// order. `fx` and `cx` are fractions of the upright image width. `fy` and
 /// `cy` are fractions of its height, measured from the top-left corner.
 struct PoseProjection: Hashable, Codable, Sendable {
     let frameSequence: UInt64?
@@ -269,9 +269,6 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
     case invalidDiagnosticBatch
     case invalidPoseBatch
     case expiredPose
-    case invalidSequence
-    case invalidFrameSize(Int)
-    case frameEncodingFailed
     case rateLimitedLocally
     case invalidResponse
     case unauthorized(statusCode: Int)
@@ -300,12 +297,6 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
             "Pose batches require 1–16 ordered, timestamped poses with a field map and must fit within 32 KiB."
         case .expiredPose:
             "The pose expired before it could be sent."
-        case .invalidSequence:
-            "Sequence number must start at 1."
-        case .invalidFrameSize(let byteCount):
-            "Frame exceeds the 1 MiB limit (\(byteCount) bytes)."
-        case .frameEncodingFailed:
-            "Failed to encode camera frame as a bounded upright JPEG."
         case .rateLimitedLocally:
             "Status polling is limited to once per second."
         case .invalidResponse:

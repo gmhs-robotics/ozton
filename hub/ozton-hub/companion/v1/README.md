@@ -5,7 +5,7 @@ Tailscale IPv4 addresses, pair using the HTTPS origin, bearer token, and SHA-256
 certificate fingerprint displayed by the listener. Loopback supports local HTTP
 testing with manual credentials.
 
-The [pairing QR payload](pairing-qr.json) is UTF-8 JSON with `kind` set to
+The pairing QR payload is UTF-8 JSON with `kind` set to
 `ozton-hub-pairing` and `version` set to 1. The URL includes the port. The token
 has 48 lowercase hex characters and the fingerprint has 64. Treat the QR as a
 credential. Hub reuses the saved identity when reopening the same address.
@@ -21,7 +21,7 @@ Endpoints are read-only with respect to robot hardware.
 
 | Method and route | Body | Success |
 | --- | --- | --- |
-| `GET /v1/status` | Empty | 200 with [status JSON](status.json) |
+| `GET /v1/status` | Empty | 200 with status JSON |
 | `POST /v1/robot/{revision}` | JSON camera, optional pick, up to 2 KiB | 200 with JPEG or JSON hit |
 | `GET /v1/sessions/{id}` | Empty | 200 with the current Field snapshot |
 | `GET /v1/batches/{id}/{offset}` | Empty | 200 with up to 32 run results |
@@ -101,8 +101,7 @@ The recording retains each accepted exposure timestamp. The live camera pose
 shows the latest accepted observation and uses arrival time for freshness.
 
 An optional `RobotPose` with method `Observed` describes a chassis observed in
-the same exposure. Its frame carries the same timestamp and sequence. See the
-[robot reference fields](robot-reference.json) for the observation metadata.
+the same exposure. Its frame carries the same timestamp and sequence.
 Use an independent `tag36h11` chassis tag ID in 200–255. The `lock_id` field
 carries a lowercase UUID for the current tag mount session. Its position is the robot origin from the
 surveyed tag mount. Heading is in [-π, π]. Confidence is a geometry quality
@@ -113,7 +112,7 @@ Hub writes the accepted native frames to the project's `runs/`.
 ## Live field viewpoint
 
 On a calibrated pose, include `viewpoint` to let Hub follow the camera through pose
-updates alone. Use the [projection geometry](projection.json) with
+updates alone. Use the projection geometry with
 `image_aspect_ratio` (upright width divided by height) in place of
 `frame_sequence`. The viewpoint uses the pose's position, capture time and
 matching field map. Report the optical center's positive height in metres and

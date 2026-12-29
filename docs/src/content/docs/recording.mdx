@@ -146,7 +146,7 @@ Hub requires Blender 4.5 or later. Set `OZTON_BLENDER` to the executable path if
 
 The director alternates whole-field and robot-follow shots, cutting to nearby action when the recorded score increases. You can edit camera markers in Blender. Lighting follows your viewport selection, with **Studio** used for **Flat**. The MP4 uses H.264 at 1080p and 60 fps. Cycles uses up to 192 adaptive samples, accurate denoising prefiltering, Khronos PBR Neutral and a short shutter.
 
-Enable your GPU in Blender’s **Preferences → System → Cycles Render Devices**. For supported AMD GPUs, choose **HIP**. Hub leaves these preferences alone. With no GPU enabled, Blender falls back to the CPU.
+Enable your GPU in Blender’s **Preferences → System → Cycles Render Devices**. Hub leaves these preferences alone. With no GPU enabled, Blender falls back to the CPU.
 
 On the first Cycles export, Hub times the CPU and your configured GPU setup on reduced frames from the middle of the recording. It also tests GPU denoising when the device supports it. The fastest combination goes into the file. Your resolution, frame rate, sample budget and materials stay the same. The export message indicates whether Hub measured the settings or reused a local result.
 

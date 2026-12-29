@@ -77,10 +77,7 @@ pub(super) fn build_battery_competition_section(
 ) -> (String, Vec<AnyElement>) {
     let mut rows: Vec<AnyElement> = Vec::new();
     let mut add = |label: &str, val: String, col: Rgba| {
-        if matches_filter(
-            query,
-            &["battery", "robot", "mode", "score", label, &val],
-        ) {
+        if matches_filter(query, &["battery", "robot", "mode", "score", label, &val]) {
             rows.push(scope_row(label, val, col, p).into_any_element());
         }
     };

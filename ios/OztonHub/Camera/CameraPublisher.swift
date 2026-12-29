@@ -1,42 +1,27 @@
 import Foundation
 import Observation
 
-/// Snapshot of camera and optional optical-pose publishing counters for the UI.
 struct PublisherStats: Equatable, Sendable {
-    var uploadedFrames: UInt64 = 0
-    var droppedFrames: UInt64 = 0
-    var failedFrames: UInt64 = 0
-    var lastSequence: UInt64 = 0
-    var lastFrameBytes: Int?
-    var lastFrameDimensions: String?
-    var lastPublishedAt: Date?
-    var consecutiveFailures: Int = 0
-
     var uploadedPoses: UInt64 = 0
     var droppedPoses: UInt64 = 0
     var failedPoses: UInt64 = 0
     var lastPoseSequence: UInt64 = 0
-    var lastPosePublishedAt: Date?
 }
 
-/// Owns one camera session's pose and JPEG delivery. A cancelled request keeps its
-/// slot until it unwinds, so changing modes or reconnecting cannot overlap sends.
+/// Owns one camera session's pose delivery. A cancelled request keeps its
+/// slot until it unwinds, so reconnecting cannot overlap sends.
 @MainActor
 @Observable
 final class CameraPublisher {
     private(set) var isPublishing = false
-    private(set) var cameraID: String?
     private(set) var stats = PublisherStats()
     private(set) var lastErrorMessage: String?
-    private(set) var lastPoseErrorMessage: String?
 
     @ObservationIgnored private var pending = PoseBatchQueue()
-    private let gate: FrameUploadGate
     private let transport: any CompanionTransport
     private let now: @Sendable () -> Date
     private var session: Session?
     private var generation = 0
-    private var previewEnabled = false
     private var nextPoseSequence: UInt64 = 1
     private var lastExposureUnixUs: Int64?
     @ObservationIgnored private var deliveryTask: Task<Void, Never>?
@@ -51,11 +36,9 @@ final class CameraPublisher {
 
     init(
         transport: any CompanionTransport,
-        minimumFrameInterval: TimeInterval = CompanionProtocol.minimumFrameInterval,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.transport = transport
-        self.gate = FrameUploadGate(minimumInterval: minimumFrameInterval)
         self.now = now
     }
 
@@ -66,43 +49,30 @@ final class CameraPublisher {
 
     func start(
         configuration: CompanionConfiguration,
-        previewEnabled: Bool = false,
         isRobotReferenceVerified: @escaping (String) -> Bool = { _ in true },
         onAuthorizationFailure: ((CompanionError) -> Void)? = nil
     ) -> String {
         stop()
         let id = CompanionProtocol.newCameraID()
-        _ = gate.startSession()
         session = Session(
             configuration: configuration, cameraID: id,
             isRobotReferenceVerified: isRobotReferenceVerified, onAuthorizationFailure: onAuthorizationFailure
         )
-        cameraID = id
-        self.previewEnabled = previewEnabled
         nextPoseSequence = 1
         lastExposureUnixUs = nil
         stats = PublisherStats()
         lastErrorMessage = nil
-        lastPoseErrorMessage = nil
         isPublishing = true
         return id
     }
 
     func stop(reason: String? = nil) {
         discardPending()
-        gate.stopSession()
         session = nil
         isPublishing = false
         if let reason { lastErrorMessage = reason }
     }
 
-    func setPreviewEnabled(_ enabled: Bool) {
-        guard previewEnabled != enabled else { return }
-        previewEnabled = enabled
-        discardPending()
-    }
-
-    /// Retain the camera ID and sequence counters across preview or map changes.
     func discardPending() {
         generation &+= 1
         stats.droppedPoses &+= UInt64(pending.count)
@@ -117,65 +87,13 @@ final class CameraPublisher {
         captureTimeUnixUs: Int64?,
         takeRobotReference: (() -> RobotReference?)? = nil
     ) {
-        guard session != nil, !previewEnabled, let pose = admit(
+        guard session != nil, let pose = admit(
             estimate, capturedAt: capturedAt, captureTimeUnixUs: captureTimeUnixUs,
             takeRobotReference: takeRobotReference
         ) else { return }
         let dropped = pending.append(pose, capturedAt: capturedAt, now: now())
         stats.droppedPoses &+= UInt64(dropped)
         schedulePoseBatch()
-    }
-
-    func submitEncodedFrame(
-        _ frame: EncodedFrame,
-        at capturedAt: Date,
-        poseEstimate: GpsPoseEstimate? = nil,
-        captureTimeUnixUs: Int64? = nil,
-        takeRobotReference: (() -> RobotReference?)? = nil
-    ) {
-        guard let session, previewEnabled else { return }
-        guard deliveryTask == nil, manualTask == nil else {
-            stats.droppedFrames &+= 1
-            return
-        }
-        switch gate.tryAcquireSlot(at: capturedAt) {
-        case .stopped: return
-        case .discarded: stats.droppedFrames &+= gate.drainDroppedCount()
-        case .accepted(let slot, let sequence, let droppedCount):
-            stats.droppedFrames &+= droppedCount
-            stats.lastSequence = sequence
-            let generation = self.generation
-            deliveryTask = Task { [weak self, gate, transport] in
-                defer {
-                    gate.releaseSlot(generation: slot)
-                    self?.finishDelivery()
-                }
-                do {
-                    try Task.checkCancellation()
-                    try await transport.uploadFrame(
-                        configuration: session.configuration, cameraID: session.cameraID,
-                        sequence: sequence, jpegData: frame.data
-                    )
-                } catch {
-                    self?.recordDeliveryError(error, poseCount: nil, generation: generation)
-                    return
-                }
-                guard let self, self.isCurrent(generation) else { return }
-                self.recordFrameSuccess(frame)
-                // The JPEG slot stays held until its exact-frame pose finishes.
-                if let poseEstimate {
-                    let projection = poseEstimate.makeProjection(
-                        frameSequence: sequence, jpegWidth: frame.width, jpegHeight: frame.height
-                    )
-                    if let projection, let pose = self.admit(
-                        poseEstimate, capturedAt: capturedAt, captureTimeUnixUs: captureTimeUnixUs,
-                        projection: projection, takeRobotReference: takeRobotReference
-                    ) {
-                        await self.upload([pose], session: session, generation: generation)
-                    }
-                }
-            }
-        }
     }
 
     /// Reserve the same POST lane as streaming. Recheck the fix when the lane opens.
@@ -209,7 +127,6 @@ final class CameraPublisher {
         _ estimate: GpsPoseEstimate,
         capturedAt: Date,
         captureTimeUnixUs: Int64?,
-        projection: PoseProjection? = nil,
         takeRobotReference: (() -> RobotReference?)?
     ) -> PoseObservation? {
         guard estimate.intrinsicsSource == .captureDevice || estimate.intrinsicsSource == .manual,
@@ -224,17 +141,17 @@ final class CameraPublisher {
         let sequence = nextPoseSequence
         nextPoseSequence &+= 1
         stats.lastPoseSequence = sequence
-        // Claim ownership while the capture is known (after JPEG success in preview mode).
+        // Claim ownership while the capture is known.
         // Relay it only if it belongs to this exact exposure.
         let reference = takeRobotReference?()
         return estimate.asPoseObservation(
-            sequence: sequence, projection: projection, captureTimeUnixUs: exposure,
+            sequence: sequence, captureTimeUnixUs: exposure,
             robotReference: reference?.captureUnixUs == exposure ? reference : nil
         )
     }
 
     private func schedulePoseBatch() {
-        guard let session, !previewEnabled, deliveryTask == nil, manualTask == nil,
+        guard let session, deliveryTask == nil, manualTask == nil,
               let readyAt = pending.readyAt else { return }
         let generation = self.generation
         deliveryTask = Task { [weak self] in
@@ -259,8 +176,7 @@ final class CameraPublisher {
             )
             guard isCurrent(generation) else { return }
             stats.uploadedPoses &+= UInt64(poses.count)
-            stats.lastPosePublishedAt = now()
-            lastPoseErrorMessage = nil
+            lastErrorMessage = nil
         } catch {
             recordDeliveryError(error, poseCount: poses.count, generation: generation)
         }
@@ -275,26 +191,11 @@ final class CameraPublisher {
         !Task.isCancelled && session != nil && self.generation == generation
     }
 
-    private func recordFrameSuccess(_ frame: EncodedFrame) {
-        stats.uploadedFrames &+= 1
-        stats.lastFrameBytes = frame.byteCount
-        stats.lastFrameDimensions = "\(frame.width)×\(frame.height)"
-        stats.lastPublishedAt = now()
-        stats.consecutiveFailures = 0
-        lastErrorMessage = nil
-    }
-
-    private func recordDeliveryError(_ error: any Error, poseCount: Int?, generation: Int) {
+    private func recordDeliveryError(_ error: any Error, poseCount: Int, generation: Int) {
         guard isCurrent(generation), !(error is CancellationError) else { return }
         let failure = error as? CompanionError
-        if let poseCount {
-            stats.failedPoses &+= UInt64(poseCount)
-            lastPoseErrorMessage = failure?.errorDescription ?? "Pose upload failed."
-        } else {
-            stats.failedFrames &+= 1
-            stats.consecutiveFailures += 1
-            lastErrorMessage = failure?.errorDescription ?? "Frame upload failed."
-        }
+        stats.failedPoses &+= UInt64(poseCount)
+        lastErrorMessage = failure?.errorDescription ?? "Pose upload failed."
         if let failure, failure.stopsPublishing {
             let callback = session?.onAuthorizationFailure
             stop(reason: failure.errorDescription)

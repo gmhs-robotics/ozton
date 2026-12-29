@@ -64,41 +64,11 @@ struct GpsPoseEstimate: Equatable, Sendable {
         stripIDs.count >= 2
     }
 
-    /// Serializes the solved basis and expresses the upright intrinsics as frame fractions
-    /// for an already-uploaded JPEG from the same capture. An invalid projection is withheld.
-    func makeProjection(
-        frameSequence: UInt64,
-        jpegWidth: Int,
-        jpegHeight: Int
-    ) -> PoseProjection? {
-        guard frameSequence >= 1,
-              jpegWidth > 0,
-              jpegHeight > 0,
-              let intrinsics,
-              intrinsics.isValid
-        else {
-            return nil
-        }
-
-        // Verify the solved frame and transmitted upright JPEG share the same aspect ratio
-        // (i.e., scaling only, no unmodeled crop or mismatched rotation).
-        let srcAspect = Double(intrinsics.width) / Double(intrinsics.height)
-        let dstAspect = Double(jpegWidth) / Double(jpegHeight)
-        guard abs(srcAspect - dstAspect) / srcAspect <= 0.02 else {
-            return nil
-        }
-
-        return makeOptics(intrinsics, frameSequence: frameSequence)
-    }
-
-    private func makeOptics(
-        _ intrinsics: CameraIntrinsics,
-        frameSequence: UInt64? = nil
-    ) -> PoseProjection? {
+    private func makeOptics(_ intrinsics: CameraIntrinsics) -> PoseProjection? {
         // Resizing the whole image scales each intrinsic and its corresponding image
         // dimension equally, so the upright frame fractions stay the same.
         let projection = PoseProjection(
-            frameSequence: frameSequence,
+            frameSequence: nil,
             heightM: zM,
             forward: [forwardVector.x, forwardVector.y, forwardVector.z],
             up: [upVector.x, upVector.y, upVector.z],
@@ -107,15 +77,13 @@ struct GpsPoseEstimate: Equatable, Sendable {
             cx: intrinsics.cx / Double(intrinsics.width),
             cy: intrinsics.cy / Double(intrinsics.height),
             fieldMap: fieldMap,
-            imageAspectRatio: frameSequence == nil
-                ? Double(intrinsics.width) / Double(intrinsics.height) : nil
+            imageAspectRatio: Double(intrinsics.width) / Double(intrinsics.height)
         )
         return projection.isValid ? projection : nil
     }
 
     func asPoseObservation(
         sequence: UInt64,
-        projection: PoseProjection? = nil,
         captureTimeUnixUs: Int64? = nil,
         robotReference: RobotReference? = nil
     ) -> PoseObservation {
@@ -124,12 +92,11 @@ struct GpsPoseEstimate: Equatable, Sendable {
             xM: xM,
             yM: yM,
             headingRad: headingRad,
-            projection: projection,
-            viewpoint: projection == nil && fieldMap != nil
+            viewpoint: fieldMap != nil
                 ? intrinsics.flatMap { $0.isValid ? makeOptics($0) : nil } : nil,
             captureTimeUnixUs: captureTimeUnixUs,
             fieldMap: fieldMap,
-            robotReference: fieldMap != nil && (projection == nil || projection?.fieldMap == fieldMap)
+            robotReference: fieldMap != nil
                 ? robotReference : nil
         )
     }

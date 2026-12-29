@@ -5,7 +5,7 @@ use super::Palette;
 
 mod contrast;
 use contrast::{
-    WCAG_NORMAL_TEXT, ensure_contrast, hsla, mix_oklab, shift_preserving_contrast, switch_track_for,
+    ensure_contrast, hsla, mix_oklab, shift_preserving_contrast, switch_track_for, WCAG_NORMAL_TEXT,
 };
 
 pub(super) fn theme_colors_for(palette: Palette) -> ThemeColor {

@@ -50,7 +50,7 @@
 use std::sync::OnceLock;
 
 use gpui::{App, Window};
-use gpui_component::{Theme, ThemeMode, theme::ThemeTokens};
+use gpui_component::{theme::ThemeTokens, Theme, ThemeMode};
 
 use super::Palette;
 
