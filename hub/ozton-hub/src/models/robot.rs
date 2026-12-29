@@ -7,7 +7,7 @@ mod glb;
 #[cfg(test)]
 mod inventory_tests;
 mod measurement;
-mod rigging;
+pub(crate) mod rigging;
 mod rubber_bands;
 mod simplify;
 mod sprockets;
@@ -64,7 +64,7 @@ struct Binding {
     local_mesh: Mat4,
 }
 
-fn z_up_to_view() -> Mat4 {
+pub(crate) fn z_up_to_view() -> Mat4 {
     Mat4::from_rotation_x(-FRAC_PI_2)
 }
 
@@ -331,7 +331,11 @@ impl RobotModel {
             };
             mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
         }
-        // Setup strings are drawn and picked together in the viewport overlay.
+        if !appearance.hide_saved_strings {
+            for line in &self.rigging {
+                line.draw(world, Mat4::IDENTITY, None);
+            }
+        }
         for net in &self.band_nets {
             if appearance
                 .focus

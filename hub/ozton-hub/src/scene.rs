@@ -447,6 +447,14 @@ pub(crate) fn draw_setup(
     } else {
         outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), false);
     }
+    if let Some(string) = appearance.string {
+        crate::models::robot::rigging::draw_string(
+            &string.segments,
+            crate::models::robot::z_up_to_view(),
+            string.diameter,
+            Color::new(0.84, 0.87, 0.91, 1.),
+        );
+    }
     if !appearance.show_origins {
         return;
     }

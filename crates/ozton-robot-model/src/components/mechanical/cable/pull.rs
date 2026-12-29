@@ -129,6 +129,10 @@ impl Pull {
         self.path.turns()[0]
     }
 
+    pub fn diameter_m(&self) -> f64 {
+        self.path.route.diameter
+    }
+
     pub fn segments(&self, segment: impl FnMut([f64; 3], [f64; 3])) {
         if let Some((index, radial)) = self.arrival {
             self.terminated(index, radial)

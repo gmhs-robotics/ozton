@@ -52,6 +52,8 @@ pub(crate) struct Pane {
     pub strings: std::rc::Rc<crate::workspaces::robot::strings::Traces>,
     pub hovered_string: Option<String>,
     last_focus: Option<crate::workspaces::robot::focus::Focus>,
+    last_string: Option<crate::workspaces::robot::strings::Preview>,
+    last_hide_saved_strings: bool,
     previous_view: Option<crate::replay::Navigation>,
     revision: (String, bool),
     time: f64,
@@ -363,6 +365,7 @@ impl Hub {
         let mut size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
         let m = &mut self.model;
         let robot_focus = (id == 0).then(|| m.robot_focus()).flatten();
+        let string = (id == 0).then(|| m.string_preview()).flatten();
         let inspection =
             id == 0 && m.robot_ui.section == crate::workspaces::robot::RobotSection::Inspection;
         let inspection_findings = if inspection {
@@ -473,6 +476,8 @@ impl Hub {
                 m.robot_ui.section,
                 RobotSection::Chassis | RobotSection::Drivetrain | RobotSection::AprilTags
             );
+        let hide_saved_strings =
+            id == 0 && (robot_focus.is_some() || string.is_some() || m.robot_ui.adding.is_some());
         pane.dirty |= pixels != pane.last_size
             || pane.time != time
             || pane.last_scene != scene_key
@@ -482,6 +487,8 @@ impl Hub {
             || (id == 0
                 && (pane.findings != inspection_findings
                     || pane.last_focus != robot_focus
+                    || pane.last_string != string
+                    || pane.last_hide_saved_strings != hide_saved_strings
                     || pane.last_robot_selection != m.robot_ui.selection
                     || pane.last_robot_origins != show_origins))
             || pane.gpu.image.as_ref().is_none_or(|image| !image.current());
@@ -502,6 +509,8 @@ impl Hub {
                 pane.last_robot_selection.clone_from(&m.robot_ui.selection);
                 pane.last_robot_origins = show_origins;
                 pane.last_focus.clone_from(&robot_focus);
+                pane.last_hide_saved_strings = hide_saved_strings;
+                pane.last_string.clone_from(&string);
             }
             pane.revision = (revision.to_owned(), loaded);
             pane.dirty = false;
@@ -521,6 +530,8 @@ impl Hub {
                     if id == 0 {
                         let g = &m.preview_geometry;
                         let appearance = SetupAppearance {
+                            string: string.as_ref(),
+                            hide_saved_strings,
                             motion: m.sim_config.motion_frame().map(|f| &f.bodies),
                             bundle: m.sim_config.bundle(),
                             occurrences: m.selected_cad_occurrences(),
@@ -741,7 +752,9 @@ impl Hub {
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
             pane.strings = Rc::new(
                 matrix
-                    .map(|matrix| m.string_traces(matrix, rect, robot_focus.is_some()))
+                    .map(|matrix| {
+                        m.string_traces(matrix, rect, robot_focus.is_some(), string.as_ref())
+                    })
                     .unwrap_or_default(),
             );
             pane.hovered_string = pane

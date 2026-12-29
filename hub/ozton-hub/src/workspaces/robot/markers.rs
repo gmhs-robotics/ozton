@@ -24,14 +24,11 @@ impl Hub {
             vec![]
         };
         let drawing = self.model.robot_ui.drawing.as_ref();
+        let pane = &self.views[&0];
         let mut overlay = self.model.robot_overlay(matrix, rect);
         let outlines = drawing
             .map(|d| d.outlines(matrix, rect))
             .unwrap_or_default();
-        let pane = &self.views[&0];
-        let strings = pane.strings.clone();
-        let hover = pane.hovered_string.clone();
-        let trace = drawing.map(|d| d.preview(matrix, rect)).unwrap_or_default();
         let line_color = if self.model.robot_ui.section == RobotSection::Model
             && self.model.robot_ui.collider_body.is_none()
         {
@@ -179,7 +176,6 @@ impl Hub {
                             }
                         }
                     }
-                    strings.paint(&trace, hover.as_deref(), pos, p, w);
                     // Live connecting preview line
                     if let Some((a, b, col)) = preview_line {
                         let mut line = PathBuilder::stroke(px(2.2));

@@ -1,7 +1,6 @@
 //! Retain only cable bindings for live preview and rendering.
-use std::cell::RefCell;
 
-use rapier3d_f64::prelude::{Pose, Rotation, Vector};
+use rapier3d_f64::prelude::Pose;
 
 use super::{Cable, route::Route};
 use crate::{ModelError, SimRobotSpec};
@@ -89,38 +88,5 @@ impl CablePath {
             transform(id).map_or(*rest, |(p, q)| ozton_rigid_body::pose(p, q))
         };
         self.route.segments(pose, segment)
-    }
-}
-
-impl Route<usize> {
-    pub(super) fn segments(
-        &self,
-        pose: impl Fn(usize) -> Pose,
-        segment: impl FnMut([f64; 3], [f64; 3]),
-    ) -> Option<f64> {
-        let emit = RefCell::new(segment);
-        self.visit(
-            pose,
-            |_, x, _, y| emit.borrow_mut()(x.into(), y.into()),
-            |arc| {
-                // At most ten degrees per segment (under 0.4% radial error).
-                // Coincident turns share the same circle. Draw it once and
-                // finish at the actual tangent, independent of the turn count.
-                let angle = if arc.angle > std::f64::consts::TAU {
-                    std::f64::consts::TAU + arc.angle.rem_euclid(std::f64::consts::TAU)
-                } else {
-                    arc.angle
-                };
-                let steps = (angle.to_degrees() / 10.).ceil() as usize;
-                let mut prev = arc.center + arc.radial;
-                for i in 1..=steps {
-                    let next: Vector = arc.center
-                        + Rotation::from_axis_angle(arc.axis, angle * i as f64 / steps as f64)
-                            * arc.radial;
-                    emit.borrow_mut()(prev.into(), next.into());
-                    prev = next;
-                }
-            },
-        )
     }
 }
