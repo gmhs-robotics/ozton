@@ -1,25 +1,22 @@
 use std::collections::{BTreeMap, HashSet};
 
 use rapier3d_f64::{
-    parry::{bounding_volume::BoundingVolume, query},
+    parry::{
+        bounding_volume::BoundingVolume, partitioning::Bvh, query,
+        utils::hashset::HashSet as PairSet,
+    },
     prelude::*,
 };
 
 use crate::SimRobotSpec;
 #[derive(Default)]
-pub(super) struct Fits(HashSet<(ColliderHandle, ColliderHandle)>);
+pub(super) struct Fits(PairSet<(ColliderHandle, ColliderHandle)>);
 impl Fits {
-    pub fn exempt(&mut self, sim: &mut PhysicsWorld, a: ColliderHandle, b: ColliderHandle) {
-        let collider = &mut sim.colliders[a];
-        collider.set_active_hooks(collider.active_hooks() | ActiveHooks::FILTER_CONTACT_PAIRS);
-        self.0.insert((a, b));
-        self.0.insert((b, a));
-    }
     pub fn contains(&self, a: ColliderHandle, b: ColliderHandle) -> bool {
         self.0.contains(&(a, b))
     }
     pub fn build(
-        sim: &mut PhysicsWorld,
+        sim: &PhysicsWorld,
         robot: &SimRobotSpec,
         links: &BTreeMap<String, RigidBodyHandle>,
         installed: &[(ColliderHandle, usize, usize)],
@@ -58,83 +55,75 @@ impl Fits {
             .iter()
             .map(|[a, b]| (a.as_slice(), b.as_slice()))
             .collect();
-        let mut boxes = Vec::new();
-        for &(c, i, j) in installed {
-            boxes.push((
-                sim.colliders[c]
+        // Use Parry's self-overlap traversal in the authored assembly pose,
+        // before applying the requested starting angles or advancing Rapier.
+        let boxes = installed.iter().enumerate().map(|(i, &(h, _, _))| {
+            (
+                i,
+                sim.colliders[h]
                     .compute_aabb()
                     .loosened(super::CONTACT_TOLERANCE_M),
-                c,
-                i,
-                j,
-            ));
-        }
-        boxes.sort_by(|a, b| a.0.mins.x.total_cmp(&b.0.mins.x));
-        for (idx, &(bounds, a, i, u)) in boxes.iter().enumerate() {
-            for &(other, b, j, v) in &boxes[idx + 1..] {
-                if other.mins.x > bounds.maxs.x {
-                    break;
-                }
-                if i == j || !bounds.intersects(&other) {
-                    continue;
-                }
-                let x = &sim.colliders[a];
-                let y = &sim.colliders[b];
-                if let Ok(Some(c)) = query::contact(
-                    x.position(),
-                    x.shape(),
-                    y.position(),
-                    y.shape(),
-                    super::CONTACT_TOLERANCE_M,
-                ) {
-                    let (m, n) = (&robot.bodies[i], &robot.bodies[j]);
-                    let (l, r) = (m.id.as_str(), n.id.as_str());
-                    let (first, second) = (
-                        m.colliders[u].occurrence.as_slice(),
-                        n.colliders[v].occurrence.as_slice(),
-                    );
-                    let mounted = axes.get(&(l, r)).or_else(|| axes.get(&(r, l))).is_some_and(
-                        |&(pivot, axis)| {
-                            // Convex proxies fill bearing holes. A joint does not exempt the
-                            // rest of the two mechanisms from colliding with one another.
-                            let on_axis = |shape: &Collider| {
-                                let bounds = shape.compute_aabb();
-                                let radius = bounds.half_extents().length();
-                                let from =
-                                    pivot + axis * ((bounds.center() - pivot).dot(axis) - radius);
-                                shape.shape().intersects_ray(
-                                    shape.position(),
-                                    &Ray::new(from, axis),
-                                    2. * radius,
-                                )
-                            };
-                            on_axis(x) && on_axis(y)
-                        },
-                    );
-                    // At a coaxial bearing or spacer the hinge already fixes axial
-                    // travel. Opposed, coincident end faces would overconstrain
-                    // that degree of freedom and accumulate unbounded impulses.
-                    if !mounted && c.dist >= -super::CONTACT_TOLERANCE_M {
-                        continue;
-                    }
-                    let meshing =
-                        matches!(m.colliders[u].shape, crate::ColliderShape::Cylinder { .. })
-                            && matches!(
-                                n.colliders[v].shape,
-                                crate::ColliderShape::Cylinder { .. }
-                            )
-                            && (coupled.contains(&(l, r)) || coupled.contains(&(r, l)));
-                    if !mounted
-                        && !meshing
-                        && !manual.contains(&(first, second))
-                        && !manual.contains(&(second, first))
-                    {
-                        continue;
-                    }
-                    fits.exempt(sim, a, b);
-                }
+            )
+        });
+        let tree = Bvh::from_iter(Default::default(), boxes);
+        tree.traverse_bvtt_single_tree::<false>(&mut Default::default(), &mut |left, right| {
+            let (a, i, u) = installed[left as usize];
+            let (b, j, v) = installed[right as usize];
+            if i == j {
+                return;
             }
-        }
+            let x = &sim.colliders[a];
+            let y = &sim.colliders[b];
+            if let Ok(Some(c)) = query::contact(
+                x.position(),
+                x.shape(),
+                y.position(),
+                y.shape(),
+                super::CONTACT_TOLERANCE_M,
+            ) {
+                let (m, n) = (&robot.bodies[i], &robot.bodies[j]);
+                let (l, r) = (m.id.as_str(), n.id.as_str());
+                let (first, second) = (
+                    m.colliders[u].occurrence.as_slice(),
+                    n.colliders[v].occurrence.as_slice(),
+                );
+                let mounted = axes.get(&(l, r)).or_else(|| axes.get(&(r, l))).is_some_and(
+                    |&(pivot, axis)| {
+                        // Convex proxies fill bearing holes. A joint does not exempt the
+                        // rest of the two mechanisms from colliding with one another.
+                        let on_axis = |shape: &Collider| {
+                            let bounds = shape.compute_aabb();
+                            let radius = bounds.half_extents().length();
+                            let from =
+                                pivot + axis * ((bounds.center() - pivot).dot(axis) - radius);
+                            shape.shape().intersects_ray(
+                                shape.position(),
+                                &Ray::new(from, axis),
+                                2. * radius,
+                            )
+                        };
+                        on_axis(x) && on_axis(y)
+                    },
+                );
+                // At a coaxial bearing or spacer the hinge already fixes axial
+                // travel. Opposed, coincident end faces would overconstrain
+                // that degree of freedom and accumulate unbounded impulses.
+                if !mounted && c.dist >= -super::CONTACT_TOLERANCE_M {
+                    return;
+                }
+                let meshing = matches!(m.colliders[u].shape, crate::ColliderShape::Cylinder { .. })
+                    && matches!(n.colliders[v].shape, crate::ColliderShape::Cylinder { .. })
+                    && (coupled.contains(&(l, r)) || coupled.contains(&(r, l)));
+                if !mounted
+                    && !meshing
+                    && !manual.contains(&(first, second))
+                    && !manual.contains(&(second, first))
+                {
+                    return;
+                }
+                fits.0.extend([(a, b), (b, a)]);
+            }
+        });
         fits
     }
 }

@@ -26,12 +26,41 @@ impl PhysicsWorld {
             0.002
         } / params.length_unit;
         params.num_solver_iterations = fidelity.solver_quality.iterations();
+        // At the longer Driving timestep use Rapier's default contact springs
+        // and predict contacts in the joint solve. Hard CCD independently
+        // clamps links after the solve, which can pull an assembly apart.
+        let settings = if fidelity.fast_dynamics {
+            Default::default()
+        } else {
+            super::world::integration_parameters()
+        };
+        params.contact_softness = settings.contact_softness;
+        params.static_contact_softness = settings.static_contact_softness;
+        params.max_ccd_substeps = if fidelity.fast_dynamics {
+            0
+        } else {
+            settings.max_ccd_substeps
+        };
+        self.engine.ccd_prediction = if fidelity.fast_dynamics {
+            params.max_linear_velocity() / fidelity.contact_hz() as f64
+        } else {
+            0.
+        };
+        for (_, body) in self.engine.sim.bodies.iter_mut() {
+            if body.is_dynamic() && body.soft_body().is_none() {
+                body.set_soft_ccd_prediction(self.engine.ccd_prediction);
+            }
+        }
+        self.engine.contacts_initialized = false;
         params.num_internal_pgs_iterations = 1 + usize::from(fidelity.extra_contact_pass);
         params.num_internal_stabilization_iterations =
             1 + usize::from(fidelity.extra_stabilization);
         params.contact_clustering = fidelity.contact_clustering;
         params.contact_recycling = fidelity.contact_recycling;
         params.warmstart_joints = fidelity.warmstart_joints;
+        self.engine
+            .bounds
+            .bind(&self.engine.sim, &self.robot_physics);
         for entry in &mut self.robot_physics.wheel_colliders {
             // With no bank the contact solver uses its zero-inertia model, retaining
             // lateral rolling resistance. Never revive stale roller momentum.

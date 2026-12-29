@@ -45,7 +45,7 @@ impl PhysicsWorld {
         self.engine.pending_dt_s += dt;
         let solve = !self.robot.physics.fidelity.fast_dynamics
             || self.engine.pending_dt_s + f64::EPSILON >= DRIVING_INTERVAL_S
-            || self.needs_contact_refresh();
+            || (!self.engine.contacts_initialized && self.needs_contact_refresh());
         if solve {
             self.solve_contacts();
         }
@@ -58,9 +58,8 @@ impl PhysicsWorld {
         }
     }
 
-    // Extra solver passes cannot discover a new pair or refresh a rotating
-    // contact normal. Only batch ticks while the fastest point on each link
-    // stays within the narrow phase's prediction distance through the next tick.
+    // On spawn, fidelity changes or an external shove there is no valid
+    // predicted motion yet. Seed contacts promptly for fast-moving bodies.
     fn needs_contact_refresh(&self) -> bool {
         let sim = &self.engine.sim;
         let horizon =
@@ -109,6 +108,7 @@ impl PhysicsWorld {
             cable.solve_contacts(&mut self.engine.sim, dt);
         }
         self.robot_physics.project(&mut self.engine.sim);
+        self.engine.contacts_initialized = true;
         self.read_chassis();
         self.read_field();
     }

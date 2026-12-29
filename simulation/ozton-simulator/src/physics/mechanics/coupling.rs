@@ -9,7 +9,7 @@ impl MechanicalNetwork {
     pub(in crate::physics) fn couple(&mut self, hinges: &[Option<Hinge>], sim: &mut RapierWorld) {
         let axis = JointAxis::AngX as usize;
         for train in &mut self.trains {
-            let link = |j: &TrainJoint| hinges[j.index].as_ref()?.native;
+            let link = |j: &Member| hinges[j.index].as_ref()?.native;
             let root = link(&train.joints[0]);
             let Some(root) = root.filter(|root| {
                 train
@@ -35,11 +35,11 @@ impl MechanicalNetwork {
                 let inertia: f64 = train
                     .joints
                     .iter()
-                    .map(|j| self.joint_reflected_inertia[j.index] * j.rho * j.rho)
+                    .map(|j| self.joint_reflected_inertia[j.index] * j.ratio * j.ratio)
                     .sum();
                 for j in &train.joints {
                     self.joint_reflected_inertia[j.index] =
-                        inertia / train.joints.len() as f64 / (j.rho * j.rho);
+                        inertia / train.joints.len() as f64 / (j.ratio * j.ratio);
                 }
                 continue;
             };
@@ -57,7 +57,7 @@ impl MechanicalNetwork {
                     dof2: 0,
                     axis1: axis,
                     axis2: axis,
-                    coeff: j.rho,
+                    coeff: j.ratio,
                     offset: 0.,
                 });
             }

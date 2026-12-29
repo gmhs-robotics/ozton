@@ -106,16 +106,10 @@ impl PhysicsWorld {
     ) {
         let sim = &self.engine.sim;
         let c = &sim.colliders[ch];
-        for pair in sim.narrow_phase.contact_pairs_with(ch) {
-            if !pair.has_any_active_contact() {
-                continue;
-            }
-            let first = pair.collider1 == ch;
-            let id = tag(&sim.colliders[if first {
-                pair.collider2
-            } else {
-                pair.collider1
-            }]);
+        for (pair, other, first) in
+            super::super::contact_materials::active_contacts(&sim.narrow_phase, ch)
+        {
+            let id = tag(&sim.colliders[other]);
             if id == world::ROBOT {
                 continue;
             }

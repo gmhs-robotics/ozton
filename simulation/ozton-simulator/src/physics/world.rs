@@ -41,7 +41,10 @@ pub(super) struct PhysicsScene {
     pub sim: rapier3d_f64::prelude::PhysicsWorld,
     pub pieces: Vec<RigidBodyHandle>,
     pub pending_dt_s: f64,
-    bounds: super::bounds::Bounds,
+    pub ccd_prediction: f64,
+    pub contacts_initialized: bool,
+    pub(super) bounds: super::bounds::Bounds,
+    pub(super) structures: Vec<(ColliderHandle, u128)>,
     pub toggles: Vec<RigidBodyHandle>,
 }
 
@@ -55,6 +58,16 @@ impl PhysicsScene {
         e.toggles = field.install_fixtures(&mut e.sim, |builder, id, surface| {
             collider_material(builder, id, surface, false)
         });
+        // Read structural contacts from the field side. These handles survive robot respawns.
+        e.structures = e
+            .sim
+            .colliders
+            .iter()
+            .filter_map(|(h, c)| {
+                let id = super::contact_materials::tag(c);
+                matches!(id, WALL | OBSTACLE..TOGGLE_BASE).then_some((h, id))
+            })
+            .collect();
         let default_material = Default::default();
         let material = parts.map(|c| &c.pieces).unwrap_or(&default_material);
         for piece in &field.pieces {
@@ -99,6 +112,7 @@ impl PhysicsScene {
                 false,
             ),
         );
+        self.sim.bodies[handle].set_soft_ccd_prediction(self.ccd_prediction);
         self.pieces.push(handle);
     }
 }

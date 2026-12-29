@@ -265,6 +265,8 @@ impl PhysicsWorld {
     /// Apply an external world-frame impulse `(Fx*dt, Fy*dt, Fz*dt)` (N*s) to the robot chassis CoM
     /// (e.g. for testing lateral pushing on omniwheel rollers or robot-robot contact forces).
     pub fn apply_chassis_impulse_world(&mut self, impulse_ns: [f64; 3]) {
+        self.finish_step();
+        self.engine.contacts_initialized = false;
         self.engine.sim.bodies[self.robot_physics.chassis].apply_impulse(impulse_ns.into(), true);
     }
 

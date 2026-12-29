@@ -43,6 +43,26 @@ pub(super) fn robot_collider_material(
         })
 }
 
+/// Rapier stores each manifold in pair order. The boolean selects the local
+/// point and normal belonging to the requested collider.
+pub(super) fn active_contacts(
+    phase: &NarrowPhase,
+    handle: ColliderHandle,
+) -> impl Iterator<Item = (&ContactPair, ColliderHandle, bool)> {
+    phase
+        .contact_pairs_with(handle)
+        .filter(|pair| pair.has_any_active_contact())
+        .map(move |pair| {
+            let first = pair.collider1 == handle;
+            let other = if first {
+                pair.collider2
+            } else {
+                pair.collider1
+            };
+            (pair, other, first)
+        })
+}
+
 pub(super) fn tag(collider: &Collider) -> u128 {
     collider.user_data & u64::MAX as u128
 }
@@ -78,16 +98,16 @@ impl PhysicsHooks for MaterialHooks<'_> {
         {
             return None;
         }
-        for (body, other) in [
-            (context.rigid_body1, context.collider2),
-            (context.rigid_body2, context.collider1),
+        for (surface, other) in [
+            (context.collider1, context.collider2),
+            (context.collider2, context.collider1),
         ] {
-            if let Some(handle) = body.and_then(|body| context.bodies[body].soft_body())
+            if let Some(mesh) = context.colliders[surface].deformable_mesh_ref()
                 && self
                     .robot
                     .rubber_bands
                     .values()
-                    .any(|band| band.handle() == handle && band.is_mounted_to(other))
+                    .any(|band| band.handle() == mesh.body && band.is_mounted_to(other))
             {
                 return None;
             }

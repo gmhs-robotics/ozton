@@ -30,17 +30,10 @@ pub(super) fn patches(
     let wheel = &colliders[handle];
     let wheel_col_pose = *wheel.position();
     let wheel_material = material(wheel);
-    narrow_phase
-        .contact_pairs_with(handle)
-        .filter(|pair| pair.has_any_active_contact())
-        .filter_map(move |pair| {
-            let is_c1 = pair.collider1 == handle;
-            let other = &colliders[if is_c1 {
-                pair.collider2
-            } else {
-                pair.collider1
-            }];
-            (!is_wheel(other)).then_some((pair, is_c1, other))
+    crate::physics::contact_materials::active_contacts(narrow_phase, handle)
+        .filter_map(move |(pair, handle, first)| {
+            let other = &colliders[handle];
+            (!is_wheel(other)).then_some((pair, first, other))
         })
         .flat_map(move |(pair, is_c1, other)| {
             let other_body_h = other.parent();
