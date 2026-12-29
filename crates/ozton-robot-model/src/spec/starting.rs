@@ -61,23 +61,6 @@ impl SimRobotSpec {
     /// frames remain the source of mesh bindings, hinge zeroes and collision fits.
     pub fn starting_poses(&self) -> Result<BTreeMap<String, Pose>, ModelError> {
         let profiles = &self.components;
-        for tie in profiles.zip_ties.values() {
-            let [a, b] = &tie.anchors;
-            if ![tie.width_m, tie.thickness_m]
-                .iter()
-                .all(|v| v.is_finite() && *v > 0.)
-            {
-                return Err("Enter the measured width and thickness of the zip tie.".into());
-            }
-            if position(self, connector(self, a)?).distance(position(self, connector(self, b)?))
-                <= f64::EPSILON
-            {
-                return Err("Choose two distinct strap anchors.".into());
-            }
-            if connector(self, a)?.body_id == connector(self, b)?.body_id {
-                return Err("Zip tie needs two distinct bodies".into());
-            }
-        }
         if profiles.start_joints_rad.is_empty()
             && profiles.start_slides_m.is_empty()
             && profiles.start_free_bodies.is_empty()

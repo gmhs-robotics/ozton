@@ -137,7 +137,12 @@ impl Replay {
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return None;
         }
-        let camera = if show_field {
+        let camera = if let Some(drawing) = appearance.routing {
+            let camera = drawing.camera(rect);
+            scene::set_camera_scale(camera.position, Some(camera.fovy));
+            set_camera(&camera, self.effects);
+            camera
+        } else if show_field {
             let camera = self.build_camera(rect, self.pan, 1.0, true);
             self.set_scene_camera(&camera);
             if let Some(assets) = assets {

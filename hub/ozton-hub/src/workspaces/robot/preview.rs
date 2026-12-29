@@ -91,6 +91,9 @@ impl App {
             .unwrap_or_default();
         let mut pins = Vec::new();
         for conn in super::sim_config::mate_connectors(&bundle.constraints.connectors) {
+            if self.robot_ui.drawing.is_some() && !self.robot_ui.connectors.contains(&conn.id) {
+                continue;
+            }
             let pos_3d = poses.get(&conn.body_id).map_or_else(
                 || connector_drivetrain_pos(bundle, conn),
                 |p| p.transform_point(conn.position_body_m.into()).to_array(),
@@ -174,5 +177,40 @@ impl App {
             });
         }
         out
+    }
+}
+
+/// Keep stacked connectors clickable. Leader lines preserve their true projections.
+pub(super) fn separate_pins(
+    pins: &mut [ConnectorPin],
+    rect: emath::Rect,
+    lines: &mut Vec<(emath::Pos2, emath::Pos2)>,
+) {
+    const PITCH: f32 = 18.;
+    let mut placed = Vec::<emath::Pos2>::new();
+    for pin in pins.iter_mut().rev() {
+        let origin = pin.position;
+        let free = |p: emath::Pos2| {
+            rect.shrink(7.).contains(p)
+                && placed
+                    .iter()
+                    .all(|q| (p.x - q.x).abs() >= PITCH || (p.y - q.y).abs() >= PITCH)
+        };
+        if !free(origin) {
+            let offsets = [
+                emath::vec2(1., 0.),
+                emath::vec2(-1., 0.),
+                emath::vec2(0., 1.),
+                emath::vec2(0., -1.),
+            ];
+            if let Some(target) = (1..=placed.len() + 1)
+                .flat_map(|i| offsets.map(|d| origin + d * (PITCH * i as f32)))
+                .find(|&p| free(p))
+            {
+                lines.push((origin, target));
+                pin.position = target;
+            }
+        }
+        placed.push(pin.position);
     }
 }

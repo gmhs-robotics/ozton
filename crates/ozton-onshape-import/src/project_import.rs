@@ -219,17 +219,6 @@ fn preserve_configuration(
     ov.components
         .start_slides_m
         .retain(|id, _| same_assembly && ov.components.slides.contains_key(id));
-    ov.components.zip_ties.retain(|id, pair| {
-        let valid = same_assembly
-            && pair
-                .anchors
-                .iter()
-                .all(|id| constraints.connectors.iter().any(|c| c.id == *id));
-        if !valid {
-            warnings.push(format!("Removed zip tie {id} because its anchors changed"));
-        }
-        valid
-    });
     if let Some(wheels) = &ov.drive_wheels
         && (!same_assembly
             || wheels

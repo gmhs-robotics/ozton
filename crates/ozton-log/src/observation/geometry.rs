@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 /// Rigid body pose in the Z-up field frame.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BodyPose {
+    /// Resolved string spans and arcs in world coordinates, on the chassis entry.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub cable_segments: std::collections::BTreeMap<String, Vec<[[f32; 3]; 2]>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tread_patches: Vec<TreadPatch>,
     /// Band centerlines in world coordinates, carried by the chassis entry.

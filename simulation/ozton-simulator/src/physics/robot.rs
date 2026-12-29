@@ -218,7 +218,6 @@ impl RobotPhysics {
                 *angle = *value;
             }
         }
-        physics.install_ties(robot, sim);
         physics.install_supported_band_loops(robot, sim);
         physics.install_rubber_bands(robot, sim);
         for (id, cable) in &robot.components.cables {

@@ -81,15 +81,13 @@ pub(crate) enum Addition {
     Band,
     Roller,
     String,
-    Tie,
     Guide,
     Tags,
 }
 impl Addition {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Band,
         Self::String,
-        Self::Tie,
         Self::Roller,
         Self::Guide,
         Self::Tags,
@@ -99,7 +97,6 @@ impl Addition {
             Self::Band => "Rubber band",
             Self::Roller => "Roller",
             Self::String => "String",
-            Self::Tie => "Zip tie",
             Self::Guide => "Linear guide",
             Self::Tags => "AprilTag layout",
         }
@@ -109,8 +106,7 @@ impl Addition {
             Self::Band => "Pick two anchors on different bodies",
             Self::Roller => "Pick two sprockets on the same shaft",
             Self::Guide => "Pick lower stop, upper stop, then carriage",
-            Self::String => "Pick the start, guides and end in order",
-            Self::Tie => "Pick the two attachment points",
+            Self::String => "Select the endpoints and any spacers, then choose Draw string",
             Self::Tags => "Pick an upward-facing chassis surface",
         }
     }
@@ -170,8 +166,7 @@ pub(crate) struct RobotInteraction {
     pub hide_colliders: bool,
     pub collider_body: Option<String>,
     pub adding: Option<Addition>,
-    pub tie_width_m: f64,
-    pub tie_thickness_m: f64,
+    pub(crate) drawing: Option<super::routing::Drawing>,
     pub tag_size_m: Option<f64>,
     /// Transient inline notice shown in the viewport/sidebar (e.g. "Choose a connector on another body").
     pub notice: Option<(bool, String)>,
@@ -179,6 +174,9 @@ pub(crate) struct RobotInteraction {
 
 impl RobotInteraction {
     pub(crate) fn connecting_from(&self) -> Option<&str> {
+        if self.adding == Some(Addition::String) {
+            return None;
+        }
         match &self.connectors[..] {
             [only] => Some(only),
             _ => None,
@@ -223,6 +221,8 @@ impl RobotInteraction {
         self.connectors.clear();
         self.hovered_connector = None;
         self.adding = None;
+        self.drawing = None;
+        self.pointer_in_viewport = None;
 
         self.show_band_connectors = false;
         self.notice = None;

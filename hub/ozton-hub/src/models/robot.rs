@@ -54,7 +54,7 @@ pub struct RobotModel {
     articulation: Articulation,
     band_nets: Vec<band_nets::Net>,
     rubber_bands: Vec<rubber_bands::Band>,
-    rigging: Vec<rigging::Span>,
+    rigging: Vec<rigging::Line>,
 }
 
 struct Binding {
@@ -205,7 +205,7 @@ impl RobotModel {
             }
             &posed
         };
-        model.rigging = rigging::Span::load(spec);
+        model.rigging = rigging::Line::load(spec)?;
         model.band_nets = band_nets::Net::load(spec);
         model.rubber_bands = rubber_bands::Band::load(spec);
         Ok(model)
@@ -308,11 +308,17 @@ impl RobotModel {
                     && (instance.path == *occ
                         || (kind == "Wheel" && instance.path.starts_with(occ)))
             }) {
-                Some(highlight)
+                appearance.routing.is_none().then_some(highlight)
             } else {
-                None
+                appearance
+                    .routing
+                    .is_some()
+                    .then_some(Color::new(0.56, 0.60, 0.66, 0.055))
             };
             mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
+        }
+        if appearance.routing.is_some() {
+            return;
         }
         for span in &self.rigging {
             span.draw(world, Mat4::IDENTITY, None);

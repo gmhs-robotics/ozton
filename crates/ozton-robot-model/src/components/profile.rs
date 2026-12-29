@@ -20,8 +20,6 @@ pub struct ComponentProfiles {
     /// Gravity-settled root links without a guide or hinge, in the chassis frame.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub start_free_bodies: BTreeMap<String, FreeBodyPose>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub zip_ties: BTreeMap<String, ZipTie>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub finishes: Vec<(Vec<String>, String)>,
     pub motors: BTreeMap<String, crate::motor::MotorProfile>,
@@ -54,14 +52,6 @@ pub struct ComponentProfiles {
 pub struct FreeBodyPose {
     pub position_m: [f64; 3],
     pub rotation_xyzw: [f64; 4],
-}
-
-/// Straight exposed strap between two points on clamped parts.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ZipTie {
-    pub anchors: [String; 2],
-    pub width_m: f64,
-    pub thickness_m: f64,
 }
 
 impl ComponentProfiles {

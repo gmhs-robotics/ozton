@@ -23,6 +23,9 @@ fn frame(t: [f64; 3], r: [f64; 4]) -> Mat4 {
 impl App {
     pub(super) fn robot_overlay(&self, matrix: Mat4, rect: emath::Rect) -> Overlay {
         let mut result = Overlay::default();
+        if self.robot_ui.drawing.is_some() {
+            return result;
+        }
         let Some(bundle) = self.sim_config.bundle() else {
             return result;
         };
@@ -182,26 +185,23 @@ impl App {
             RobotSection::Parts | RobotSection::Pose
         ) {
             let p = &spec.components;
-            for tie in p.zip_ties.values() {
-                let pair = &tie.anchors;
-                if let (Some(a), Some(b)) = (anchor(&pair[0]), anchor(&pair[1])) {
-                    line(a, b);
-                    label((a + b) * 0.5, "Tie".into());
-                }
-            }
             for cable in p.cables.values() {
-                let mut last = anchor(&cable.start);
-                for at in cable
-                    .pulleys
-                    .iter()
-                    .flat_map(|p| std::iter::once(&p.entry).chain(p.exit.iter()))
-                    .chain([&cable.end])
+                if let Ok(path) =
+                    ozton_robot_model::components::mechanical::cable::CablePath::new(cable, spec)
                 {
-                    let next = anchor(at);
-                    if let (Some(a), Some(b)) = (last, next) {
-                        line(a, b);
-                    }
-                    last = next;
+                    path.segments(
+                        |id| {
+                            poses
+                                .get(id)
+                                .map(|p| (p.translation.to_array(), p.rotation.to_array()))
+                        },
+                        |a, b| {
+                            line(
+                                Vec3::from(a.map(|v| v as f32)),
+                                Vec3::from(b.map(|v| v as f32)),
+                            )
+                        },
+                    );
                 }
             }
             for slide in p.slides.values() {
