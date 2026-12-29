@@ -8,6 +8,7 @@ use super::robot::RobotPhysics;
 
 pub(super) struct Bounds {
     rigid: Coarena<Aabb>,
+    chassis: Coarena<Aabb>,
     bands: Vec<(SoftBodyHandle, Vec<Aabb>)>,
 }
 
@@ -15,6 +16,7 @@ impl Default for Bounds {
     fn default() -> Self {
         Self {
             rigid: Coarena::new(),
+            chassis: Coarena::new(),
             bands: Vec::new(),
         }
     }
@@ -26,6 +28,7 @@ impl Bounds {
     pub(super) fn bind(&mut self, sim: &PhysicsWorld, robot: &RobotPhysics) {
         self.rigid = Coarena::new();
         self.update_link(sim, &sim.bodies[robot.chassis], Pose::IDENTITY, None);
+        self.chassis = self.rigid.clone();
         self.bands = robot
             .rubber_bands
             .values()
@@ -64,7 +67,16 @@ impl Bounds {
             // Cover the same predicted motion as Rapier's world-space broad phase.
             let next = (body.soft_ccd_prediction() > 0.)
                 .then(|| inv * body.predict_position_using_velocity_and_forces(dt));
-            if handle != robot.chassis || next.is_some() {
+            if handle == robot.chassis {
+                // Chassis bounds are already in this frame. Sweep their cached
+                // boxes conservatively instead of transforming hull vertices.
+                if let Some(end) = next {
+                    for (index, local) in self.chassis.iter() {
+                        *self.rigid.get_mut(index).expect("attached collider") =
+                            local.merged(&local.transform_by(&end));
+                    }
+                }
+            } else {
                 self.update_link(sim, body, inv * *body.position(), next);
             }
         }
