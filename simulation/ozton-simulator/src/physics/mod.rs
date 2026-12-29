@@ -386,14 +386,6 @@ impl PhysicsWorld {
         }
     }
 
-    pub fn set_rotation_position_cdeg(&mut self, port_1based: u8, cdeg: i32) {
-        if let Some(rot) = self.sensors.rotations.get_mut(&port_1based) {
-            let delta = f64::from(cdeg) - f64::from(rot.position_cdeg);
-            rot.offset_cdeg += delta;
-            rot.position_cdeg = cdeg;
-        }
-    }
-
     pub fn set_rotation_reverse(&mut self, port_1based: u8, reverse: bool) {
         if let Some(rot) = self.sensors.rotations.get_mut(&port_1based) {
             rot.reverse = reverse;

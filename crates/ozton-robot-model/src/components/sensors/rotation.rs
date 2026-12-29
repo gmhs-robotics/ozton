@@ -44,11 +44,17 @@ impl Encoder {
         }
     }
 
-    pub fn measure(&mut self, angle: f64, time_s: f64) -> Report {
+    /// Read the magnet at the current shaft angle without disturbing the
+    /// velocity interval between scheduled reports.
+    pub fn position_cdeg(&mut self, angle: f64) -> f64 {
         let input = angle * self.revs_per_rad;
         let half = self.profile.shaft_clearance_rad / (2. * std::f64::consts::TAU);
         self.carrier_rev = self.carrier_rev.clamp(input - half, input + half);
-        let position = self.profile.quantize(self.carrier_rev);
+        self.profile.quantize(self.carrier_rev)
+    }
+
+    pub fn measure(&mut self, angle: f64, time_s: f64) -> Report {
+        let position = self.position_cdeg(angle);
         let velocity = (position - self.previous) / (time_s - self.last_s);
         self.last_s = time_s;
         self.previous = position;

@@ -130,3 +130,27 @@ fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
     assert!(floor_friction(&world).iter().all(|mu| *mu == 0.));
     assert!(after < before, "{before} -> {after}");
 }
+
+#[test]
+fn passive_rollers_keep_lateral_momentum_while_stopping_tread_slip() {
+    let speed_after = |direction: Vector| {
+        let mut world = PhysicsWorld::new(drivetrain(), "empty", (0., 0., 0.), 1).unwrap();
+        for wheel in &mut world.robot_physics.wheel_colliders {
+            wheel.kind = crate::WheelSurfaceKind::Omni;
+            wheel.rollers = None;
+        }
+        world.step(0.1, true);
+        world.finish_step();
+        for &body in world.robot_physics.links.values() {
+            world.engine.sim.bodies[body].set_linvel(direction, true);
+        }
+        world.step(0.1, true);
+        world.finish_step();
+        world.engine.sim.bodies[world.robot_physics.chassis]
+            .linvel()
+            .dot(direction)
+    };
+    let lateral = speed_after(Vector::X);
+    let forward = speed_after(Vector::Y);
+    assert!(lateral > forward && lateral <= 1., "{lateral} vs {forward}");
+}

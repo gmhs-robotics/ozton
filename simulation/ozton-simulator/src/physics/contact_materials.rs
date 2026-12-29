@@ -150,10 +150,10 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 - velocity(b, body2, contacts.manifold.subshape2, point.anchor2)
         };
         // Keep the wide field prediction envelope for fast bodies. Within an
-        // assembly, Rapier's usual four slops plus one step of closing motion
+        // assembly, one contact tolerance plus one step of closing motion
         // avoids solving stationary clearances as speculative constraints.
         if tag(a) == super::world::ROBOT && tag(b) == super::world::ROBOT {
-            let margin = 4. * super::CONTACT_TOLERANCE_M;
+            let margin = super::CONTACT_TOLERANCE_M;
             contacts.solver_contacts.retain(|point| {
                 if point.dist <= margin {
                     return true;
@@ -165,7 +165,7 @@ impl PhysicsHooks for MaterialHooks<'_> {
             }
         }
         // Wheel pairs share one rigid constraint. For a single wheel, only
-        // omni rollers and the explicit no-slip model need custom impulses.
+        // finite-inertia rollers and the explicit no-slip mode need custom impulses.
         let wheel = if is_wheel(a) != is_wheel(b) {
             let (handle, other) = if is_wheel(a) {
                 (context.collider1, b)
@@ -181,6 +181,16 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 *contacts.friction = 0.;
                 return;
             };
+            if entry.kind == crate::WheelSurfaceKind::Omni {
+                // An ideal passive roller cancels the relative velocity
+                // along its axle's transverse direction. Keep longitudinal
+                // traction in the same solve as the chassis constraints.
+                let axle = context.bodies[entry.body].rotation() * entry.spin_axis_local;
+                let lateral = (axle - normal * normal.dot(axle)).normalize_or_zero();
+                for point in contacts.solver_contacts.iter_mut() {
+                    point.tangent_velocity = -lateral * relative_velocity(point).dot(lateral);
+                }
+            }
             Some((entry, tag(other) == super::world::FLOOR))
         } else {
             None
@@ -189,7 +199,7 @@ impl PhysicsHooks for MaterialHooks<'_> {
             .solver_contacts
             .iter()
             .fold(0.0_f64, |slip, point| {
-                let relative = relative_velocity(point);
+                let relative = relative_velocity(point) + point.tangent_velocity;
                 slip.max((relative - normal * relative.dot(normal)).length())
             });
         let pair = friction_between(material(a), material(b));

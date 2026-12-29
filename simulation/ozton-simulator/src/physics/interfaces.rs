@@ -102,6 +102,7 @@ impl Fits {
             )
         });
         let tree = Bvh::from_iter(Default::default(), boxes);
+        let mut seats = BTreeMap::<_, Vec<_>>::new();
         tree.traverse_bvtt_single_tree::<false>(&mut Default::default(), &mut |left, right| {
             let (a, i, u) = installed[left as usize];
             let (b, j, v) = installed[right as usize];
@@ -147,6 +148,10 @@ impl Fits {
                 if !mounted && c.dist >= -super::CONTACT_TOLERANCE_M {
                     return;
                 }
+                if mounted && !first.is_empty() && !second.is_empty() {
+                    seats.entry(second).or_default().push(a);
+                    seats.entry(first).or_default().push(b);
+                }
                 let meshing = meshes.iter().any(|[a, b]| {
                     (a.matches(l, &m.colliders[u]) && b.matches(r, &n.colliders[v]))
                         || (b.matches(l, &m.colliders[u]) && a.matches(r, &n.colliders[v]))
@@ -161,6 +166,17 @@ impl Fits {
                 fits.0.extend([(a, b), (b, a)]);
             }
         });
+        // A bearing hole can span multiple convex sections. Only extend
+        // the fit from a proven coaxial collider to the other sections of
+        // its mate. Off-axis features can still stop each other.
+        for &(handle, i, j) in installed {
+            let part = robot.bodies[i].colliders[j].occurrence.as_slice();
+            if let Some(handles) = seats.get(part) {
+                for &seat in handles {
+                    fits.0.extend([(seat, handle), (handle, seat)]);
+                }
+            }
+        }
         fits
     }
 }

@@ -36,8 +36,8 @@ impl PhysicsQuality {
     pub const fn resolution(self) -> PhysicsResolution {
         use PhysicsDetail::*;
         let (contacts, bands, solver) = match self {
-            Self::Performance => (Low, Low, Low),
-            Self::Low => (Low, Medium, Low),
+            Self::Performance => (Low, Medium, Low),
+            Self::Low => (Low, Medium, Medium),
             Self::Realtime => (Medium, Medium, Low),
             Self::High => (High, High, Medium),
             Self::Ultra => (Ultra, Ultra, High),
@@ -81,9 +81,9 @@ pub struct PhysicsResolution {
 
 impl PhysicsResolution {
     pub fn solver_iterations(self) -> usize {
-        // Preserve at least eight Rapier substeps and keep each at or below
+        // Preserve at least nine Rapier substeps and keep each at or below
         // 400 µs, including when mixing coarse timing with fine geometry.
-        let minimum = (self.contacts.interval_ms() * 1000).div_ceil(400).max(8);
+        let minimum = (self.contacts.interval_ms() * 1000).div_ceil(400).max(9);
         minimum + [0, 2, 4, 8][self.solver as usize]
     }
 }

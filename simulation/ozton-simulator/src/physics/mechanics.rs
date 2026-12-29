@@ -137,8 +137,11 @@ impl PhysicsWorld {
                     let j_state = &self.joints[tj.index];
                     let dv = train.root_vel * tj.ratio - j_state.velocity;
                     let dq = train.root_pos * tj.ratio - j_state.position;
-                    // Critically-damped internal constraint impulse locking gear train ratio.
-                    let sync_imp = live_i * (0.85 * dv + (12.0 * dq * dt).clamp(-0.4, 0.4));
+                    // Project velocities to their inertia-weighted common
+                    // shaft. Correct phase once over the next contact interval.
+                    let interval = fidelity.resolution().contacts.interval_ms() as f64
+                        * super::PHYSICS_TICK.as_secs_f64();
+                    let sync_imp = live_i * (dv + dq / interval);
                     steps[tj.index].impulse += sync_imp;
                 }
             }

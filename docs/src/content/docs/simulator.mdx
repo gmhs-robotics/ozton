@@ -134,13 +134,13 @@ Loading or resetting an Override field places pieces directly at their starting 
 
 | Preset | Contact rate | Solver substeps per update | Segments per band span | Suggested use |
 | --- | --- | --- | --- | --- |
-| Performance | 250 Hz | 10 | 6 | Screen large batches |
-| Low | 250 Hz | 10 | 8 | Check band routing at a lower contact rate |
-| Realtime | 333 Hz | 8 | 8 | Drive and test routine routes |
-| High | 500 Hz | 10 | 10 | Check fast mechanisms |
-| Ultra | 1000 Hz | 12 | 12 | Recheck close clearances and impacts |
+| Performance | 250 Hz | 10 | 8 | Screen large batches |
+| Low | 250 Hz | 12 | 8 | Check band routing at a lower contact rate |
+| Realtime | 333 Hz | 9 | 8 | Drive and test routine routes |
+| High | 500 Hz | 11 | 10 | Check fast mechanisms |
+| Ultra | 1000 Hz | 13 | 12 | Recheck close clearances and impacts |
 
-Adjust **Contact rate**, **Solver substeps** and **Segments per band span** independently. Higher contact rates shorten the interval between collision checks. More substeps refine each solve. The minimum depends on the interval so each substep takes at most 0.4 ms of simulated time. Realtime uses fewer substeps per update than Low but solves more substeps each second. More segments let flexible spans bend around smaller features. Fast motion after a reset, quality change or external push can trigger an earlier update.
+Adjust **Contact rate**, **Solver substeps** and **Segments per band span** independently. Higher contact rates shorten the interval between collision checks. More substeps refine each solve. The minimum depends on the interval so each substep takes at most 0.4 ms of simulated time. Low and Realtime both advance the solver 3,000 substeps per second. Realtime refreshes contacts more often. More segments let flexible spans bend around smaller features. Fast motion after a reset, quality change or external push can trigger an earlier update.
 
 All presets keep robot self-contact, rubber bands, omni roller inertia, and tension and moving link contacts on supported chains. For controlled experiments, switch wheel slip, friction and drag, current limits, motor heat, battery drain and sag or sensor noise off individually. Disabling heat cools the motors and disabling battery drain restores charge.
 
@@ -224,7 +224,7 @@ Omit `pin` for a cup alone. Use `"cancel": true` with a loader name to stop its 
 
 The Override toggle bar can rotate and lift in its end slots. Contact with the inclined supports and gravity determine which face comes to rest. The referee awards ownership only after the robot releases the bar and the axle and face have settled. A fast approach can turn the bar through several faces.
 
-The single-robot referee estimates standard event scores. It flags situations that require human judgment, including possession, intent, preloads and uncertain end states. It cannot certify physical parts, determine opponent interference or issue disqualifications. Inspection uses the solid colliders and motor connections in the model. The 210 mm loader travel is estimated from the field model. Actuator force and response, guide clearances, toggle mass and friction, contact materials and settling tolerances still need physical validation.
+The single-robot referee estimates standard event scores. It flags situations that require human judgment, including possession, intent, preloads and uncertain end states. It cannot certify physical parts, determine opponent interference or issue disqualifications. Inspection uses the solid colliders and motor connections in the model. The loader rises 218.5 mm, from 82.5 to 301 mm at the lower lip, per the [VEX Loader Specifications](https://manuals.vex.com/pdf/vex-v5-override-game-manual-v2.2.pdf#page=137). Actuator force and response, guide clearances, toggle mass and friction, contact materials and settling tolerances still need physical validation.
 
 ### Adding a game
 
