@@ -17,7 +17,6 @@ thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "process", "macros", "sync", "time", "rt"] }
 process-wrap = { version = "11.1", features = ["tokio1"] }
 tokio-util = "0.7"
-toml.workspace = true
 vex-v5-serial = { version = "0.5.2", default-features = false, features = ["serial"] }
 
 [lints.rust]

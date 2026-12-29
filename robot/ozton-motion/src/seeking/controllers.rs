@@ -66,9 +66,8 @@ macro_rules! controller {
             }
 
             #[must_use]
-            pub const fn with_settling(mut self, settling: StoppingConfig) -> Self {
-                self.engine.config.settling = settling;
-                self
+            pub const fn with_settling(self, settling: StoppingConfig) -> Self {
+                self.with_stopping(settling)
             }
 
             #[must_use]

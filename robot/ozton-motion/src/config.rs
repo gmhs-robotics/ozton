@@ -10,6 +10,7 @@ use crate::{
     basic::differential::{DriveOptions, DriveTuning},
 };
 
+/// Compatibility name for the single stopping policy.
 pub type SettlingConfig = StoppingConfig;
 
 /// Kinematic limits.
@@ -388,9 +389,8 @@ impl MotionConfig {
     }
 
     #[must_use]
-    pub const fn with_settling(mut self, value: StoppingConfig) -> Self {
-        self.settling = value;
-        self
+    pub const fn with_settling(self, value: StoppingConfig) -> Self {
+        self.with_stopping(value)
     }
 
     #[must_use]

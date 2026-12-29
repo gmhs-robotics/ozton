@@ -43,13 +43,6 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     run_rollout(req, &profiles, false, true)
 }
 
-pub(super) fn run_single_rollout_with_profiles(
-    req: &SingleRolloutRequest<'_>,
-    profiles: &Library,
-) -> Result<RolloutOutcome, RunError> {
-    run_rollout(req, profiles, false, false)
-}
-
 pub(super) fn run_rollout(
     req: &SingleRolloutRequest<'_>,
     profiles: &Library,
@@ -77,7 +70,7 @@ pub(super) fn run_rollout(
     let tag = next_unique_tag();
 
     let socket_dir = tempfile::Builder::new()
-        .prefix("ozton-opt-")
+        .prefix("ozton-sim-")
         .tempdir_in(temp_root())?;
     let socket_path = socket_dir.path().join("ipc.sock");
 
@@ -85,7 +78,7 @@ pub(super) fn run_rollout(
     let params_file_path: Option<PathBuf> = if let Some(p) = req.params_file {
         Some(p.to_path_buf())
     } else if let Some(params) = req.physics_params {
-        let tmp_params = std::env::temp_dir().join(format!("ozton-opt-params-{tag}.json"));
+        let tmp_params = std::env::temp_dir().join(format!("ozton-sim-params-{tag}.json"));
         crate::save_physics_params(&tmp_params, params)?;
         _params_guard = Some(TempFileGuard(tmp_params.clone()));
         Some(tmp_params)
@@ -131,7 +124,7 @@ pub(super) fn run_rollout(
     for (k, v) in req.env_overrides {
         settings.set(k, v);
     }
-    // Parallel candidates must never race to create the same firmware log.
+    // Parallel rollouts must never race to create the same firmware log.
     if !project_card {
         settings.remove("OZTON_SIM_SD_DIRECTORY");
     } else if settings.get("OZTON_SIM_SD_DIRECTORY").is_none() {
@@ -142,7 +135,7 @@ pub(super) fn run_rollout(
     let mut output = ozton_simulator::launch::Output::redirect(&mut cmd)?;
     cmd.current_dir(req.project_root);
     // A recorded run needs the firmware's own diagnostics if it terminates
-    // before the last telemetry frame. Keep parallel search workers quiet.
+    // before the last telemetry frame. Keep parallel workers quiet.
     if req.save_log_path.is_none() {
         cmd.stderr(Stdio::null());
     }

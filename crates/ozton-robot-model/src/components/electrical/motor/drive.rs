@@ -1,12 +1,6 @@
 use super::*;
 
 impl MotorState {
-    /// Compute motor output shaft torque (N*m) given current motor shaft speed (`actual_rpm`)
-    /// and battery bus voltage (`battery_v`).
-    pub fn compute_torque(&mut self, actual_rpm: f64, battery_v: f64, dt: f64) -> f64 {
-        self.compute_loaded_torque_with_fidelity(actual_rpm, battery_v, dt, TAU_ELEC_S, true, true)
-    }
-
     pub fn back_emf_damping(&self) -> f64 {
         self.torque_per_amp() * self.back_emf_volts_per_rpm() * 60.0
             / (core::f64::consts::TAU * self.circuit_resistance_ohm())

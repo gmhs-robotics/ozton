@@ -1,13 +1,10 @@
-use std::{
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use vex_v5_serial::{
     commands::file::J2000_EPOCH,
     protocol::{
-        FixedString, VEX_CRC32, Version,
+        FixedString, Version,
         cdc2::file::{ExtensionType, FileExitAction, FileMetadata},
     },
 };
@@ -108,70 +105,7 @@ impl Default for V5Metadata {
     }
 }
 
-#[derive(Deserialize)]
-struct ManifestFile {
-    package: Option<PackageTable>,
-}
-
-#[derive(Deserialize)]
-struct PackageTable {
-    name: Option<String>,
-    description: Option<String>,
-    metadata: Option<PackageMetadata>,
-}
-
-#[derive(Deserialize)]
-struct PackageMetadata {
-    v5: Option<V5TomlConfig>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-struct V5TomlConfig {
-    slot: Option<u8>,
-    icon: Option<String>,
-    upload_strategy: Option<String>,
-    compress: Option<bool>,
-}
-
 impl V5Metadata {
-    /// Loads V5 metadata defaults from `<project>/Cargo.toml` when present.
-    pub fn from_cargo_toml(project_dir: &Path) -> Self {
-        let mut meta = Self::default();
-        let Ok(raw) = std::fs::read_to_string(project_dir.join("Cargo.toml")) else {
-            return meta;
-        };
-        let Ok(manifest) = toml::from_str::<ManifestFile>(&raw) else {
-            return meta;
-        };
-        let Some(pkg) = manifest.package else {
-            return meta;
-        };
-        if let Some(name) = pkg.name {
-            meta.name = name;
-        }
-        if let Some(desc) = pkg.description {
-            meta.description = desc;
-        }
-        if let Some(v5) = pkg.metadata.and_then(|m| m.v5) {
-            if let Some(slot) = v5.slot.filter(|slot| (1..=8).contains(slot)) {
-                meta.slot = slot;
-            }
-            if let Some(icon) = v5.icon {
-                meta.icon = ProgramIcon::from_slug(&icon);
-            }
-            if let Some(compress) = v5.compress {
-                meta.compress = compress;
-            }
-            if let Some(strategy) = v5.upload_strategy
-                && strategy.eq_ignore_ascii_case("monolith")
-            {
-                meta.upload_strategy = UploadStrategy::Monolith;
-            }
-        }
-        meta
-    }
-
     /// Validates that slot is in 1..=8.
     pub fn validate(&self) -> V5Result<()> {
         if !(1..=8).contains(&self.slot) {
@@ -191,11 +125,6 @@ impl V5Metadata {
             self.icon as u16,
             self.description,
         ))
-    }
-
-    /// Computes VEXos CRC32 checksum for any buffer.
-    pub fn vex_crc32(data: &[u8]) -> u32 {
-        VEX_CRC32.checksum(data)
     }
 }
 
