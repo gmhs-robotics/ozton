@@ -7,12 +7,14 @@ use ozton_analysis::{
 };
 use serde_json::{json, Value};
 
-pub(crate) fn dispatch(command: &str, args: &[String]) -> Result<Value, crate::WorkspaceError> {
-    match (command, args) {
-        ("session", [manifest, start, end]) => {
-            let combined = SynchronizedSession::open(Path::new(manifest))?;
-            let start = start.parse().map_err(|_| "invalid start microseconds")?;
-            let end = end.parse().map_err(|_| "invalid end microseconds")?;
+use crate::execute::Arguments;
+
+pub(crate) fn dispatch(command: &str, input: &Value) -> Result<Value, crate::WorkspaceError> {
+    let combined = SynchronizedSession::open(Path::new(input.arg::<&str>("manifest")?))?;
+    match command {
+        "session" => {
+            let start: i64 = input.arg("start_us")?;
+            let end: i64 = input.arg("end_us")?;
             if start > end {
                 return Err("Start must precede end".into());
             }
@@ -28,21 +30,26 @@ pub(crate) fn dispatch(command: &str, args: &[String]) -> Result<Value, crate::W
                 })).collect::<Vec<_>>()
             }))
         }
-        ("session-compare" | "session-fuse", [manifest, a, a_pose, b, b_pose, gap, rest @ ..]) => {
-            let combined = SynchronizedSession::open(Path::new(manifest))?;
-            let (left, left_clock) = combined.pose(a, a_pose)?;
-            let (right, right_clock) = combined.pose(b, b_pose)?;
-            let alignment = Alignment::Synchronized { left: left_clock, right: right_clock };
-            let gap = gap.parse().map_err(|_| "invalid interpolation gap")?;
-            match (command, rest) {
-                ("session-compare", []) => Ok(pose_comparison::compare(left, right, alignment, gap)?),
-                ("session-fuse", [opts, output]) => {
-                    let options: FusionOptions = serde_json::from_str(opts)?;
-                    Ok(pose_comparison::fuse_to_recording(left, right, alignment, gap, options, Path::new(output))?)
-                }
-                _ => Err("session-fuse requires fusion options JSON and a new output path".into()),
+        "session-compare" | "session-fuse" => {
+            let (left, left_clock) =
+                combined.pose(input.arg("left_input")?, input.arg("left_source")?)?;
+            let (right, right_clock) =
+                combined.pose(input.arg("right_input")?, input.arg("right_source")?)?;
+            let alignment = Alignment::Synchronized {
+                left: left_clock,
+                right: right_clock,
+            };
+            let gap = input.arg("max_gap_s")?;
+            if command == "session-compare" {
+                Ok(pose_comparison::compare(left, right, alignment, gap)?)
+            } else {
+                let options: FusionOptions = input.arg("options")?;
+                let output = Path::new(input.arg::<&str>("output_log")?);
+                Ok(pose_comparison::fuse_to_recording(
+                    left, right, alignment, gap, options, output,
+                )?)
             }
         }
-        _ => Err("Usage: session MANIFEST START_US END_US, session-compare MANIFEST INPUT SOURCE INPUT SOURCE GAP_S, or session-fuse MANIFEST INPUT SOURCE INPUT SOURCE GAP_S OPTIONS_JSON NEW_LOG".into()),
+        _ => Err("Unknown synchronized session operation".into()),
     }
 }

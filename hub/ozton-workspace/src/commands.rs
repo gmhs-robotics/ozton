@@ -5,7 +5,6 @@ pub(crate) struct Command {
 }
 pub struct Tool {
     pub description: &'static str,
-    pub keys: &'static [&'static str],
     pub schema: fn() -> serde_json::Map<String, serde_json::Value>,
     pub decode: fn(
         serde_json::Map<String, serde_json::Value>,
@@ -30,8 +29,7 @@ pub fn canonical_name(name: &str) -> &str {
 pub fn tools() -> impl Iterator<Item = (String, &'static Tool)> {
     commands().map(|command| (command.name.replace('-', "_"), &command.tool))
 }
-// Derive validation and discovery from the same parameter types. Keys retain
-// positional order for the file and running-Hub command adapters.
+// Discovery and validation share the same named parameter types.
 macro_rules! tool {
     ($description:expr, $session:expr, $read_only:expr; $($key:ident: $ty:ty),* $(,)?) => {{
         #[derive(serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
@@ -42,7 +40,6 @@ macro_rules! tool {
 
         Tool {
             description: $description,
-            keys: &[$(stringify!($key)),*],
             schema: || {
                 let schema = schemars::schema_for!(Arguments);
                 let mut object = schema.to_value().as_object().cloned().unwrap_or_default();
