@@ -21,7 +21,7 @@ impl SimRobotSpec {
         let base = at(&slide.lower)?;
         let axis = at(&slide.upper)? - base;
         let travel = (at(&slide.carriage)? - base).dot(axis.normalize());
-        Ok(slide.limits(travel, axis.length()))
+        Ok([-travel, axis.length() - travel])
     }
 
     /// Resolve a joint edit through the rigid gear train, in CAD-relative radians.
