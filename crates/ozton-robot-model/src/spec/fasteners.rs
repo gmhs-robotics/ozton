@@ -1,0 +1,140 @@
+//! Replace legacy screw boxes when the bundled mesh identifies both the shank
+//! and the bearing face. Keep the crown contour for clearance between heads.
+use std::collections::HashMap;
+
+use glam::Vec3;
+use rapier3d_f64::{math::Vector, parry::transformation::try_convex_hull};
+
+use super::{
+    BodySpec, ColliderShape,
+    parts::{Part, pose},
+};
+
+pub(super) fn refine(bodies: &mut [BodySpec], parts: &[Part<'_>], bytes: &[u8]) {
+    let mut profiles = HashMap::new();
+    for part in parts {
+        if !part
+            .label
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|s| matches!(s, "Screw" | "Bolt"))
+        {
+            continue;
+        }
+        let Some(body) = bodies.iter_mut().find(|b| b.id == part.body) else {
+            continue;
+        };
+        let mut matches = body
+            .colliders
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.occurrence == part.path);
+        let Some((index, template)) = matches.next() else {
+            continue;
+        };
+        if matches.next().is_some() || !matches!(template.shape, ColliderShape::Box { .. }) {
+            continue;
+        }
+        let local = pose(body.initial_pos_local_m, body.initial_quat_xyzw).inverse() * part.world;
+        let (scale, rotation, _) = local.to_scale_rotation_translation();
+        // A scaled or reflected part would require transforming the profile too.
+        if !scale.abs_diff_eq(Vec3::ONE, 1e-5) {
+            continue;
+        }
+        let profile = profiles.entry(part.mesh.index()).or_insert_with(|| {
+            let mut primitives = part.mesh.primitives();
+            let primitive = primitives.next()?;
+            if primitives.next().is_some() {
+                return None;
+            }
+            let reader = primitive.reader(|b| (b.index() == 0).then_some(bytes));
+            profile(reader.read_positions()?.map(Vec3::from))
+        });
+        let Some(sections) = profile else { continue };
+        let colliders = sections.each_ref().map(|(z, shape)| {
+            let mut col = template.clone();
+            col.local_pos_m = local.transform_point3(Vec3::Z * *z).as_dvec3().to_array();
+            col.local_quat_xyzw = rotation.as_dquat().normalize().to_array();
+            col.shape = shape.clone();
+            col
+        });
+        body.colliders.splice(index..=index, colliders);
+    }
+}
+
+fn profile(points: impl Iterator<Item = Vec3>) -> Option<[(f32, ColliderShape); 2]> {
+    // Onshape stock screws put the bearing face at z=0 and the thread on -Z.
+    // Require the widest rim on that face. Other conventions retain their box.
+    let mut tip = 0f32;
+    let mut top = 0f32;
+    let mut head = 0f32;
+    let mut shoulder = 0f32;
+    let mut shaft = 0f32;
+    let mut crown = Vec::new();
+    for p in points {
+        if !p.is_finite() {
+            return None;
+        }
+        let r = p.truncate().length();
+        if p.z < 0. {
+            tip = tip.min(p.z);
+            shaft = shaft.max(r);
+        } else {
+            top = top.max(p.z);
+            crown.push(Vector::from(p.as_dvec3().to_array()));
+            head = head.max(r);
+            if p.z == 0. {
+                shoulder = shoulder.max(r);
+            }
+        }
+    }
+    if !(tip < 0. && top > 0. && shaft > 0. && shaft < head && shoulder == head) {
+        return None;
+    }
+    let (vertices, _) = try_convex_hull(&crown).ok()?;
+    if vertices.len() < 4 {
+        return None;
+    }
+    let points_m = vertices.into_iter().map(|p| p.to_array()).collect();
+    Some([
+        (
+            tip * 0.5,
+            ColliderShape::Cylinder {
+                half_height_m: f64::from(-tip) * 0.5,
+                radius_m: shaft.into(),
+            },
+        ),
+        (0., ColliderShape::ConvexPoints { points_m }),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use rapier3d_f64::{
+        parry::query,
+        prelude::{Pose, Rotation},
+    };
+
+    use super::*;
+
+    #[test]
+    fn opposed_domed_heads_clear_at_their_crowns_but_still_collide_at_the_rims() {
+        let rings = [(-0.012, 0.002), (0., 0.004), (0.002, 0.002)];
+        let points = rings.into_iter().flat_map(|(z, r)| {
+            [Vec3::X, Vec3::Y, Vec3::NEG_X, Vec3::NEG_Y].map(move |axis| axis * r + Vec3::Z * z)
+        });
+        let [(_, shaft), (_, head)] = profile(points).unwrap();
+        assert!(matches!(shaft, ColliderShape::Cylinder { radius_m, .. } if radius_m < 0.0021));
+        let head = ozton_rigid_body::collider(&head, Pose::IDENTITY).build();
+        let intersects = |gap| {
+            let other = Pose::from_parts(
+                Vector::new(0.007, 0., gap),
+                Rotation::from_rotation_x(std::f64::consts::PI),
+            );
+            query::intersection_test(&Pose::IDENTITY, head.shape(), &other, head.shape())
+                .unwrap()
+                .intersecting
+        };
+        assert!(!intersects(0.003));
+        assert!(intersects(0.0005));
+    }
+}

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::PhysicsWorld;
 
-/// SDK, motor and device tick. Interactive physics groups four ticks per collision solve.
+/// SDK, motor and device tick. Interactive physics can group up to four ticks.
 pub const PHYSICS_TICK: Duration = Duration::from_millis(1);
 const DRIVING_INTERVAL_S: f64 = 1.0 / crate::SimFidelity::driving().contact_hz() as f64;
 
@@ -43,7 +43,8 @@ impl PhysicsWorld {
         self.step_mechanics(dt);
         self.engine.pending_dt_s += dt;
         let solve = !self.robot.physics.fidelity.fast_dynamics
-            || self.engine.pending_dt_s + f64::EPSILON >= DRIVING_INTERVAL_S;
+            || self.engine.pending_dt_s + f64::EPSILON >= DRIVING_INTERVAL_S
+            || self.needs_contact_refresh();
         if solve {
             self.solve_contacts();
         }
@@ -54,6 +55,22 @@ impl PhysicsWorld {
         if solve {
             self.observe_game();
         }
+    }
+
+    // Extra solver passes cannot discover a new pair or refresh a rotating
+    // contact normal. Only batch ticks while the fastest point on each link
+    // stays within the narrow phase's prediction distance through the next tick.
+    fn needs_contact_refresh(&self) -> bool {
+        let sim = &self.engine.sim;
+        let horizon =
+            (self.engine.pending_dt_s + PHYSICS_TICK.as_secs_f64()).min(DRIVING_INTERVAL_S);
+        let prediction = sim.integration_parameters.prediction_distance();
+        let ccd = rapier3d_f64::dynamics::RigidBodyCcd::default();
+        self.robot_physics.links.values().any(|&handle| {
+            let body = &sim.bodies[handle];
+            ccd.max_point_velocity(body.vels(), body.mass_properties().max_extent()) * horizon
+                > prediction
+        })
     }
 
     fn solve_contacts(&mut self) {

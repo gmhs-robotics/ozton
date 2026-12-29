@@ -7,8 +7,10 @@
 mod bundle;
 mod collider_fit;
 mod connector_tags;
+mod fasteners;
 mod occurrence;
 mod overrides;
+pub(crate) mod parts;
 pub use occurrence::{onshape_occurrence, resolve_node_occurrence};
 mod starting;
 mod validation;

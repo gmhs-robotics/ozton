@@ -112,3 +112,17 @@ fn robot_reset_preserves_play_while_field_reset_rewinds_it() {
     assert_eq!(positions(&world), initial);
     assert_eq!(world.sim_time_s, 0.);
 }
+
+#[test]
+fn fast_rotating_links_refresh_contacts_before_another_motor_tick() {
+    use rapier3d_f64::prelude::Vector;
+    let mut robot = drivetrain();
+    robot.physics.fidelity = SimFidelity::driving();
+    let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    let wheel = &w.robot_physics.wheel_colliders[0];
+    let body = &mut w.engine.sim.bodies[wheel.body];
+    body.set_angvel(Vector::X * 30., true);
+    w.step(0.001, true);
+    assert_eq!(w.engine.pending_dt_s, 0.);
+    assert_eq!(w.sim_time_s, 0.001);
+}
