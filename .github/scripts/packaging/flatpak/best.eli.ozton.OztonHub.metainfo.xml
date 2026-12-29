@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component type="desktop-application">
+  <id>best.eli.ozton.OztonHub</id>
+  <name>Ozton Hub</name>
+  <summary>Build robot projects and review field sessions</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <developer id="io.github.gmhs-robotics">
+    <name>GMHS Robotics</name>
+  </developer>
+  <description>
+    <p>Ozton Hub is a desktop workspace for VEX V5 robot projects. Create or open a project, configure the robot model, and practice driving with a keyboard or controller.</p>
+    <p>Open saved field recordings to replay a run and inspect its telemetry. Install a Rust toolchain inside the Flatpak to build projects and run their firmware in simulation.</p>
+  </description>
+  <launchable type="desktop-id">best.eli.ozton.OztonHub.desktop</launchable>
+  <url type="homepage">https://ozton.eli.best/</url>
+  <url type="vcs-browser">https://github.com/gmhs-robotics/ozton</url>
+  <url type="bugtracker">https://github.com/gmhs-robotics/ozton/issues</url>
+  <url type="help">https://ozton.eli.best/docs/hub/</url>
+  <content_rating type="oars-1.1"/>
+  <screenshots>
+    <screenshot type="default">
+      <image/>
+      <caption>Open, create, or clone a robot project in Ozton Hub</caption>
+    </screenshot>
+  </screenshots>
+  <releases/>
+</component>

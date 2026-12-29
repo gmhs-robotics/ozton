@@ -1,0 +1,34 @@
+{
+  "id": "best.eli.ozton.OztonHub",
+  "runtime": "org.freedesktop.Sdk",
+  "runtime-version": "25.08",
+  "sdk": "org.freedesktop.Sdk",
+  "command": "ozton-launch",
+  "finish-args": [
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--share=ipc",
+    "--share=network",
+    "--device=dri",
+    "--device=input",
+    "--filesystem=/run/udev:ro",
+    "--filesystem=home"
+  ],
+  "modules": [
+    {
+      "name": "ozton-hub",
+      "only-arches": ["x86_64"],
+      "buildsystem": "simple",
+      "build-commands": [
+        "install -Dm755 bin/ozton /app/bin/ozton",
+        "mkdir -p /app/share && cp -a share/ozton-hub /app/share/",
+        "install -Dm755 ozton-launch /app/bin/ozton-launch",
+        "install -Dm644 best.eli.ozton.OztonHub.desktop /app/share/applications/best.eli.ozton.OztonHub.desktop",
+        "install -Dm644 best.eli.ozton.OztonHub.metainfo.xml /app/share/metainfo/best.eli.ozton.OztonHub.metainfo.xml",
+        "install -Dm644 best.eli.ozton.OztonHub.png /app/share/icons/hicolor/128x128/apps/best.eli.ozton.OztonHub.png",
+        "install -Dm644 LICENSE-APACHE.md /app/share/licenses/ozton-hub/LICENSE-APACHE.md",
+        "install -Dm644 LICENSE-MIT.md /app/share/licenses/ozton-hub/LICENSE-MIT.md"
+      ]
+    }
+  ]
+}

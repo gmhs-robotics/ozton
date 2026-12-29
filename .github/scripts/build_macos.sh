@@ -24,4 +24,4 @@ export xcrun_nocache=1
 xcrun --sdk macosx metal --version
 cargo build --release --locked --target "$target" -p ozton-hub
 python3 "$scripts/package_desktop.py" "$version" "$target" \
-    "${CARGO_TARGET_DIR:-target}/$target/release" "${2:-target/dist}"
+    "${CARGO_TARGET_DIR:-target}/$target/release" "${2:-target/dist}" "${@:3}"

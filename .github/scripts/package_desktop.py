@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 from package_linux import check_linux_binaries, debian
 from package_macos import disk_image
+from package_msix import msix
 from package_windows import installer, sign_binaries
 from release_assets import DESKTOP
 from release_version import validate_version
@@ -21,7 +22,7 @@ RESOURCES = Path(__file__).resolve().parent / "packaging"
 DOCUMENTS = ("LICENSE-APACHE.md", "LICENSE-MIT.md", "README.md")
 
 
-def stage(package, build_dir, target):
+def stage(package, build_dir):
     binaries = package / "bin"
     binaries.mkdir(parents=True)
     extension = ".exe" if sys.platform == "win32" else ""
@@ -35,10 +36,20 @@ def stage(package, build_dir, target):
         shutil.copy2(RESOURCES / "70-ozton-v5.rules", rules)
     data = package / "share/ozton-hub"
     shutil.copytree(ROOT / "hub/ozton-hub/themes", data / "themes")
-    subprocess.run(
-        ["cargo", "xtask", "stage-sdk", data / "sdk"], cwd=ROOT, check=True
-    )
-    sdk = data / "sdk"
+    subprocess.run(["cargo", "xtask", "stage-sdk", data / "sdk"], cwd=ROOT, check=True)
+    hub = binaries / f"ozton{extension}"
+    if not os.access(hub, os.X_OK) or not hub.stat().st_size:
+        raise SystemExit(f"Missing Hub executable: {hub}")
+    if not (data / "themes/ozton.toml").is_file():
+        raise SystemExit(f"Missing built-in theme under {data}")
+    for source in ("Cargo.toml", "robot/ozton/Cargo.toml", "simulation/vex-sdk-mock/Cargo.toml"):
+        if not (data / "sdk" / source).is_file():
+            raise SystemExit(f"Missing SDK source: {source}")
+
+
+def bundle_demo(package, build_dir, target):
+    extension = ".exe" if sys.platform == "win32" else ""
+    sdk = package / "share/ozton-hub/sdk"
     example = sdk / "examples/drivetrain-28002a"
     demo_target = build_dir.resolve().parents[1] / "drive-demo"
     # Resolve config from the SDK root to avoid the robot's V5 build-std settings.
@@ -59,16 +70,8 @@ def stage(package, build_dir, target):
     )
     shutil.copy2(
         demo_target / target / "release" / f"drivetrain-28002a{extension}",
-        binaries / f"ozton-drive-demo{extension}",
+        package / "bin" / f"ozton-drive-demo{extension}",
     )
-    hub = binaries / f"ozton{extension}"
-    if not os.access(hub, os.X_OK) or not hub.stat().st_size:
-        raise SystemExit(f"Missing Hub executable: {hub}")
-    if not (data / "themes/ozton.toml").is_file():
-        raise SystemExit(f"Missing built-in theme under {data}")
-    for source in ("Cargo.toml", "robot/ozton/Cargo.toml", "simulation/vex-sdk-mock/Cargo.toml"):
-        if not (data / "sdk" / source).is_file():
-            raise SystemExit(f"Missing SDK source: {source}")
 
 
 def main():
@@ -77,9 +80,12 @@ def main():
     parser.add_argument("target", choices=DESKTOP)
     parser.add_argument("build_dir", type=Path)
     parser.add_argument("output_dir", type=Path)
+    parser.add_argument("--include-demo", action="store_true")
     args = parser.parse_args()
     validate_version(args.version)
     name = f"ozton-{args.version}-{args.target}"
+    if args.include_demo:
+        name += "-demo"
     portable, native = DESKTOP[args.target]
     if (
         native
@@ -91,7 +97,9 @@ def main():
     with TemporaryDirectory() as directory:
         work = Path(directory).resolve()
         package = work / name
-        stage(package, args.build_dir, args.target)
+        stage(package, args.build_dir)
+        if args.include_demo:
+            bundle_demo(package, args.build_dir, args.target)
         if sys.platform == "linux":
             check_linux_binaries(package / "bin", RESOURCES / "control")
         elif sys.platform == "win32":
@@ -106,6 +114,8 @@ def main():
         artifact = output / (name + native)
         if sys.platform == "win32":
             installer(package, args.version, artifact, RESOURCES)
+            if not args.include_demo:
+                msix(package, args.version, output / (name + ".msix"), RESOURCES)
         elif sys.platform == "darwin":
             disk_image(package, args.version, artifact, ICON)
         else:

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import tarfile
 from pathlib import Path
+from zipfile import ZipFile
 
 # Portable and native downloads for each supported desktop target.
 DESKTOP = {
@@ -20,7 +21,12 @@ def expected_assets(version):
         prefix + target + suffix
         for target, suffixes in DESKTOP.items()
         for suffix in suffixes
-    } | {prefix + "docs.tar.gz", prefix + "v5-example.tar.gz"}
+    } | {
+        prefix + "docs.tar.gz",
+        prefix + "v5-example.tar.gz",
+        prefix + "x86_64-pc-windows-msvc.msix",
+        prefix + "x86_64-linux.flatpak",
+    }
 
 
 def shared_files(archive):
@@ -29,6 +35,7 @@ def shared_files(archive):
     files = {}
     with tarfile.open(archive, "r|gz") as package:
         for member in package:
+            reject_demo(archive, member.name)
             if member.isdir() or not member.name.startswith(f"{root}/share/ozton-hub/"):
                 continue
             name = member.name.removeprefix(f"{root}/share/ozton-hub/")
@@ -39,6 +46,18 @@ def shared_files(archive):
     if not {"themes/ozton.toml", "sdk/Cargo.toml"} <= files.keys():
         raise SystemExit(f"Missing theme or project SDK in {archive.name}")
     return files
+
+
+def reject_demo(archive, member_name):
+    if Path(member_name).name in {"ozton-drive-demo", "ozton-drive-demo.exe"}:
+        raise SystemExit(f"Demo binary in regular release archive: {archive.name}")
+
+
+def verify_windows_payload(directory, version):
+    archive = directory / f"ozton-{version}-x86_64-pc-windows-msvc.zip"
+    with ZipFile(archive) as package:
+        for name in package.namelist():
+            reject_demo(archive, name)
 
 
 def verify_macos_payloads(directory, version):
@@ -79,4 +98,5 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     verify_macos_payloads(args.directory, args.version)
+    verify_windows_payload(args.directory, args.version)
     checksums(args.directory, args.version)

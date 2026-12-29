@@ -1,0 +1,72 @@
+name: Microsoft Store
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published stable Ozton release tag
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable Ozton release tag (vX.Y.Z)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ozton-microsoft-store
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    if: github.repository == 'gmhs-robotics/ozton'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    environment: microsoft-store
+    steps:
+      - name: Download and verify the published MSIX
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Use a stable Ozton release tag in the form vX.Y.Z."
+            exit 1
+          fi
+          if [[ "$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" != false ]]; then
+            echo "::error::The chosen tag must have a published stable release."
+            exit 1
+          fi
+          asset="ozton-${RELEASE_TAG#v}-x86_64-pc-windows-msvc.msix"
+          gh release download "$RELEASE_TAG" --pattern "$asset" --pattern SHA256SUMS --dir dist
+          cd dist
+          awk -v asset="$asset" '$2 == asset { print; count++ } END { if (count != 1) exit 1 }' SHA256SUMS > MSIX.sha256
+          sha256sum --check --strict MSIX.sha256
+          echo "STORE_MSIX=dist/$asset" >> "$GITHUB_ENV"
+      - name: Install the Microsoft Store Developer CLI
+        uses: microsoft/microsoft-store-apppublisher@15abd1c50fcc164b19cb240fb04ef3c49bf715a2 # v1.1
+      - name: Submit the package for Store certification
+        shell: pwsh
+        env:
+          STORE_PRODUCT_ID: ${{ vars.OZTON_MS_STORE_PRODUCT_ID }}
+          STORE_TENANT_ID: ${{ secrets.OZTON_MS_STORE_TENANT_ID }}
+          STORE_SELLER_ID: ${{ secrets.OZTON_MS_STORE_SELLER_ID }}
+          STORE_CLIENT_ID: ${{ secrets.OZTON_MS_STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.OZTON_MS_STORE_CLIENT_SECRET }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($name in 'STORE_PRODUCT_ID', 'STORE_TENANT_ID', 'STORE_SELLER_ID', 'STORE_CLIENT_ID', 'STORE_CLIENT_SECRET') {
+            if (![Environment]::GetEnvironmentVariable($name)) {
+              throw "Missing configuration for $name in the microsoft-store environment."
+            }
+          }
+          msstore reconfigure --tenantId $env:STORE_TENANT_ID --sellerId $env:STORE_SELLER_ID --clientId $env:STORE_CLIENT_ID --clientSecret $env:STORE_CLIENT_SECRET
+          msstore publish $env:STORE_MSIX --appId $env:STORE_PRODUCT_ID --no-confirm
