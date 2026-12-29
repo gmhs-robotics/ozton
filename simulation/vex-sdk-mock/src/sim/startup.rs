@@ -123,8 +123,13 @@ impl SimWorld {
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(1);
 
-        let mut physics = PhysicsWorld::new(robot, field_id, start_pose, seed)
-            .unwrap_or_else(|e| panic!("[ozton-sim] cannot load {field_id}: {e}"));
+        let mut physics =
+            PhysicsWorld::new(robot, field_id, start_pose, seed).unwrap_or_else(|e| {
+                let message = format!("Cannot start on {field_id}: {e}");
+                settings().report_start_failure(&message);
+                eprintln!("[ozton-sim] {message}");
+                std::process::exit(1)
+            });
 
         if physics.field_spec.mode == ozton_simulator::field::MatchMode::HeadToHead {
             physics.alliance = match settings().get("OZTON_SIM_ALLIANCE") {
@@ -151,9 +156,6 @@ impl SimWorld {
         };
         let auto_start = resolve_auto_start(game);
         let mut fidelity = physics.robot.physics.fidelity;
-        if matches!(auto_start, Some((_, RunMode::Driver))) {
-            fidelity = fidelity.for_driver();
-        }
         if env_flag("OZTON_SIM_NO_THERMAL") {
             fidelity.thermal_simulation = false;
         }

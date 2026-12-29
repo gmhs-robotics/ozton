@@ -119,8 +119,12 @@ impl SimWorld {
                     });
                 }
                 HubCommand::ResetPose(x, y, h) => {
+                    if let Err(error) = self.physics.reset_pose(x, y, h) {
+                        self.ipc
+                            .push_serial_slice(format!("Placement rejected: {error}\n").as_bytes());
+                        continue;
+                    }
                     self.start_pose = (x, y, h);
-                    self.physics.reset_pose(x, y, h);
                     if let Some(session) = &mut self.behavior {
                         session.reset(self.physics.sim_time_s, &mut self.controllers);
                     }
@@ -145,6 +149,7 @@ impl SimWorld {
                 }
                 HubCommand::SetFidelity(fidelity) => {
                     self.physics.set_fidelity(fidelity);
+                    self.stats_dirty = true;
                 }
                 HubCommand::RechargeBattery => {
                     self.physics.recharge_battery();
@@ -158,7 +163,11 @@ impl SimWorld {
                     // The running firmware and IPC clocks stay monotonic across a
                     // field reset. Avoid replaying elapsed physics in realtime mode.
                     let elapsed = self.physics.sim_time_s;
-                    self.physics.reset_world(self.start_pose);
+                    if let Err(error) = self.physics.reset_world(self.start_pose) {
+                        self.ipc
+                            .push_serial_slice(format!("Reset rejected: {error}\n").as_bytes());
+                        continue;
+                    }
                     if let Some(session) = &mut self.behavior {
                         session.reset(elapsed, &mut self.controllers);
                     }

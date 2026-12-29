@@ -13,6 +13,7 @@ pub(super) struct Stacks {
 struct Volume {
     pose: Pose,
     shape: Cylinder,
+    reach: f64,
 }
 impl Volume {
     fn new(center: Vector, orientation: Rotation, half: f64, radius: f64) -> Self {
@@ -22,9 +23,20 @@ impl Volume {
                 orientation * Rotation::from_rotation_x(core::f64::consts::FRAC_PI_2),
             ),
             shape: Cylinder::new(half, radius),
+            reach: half.hypot(radius),
         }
     }
     fn overlaps(&self, other: &Self) -> bool {
+        // Reject disjoint bounding spheres before rotating axes or running GJK.
+        let reach = self.reach + other.reach;
+        if self
+            .pose
+            .translation
+            .distance_squared(other.pose.translation)
+            >= reach * reach
+        {
+            return false;
+        }
         // Parallel cylinder contact at coincident end planes is degenerate
         // for GJK/EPA. Test the axial and radial intervals directly.
         let axis = self.pose.rotation * Vector::Y;
@@ -36,14 +48,8 @@ impl Volume {
                 && (d - axis * axial).length_squared()
                     < (self.shape.radius + other.shape.radius - 1e-9).powi(2);
         }
-        let reach = self.shape.half_height.hypot(self.shape.radius)
-            + other.shape.half_height.hypot(other.shape.radius);
-        self.pose
-            .translation
-            .distance_squared(other.pose.translation)
-            < reach * reach
-            && contact(&self.pose, &self.shape, &other.pose, &other.shape, 0.)
-                .is_ok_and(|r| r.is_some_and(|p| p.dist < -1e-9))
+        contact(&self.pose, &self.shape, &other.pose, &other.shape, 0.)
+            .is_ok_and(|r| r.is_some_and(|p| p.dist < -1e-9))
     }
 }
 

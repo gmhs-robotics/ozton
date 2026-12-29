@@ -18,7 +18,7 @@ fn bad_hull_identifies_body_and_occurrence() {
 #[test]
 fn rigid_ratios_survive_multiple_turns_braking_and_reverse() {
     let mut robot = drivetrain();
-    robot.physics.fidelity = SimFidelity::driving();
+    robot.physics.fidelity = SimFidelity::performance();
     let groups = robot.transmission().0.groups().unwrap();
     let mut world = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
     assert_eq!(world.robot_physics.trees.len(), 1);

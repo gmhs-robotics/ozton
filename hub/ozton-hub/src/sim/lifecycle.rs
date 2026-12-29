@@ -87,7 +87,10 @@ impl Sim {
         if self.child.is_some() || !self.bridge.as_ref()?.worker.is_finished() {
             return None;
         }
-        self.socket_dir = None;
+        let start_failure = self
+            .socket_dir
+            .take()
+            .and_then(|dir| ozton_simulator::launch::start_failure(dir.path()));
         self.stopping_since = None;
         let bridge = self.bridge.take()?;
         let result = bridge
@@ -95,6 +98,10 @@ impl Sim {
             .join()
             .unwrap_or_else(|_| Err("Simulator recording worker stopped unexpectedly".into()));
         let exit_error = self.exit_error.take();
+        if let Some(error) = start_failure {
+            self.last_error = Some(error.clone());
+            return Some(Err(error.into()));
+        }
         Some(match (result, exit_error) {
             (Err(error), _) => Err(error),
             (Ok(()), Some(error)) => Err(error.into()),

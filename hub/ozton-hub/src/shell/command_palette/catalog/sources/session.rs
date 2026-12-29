@@ -1,4 +1,4 @@
-use ozton_simulator::SimFidelity;
+use ozton_simulator::spec::PhysicsQuality;
 
 use super::{action, Command, Group, Hub, MenuItem, Source};
 use crate::{
@@ -185,18 +185,28 @@ fn simulation(hub: &Hub, id: u64, sim: &Sim) -> Vec<MenuItem> {
             manual,
         ),
         (
-            "Set simulation fidelity to driving",
-            S::SetFidelity(SimFidelity::driving()),
+            "Set simulation fidelity to Performance",
+            S::SetQuality(PhysicsQuality::Performance),
             manual,
         ),
         (
-            "Set simulation fidelity to realistic",
-            S::SetFidelity(SimFidelity::realistic()),
+            "Set simulation fidelity to Low",
+            S::SetQuality(PhysicsQuality::Low),
             manual,
         ),
         (
-            "Set simulation fidelity to fast auton",
-            S::SetFidelity(SimFidelity::fast_auton()),
+            "Set simulation fidelity to Realtime",
+            S::SetQuality(PhysicsQuality::Realtime),
+            manual,
+        ),
+        (
+            "Set simulation fidelity to High",
+            S::SetQuality(PhysicsQuality::High),
+            manual,
+        ),
+        (
+            "Set simulation fidelity to Ultra",
+            S::SetQuality(PhysicsQuality::Ultra),
             manual,
         ),
     ]

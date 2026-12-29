@@ -76,7 +76,12 @@ impl Hit {
 
 impl PhysicsWorld {
     pub(super) fn solve_chain_contacts(&mut self, dt: f64) {
-        if !self.robot.physics.fidelity.link_collisions {
+        if self
+            .robot
+            .cad
+            .as_ref()
+            .is_none_or(|cad| cad.chain_runs.is_empty())
+        {
             return;
         }
         let sim = &mut self.engine.sim;

@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn a_powered_wheel_against_a_stop_stays_grounded() {
     let mut robot = drivetrain();
-    robot.physics.fidelity = SimFidelity::driving();
+    robot.physics.fidelity = SimFidelity::performance();
     // Place two pins outboard of the first wheel, opposite one another on
     // the same orbit. Either direction must hit a stop before half a turn.
     let wheel = robot
@@ -57,7 +57,7 @@ fn a_powered_wheel_against_a_stop_stays_grounded() {
 #[test]
 fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
     let mut robot = drivetrain();
-    robot.physics.fidelity = SimFidelity::driving();
+    robot.physics.fidelity = SimFidelity::performance();
     let mut world = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
     world.step(0.1, true);
     // Preserve the actual support manifolds and isolate a small sideways slip.

@@ -24,7 +24,7 @@ pub(crate) enum SimulationCommand {
     ResetField,
     Recharge,
     Cool,
-    SetFidelity(ozton_simulator::SimFidelity),
+    SetQuality(ozton_simulator::spec::PhysicsQuality),
 }
 
 pub(super) fn session(id: u64, command: SimulationCommand) -> Command {
@@ -192,12 +192,8 @@ impl Sim {
                     SimMode::Disabled => competition::DISABLED,
                     SimMode::Match => return false,
                 };
-                let previous = self.fidelity();
                 self.mode = mode;
                 if let Some(bridge) = &self.bridge {
-                    if previous != self.fidelity() {
-                        bridge.send(ipc::SimCommand::Fidelity(self.fidelity()));
-                    }
                     bridge.send(ipc::SimCommand::SetCompetition(flags));
                 }
             }
@@ -221,8 +217,8 @@ impl Sim {
                     });
                 }
             }
-            SimulationCommand::SetFidelity(fidelity) if self.can_edit_physics() => {
-                self.apply_fidelity(Some(fidelity));
+            SimulationCommand::SetQuality(quality) if self.can_edit_physics() => {
+                self.set_quality(quality);
             }
             _ => return false,
         }

@@ -14,6 +14,7 @@ mod flex;
 mod interfaces;
 mod judging;
 mod mechanics;
+mod placement;
 mod robot;
 mod robot_joints;
 mod rubber_bands;
@@ -112,9 +113,9 @@ impl PhysicsWorld {
         let mut hulls = ozton_rigid_body::HullCache::default();
         robot.validate_with_hulls(&mut hulls)?;
         let (field_impl, field_spec) = FieldRegistry::resolve(field_id_or_path)?;
-        Ok(Self::assemble(
-            hulls, robot, field_impl, field_spec, start_pose, seed,
-        ))
+        let world = Self::assemble(hulls, robot, field_impl, field_spec, start_pose, seed);
+        world.validate_placement(&world.engine, start_pose)?;
+        Ok(world)
     }
 
     /// Assemble a previously validated robot with an already resolved field.
@@ -314,7 +315,13 @@ impl PhysicsWorld {
     }
 
     /// Respawn the robot without rewinding play, inventory or the simulation clock.
-    pub fn reset_pose(&mut self, x_m: f64, y_m: f64, heading_rad: f64) {
+    pub fn reset_pose(
+        &mut self,
+        x_m: f64,
+        y_m: f64,
+        heading_rad: f64,
+    ) -> Result<(), crate::SpecError> {
+        self.validate_placement(&self.engine, (x_m, y_m, heading_rad))?;
         self.finish_step();
         for band in self.robot_physics.rubber_bands.values() {
             self.engine.sim.remove_soft_body(band.handle());
@@ -325,6 +332,7 @@ impl PhysicsWorld {
         self.spawn_robot((x_m, y_m, heading_rad));
         self.initialize_robot();
         self.refresh_judging_robot();
+        Ok(())
     }
 
     fn spawn_robot(&mut self, pose: (f64, f64, f64)) {
@@ -340,12 +348,15 @@ impl PhysicsWorld {
         };
     }
 
-    pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) {
+    pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) -> Result<(), crate::SpecError> {
+        let next = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
+        self.validate_placement(&next, start_pose)?;
         self.sim_time_s = 0.0;
         self.rng = SimRng::new(self.seed);
-        self.engine = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
+        self.engine = next;
         self.spawn_robot(start_pose);
         self.initialize_state();
+        Ok(())
     }
 
     pub fn start_imu_calibration(&mut self, port: u8, now_ms: u32) {

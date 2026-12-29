@@ -27,7 +27,6 @@ impl PhysicsWorld {
             });
         }
         // Alternating sweeps allow a chain of idlers to load the motor in this step.
-        let tension = self.robot.physics.fidelity.chain_tension;
         let count = net.meshes.len() + net.chains.len();
         for chain in &mut net.chains {
             chain.tension_n = 0.;
@@ -56,15 +55,8 @@ impl PhysicsWorld {
                     (m.efficiency, 1.)
                 };
                 let inv = fa * ja * ja / shafts[a].inertia + fb * jb * jb / shafts[b].inertia;
-                // Keep the ideal drive ratio even when slack and tension are disabled.
-                let lambda = if chain.is_some() && !tension {
-                    -speed / inv
-                } else {
-                    m.impulse(phase, speed, inv, dt)
-                };
-                if let Some(i) = chain
-                    && tension
-                {
+                let lambda = m.impulse(phase, speed, inv, dt);
+                if let Some(i) = chain {
                     let c = &mut net.chains[i];
                     c.tension_n += lambda / (dt * c.radius);
                 }

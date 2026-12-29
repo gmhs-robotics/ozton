@@ -128,19 +128,27 @@ Use **Edit timing** to change the periods. Zero skips a period. **Practice** run
 
 ### Simulation settings
 
-In the **Simulation Settings** inspector tab, use the **Physics preset** slider to choose how often the simulator resolves contacts. The SDK, motor commands and sensors keep their 1 ms clock at every preset. **Speed** controls playback pacing separately.
+Open **Simulation Settings → Physics quality**. Move **Preset** right for more detail. Driver, autonomous and match runs default to **Realtime** unless the project sets a different value. The SDK, motors and sensors tick every millisecond at all levels. **Run speed** controls pacing separately. Realtime targets 1× on typical drives. Heavy contacts and CPU load can slow a run. Check measured speed and physics time per tick during a run.
 
-- **Driving** is the Hub default for practice and events with driver time. It groups up to four 1 ms ticks per contact update, with 10 solver passes and six segments per flexible span. An extra contact iteration per pass helps thin parts resist sustained loads. Rapier predicts contacts over each interval. After a reset, a preset change or an external push, fast motion triggers an earlier update. It retains robot self-contact, band tension, roller inertia, current limits, motor heat and battery sag.
-- **Standard** is the default for autonomous-only runs. It resolves contacts every 1 ms with eight passes and twelve segments per span. Use it to verify route timing, narrow clearances and fast impacts. **High** and **Ultra** use 12 and 16 passes and enable individual chain-link collisions.
-- **Fast auton** uses the Driving cadence and disables chain tension, omni roller inertia, motor heat and battery simulation. Use it for initial screening. In **Behavior tests**, choose **Test physics** to override the session preset for a batch. Batches run unpaced and distribute seeds across workers.
+| Preset | Contact rate | Solver substeps per update | Segments per band span | Suggested use |
+| --- | --- | --- | --- | --- |
+| Performance | 250 Hz | 10 | 6 | Screen large batches |
+| Low | 250 Hz | 10 | 8 | Check band routing at a lower contact rate |
+| Realtime | 333 Hz | 8 | 8 | Drive and test routine routes |
+| High | 500 Hz | 10 | 10 | Check fast mechanisms |
+| Ultra | 1000 Hz | 12 | 12 | Recheck close clearances and impacts |
 
-Custom project physics take precedence over mode defaults. **Passes per update** accepts 1–32. Changing individual options shows **Custom** until they match a preset. **Restore** reapplies the selected preset. **Use mode default** clears the session override. Physics stays fixed during timed runs. Lower contact rates can change trajectories. Check the final route at the intended competition settings.
+Adjust **Contact rate**, **Solver substeps** and **Segments per band span** independently. Higher contact rates shorten the interval between collision checks. More substeps refine each solve. The minimum depends on the interval so each substep takes at most 0.4 ms of simulated time. Realtime uses fewer substeps per update than Low but solves more substeps each second. More segments let flexible spans bend around smaller features. Fast motion after a reset, quality change or external push can trigger an earlier update.
+
+All presets keep robot self-contact, rubber bands, omni roller inertia, and tension and moving link contacts on supported chains. For controlled experiments, switch wheel slip, friction and drag, current limits, motor heat, battery drain and sag or sensor noise off individually. Disabling heat cools the motors and disabling battery drain restores charge.
+
+Individual changes show **Custom**. Choosing a preset restores its detail settings and preserves the effect switches. **Enable all effects** restores physical effects. **Use project default** clears the session override. Timed runs lock physics settings. Recordings save the active settings in `SIM_SETTINGS` when first reported and whenever they change.
+
+Choose a starting pose clear of goals, walls and field structures. The simulator rejects a rigid part embedded beyond the contact tolerance and reports the penetration. Rejected resets preserve the running scene.
+
+In **Behavior tests**, use **Test physics** to override the session resolution for up to 512 seeds. Batches run unpaced and distribute seeds across workers. Recheck borderline successes and failures at Ultra with the same seed. If outcomes change, verify timing, traction and clearances on the robot before relying on the route.
 
 Use **Settings → Graphics** for realtime shadows, reflections, antialiasing, upscaling and frame statistics. Choose lighting in **Settings → Theme → World lighting**. To render a match in Blender, open **Export → Render MP4 in Blender…**.
-
-**Chain tension** allows the span to take up slack before the sprockets transmit load. With tension off, the sprockets stay coupled at their ideal speed ratio. **Individual link collisions** lets moving links push game pieces and react against the shafts. Standard enables tension. High and Ultra also enable link contacts. These options apply to recognized closed 276-2172 loops on two equal sprockets.
-
-Adjust physics during practice or before a timed run. Changing solver settings can affect trajectories. Turning off motor heat cools the motors. Turning off battery simulation restores charge.
 
 On launch, Hub creates `sd/` in the project and mounts it as the simulated card. Files survive subsequent launches. Before starting, choose **Eject** to simulate a missing card, **Choose folder** for a different card or **Project SD** to return to the project folder. Parallel behavior tests use the selected physics settings and leave the shared project card unmounted.
 

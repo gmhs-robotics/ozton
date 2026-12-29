@@ -4,7 +4,7 @@ use rapier3d_f64::prelude::Vector;
 
 use super::{RubberBand, RubberBandModel};
 
-pub(super) const SPAN_SEGMENTS: usize = crate::SimFidelity::realistic().band_segments();
+pub(super) const SPAN_SEGMENTS: usize = crate::SimFidelity::ultra().band_segments();
 pub(super) const SPAN_POINTS: usize = SPAN_SEGMENTS + 1;
 
 /// Two flexible spans, joined across the mounting points at both ends. The points run around
