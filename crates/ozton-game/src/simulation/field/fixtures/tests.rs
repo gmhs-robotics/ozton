@@ -71,36 +71,53 @@ fn untouched_override_toggles_stay_on_their_initial_face() {
 }
 
 #[test]
-fn upright_pins_start_at_first_contact_with_the_cad_rim() {
+fn starting_pieces_touch_their_floor_cup_or_goal_support() {
     use ozton_rigid_body::CONTACT_TOLERANCE_M;
     use rapier3d_f64::parry::query::intersection_test;
 
     let (_, field) = crate::simulation::field::FieldRegistry::resolve("override_match").unwrap();
-    let mut count = 0;
-    for goal in &field.goals {
-        let Some(piece) = field.pieces.iter().find(|p| p.pos_m[..2] == goal.center_m) else {
-            continue;
+    let mut world = PhysicsWorld::default();
+    field.install_fixtures(&mut world, |builder, id, _| builder.user_data(id));
+    let fixture = |id| {
+        world
+            .colliders
+            .iter()
+            .find(|(_, c)| c.user_data == id)
+            .unwrap()
+            .1
+    };
+    let pieces: Vec<_> = field
+        .pieces
+        .iter()
+        .map(|p| {
+            p.collider(&Default::default())
+                .position(pose(p.pos_m, p.quat_xyzw))
+                .build()
+        })
+        .collect();
+    let mut placed = 0;
+    for (piece, shape) in field.pieces.iter().zip(&pieces) {
+        let support = if let Some(i) = piece.nested_in {
+            &pieces[i]
+        } else if let Some(i) = field
+            .goals
+            .iter()
+            .position(|g| piece.pos_m[..2] == g.center_m)
+        {
+            placed += 1;
+            fixture(GOAL + i as u128)
+        } else {
+            fixture(FLOOR)
         };
-        let rim = goal.cad_collider().build();
-        let pin = piece.collider(&Default::default()).build();
         let intersects = |dz: f64| {
-            let mut at = pose(piece.pos_m, piece.quat_xyzw);
+            let mut at = *shape.position();
             at.translation.z += dz;
-            intersection_test(&at, pin.shape(), rim.position(), rim.shape())
+            intersection_test(&at, shape.shape(), support.position(), support.shape())
                 .unwrap()
                 .intersecting
         };
-        assert!(
-            !intersects(CONTACT_TOLERANCE_M),
-            "embedded pin at {}",
-            goal.id
-        );
-        assert!(
-            intersects(-CONTACT_TOLERANCE_M),
-            "floating pin at {}",
-            goal.id
-        );
-        count += 1;
+        assert!(!intersects(CONTACT_TOLERANCE_M), "embedded {}", piece.id);
+        assert!(intersects(-CONTACT_TOLERANCE_M), "floating {}", piece.id);
     }
-    assert_eq!(count, 5);
+    assert_eq!(placed, 5);
 }

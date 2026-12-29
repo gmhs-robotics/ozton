@@ -31,6 +31,7 @@ fn placed_pins_start_supported_and_wake_on_impact() {
     let mut world = PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
     assert_eq!(world.sim_time_s, 0.);
     assert_eq!(world.evaluate_score(false).unwrap().state["placed_pins"], 5);
+    world.step(0.03, true);
     let scene = &mut world.engine;
     assert!(
         scene
@@ -65,17 +66,45 @@ fn placed_pins_start_supported_and_wake_on_impact() {
 }
 
 #[test]
-fn field_preparation_leaves_unsupported_pieces_in_motion() {
-    use rapier3d_f64::prelude::RigidBodyActivation;
+fn field_load_preserves_exact_placements_without_advancing_physics() {
+    for id in ["override_match", "override_skills"] {
+        let (layout, mut spec) = FieldRegistry::resolve(id).unwrap();
+        let scene = world::PhysicsScene::new(&spec, layout.as_ref());
+        for (&h, p) in scene.pieces.iter().zip(&spec.pieces) {
+            let body = &scene.sim.bodies[h];
+            assert_eq!(body.translation().to_array(), p.pos_m);
+            assert!(body.is_sleeping());
+        }
 
-    let (layout, mut spec) = FieldRegistry::resolve("override_skills").unwrap();
-    let duration = RigidBodyActivation::default_time_until_sleep();
-    // Place a single cup high enough to still be falling at the setup limit.
-    spec.pieces.truncate(1);
-    spec.pieces[0].pos_m[2] += GRAVITY * duration.powi(2);
-    let scene = world::PhysicsScene::new(&spec, layout.as_ref());
-    let cup = &scene.sim.bodies[scene.pieces[0]];
-    assert!(!cup.is_sleeping());
-    assert!(cup.linvel().z < 0.);
-    assert_eq!(cup.activation().time_until_sleep, duration);
+        // Edited layouts must not suspend a piece in midair.
+        spec.pieces[0].pos_m[2] += 1.;
+        let edited = world::PhysicsScene::new(&spec, layout.as_ref());
+        let cup = &edited.sim.bodies[edited.pieces[0]];
+        assert!(!cup.is_sleeping());
+        assert_eq!(cup.translation().z, spec.pieces[0].pos_m[2]);
+        assert_eq!(cup.linvel().length(), 0.);
+    }
+}
+
+#[test]
+fn moving_a_starting_cup_wakes_its_pin() {
+    use rapier3d_f64::prelude::Vector;
+
+    let mut world = PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
+    let (pin, cup) = world
+        .field_spec
+        .pieces
+        .iter()
+        .enumerate()
+        .find_map(|(i, p)| p.nested_in.map(|cup| (i, cup)))
+        .unwrap();
+    let cup = world.engine.pieces[cup];
+    let pin = world.engine.pieces[pin];
+    let start = world.engine.sim.bodies[pin].translation();
+    world.step(0.006, true);
+    world.engine.sim.bodies[cup].set_linvel(Vector::Z, true);
+    world.step(0.03, true);
+    let body = &world.engine.sim.bodies[pin];
+    assert!(!body.is_sleeping());
+    assert!(body.translation().z > start.z + CONTACT_TOLERANCE_M);
 }

@@ -110,9 +110,8 @@ pub trait CompetitionField: Send + Sync {
     fn components(&self) -> Option<&setup::FieldComponents> {
         None
     }
-    /// Whether the layout describes preplaced pieces that should settle under
-    /// gravity before the robot and match clock start.
-    fn starts_at_rest(&self) -> bool {
+    /// Whether this exact placement has known support for every starting piece.
+    fn starts_at_rest(&self, _spec: &FieldSpec) -> bool {
         false
     }
     fn id(&self) -> &str;

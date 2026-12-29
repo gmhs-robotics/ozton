@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use rapier3d_f64::{
     parry::query::{ShapeCastOptions, cast_shapes},
-    prelude::Vector,
+    prelude::{Collider, Vector},
 };
 
 use super::*;
@@ -34,29 +34,28 @@ const GOAL_INDICES: [Option<usize>; PINS.len()] = {
     indices
 };
 
-// The flange seats on the rim before the pin's divider reaches the top
-// plane. Sweep the installed pin down onto the actual CAD contact surface.
+// The pin flange can meet the rim before the divider reaches the top.
+// Compute first contact directly from the two installed collision shapes.
 #[expect(
     clippy::expect_used,
-    reason = "The embedded goal must support its starting pin."
+    reason = "Each stock pin must have a supporting surface."
 )]
-fn goal_pin_height(goal: &GoalSpec, piece: &GamePieceSpec) -> f64 {
-    let goal = goal.cad_collider().build();
+fn supported_height(support: Collider, piece: &GamePieceSpec) -> f64 {
     let pin = piece.default_collider().build();
     let mut start = ozton_rigid_body::pose(piece.pos_m, piece.quat_xyzw);
     start.translation.z =
-        goal.compute_aabb().maxs.z + piece.half_len_m + initial::GOAL_PIN_CLEARANCE_M;
+        support.compute_aabb().maxs.z + piece.half_len_m + initial::GOAL_PIN_CLEARANCE_M;
     let contact = cast_shapes(
         &start,
         -Vector::Z,
         pin.shape(),
-        goal.position(),
+        support.position(),
         Vector::ZERO,
-        goal.shape(),
+        support.shape(),
         ShapeCastOptions::with_max_time_of_impact(start.translation.z),
     )
-    .expect("supported CAD pin and goal shapes")
-    .expect("starting pin must contact a goal");
+    .expect("supported CAD contact query")
+    .expect("starting pin must contact its support");
     start.translation.z - contact.time_of_impact
 }
 
@@ -71,13 +70,25 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
     }
     for (i, c) in CUPS.iter().enumerate() {
         if let Some(v) = c.nested_pin_variant {
-            field.pieces.push(pin(
+            // Stock cups and their pins share a yaw. Use the same local
+            // contact height for every stack, without loader release clearance.
+            static NESTED_Z: OnceLock<f64> = OnceLock::new();
+            let cup = &field.pieces[i];
+            let mut piece = pin(
                 field.pieces.len() - CUPS.len(),
-                stack::nested_pin_center_m(field.pieces[i].pos_m, [0., 0., 1.], false),
+                cup.pos_m,
                 Rotation::from_rotation_z(c.yaw_rad),
                 v,
                 Some(i),
-            ));
+            );
+            piece.pos_m[2] = *NESTED_Z.get_or_init(|| {
+                let support = cup
+                    .default_collider()
+                    .position(ozton_rigid_body::pose(cup.pos_m, cup.quat_xyzw))
+                    .build();
+                supported_height(support, &piece)
+            });
+            field.pieces.push(piece);
         }
     }
     static HEIGHTS: [OnceLock<f64>; PINS.len()] = [const { OnceLock::new() }; PINS.len()];
@@ -100,8 +111,9 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
         );
         if let Some(index) = GOAL_INDICES[i] {
             // Stock layouts share immutable goal and pin geometry.
-            piece.pos_m[2] =
-                *HEIGHTS[i].get_or_init(|| goal_pin_height(&field.goals[index], &piece));
+            piece.pos_m[2] = *HEIGHTS[i].get_or_init(|| {
+                supported_height(field.goals[index].cad_collider().build(), &piece)
+            });
         }
         field.pieces.push(piece);
     }

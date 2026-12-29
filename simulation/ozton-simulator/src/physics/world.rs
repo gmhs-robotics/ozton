@@ -84,46 +84,15 @@ impl PhysicsScene {
         for piece in &field.pieces {
             e.insert_piece(piece, material);
         }
-        if layout.starts_at_rest() && !e.pieces.is_empty() {
-            e.settle_layout(parts);
+        if layout.starts_at_rest(field) {
+            // A new contact wakes a sleeping body in Rapier. Register the
+            // supports first, without integrating forces or moving anything.
+            e.sim.detect_collisions(&(), &());
+            for &handle in &e.pieces {
+                e.sim.bodies[handle].sleep();
+            }
         }
         e
-    }
-
-    // Prepare the field before inserting the robot. All presets start from
-    // the same contacts, without consuming firmware ticks or match time.
-    fn settle_layout(&mut self, parts: Option<&crate::field::setup::FieldComponents>) {
-        let fidelity = super::SimFidelity::realistic();
-        self.configure_contacts(fidelity);
-        let dt =
-            super::PHYSICS_TICK.as_secs_f64() * fidelity.resolution().contacts.interval_ms() as f64;
-        let robot = super::robot::RobotPhysics::default();
-        let duration = RigidBodyActivation::default_time_until_sleep();
-        let length = self.sim.integration_parameters.length_unit;
-        // Let Rapier check for rest over the time it takes to drift one
-        // contact tolerance at the sleep threshold. Keep the normal speed
-        // and rotation tests and restore the normal delay for play.
-        for &handle in &self.pieces {
-            let activation = self.sim.bodies[handle].activation_mut();
-            let threshold = activation.normalized_linear_threshold * length;
-            if threshold > 0. {
-                activation.time_until_sleep = duration.min(super::CONTACT_TOLERANCE_M / threshold);
-            }
-        }
-        // Bound loading time for disturbed layouts. A piece still moving
-        // after one ordinary sleep interval remains active in the match.
-        for _ in 0..(duration / dt).ceil() as usize {
-            self.step(dt, &robot, parts, fidelity.wheel_slip);
-            if self.pieces.iter().all(|&h| {
-                let body = &self.sim.bodies[h];
-                !body.is_dynamic() || body.is_sleeping()
-            }) {
-                break;
-            }
-        }
-        for &handle in &self.pieces {
-            self.sim.bodies[handle].activation_mut().time_until_sleep = duration;
-        }
     }
 
     pub(super) fn step(
