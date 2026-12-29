@@ -36,10 +36,8 @@ impl Hit {
         let parent = &bodies[self.carrier];
         let torque = self.axis * self.feed.dot(dir);
         let inverse = |body: &RigidBody, extra: Vector| {
-            let props = body.mass_properties();
             let moment = (self.point - body.center_of_mass()).cross(dir) + extra;
-            dir.dot(props.effective_inv_mass * dir)
-                + moment.dot(props.effective_world_inv_inertia * moment)
+            ozton_rigid_body::inverse_mass(body, dir, moment)
         };
         let inv = inverse(parent, -torque)
             + torque.dot(

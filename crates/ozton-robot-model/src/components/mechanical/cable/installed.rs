@@ -179,10 +179,8 @@ impl InstalledCable {
         let mut inverse_mass = 0.0;
         for p in &self.pulls {
             let body = &bodies[p.handle];
-            let m = body.mass_properties();
             speed += p.force.dot(body.linvel()) + p.torque.dot(body.angvel());
-            inverse_mass += p.force.dot(m.effective_inv_mass * p.force)
-                + p.torque.dot(m.effective_world_inv_inertia * p.torque);
+            inverse_mass += ozton_rigid_body::inverse_mass(body, p.force, p.torque);
         }
         let tension =
             (-slack - dt * speed).max(0.0) / (free / self.rigidity + dt * dt * inverse_mass);

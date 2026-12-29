@@ -65,7 +65,24 @@ fn routed_loop_installs_two_deformable_spans_and_records_them() {
     let band = net.generate_bands(&cad.connectors).unwrap().remove(0);
     robot.components.rubber_bands.insert("roller".into(), band);
     let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    assert!(
+        w.engine
+            .sim
+            .multibody_joints
+            .rigid_body_link(w.robot_physics.links[&rotor])
+            .is_none()
+    );
+    // A fast free span needs fresh contacts even at stationary anchors.
+    let band = w.robot_physics.rubber_bands["roller"].handle();
+    w.engine
+        .sim
+        .soft_bodies
+        .get_mut(band)
+        .unwrap()
+        .set_particle_velocity(2, rapier3d_f64::prelude::Vector::X);
+    w.set_fidelity(SimFidelity::driving());
     w.step(0.001, true);
+    assert_eq!(w.engine.pending_dt_s, 0.);
     let count = w.engine.sim.colliders.len();
     for quality in [
         SimFidelity::driving(),

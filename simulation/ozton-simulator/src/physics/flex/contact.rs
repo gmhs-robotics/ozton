@@ -77,12 +77,7 @@ pub(super) fn apply(
         sides
             .iter()
             .flatten()
-            .map(|&h| {
-                let body = &bodies[h];
-                let m = body.mass_properties();
-                let r = (point - body.center_of_mass()).cross(dir);
-                (dir * m.effective_inv_mass).dot(dir) + r.dot(m.effective_world_inv_inertia * r)
-            })
+            .map(|&h| ozton_rigid_body::point_inverse_mass(&bodies[h], point, dir))
             .sum::<f64>()
     };
     let push = |bodies: &mut RigidBodySet, impulse: Vector| {

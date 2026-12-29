@@ -26,35 +26,30 @@ impl SimRobotSpec {
 
     /// Resolve a joint edit through the rigid gear train, in CAD-relative radians.
     pub fn joint_edit(&self, id: &str, angle: f64) -> Result<BTreeMap<String, f64>, ModelError> {
-        let mut result = BTreeMap::from([(id.to_owned(), angle)]);
-        let mut queue = vec![id];
-        while let Some(j) = queue.pop() {
-            for c in &self.connections {
-                if !matches!(c.kind, crate::ConnectionKind::GearRelation { .. }) {
-                    continue;
-                }
-                let Some(r) = c.kind.signed_ratio_b_per_a() else {
-                    continue;
-                };
-                let (other, k) = if c.joint_a == j {
-                    (&c.joint_b, r)
-                } else if c.joint_b == j {
-                    (&c.joint_a, 1. / r)
-                } else {
-                    continue;
-                };
-                let value = result[j] * k;
-                if let Some(old) = result.get(other) {
-                    if (old - value).abs() > 1e-8 {
-                        return Err("Conflicting gear ratios".into());
-                    }
-                } else {
-                    result.insert(other.clone(), value);
-                    queue.push(other);
-                }
+        let seed = self
+            .joints
+            .iter()
+            .position(|j| j.id == id)
+            .ok_or("Missing joint")?;
+        let mut graph = super::shafts::ShaftGraph::new(self.joints.len());
+        for c in &self.connections {
+            if !matches!(c.kind, crate::ConnectionKind::GearRelation { .. }) {
+                continue;
+            }
+            let [Some(a), Some(b)] =
+                [&c.joint_a, &c.joint_b].map(|id| self.joints.iter().position(|j| j.id == *id))
+            else {
+                continue;
+            };
+            if let Some(ratio) = c.kind.signed_ratio_b_per_a() {
+                graph.connect(a, b, ratio, c.efficiency);
             }
         }
-        Ok(result)
+        let members = graph.relative_to(seed).ok_or("Conflicting gear ratios")?;
+        Ok(members
+            .into_iter()
+            .map(|m| (self.joints[m.index].id.clone(), angle * m.ratio))
+            .collect())
     }
 
     /// Transform each moving subtree about its joint anchor. The imported body

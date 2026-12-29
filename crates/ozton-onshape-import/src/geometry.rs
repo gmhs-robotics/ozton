@@ -113,27 +113,42 @@ impl TriangleMesh {
     }
 
     pub(crate) fn volume_and_centroid(&self) -> Option<(f64, V)> {
-        let origin = *self.vertices.first()?;
-        let mut signed_vol6 = 0.0;
-        let mut moment = [0.0; 3];
-        for tri in &self.triangles {
-            let a = sub(self.vertices[tri[0] as usize], origin);
-            let b = sub(self.vertices[tri[1] as usize], origin);
-            let c = sub(self.vertices[tri[2] as usize], origin);
-            let dv6 = dot(a, cross(b, c));
-            signed_vol6 += dv6;
-            for k in 0..3 {
-                moment[k] += dv6 * (a[k] + b[k] + c[k]);
-            }
-        }
-        let vol = signed_vol6.abs() / 6.0;
-        if !vol.is_finite() || vol <= 1e-12 {
+        use rapier3d_f64::{
+            math::Vector, parry::mass_properties::details::trimesh_signed_volume_and_center_of_mass,
+        };
+        if self.vertices.len() < 4
+            || self
+                .triangles
+                .iter()
+                .flatten()
+                .any(|&i| i as usize >= self.vertices.len())
+        {
             return None;
         }
-        let centroid = std::array::from_fn(|k| origin[k] + moment[k] / (4.0 * signed_vol6));
-        centroid
-            .into_iter()
-            .all(f64::is_finite)
-            .then_some((vol, centroid))
+        let points: Vec<_> = self.vertices.iter().copied().map(Vector::from).collect();
+        let (volume, center) = trimesh_signed_volume_and_center_of_mass(&points, &self.triangles);
+        (volume.is_finite() && volume.abs() > 1e-12 && center.is_finite())
+            .then_some((volume.abs(), center.to_array()))
     }
+}
+
+#[test]
+fn mesh_mass_is_winding_independent_and_bad_indices_are_rejected() {
+    let mut mesh = TriangleMesh {
+        vertices: vec![[0.; 3], X, Y, Z],
+        triangles: vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+        transform: ID,
+        name: String::new(),
+        occurrence: vec![],
+    };
+    for _ in 0..2 {
+        let (volume, center) = mesh.volume_and_centroid().unwrap();
+        assert!((volume - 1. / 6.).abs() < 1e-12);
+        assert!(norm(sub(center, [0.25; 3])) < 1e-12);
+        for triangle in &mut mesh.triangles {
+            triangle.swap(1, 2);
+        }
+    }
+    mesh.triangles[0][0] = 4;
+    assert!(mesh.volume_and_centroid().is_none());
 }

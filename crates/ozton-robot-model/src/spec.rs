@@ -12,6 +12,7 @@ mod occurrence;
 mod overrides;
 pub(crate) mod parts;
 pub use occurrence::{onshape_occurrence, resolve_node_occurrence};
+pub mod shafts;
 mod starting;
 mod validation;
 
@@ -27,6 +28,7 @@ pub use bundle::{
 };
 pub use collider_fit::fit_custom_mesh_colliders;
 pub use connector_tags::{AutoConnectReport, OztonConnectorKind, OztonConnectorTag};
+pub use fasteners::fastener_profile;
 pub use overrides::{
     CadContactOverride, CadOverrides, CadPartAssignment, GearRelationOverride, MotorOverride,
     SensorOverride, WheelFrictionOverride,

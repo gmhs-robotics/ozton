@@ -8,11 +8,31 @@ use super::{
 
 impl SimRobotSpec {
     pub fn validate(&self) -> Result<(), SpecError> {
+        self.validate_with_hulls(&mut ozton_rigid_body::HullCache::default())
+    }
+    pub fn validate_with_hulls(
+        &self,
+        hulls: &mut ozton_rigid_body::HullCache,
+    ) -> Result<(), SpecError> {
         if self.schema_version != SIM_SPEC_SCHEMA_VERSION {
             return Err(SpecError::Validation(format!(
                 "unsupported schema_version {} (expected {SIM_SPEC_SCHEMA_VERSION})",
                 self.schema_version
             )));
+        }
+        for body in &self.bodies {
+            for (index, c) in body.colliders.iter().enumerate() {
+                if matches!(c.shape, super::ColliderShape::ConvexPoints { .. })
+                    && hulls
+                        .builder(&c.shape, rapier3d_f64::prelude::Pose::IDENTITY)
+                        .is_none()
+                {
+                    return Err(SpecError::Validation(format!(
+                        "invalid convex hull on body '{}' collider {index} occurrence {:?}",
+                        body.id, c.occurrence
+                    )));
+                }
+            }
         }
         self.components.validate(self)?;
         if self.name.trim().is_empty() {
@@ -195,6 +215,11 @@ impl SimRobotSpec {
             }
         }
 
+        if self.transmission().0.groups().is_none() {
+            return Err(SpecError::Validation(
+                "conflicting rigid gear ratios".into(),
+            ));
+        }
         Ok(())
     }
 }

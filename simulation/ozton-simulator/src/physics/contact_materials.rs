@@ -63,6 +63,8 @@ pub(super) fn is_optically_clear(collider: &Collider) -> bool {
 pub(super) struct MaterialHooks<'a> {
     pub robot: &'a super::robot::RobotPhysics,
     pub dt: f64,
+    pub parts: Option<&'a crate::field::setup::FieldComponents>,
+    pub wheel_slip: bool,
     pub bounds: &'a super::bounds::Bounds,
 }
 
@@ -134,13 +136,27 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 return;
             }
         }
-        // One anisotropic wheel uses its own tread/roller solver. Two wheels share
-        // a single rigid friction constraint to avoid resolving the same pair twice.
-        if is_wheel(a) != is_wheel(b) {
-            *contacts.friction = 0.;
-            return;
-        }
-
+        // Wheel pairs share one rigid constraint. For a single wheel, only
+        // omni rollers and the explicit no-slip model need custom impulses.
+        let wheel = if is_wheel(a) != is_wheel(b) {
+            let (handle, other) = if is_wheel(a) {
+                (context.collider1, b)
+            } else {
+                (context.collider2, a)
+            };
+            let Some(entry) = self
+                .robot
+                .wheel_colliders
+                .iter()
+                .find(|e| e.collider == handle && e.rigid_friction(self.wheel_slip))
+            else {
+                *contacts.friction = 0.;
+                return;
+            };
+            Some((entry, tag(other) == super::world::FLOOR))
+        } else {
+            None
+        };
         let slip = contacts
             .solver_contacts
             .iter()
@@ -150,8 +166,23 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 let relative = v1 - v2;
                 slip.max((relative - normal * relative.dot(normal)).length())
             });
-        *contacts.friction =
-            friction_between(material(a), material(b)).at_slip(slip, DEFAULT_PEAK_SLIP_MPS);
+        let pair = friction_between(material(a), material(b));
+        *contacts.friction = if let Some((entry, floor)) = wheel {
+            let grip = if floor
+                && let Some(parts) = self.parts
+                && !contacts.solver_contacts.is_empty()
+            {
+                // One friction coefficient per manifold. Sample at its centroid.
+                let points = &contacts.solver_contacts;
+                let p = points.iter().map(|c| c.anchor1).sum::<Vector>() / points.len() as f64;
+                parts.grip(p.x, p.y).max(0.)
+            } else {
+                1.
+            };
+            entry.wheel.traction(slip, pair) * grip
+        } else {
+            pair.at_slip(slip, DEFAULT_PEAK_SLIP_MPS)
+        };
     }
 }
 
@@ -173,7 +204,7 @@ fn robot_clearance_is_solved_when_it_can_close_within_the_step() {
                 ),
             );
         }
-        scene.step(0.001, &super::robot::RobotPhysics::default());
+        scene.step(0.001, &super::robot::RobotPhysics::default(), None, true);
         scene
             .sim
             .narrow_phase

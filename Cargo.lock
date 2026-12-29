@@ -5388,11 +5388,13 @@ dependencies = [
 name = "ozton-onshape-import"
 version = "0.1.0"
 dependencies = [
+ "glam 0.29.3",
  "gltf",
  "hex",
  "onshape-api",
  "ozton-robot",
  "ozton-robot-model",
+ "rapier3d-f64",
  "serde",
  "serde_json",
  "sha2",

@@ -72,7 +72,7 @@ impl MotorState {
             self.latched_v_cmd = 0.0;
             self.pid_accum_s = V5_PID_PERIOD_S;
             let brake_tau = self.braking_torque(actual_rpm, max_rpm, tau_stall, v_max);
-            if self.brake_mode == MotorBrakeMode::Coast {
+            if self.mode == MotorControlMode::Off || self.brake_mode == MotorBrakeMode::Coast {
                 self.filtered_current_a = 0.0;
             } else {
                 self.filtered_current_a *= (1.0 - (dt / TAU_ELEC_S).min(1.0)).max(0.0);
@@ -172,7 +172,14 @@ impl MotorState {
 
     fn braking_torque(&mut self, actual_rpm: f64, max_rpm: f64, tau_stall: f64, v_max: f64) -> f64 {
         self.applied_voltage_v = 0.0;
-        match self.brake_mode {
+        // Disabled output cannot power a holding servo. Keep the cartridge's
+        // existing passive resistance and preserve the selected mode for re-enable.
+        let mode = if self.mode == MotorControlMode::Off {
+            MotorBrakeMode::Coast
+        } else {
+            self.brake_mode
+        };
+        match mode {
             MotorBrakeMode::Coast => {
                 self.current_a = 0.0;
                 let t =
@@ -198,4 +205,23 @@ impl MotorState {
             }
         }
     }
+}
+
+#[test]
+fn disabled_motor_backdrives_without_energizing_hold() {
+    let mut motor = MotorState::new(MotorGearset::Green);
+    motor.brake_mode = MotorBrakeMode::Hold;
+    motor.hold_position_rev = 1.;
+    for rpm in [0., 30., -30.] {
+        let torque = motor.compute_loaded_torque_with_fidelity(rpm, 12., 0.001, 0.1, true, true);
+        if rpm == 0. {
+            assert_eq!(torque, 0.);
+        } else {
+            assert!(torque * rpm < 0.);
+        }
+        assert_eq!(motor.applied_voltage_v, 0.);
+        assert_eq!(motor.current_a, 0.);
+    }
+    motor.mode = MotorControlMode::Voltage;
+    assert!(motor.compute_loaded_torque_with_fidelity(0., 12., 0.001, 0.1, true, true) > 0.);
 }

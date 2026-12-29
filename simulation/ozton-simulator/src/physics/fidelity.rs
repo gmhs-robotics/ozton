@@ -7,6 +7,16 @@ impl PhysicsWorld {
         for band in self.robot_physics.rubber_bands.values_mut() {
             band.set_resolution(&mut self.engine.sim, fidelity.band_segments());
         }
+        let friction = if fidelity.drag_and_stiction {
+            self.robot.physics.bearing_stiction_nm
+        } else {
+            0.
+        };
+        self.robot_physics.mechanics.set_bearing_friction(
+            &self.robot_physics.hinges,
+            &mut self.engine.sim,
+            friction,
+        );
         let params = &mut self.engine.sim.integration_parameters;
         // Keep the detailed model's 2 mm prediction. Interactive contacts use
         // Rapier's 4:1 prediction to allowed-error ratio at robot scale.

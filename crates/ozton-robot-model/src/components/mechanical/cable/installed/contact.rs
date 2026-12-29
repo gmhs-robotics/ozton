@@ -40,10 +40,8 @@ impl Contact {
         }
         for ((handle, _, _), (force, torque)) in terms.into_iter().zip(loads) {
             let body = &bodies[handle];
-            let m = body.mass_properties();
             speed += force.dot(body.linvel()) + torque.dot(body.angvel());
-            inverse_mass += force.dot(m.effective_inv_mass * force)
-                + torque.dot(m.effective_world_inv_inertia * torque);
+            inverse_mass += ozton_rigid_body::inverse_mass(body, force, torque);
         }
         if inverse_mass <= 0. {
             return 0.;

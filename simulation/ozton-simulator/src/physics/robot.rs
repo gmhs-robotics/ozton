@@ -8,16 +8,17 @@ use super::{
     contact_materials::robot_collider_material,
     contacts::AnisotropicCollider,
     mechanics::MechanicalNetwork,
-    world::{ROBOT, collider, pose},
+    world::{ROBOT, pose},
 };
-use crate::{
-    ColliderSurface, JointKind, SimRobotSpec, components::mechanical::rubber_band::InstalledBand,
-};
+use crate::{ColliderSurface, SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
 
 #[derive(Default)]
 pub(super) struct RobotPhysics {
+    /// Installed handle, source body index and source collider index.
+    pub(super) colliders: Vec<(ColliderHandle, usize, usize)>,
     pub chassis: RigidBodyHandle,
     pub links: BTreeMap<String, RigidBodyHandle>,
+    pub trees: Vec<super::articulation::Tree>,
     pub hinges: Vec<Option<super::robot_joints::Hinge>>,
     pub joint_positions: Vec<f64>,
     pub mechanics: MechanicalNetwork,
@@ -37,6 +38,7 @@ impl RobotPhysics {
         sim: &mut RapierWorld,
         robot: &SimRobotSpec,
         start: (f64, f64, f64),
+        hulls: &mut ozton_rigid_body::HullCache,
     ) -> Self {
         let mut physics = Self::default();
         let origin = Pose::from_parts(
@@ -45,24 +47,17 @@ impl RobotPhysics {
         );
         // Rapier rejects same-body pairs. All independently moving links can touch.
 
-        struct PendingWheel {
-            collider: ColliderHandle,
-            body: RigidBodyHandle,
-            link_id: String,
-            kind: crate::WheelSurfaceKind,
-            spin_axis_local: [f64; 3],
-        }
-        let mut pending_wheels: Vec<PendingWheel> = Vec::new();
-
         let mut chassis = None;
-        for structure in robot.structures() {
+        let mut reference = BTreeMap::new();
+        for (body_index, structure) in robot.structures().enumerate() {
             let link = structure.body;
             let handle = sim.insert_body(structure.build(origin));
+            reference.insert(link.id.as_str(), sim.bodies[handle].position().rotation);
             if link.is_chassis {
                 chassis = Some(handle);
             }
             physics.links.insert(link.id.clone(), handle);
-            for c in &link.colliders {
+            for (index, c) in link.colliders.iter().enumerate() {
                 // The chain mass is already in the carrier inertia. Never
                 // double-count its fixed decomposition with moving links.
                 if robot.cad.as_ref().is_some_and(|cad| {
@@ -79,7 +74,9 @@ impl RobotPhysics {
                 let is_aniso =
                     flex.is_none() && matches!(c.surface, ColliderSurface::AnisotropicWheel { .. });
                 let cb = robot_collider_material(
-                    collider(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
+                    hulls
+                        .builder(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
+                        .expect("validated collision geometry")
                         .restitution(c.restitution)
                         .density(0.0)
                         .sensor(c.is_sensor),
@@ -93,6 +90,7 @@ impl RobotPhysics {
                     c.optically_clear,
                 );
                 let col_h = sim.insert_collider(cb, Some(handle));
+                physics.colliders.push((col_h, body_index, index));
                 if let Some(wheel) = flex
                     && let crate::ColliderShape::Cylinder {
                         radius_m,
@@ -110,21 +108,6 @@ impl RobotPhysics {
                             .copied()
                             .unwrap_or_default(),
                     );
-                    continue;
-                }
-                if let ColliderSurface::AnisotropicWheel {
-                    kind,
-                    spin_axis_local,
-                    ..
-                } = c.surface
-                {
-                    pending_wheels.push(PendingWheel {
-                        collider: col_h,
-                        body: handle,
-                        link_id: link.id.clone(),
-                        kind,
-                        spin_axis_local,
-                    });
                 }
             }
         }
@@ -134,78 +117,10 @@ impl RobotPhysics {
             handle
         });
         physics.update_mass(sim, robot);
-        physics.build_joints(sim, robot);
         physics.mechanics = MechanicalNetwork::compile(robot);
-        // Physically reflect coupled motor rotor + shaft inertia onto each revolute child body
-        // so tiny CAD gears/wheels coupled to a V5 motor accelerate with true rotor+load inertia
-        // while still transmitting 100% of static/stall motor torque.
-        for (ji, &j_ref_i) in physics.mechanics.joint_reflected_inertia.iter().enumerate() {
-            if j_ref_i <= 1e-7 {
-                continue;
-            }
-            let Some(j_spec) = robot.joints.get(ji) else {
-                continue;
-            };
-            if !matches!(j_spec.kind, JointKind::Revolute { .. }) {
-                continue;
-            }
-            if let Some(&ch) = physics.links.get(&j_spec.child_body)
-                && let Some(body_spec) = robot.bodies.iter().find(|b| b.id == j_spec.child_body)
-                && !body_spec.is_chassis
-            {
-                let add_i = j_ref_i.clamp(0.0, 0.02);
-                let mut diag = body_spec.inertia_diag_kg_m2;
-                diag[0] += add_i;
-                diag[1] += add_i;
-                diag[2] += add_i;
-                sim.bodies[ch].set_additional_mass_properties(
-                    MassProperties::new(
-                        body_spec.com_local_m.into(),
-                        body_spec.mass_kg.max(0.01),
-                        diag.into(),
-                    ),
-                    true,
-                );
-            }
-        }
-
-        // Rapier otherwise defers mass recomputation until after our first torque solve.
-        for &handle in physics.links.values() {
-            sim.bodies[handle].recompute_mass_properties_from_colliders(&sim.colliders);
-        }
-        for PendingWheel {
-            collider: col_h,
-            body: body_h,
-            link_id,
-            kind,
-            spin_axis_local,
-        } in pending_wheels
-        {
-            let joint_match = robot
-                .joints
-                .iter()
-                .enumerate()
-                .find(|(_, j)| j.child_body == link_id);
-            let parent_body =
-                joint_match.and_then(|(_, j)| physics.links.get(&j.parent_body).copied());
-            let wheel = robot
-                .components
-                .wheels
-                .get(&link_id)
-                .copied()
-                .unwrap_or_default();
-            physics.wheel_colliders.push(AnisotropicCollider {
-                collider: col_h,
-                body: body_h,
-                parent_body,
-                rollers: None,
-                wheel,
-                kind,
-                spin_axis_local: Vector::from(spin_axis_local).normalize_or(Vector::X),
-                last_slip_mps: 0.0,
-            });
-        }
-        physics.fits = super::interfaces::Fits::build(sim, robot, &physics.links);
+        physics.bind_wheels(sim, robot);
+        physics.fits =
+            super::interfaces::Fits::build(sim, robot, &physics.links, &physics.colliders);
 
         for slide in robot.components.slides.values() {
             slide.install(robot, &physics.links, sim);
@@ -213,13 +128,10 @@ impl RobotPhysics {
         for (id, transform) in robot.starting_poses().expect("validated starting pose") {
             sim.bodies[physics.links[&id]].set_position(origin * transform, true);
         }
-        for (j, angle) in robot.joints.iter().zip(&mut physics.joint_positions) {
-            if let Some(value) = robot.components.start_joints_rad.get(&j.id) {
-                *angle = *value;
-            }
-        }
         physics.install_supported_band_loops(robot, sim);
         physics.install_rubber_bands(robot, sim);
+        physics.build_joints(sim, robot, &reference);
+        physics.initialize_trees(sim, robot);
         for (id, cable) in &robot.components.cables {
             let line = crate::components::mechanical::cable::InstalledCable::new(
                 cable,
@@ -231,6 +143,43 @@ impl RobotPhysics {
         physics
     }
 
+    fn bind_wheels(&mut self, sim: &RapierWorld, robot: &SimRobotSpec) {
+        for &(collider, body_index, index) in &self.colliders {
+            let link = &robot.bodies[body_index];
+            let ColliderSurface::AnisotropicWheel {
+                kind,
+                spin_axis_local,
+                ..
+            } = link.colliders[index].surface
+            else {
+                continue;
+            };
+            if !super::contact_materials::is_wheel(&sim.colliders[collider]) {
+                continue;
+            }
+            let parent_body = robot
+                .joints
+                .iter()
+                .find(|j| j.child_body == link.id)
+                .and_then(|j| self.links.get(&j.parent_body).copied());
+            self.wheel_colliders.push(AnisotropicCollider {
+                collider,
+                body: self.links[&link.id],
+                parent_body,
+                rollers: None,
+                wheel: robot
+                    .components
+                    .wheels
+                    .get(&link.id)
+                    .copied()
+                    .unwrap_or_default(),
+                kind,
+                spin_axis_local: Vector::from(spin_axis_local).normalize_or(Vector::X),
+                last_slip_mps: 0.,
+            });
+        }
+    }
+
     pub fn update_mass(&mut self, sim: &mut RapierWorld, robot: &SimRobotSpec) {
         let p = robot.physics;
         let default_restitution = crate::PhysicsParams::default().restitution;
@@ -238,25 +187,17 @@ impl RobotPhysics {
         let b = &mut sim.bodies[self.chassis];
         b.set_additional_mass_properties(mass, true);
         b.recompute_mass_properties_from_colliders(&sim.colliders);
-        for body_spec in &robot.bodies {
-            let Some(&handle) = self.links.get(&body_spec.id) else {
-                continue;
+        for &(c_handle, body, index) in &self.colliders {
+            let c_spec = &robot.bodies[body].colliders[index];
+            // Preserve per-component authored restitution (e.g. wheels 0.05, polycarbonate 0.15),
+            // while allowing global `PhysicsParams.restitution` tuning on default structural parts.
+            let use_global = (c_spec.restitution - default_restitution).abs() < 1e-6;
+            let target = if use_global {
+                p.restitution
+            } else {
+                c_spec.restitution
             };
-            for (&c_handle, c_spec) in sim.bodies[handle]
-                .colliders()
-                .iter()
-                .zip(&body_spec.colliders)
-            {
-                // Preserve per-component authored restitution (e.g. wheels 0.05, polycarbonate 0.15),
-                // while allowing global `PhysicsParams.restitution` tuning on default structural parts.
-                let use_global = (c_spec.restitution - default_restitution).abs() < 1e-6;
-                let target = if use_global {
-                    p.restitution
-                } else {
-                    c_spec.restitution
-                };
-                sim.colliders[c_handle].set_restitution(target);
-            }
+            sim.colliders[c_handle].set_restitution(target);
         }
     }
 }

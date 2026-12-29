@@ -4,6 +4,7 @@
 //! enhanced determinism. Host math libraries can round a contact impulse
 //! differently and change which wheel slips on subsequent ticks.
 
+mod articulation;
 mod bounds;
 mod chain_contacts;
 mod contact_materials;
@@ -96,6 +97,7 @@ pub struct PhysicsWorld {
     pub alliance: Alliance,
     judging: judging::Judging,
     engine: world::PhysicsScene,
+    hulls: ozton_rigid_body::HullCache,
     robot_physics: robot::RobotPhysics,
     seed: u64,
 }
@@ -107,14 +109,34 @@ impl PhysicsWorld {
         start_pose: (f64, f64, f64),
         seed: u64,
     ) -> Result<Self, crate::SpecError> {
-        robot.validate()?;
+        let mut hulls = ozton_rigid_body::HullCache::default();
+        robot.validate_with_hulls(&mut hulls)?;
         let (field_impl, field_spec) = FieldRegistry::resolve(field_id_or_path)?;
-        Ok(Self::from_parts(
-            robot, field_impl, field_spec, start_pose, seed,
+        Ok(Self::assemble(
+            hulls, robot, field_impl, field_spec, start_pose, seed,
         ))
     }
 
+    /// Assemble a previously validated robot with an already resolved field.
+    /// Use [Self::new] for untrusted models to receive geometry validation errors.
     pub fn from_parts(
+        robot: SimRobotSpec,
+        field_impl: Box<dyn CompetitionField>,
+        field_spec: FieldSpec,
+        start_pose: (f64, f64, f64),
+        seed: u64,
+    ) -> Self {
+        Self::assemble(
+            Default::default(),
+            robot,
+            field_impl,
+            field_spec,
+            start_pose,
+            seed,
+        )
+    }
+    fn assemble(
+        mut hulls: ozton_rigid_body::HullCache,
         robot: SimRobotSpec,
         field_impl: Box<dyn CompetitionField>,
         mut field_spec: FieldSpec,
@@ -127,13 +149,15 @@ impl PhysicsWorld {
             c.place(&mut field_spec, seed);
         }
         let mut engine = world::PhysicsScene::new(&field_spec, parts);
-        let robot_physics = robot::RobotPhysics::insert(&mut engine.sim, &robot, start_pose);
+        let robot_physics =
+            robot::RobotPhysics::insert(&mut engine.sim, &robot, start_pose, &mut hulls);
         let battery = BatteryComponent::from_spec(robot.battery.as_ref());
         let brain = BrainComponent::from_spec(robot.brain.as_ref(), &battery);
         let mut world = Self {
             judging: Default::default(),
             alliance: field_impl.default_alliance(field_spec.mode),
             engine,
+            hulls,
             robot_physics,
             seed,
             robot,
@@ -250,6 +274,7 @@ impl PhysicsWorld {
         self.apply_solver_settings();
         self.robot_physics
             .update_mass(&mut self.engine.sim, &self.robot);
+        self.sync_mechanical_encoders();
         for m in &mut self.motors {
             m.calibrate(&params);
             if !params.fidelity.thermal_simulation {
@@ -305,7 +330,8 @@ impl PhysicsWorld {
         self.adi = Default::default();
         self.battery = BatteryComponent::from_spec(self.robot.battery.as_ref());
         self.brain = BrainComponent::from_spec(self.robot.brain.as_ref(), &self.battery);
-        self.robot_physics = robot::RobotPhysics::insert(&mut self.engine.sim, &self.robot, pose);
+        self.robot_physics =
+            robot::RobotPhysics::insert(&mut self.engine.sim, &self.robot, pose, &mut self.hulls);
         self.chassis = ChassisTruth {
             heading_rad: pose.2,
             ..Default::default()
