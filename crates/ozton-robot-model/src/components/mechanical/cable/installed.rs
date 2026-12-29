@@ -59,17 +59,13 @@ impl InstalledCable {
         }
     }
 
-    fn measure(&mut self, bodies: &RigidBodySet) {
+    fn measure(&mut self, bodies: &RigidBodySet) -> Option<f64> {
         for (pose, pull) in self.poses.iter_mut().zip(&mut self.pulls) {
             *pose = *bodies[pull.handle].position();
             pull.force = Vector::ZERO;
             pull.torque = Vector::ZERO;
         }
-        if self.route.follow(|i| self.poses[i]).is_none() {
-            self.state.broken = true;
-            self.state.tension_n = 0.;
-            return;
-        }
+        self.route.follow(|i| self.poses[i])?;
         let pulls = &mut self.pulls;
         let path = self.route.visit(
             |i| self.poses[i],
@@ -82,25 +78,37 @@ impl InstalledCable {
                 }
             },
             |_| {},
-        );
-        if let Some(path) = path {
-            self.state.path_m = path;
-        } else {
-            // Overlap or loss of a common tangent invalidates the constraint.
-            self.state.broken = true;
-            self.state.tension_n = 0.;
-        }
+        )?;
+        self.state.path_m = path;
+        let slack = self.length - path;
+        self.state.slack_m = slack.max(0.);
+        Some(slack)
     }
 
     pub fn step(&mut self, bodies: &mut RigidBodySet, dt: f64) {
         if self.state.broken {
             return;
         }
-        self.measure(bodies);
-        if self.state.broken {
+        self.state.tension_n = 0.;
+        let tension = self.solve_tension(bodies, dt);
+        self.state.unresolved = tension.is_none();
+        let Some(tension) = tension else { return };
+        if tension >= self.strength {
+            self.state.broken = true;
             return;
         }
-        let slack = self.length - self.state.path_m;
+        if tension > 0. {
+            self.state.tension_n = tension;
+            for p in &self.pulls {
+                let body = &mut bodies[p.handle];
+                body.apply_impulse(p.force * (tension * dt), true);
+                body.apply_torque_impulse(p.torque * (tension * dt), true);
+            }
+        }
+    }
+
+    fn solve_tension(&mut self, bodies: &RigidBodySet, dt: f64) -> Option<f64> {
+        let slack = self.measure(bodies)?;
         let previous_losses = self.state.derailed.len();
         for (i, g) in self.route.guides.iter_mut().enumerate() {
             let Some(r) = g.release else { continue };
@@ -117,15 +125,12 @@ impl InstalledCable {
                 }
             }
         }
-        self.state.slack_m = slack.max(0.0);
-        self.state.tension_n = 0.0;
         if slack > 0.0 {
             // A dropped pulley changes the path immediately and can only shorten it.
             if self.state.derailed.len() != previous_losses {
-                self.measure(bodies);
-                self.state.slack_m = self.length - self.state.path_m;
+                self.measure(bodies)?;
             }
-            return;
+            return Some(0.);
         }
         // Backward Euler for a unilateral spring. J is the negative extension
         // gradient. Solve T = EA/L * (extension - dt Jv - dt² J M⁻¹ Jᵀ T).
@@ -137,17 +142,8 @@ impl InstalledCable {
             inverse_mass += ozton_rigid_body::inverse_mass(body, p.force, p.torque);
         }
         let tension =
-            (-slack - dt * speed).max(0.0) / (self.length / self.rigidity + dt * dt * inverse_mass);
-        if !tension.is_finite() || tension >= self.strength {
-            self.state.broken = true;
-            return;
-        }
-        self.state.tension_n = tension;
-        for p in &self.pulls {
-            let body = &mut bodies[p.handle];
-            body.apply_impulse(p.force * (tension * dt), true);
-            body.apply_torque_impulse(p.torque * (tension * dt), true);
-        }
+            (-slack - dt * speed) / (self.length / self.rigidity + dt * dt * inverse_mass);
+        tension.is_finite().then(|| tension.max(0.))
     }
 }
 

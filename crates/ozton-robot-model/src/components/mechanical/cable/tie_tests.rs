@@ -39,6 +39,42 @@ pub(super) fn fixture() -> SimRobotSpec {
 }
 
 #[test]
+fn a_lost_tangent_can_recover_but_overload_breaks_the_line() {
+    use std::collections::BTreeMap;
+
+    use rapier3d_f64::prelude::{RigidBodyBuilder, RigidBodySet};
+
+    let spec = fixture();
+    let mut cable = Cable {
+        selected_only: true,
+        start: "hole".into(),
+        end: "top".into(),
+        ..Default::default()
+    };
+    cable.length_m = cable.initial_path_m(&spec).unwrap();
+    let mut bodies = RigidBodySet::new();
+    let mount = bodies.insert(RigidBodyBuilder::fixed());
+    let spool = bodies.insert(RigidBodyBuilder::fixed());
+    let links = BTreeMap::from([("mount".into(), mount), ("spool".into(), spool)]);
+    let mut line = super::InstalledCable::new(&cable, &spec, &links);
+    let mut at = |offset| {
+        bodies[spool].set_translation(Vector::Y * offset, true);
+        line.step(&mut bodies, 0.001);
+        line.state.clone()
+    };
+    let loaded = at(-0.1);
+    assert!(loaded.tension_n > 0.);
+    // The endpoint passes inside the drum, where no tangent exists.
+    let invalid = at(5.);
+    assert!(!invalid.broken);
+    assert!(invalid.unresolved);
+    assert_eq!(invalid.tension_n, 0.);
+    assert_eq!(at(-0.1), loaded);
+    assert!(at(-10.).broken);
+    assert!(at(0.).broken);
+}
+
+#[test]
 fn both_ends_use_the_barrel_and_keep_the_drawn_side_on_reload() {
     let spec = fixture();
     let profile = support(&spec, connector(&spec, "hole").unwrap()).unwrap();
