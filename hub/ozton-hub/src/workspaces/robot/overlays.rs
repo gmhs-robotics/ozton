@@ -1,0 +1,215 @@
+//! Project only the gizmos belonging to the current inspector.
+use emath::Pos2;
+use glam::{Mat4, Quat, Vec3};
+mod shapes;
+use shapes::{box_edges, outline};
+
+use super::{project_point, RobotSection};
+use crate::{scene, App};
+
+#[derive(Default)]
+pub(super) struct Overlay {
+    pub labels: Vec<(Pos2, String)>,
+    pub lines: Vec<(Pos2, Pos2)>,
+}
+
+fn frame(t: [f64; 3], r: [f64; 4]) -> Mat4 {
+    Mat4::from_rotation_translation(
+        Quat::from_array(r.map(|x| x as f32)),
+        Vec3::from(t.map(|x| x as f32)),
+    )
+}
+
+impl App {
+    pub(super) fn robot_overlay(&self, matrix: Mat4, rect: emath::Rect) -> Overlay {
+        let mut result = Overlay::default();
+        let Some(bundle) = self.sim_config.bundle() else {
+            return result;
+        };
+        let Some(spec) = self.sim_config.preview_spec() else {
+            return result;
+        };
+        let origin = bundle.effective_drivetrain_origin();
+        let project =
+            |v: Vec3| project_point(matrix, rect, scene::ground(v.x, v.y, v.z)).map(|(p, _)| p);
+        let mut label = |v, text| {
+            if let Some(p) = project(v).filter(|p| rect.contains(*p)) {
+                result.labels.push((p, text));
+            }
+        };
+        let mut line = |a, b| {
+            if let (Some(a), Some(b)) = (project(a), project(b)) {
+                result.lines.push((a, b));
+            }
+        };
+        let cad = |p| Vec3::from(origin.point_to_drivetrain(p).map(|x| x as f32));
+        let poses = spec.starting_poses().unwrap_or_default();
+        let body = |id: &str| {
+            if let Some(p) = poses.get(id) {
+                return frame(p.translation.to_array(), p.rotation.to_array());
+            }
+            spec.bodies
+                .iter()
+                .find(|b| b.id == id)
+                .map_or(Mat4::IDENTITY, |b| {
+                    frame(b.initial_pos_local_m, b.initial_quat_xyzw)
+                })
+        };
+        let local =
+            |id: &str, p: [f64; 3]| body(id).transform_point3(Vec3::from(p.map(|x| x as f32)));
+        let anchor = |id: &str| {
+            spec.cad
+                .iter()
+                .flat_map(|cad| &cad.connectors)
+                .find(|c| c.id == id)
+                .map(|c| local(&c.body_id, c.position_body_m))
+        };
+        let placed = |occurrence: &[String], position| {
+            let point = cad(position);
+            if poses.is_empty() {
+                return point;
+            }
+            let Some(source) = bundle
+                .constraints
+                .bodies
+                .iter()
+                .find(|b| b.occurrences.iter().any(|path| path == occurrence))
+            else {
+                return point;
+            };
+            let Some(rest) = spec.bodies.iter().find(|b| b.id == source.id) else {
+                return point;
+            };
+            let reference = frame(rest.initial_pos_local_m, rest.initial_quat_xyzw);
+            (body(&source.id) * reference.inverse()).transform_point3(point)
+        };
+        match self.robot_ui.section {
+            RobotSection::Drivetrain => {
+                for (i, w) in bundle.constraints.wheels.iter().enumerate() {
+                    if !bundle.drive_wheels().any(|x| x.occurrence == w.occurrence) {
+                        continue;
+                    }
+                    let v = placed(&w.occurrence, w.center_onshape_m);
+                    label(v, format!("{} {}", if v.x < 0. { "L" } else { "R" }, i + 1));
+                    line(v, v - Vec3::Z * w.radius_m as f32);
+                }
+            }
+            RobotSection::Devices => {
+                for (id, path, pos) in bundle
+                    .constraints
+                    .motors
+                    .iter()
+                    .map(|m| (&m.id, &m.occurrence, m.position_onshape_m))
+                    .chain(
+                        bundle
+                            .constraints
+                            .sensors
+                            .iter()
+                            .map(|s| (&s.id, &s.occurrence, s.position_onshape_m)),
+                    )
+                {
+                    let port = bundle
+                        .hardware
+                        .components
+                        .get(id)
+                        .and_then(|c| c.smart_port);
+                    let at = spec
+                        .sensors
+                        .iter()
+                        .find(|s| s.id == *id)
+                        .map_or_else(|| placed(path, pos), |s| local(&s.body_id, s.mount_m));
+                    label(at, port.map_or_else(|| "—".into(), |p| format!("P{p}")));
+                }
+                for s in &spec.sensors {
+                    if !bundle.constraints.sensors.iter().any(|x| x.id == s.id) {
+                        label(local(&s.body_id, s.mount_m), format!("P{}", s.port));
+                    }
+                }
+            }
+            RobotSection::Pose => {
+                for (i, j) in spec.joints.iter().enumerate() {
+                    let v = local(&j.parent_body, j.parent_anchor_m);
+                    let ozton_sim_core::JointKind::Revolute { axis, .. } = j.kind;
+                    let axis = body(&j.parent_body)
+                        .transform_vector3(Vec3::from(axis.map(|x| x as f32)))
+                        * 0.03;
+                    if Some(j.id.as_str()) == self.sim_config.selected_joint() {
+                        line(v - axis, v + axis);
+                        label(v + axis, format!("Joint {}", i + 1));
+                    } else {
+                        line(v - axis * 0.2, v + axis * 0.2);
+                    }
+                }
+            }
+            RobotSection::Model if !self.robot_ui.hide_colliders => {
+                for b in &spec.bodies {
+                    if self
+                        .robot_ui
+                        .collider_body
+                        .as_ref()
+                        .is_some_and(|id| *id != b.id)
+                    {
+                        continue;
+                    }
+                    let parent = body(&b.id);
+                    for c in &b.colliders {
+                        let transform = parent * frame(c.local_pos_m, c.local_quat_xyzw);
+                        outline(&c.shape, |a, b| {
+                            line(transform.transform_point3(a), transform.transform_point3(b))
+                        });
+                    }
+                }
+            }
+            RobotSection::Chassis | RobotSection::Inspection => {
+                let extent = spec.cad.as_ref().map(|_| {
+                    (
+                        bundle.constraints.cad_bounds_min_onshape_m,
+                        bundle.constraints.cad_bounds_max_onshape_m,
+                    )
+                });
+                if let Some((lo, hi)) = extent {
+                    let half =
+                        (Vec3::from(hi.map(|v| v as f32)) - Vec3::from(lo.map(|v| v as f32))) * 0.5;
+                    let center = (cad(lo) + cad(hi)) * 0.5;
+                    let q = Quat::from_rotation_z(-origin.yaw_in_onshape_rad as f32);
+                    box_edges(-half, half, |a, b| line(center + q * a, center + q * b));
+                }
+            }
+            _ => {}
+        }
+        if matches!(
+            self.robot_ui.section,
+            RobotSection::Parts | RobotSection::Pose
+        ) {
+            let p = &spec.components;
+            for tie in p.zip_ties.values() {
+                let pair = &tie.anchors;
+                if let (Some(a), Some(b)) = (anchor(&pair[0]), anchor(&pair[1])) {
+                    line(a, b);
+                    label((a + b) * 0.5, "Tie".into());
+                }
+            }
+            for cable in p.cables.values() {
+                let mut last = anchor(&cable.start);
+                for at in cable
+                    .pulleys
+                    .iter()
+                    .flat_map(|p| std::iter::once(&p.entry).chain(p.exit.iter()))
+                    .chain([&cable.end])
+                {
+                    let next = anchor(at);
+                    if let (Some(a), Some(b)) = (last, next) {
+                        line(a, b);
+                    }
+                    last = next;
+                }
+            }
+            for slide in p.slides.values() {
+                if let (Some(a), Some(b)) = (anchor(&slide.lower), anchor(&slide.upper)) {
+                    line(a, b);
+                }
+            }
+        }
+        result
+    }
+}

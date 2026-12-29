@@ -66,6 +66,10 @@ pub(super) fn robot(hub: &Hub) -> Vec<MenuItem> {
     ]
     .into_iter()
     .map(|(label, command)| action(label, command))
+    .chain(
+        crate::workspaces::robot::Addition::ALL
+            .map(|kind| action(format!("Add {}", kind.title()), Command::AddRobot(kind))),
+    )
     .chain(RobotSection::ALL.map(|section| {
         action(
             format!("Open Robot {}", section.title()),

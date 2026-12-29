@@ -11,7 +11,7 @@ use crate::{
 
 pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bool {
     let mut edited = false;
-    let auto = bundle.constraints.default_drivetrain_origin;
+    let auto = bundle.wheel_origin();
     let mut active = bundle.effective_drivetrain_origin();
     let is_override = bundle.overrides.drivetrain_origin.is_some();
 
@@ -48,27 +48,50 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bo
             bundle.overrides.drivetrain_origin = Some(active);
             edited = true;
         }
-
-        if !bundle.constraints.wheels.is_empty() {
-            ui.section(
-                format!("Wheel centers ({})", bundle.constraints.wheels.len()),
-                false,
-                |ui| {
-                    for wheel in &bundle.constraints.wheels {
-                        let d = active.point_to_drivetrain(wheel.center_onshape_m);
-                        ui.row(|ui| {
-                            ui.label(part_label(&wheel.name));
-                            ui.monospace(format!(
-                                "({:+.2}, {:+.2}, {:+.2}) in",
-                                d[0] / 0.0254,
-                                d[1] / 0.0254,
-                                d[2] / 0.0254
-                            ));
-                        });
-                    }
-                },
-            );
+    });
+    let mut selected: std::collections::BTreeSet<_> = bundle
+        .drive_wheels()
+        .map(|w| w.occurrence.clone())
+        .collect();
+    ui.panel(|ui| {
+        let manual = bundle.overrides.drive_wheels.is_some();
+        let count = selected.len();
+        let left = bundle
+            .drive_wheels()
+            .filter(|w| active.point_to_drivetrain(w.center_onshape_m)[0] < 0.)
+            .count();
+        ui.strong(format!("Drive wheels · {count}"));
+        ui.weak(format!(
+            "{} · {left} left · {} right",
+            if manual { "Manual" } else { "Auto" },
+            count - left
+        ));
+        if manual && ui.button("Auto-detect wheels") {
+            bundle.overrides.drive_wheels = None;
+            edited = true;
         }
+        ui.menu("Choose drive wheels", |ui| {
+            for (i, w) in bundle.constraints.wheels.iter().enumerate() {
+                let chosen = selected.contains(&w.occurrence);
+                let [x, y, _] = active.point_to_drivetrain(w.center_onshape_m);
+                let label = format!(
+                    "{} · {} · X {:+.1} Y {:+.1} in",
+                    i + 1,
+                    part_label(&w.name),
+                    x / 0.0254,
+                    y / 0.0254
+                );
+                if ui.action(!chosen || selected.len() > 1, chosen, label) {
+                    if chosen {
+                        selected.remove(&w.occurrence);
+                    } else {
+                        selected.insert(w.occurrence.clone());
+                    }
+                    bundle.overrides.drive_wheels = Some(selected.clone());
+                    edited = true;
+                }
+            }
+        });
     });
     edited
 }

@@ -18,7 +18,35 @@ impl Hub {
         p: Palette,
         cx: &Context<Self>,
     ) -> Div {
-        let tags = self.model.projected_tags(matrix, rect);
+        let tags = if self.model.robot_ui.section == RobotSection::AprilTags {
+            self.model.projected_tags(matrix, rect)
+        } else {
+            vec![]
+        };
+        let overlay = self.model.robot_overlay(matrix, rect);
+        let line_color = if self.model.robot_ui.section == RobotSection::Model
+            && self.model.robot_ui.collider_body.is_none()
+        {
+            p.accent.opacity(0.28)
+        } else {
+            p.accent
+        };
+        let labels = overlay.labels;
+        for (at, text) in labels {
+            scene = scene.child(
+                div()
+                    .absolute()
+                    .left(px(at.x - 8.))
+                    .top(px(at.y - 9.))
+                    .rounded_sm()
+                    .bg(p.panel)
+                    .text_color(p.accent)
+                    .font_family(crate::theme::mono_font())
+                    .text_size(px(11.))
+                    .px_1()
+                    .child(text),
+            );
+        }
 
         let show_connectors = self.model.robot_ui.show_band_connectors
             || self.model.robot_ui.connecting_from().is_some();
@@ -68,6 +96,16 @@ impl Hub {
                 move |b, _, w, _| {
                     let pos = |pt: emath::Pos2| b.origin + point(px(pt.x), px(pt.y));
 
+                    let mut lines = PathBuilder::stroke(px(1.));
+                    for &(a, b) in &overlay.lines {
+                        lines.move_to(pos(a));
+                        lines.line_to(pos(b));
+                    }
+                    if !overlay.lines.is_empty() {
+                        if let Ok(path) = lines.build() {
+                            w.paint_path(path, line_color);
+                        }
+                    }
                     // Draw AprilTag fiducials (black outer border, white inner ring, dark code center, bright TOP arrow)
                     for (outer, inner, center, top_tip, selected) in &tag_polys {
                         let fill_quad = |pts: &[emath::Pos2; 4], col: Rgba, w: &mut Window| {
@@ -163,7 +201,10 @@ impl Hub {
         if show_connectors {
             for (i, conn) in connectors.iter().enumerate() {
                 let is_source = self.model.robot_ui.connectors.contains(&conn.id);
-                let same_body = connecting_body
+                let same_body = matches!(
+                    self.model.robot_ui.adding,
+                    Some(super::Addition::Band | super::Addition::Tie)
+                ) && connecting_body
                     .as_ref()
                     .is_some_and(|(from_body, _)| from_body == &conn.body_id && !is_source);
                 let is_valid_target = connecting_body.is_some() && !is_source && !same_body;
@@ -264,8 +305,8 @@ impl Hub {
         }
 
         // Mode indicator banner at the top-left of the Robot viewport when placing a tag or linking a band
-        let mode_banner = if self.model.robot_ui.placing_tag {
-            Some("Place AprilTag: click any surface on the robot · Esc to cancel".to_owned())
+        let mode_banner = if let Some(kind) = self.model.robot_ui.adding {
+            Some(format!("{} · Esc to cancel", kind.hint()))
         } else if self.model.robot_ui.connecting_from().is_some() {
             Some("Click to connect · Shift-click to select · Esc to cancel".to_owned())
         } else if self.model.robot_ui.connectors.len() > 1

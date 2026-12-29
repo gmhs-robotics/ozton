@@ -15,18 +15,27 @@ use crate::{app::feedback::Feedback, models::RobotModel};
 
 pub(super) struct RobotLoad {
     pub spec: Box<SimRobotSpec>,
+    pub previous: Option<Arc<RobotModel>>,
     pub path: PathBuf,
     pub joints: Option<BTreeMap<String, CadJoint>>,
 }
 
 impl RobotLoad {
     fn run(self) -> Result<RobotModel, crate::HubError> {
-        RobotModel::load_sim(&self.spec, &self.path, self.joints.as_ref())
+        RobotModel::load_reusing(
+            &self.spec,
+            &self.path,
+            self.joints.as_ref(),
+            self.previous.as_deref(),
+        )
     }
 }
 
 pub(super) struct RobotAsset {
     pending: RefCell<Option<RobotLoad>>,
+    // Keep the source available across superseded drag updates, including
+    // the interval when the worker owns the pending request.
+    previous: RefCell<Option<Arc<RobotModel>>>,
     result: OnceCell<Option<Arc<RobotModel>>>,
 }
 
@@ -39,6 +48,13 @@ impl RobotAsset {
         self.result.get()?.clone()
     }
 
+    pub(super) fn reuse_source(&self) -> Option<Arc<RobotModel>> {
+        self.result
+            .get()
+            .cloned()
+            .unwrap_or_else(|| self.previous.borrow().clone())
+    }
+
     pub(super) fn loading(&self) -> bool {
         self.result.get().is_none()
     }
@@ -48,6 +64,7 @@ impl RobotAsset {
             .map_err(|error| feedback.error(format!("Could not load robot CAD bundle: {error}")))
             .ok();
         let _ = self.result.set(model.map(Arc::new));
+        self.previous.take();
     }
 }
 
@@ -72,8 +89,10 @@ impl RobotCache {
         if let Some(asset) = self.assets.get(&key).and_then(Weak::upgrade) {
             return Some(asset);
         }
+        let request = request()?;
         let asset = Rc::new(RobotAsset {
-            pending: RefCell::new(Some(request()?)),
+            previous: RefCell::new(request.previous.clone()),
+            pending: RefCell::new(Some(request)),
             result: OnceCell::new(),
         });
         let handle = Rc::downgrade(&asset);

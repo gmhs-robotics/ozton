@@ -11,16 +11,16 @@ pub(super) fn edit(ui: &mut Form, joint: &mut CadJoint) -> bool {
         ) | ui.choice(&mut joint.motion, CadJointMotion::Rotation, "Rotation")
     });
     let mut axis = joint.axis_right_forward_up.map(f64::from);
-    if ui.vec3_meters("Axis (R, F, U)", &mut axis, ["R", "F", "U"], LengthUnit::M) {
+    if ui.vec3_meters("Axis (X, Y, Z)", &mut axis, ["X", "Y", "Z"], LengthUnit::M) {
         joint.axis_right_forward_up = axis.map(|v| v as f32);
         changed = true;
     }
     if joint.motion == CadJointMotion::Rotation {
         let mut origin = joint.origin_right_forward_up_m.map(f64::from);
         if ui.vec3_meters(
-            "Hinge origin (R, F, U)",
+            "Hinge origin (X, Y, Z)",
             &mut origin,
-            ["R", "F", "U"],
+            ["X", "Y", "Z"],
             LengthUnit::In,
         ) {
             joint.origin_right_forward_up_m = origin.map(|v| v as f32);

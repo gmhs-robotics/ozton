@@ -432,8 +432,11 @@ impl Hub {
             hover: pane.placement_hover,
             active: pane.placement_drag.map(|d| d.part()),
         };
-        let show_origins =
-            id == 0 && m.robot_ui.section == RobotSection::Chassis && m.robot_ui.show_origin_guides;
+        let show_origins = id == 0
+            && matches!(
+                m.robot_ui.section,
+                RobotSection::Chassis | RobotSection::Drivetrain | RobotSection::AprilTags
+            );
         pane.dirty |= pixels != pane.last_size
             || pane.time != time
             || pane.last_scene != scene_key
@@ -448,7 +451,9 @@ impl Hub {
         if pane.gpu.error.is_some() {
             pane.dirty = false;
         }
+        // Keep the last rendered robot visible while the next draft is binding.
         if pane.dirty
+            && !(id == 0 && geometry.robot_loading() && pane.revision.1)
             && !pane.gpu.pending()
             && pixels.iter().all(|&v| v > 1)
             && pane.pacer.admit(std::time::Instant::now(), fps)

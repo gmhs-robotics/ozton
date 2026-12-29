@@ -318,7 +318,7 @@ fn label_svg(label: &'static str) -> (SharedString, Vec<u8>) {
     let font = crate::theme::ui_font();
     let key = SharedString::from(format!("ozton-view-cube-label/{label}"));
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44"><text x="22" y="25.3" text-anchor="middle" font-family="{font}, sans-serif" font-size="9.5" font-weight="600" fill="black">{label}</text></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44"><text x="22" y="25.3" text-anchor="middle" font-family="{font}, sans-serif" font-size="14" font-weight="600" fill="black">{label}</text></svg>"#
     );
     (key, svg.into_bytes())
 }
@@ -536,11 +536,11 @@ impl Replay {
                     }
 
                     // 6. RGB coordinate axis triad anchored at the minimum corner.
-                    let triad_origin = Vec3::splat(AXIS_ORIGIN);
+                    let triad_origin = Vec3::new(AXIS_ORIGIN, AXIS_ORIGIN, -AXIS_ORIGIN);
                     for (dir, color) in [
                         (Vec3::X, axis_colors[0]),
                         (Vec3::Y, axis_colors[1]),
-                        (Vec3::Z, axis_colors[2]),
+                        (Vec3::NEG_Z, axis_colors[2]),
                     ] {
                         let p0 = origin + project(triad_origin);
                         let p1 = origin + project(triad_origin + dir * AXIS_LEN);

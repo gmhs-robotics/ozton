@@ -84,9 +84,17 @@ impl App {
             .values()
             .flat_map(|b| b.anchors.iter().map(String::as_str))
             .collect();
+        let poses = self
+            .sim_config
+            .preview_spec()
+            .and_then(|spec| spec.starting_poses().ok())
+            .unwrap_or_default();
         let mut pins = Vec::new();
         for conn in super::sim_config::mate_connectors(&bundle.constraints.connectors) {
-            let pos_3d = connector_drivetrain_pos(bundle, conn);
+            let pos_3d = poses.get(&conn.body_id).map_or_else(
+                || connector_drivetrain_pos(bundle, conn),
+                |p| p.transform_point(conn.position_body_m.into()).to_array(),
+            );
             let pt = scene::ground(pos_3d[0] as f32, pos_3d[1] as f32, pos_3d[2] as f32);
             if let Some((position, depth)) = project_point(matrix, rect, pt) {
                 let tag = conn.ozton_tag();

@@ -40,7 +40,32 @@ impl SimConfigPanel {
                 ui.heading(&part.label);
                 let kind = part.kind(Some(bundle));
                 if !properties && kind == "Unidentified" {
-                    ui.colored_label(ui.p.red, "Unidentified object");
+                    ui.weak("CAD part · No catalog match");
+                }
+                let mut finish_changed = false;
+                if properties {
+                    let finishes = &mut bundle.overrides.components.finishes;
+                    let active = finishes
+                        .iter()
+                        .find(|(path, _)| *path == part.occurrence)
+                        .map(|(_, finish)| finish.as_str())
+                        .unwrap_or("CAD");
+                    ui.menu(format!("Finish · {active}"), |ui| {
+                        for (name, key) in [
+                            ("Use CAD appearance", ""),
+                            ("Black hub", "hub"),
+                            ("Steel", "steel"),
+                            ("Aluminum", "aluminum"),
+                        ] {
+                            if ui.button(name) {
+                                finishes.retain(|(path, _)| *path != part.occurrence);
+                                if !key.is_empty() {
+                                    finishes.push((part.occurrence.clone(), key.into()));
+                                }
+                                finish_changed = true;
+                            }
+                        }
+                    });
                 }
                 let edited = if kind == "Clear sheet" {
                     ui.label(format!(
@@ -77,6 +102,7 @@ impl SimConfigPanel {
                     }
                 } else if let Some(id) = cad_device_for_occurrence(bundle, &part.occurrence) {
                     device_bindings::show_port(ui, bundle, &id)
+                        | assignments::shaft_ui(ui, bundle, &id)
                 } else if let Some(wheel) =
                     object::wheel_at(bundle, &part.occurrence).filter(|_| kind == "Wheel")
                 {
@@ -101,16 +127,18 @@ impl SimConfigPanel {
                 } else {
                     materials::show_contact(ui, bundle, &part.occurrence)
                 };
-                if !edited && self.product_picker.show(ui, bundle, &part) {
+                let assigned = !edited && self.product_picker.show(ui, bundle, &part);
+                if assigned {
                     self.dirty = true;
                     self.parts.invalidate();
                 }
-                edited
+                edited || assigned || finish_changed
             }
             RobotSelection::CadComponent(id) => {
                 let kind = bundle.constraints.component_kind(&id);
                 if properties {
                     device_bindings::show_port(ui, bundle, &id)
+                        | assignments::shaft_ui(ui, bundle, &id)
                 } else {
                     ui.heading(id);
                     ui.label(if kind == Some(ozton_robot::DeviceKind::Motor) {
@@ -123,7 +151,7 @@ impl SimConfigPanel {
             }
             RobotSelection::RubberBand(id) => {
                 if properties {
-                    self.band_editor.show(ui, bundle, ui.p, interaction, true)
+                    self.band_editor.show(ui, bundle, interaction)
                 } else {
                     ui.heading(id);
                     ui.label("Type · Rubber band");

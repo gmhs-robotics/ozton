@@ -5,9 +5,11 @@ use crate::{theme::Palette, ui::rail::RailItem};
 pub(crate) enum RobotSection {
     #[default]
     Chassis,
-    Modifications,
+    Drivetrain,
+    Devices,
     AprilTags,
     Model,
+    Pose,
     Inspection,
     Parts,
     Object,
@@ -15,59 +17,102 @@ pub(crate) enum RobotSection {
 }
 
 impl RobotSection {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Chassis,
-        Self::Modifications,
+        Self::Drivetrain,
+        Self::Devices,
         Self::AprilTags,
         Self::Model,
+        Self::Pose,
         Self::Inspection,
         Self::Parts,
     ];
 
-    pub(crate) fn from_index(idx: usize) -> Self {
-        match idx {
-            6 => Self::Object,
-            7 => Self::Part,
-            _ => Self::ALL.get(idx).copied().unwrap_or_default(),
-        }
+    pub(crate) fn from_index(i: usize) -> Self {
+        Self::ALL
+            .into_iter()
+            .chain([Self::Object, Self::Part])
+            .nth(i)
+            .unwrap_or_default()
     }
 
     pub(crate) fn index(self) -> usize {
-        match self {
-            Self::Chassis => 0,
-            Self::Modifications => 1,
-            Self::AprilTags => 2,
-            Self::Model => 3,
-            Self::Inspection => 4,
-            Self::Parts => 5,
-            Self::Object => 6,
-            Self::Part => 7,
-        }
+        self as usize
     }
 
     pub(crate) fn title(self) -> &'static str {
         match self {
-            Self::Chassis => "Robot Properties",
-            Self::Modifications => "Modifications",
-            Self::AprilTags => "AprilTags",
-            Self::Model => "CAD & Physics",
+            Self::Chassis => "Robot",
+            Self::Drivetrain => "Drivetrain",
+            Self::Devices => "Devices",
+            Self::AprilTags => "Tracking",
+            Self::Model => "Physics",
+            Self::Pose => "Starting pose",
             Self::Inspection => "Inspection",
             Self::Parts => "Parts",
-            Self::Object => "Object Properties",
-            Self::Part => "Part Properties",
+            Self::Object => "Object",
+            Self::Part => "Properties",
         }
     }
+    pub(crate) fn rail_items(unwired: bool, tags: bool, p: Palette) -> [RailItem; 8] {
+        Self::ALL.map(|section| {
+            let icon = match section {
+                Self::Chassis => "ruler",
+                Self::Drivetrain => "circle",
+                Self::Devices => "link",
+                Self::AprilTags => "tag",
+                Self::Model => "tune",
+                Self::Pose => "corner",
+                Self::Inspection => "flag",
+                _ => "list",
+            };
+            let dot = match section {
+                Self::Devices if unwired => Some(p.yellow),
+                Self::AprilTags if tags => Some(p.accent),
+                _ => None,
+            };
+            RailItem::new(icon, section.title()).with_dot(dot)
+        })
+    }
+}
 
-    pub(crate) fn rail_items(has_unwired: bool, has_tags: bool, p: Palette) -> [RailItem; 6] {
-        [
-            RailItem::new("ruler", "Robot Properties"),
-            RailItem::new("link", "Modifications").with_dot(has_unwired.then_some(p.yellow)),
-            RailItem::new("tag", "AprilTags (iPhone Tracking)")
-                .with_dot(has_tags.then_some(p.accent)),
-            RailItem::new("tune", "CAD, Replay & Physics"),
-            RailItem::new("flag", "Inspection"),
-            RailItem::new("list", "Parts"),
-        ]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Addition {
+    Band,
+    Roller,
+    String,
+    Tie,
+    Guide,
+    Tags,
+}
+impl Addition {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Band,
+        Self::String,
+        Self::Tie,
+        Self::Roller,
+        Self::Guide,
+        Self::Tags,
+    ];
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::Band => "Rubber band",
+            Self::Roller => "Roller",
+            Self::String => "String",
+            Self::Tie => "Zip tie",
+            Self::Guide => "Linear guide",
+            Self::Tags => "AprilTag layout",
+        }
+    }
+    pub(crate) fn hint(self) -> &'static str {
+        match self {
+            Self::Band => "Pick two anchors on different bodies",
+            Self::Roller => "Pick two sprockets on the same shaft",
+            Self::Guide => "Pick lower stop, upper stop, then carriage",
+            Self::String => "Pick the start, guides and end in order",
+            Self::Tie => "Pick the two attachment points",
+            Self::Tags => "Pick an upward-facing chassis surface",
+        }
     }
 }
 
@@ -116,14 +161,18 @@ pub(crate) struct RobotInteraction {
     pub hovered_connector: Option<String>,
     /// When false and the CAD bundle has `OZTON_*` connectors, hide non-Ozton alignment connectors.
     pub show_all_cad_connectors: bool,
-    /// When true, clicking on the 3D robot surface places the selected AprilTag at the hit point.
-    pub placing_tag: bool,
+
     /// Selected AprilTag index in the sidebar.
     pub active_tag_index: usize,
     /// Last pointer position in robot viewport local coordinates (for rubber-band preview line).
     pub pointer_in_viewport: Option<emath::Pos2>,
     pub show_band_connectors: bool,
-    pub show_origin_guides: bool,
+    pub hide_colliders: bool,
+    pub collider_body: Option<String>,
+    pub adding: Option<Addition>,
+    pub tie_width_m: f64,
+    pub tie_thickness_m: f64,
+    pub tag_size_m: Option<f64>,
     /// Transient inline notice shown in the viewport/sidebar (e.g. "Choose a connector on another body").
     pub notice: Option<(bool, String)>,
 }
@@ -173,7 +222,8 @@ impl RobotInteraction {
     pub(crate) fn clear_modes(&mut self) {
         self.connectors.clear();
         self.hovered_connector = None;
-        self.placing_tag = false;
+        self.adding = None;
+
         self.show_band_connectors = false;
         self.notice = None;
     }
@@ -189,6 +239,8 @@ impl RobotInteraction {
     pub(crate) fn set_section(&mut self, section: RobotSection) {
         if self.section != section {
             self.section = section;
+            self.hide_colliders = false;
+            self.collider_body = None;
             self.clear_modes();
         }
     }

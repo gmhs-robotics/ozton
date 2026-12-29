@@ -16,11 +16,13 @@ use ozton_sim_onshape::{ImportReport, PreparedImport};
 
 use crate::{workspaces::robot::RobotInteraction, Form};
 
+mod additions;
 mod assignments;
 mod band_pattern;
 mod cables;
 mod device_bindings;
 mod imports;
+mod starting;
 pub(crate) use imports::ImportCommand;
 mod materials;
 mod object_ui;
@@ -45,6 +47,7 @@ pub struct SimConfigPanel {
     last_report: Option<ImportReport>,
     status_msg: Option<(bool, String)>,
     dirty: bool,
+    pose: starting::Editor,
     parts: parts::Parts,
     product_picker: product_picker::Picker,
     band_editor: rubber_bands::Editor,
@@ -58,6 +61,9 @@ impl SimConfigPanel {
         self.dirty
     }
 
+    pub(super) fn preview_spec(&self) -> Option<&SimRobotSpec> {
+        self.spec.as_ref()
+    }
     pub fn bundle(&self) -> Option<&RobotCadBundle> {
         self.bundle.as_ref()
     }
@@ -161,6 +167,7 @@ impl SimConfigPanel {
         self.revision += 1;
         self.inspection = None;
         self.dirty = false;
+        self.pose = Default::default();
         self.band_editor = rubber_bands::Editor::default();
         self.band_pattern_editor = band_pattern::Editor::default();
         self.cable_editor = cables::Editor::default();
@@ -277,6 +284,7 @@ impl SimConfigPanel {
             self.import_rx = None;
             return None;
         }
+        self.poll_settle();
         let result = self.import_rx.as_ref()?.try_recv();
         let prepared = match result {
             Err(mpsc::TryRecvError::Empty) => return None,
@@ -290,6 +298,7 @@ impl SimConfigPanel {
             Ok(result) => {
                 self.revision += 1;
                 self.dirty = false;
+                self.pose = Default::default();
                 self.band_editor = rubber_bands::Editor::default();
                 self.band_pattern_editor = band_pattern::Editor::default();
                 self.cable_editor = cables::Editor::default();
@@ -328,18 +337,14 @@ impl SimConfigPanel {
         if let Some(bundle) = &mut self.bundle {
             if origins::show(ui, bundle, p) {
                 self.dirty = true;
+                self.revision += 1;
                 let snapshot = bundle.clone();
                 self.recompile(&snapshot);
             }
         }
     }
 
-    pub fn modifications_ui(
-        &mut self,
-        ui: &mut Form,
-        root: &Path,
-        interaction: &mut RobotInteraction,
-    ) {
+    pub fn devices_ui(&mut self, ui: &mut Form, root: &Path, interaction: &mut RobotInteraction) {
         self.ensure_loaded(root);
         let p = ui.p;
         let Some(bundle) = &mut self.bundle else {
@@ -347,21 +352,10 @@ impl SimConfigPanel {
         };
 
         let previous = interaction.selection.clone();
-        ui.row(|ui| {
-            device_bindings::select_device(ui, bundle, interaction);
-            materials::select_saved(ui, bundle, interaction);
-        });
+        device_bindings::select_device(ui, bundle, interaction);
         let mut edited = false;
-        edited |= self.band_editor.show(ui, bundle, p, interaction, false);
-        edited |= ui
-            .card_section("Generate rubber-band loops", false, |ui| {
-                self.band_pattern_editor.show(ui, bundle)
-            })
-            .unwrap_or(false);
-        edited |= self.cable_editor.show(ui, bundle, self.spec.as_ref());
-        edited |= assignments::show(ui, bundle, p);
         edited |= device_bindings::brain_and_battery_ui(ui, bundle, p);
-        edited |= device_bindings::sensor_overrides_ui(ui, bundle);
+
         if previous != interaction.selection && interaction.selection.is_some() {
             interaction.set_section(super::RobotSection::Part);
         }
@@ -394,7 +388,7 @@ impl SimConfigPanel {
             if let Some(err) = &self.compile_error {
                 ui.colored_label(p.yellow, format!("Bundle validation: {err}"));
             }
-            if physics_ui::show(ui, bundle) {
+            if physics_ui::show(ui, bundle) | assignments::gear_relations_ui(ui, bundle) {
                 self.dirty = true;
                 let snapshot = bundle.clone();
                 self.recompile(&snapshot);

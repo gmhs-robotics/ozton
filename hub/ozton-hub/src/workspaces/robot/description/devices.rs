@@ -238,7 +238,7 @@ fn wizard_ui(
             }
             if let Some(m) = &mut device.mount {
                 let mut pos = [m.right, m.forward, m.up];
-                if ui.vec3_length("Mount (Right, Forward, Up)", &mut pos, ["R", "F", "U"]) {
+                if ui.vec3_length("Mount (X, Y, Z)", &mut pos, ["X", "Y", "Z"]) {
                     [m.right, m.forward, m.up] = pos;
                 }
                 ui.angle_field("Yaw (CCW)", &mut m.yaw);

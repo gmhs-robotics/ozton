@@ -96,7 +96,43 @@ impl Net {
                 body_to_view * rigid_transform(pose.position_m, pose.rotation_xyzw)
             });
         let color = tint.unwrap_or(Color::new(0.88, 0.31, 0.09, 1.0));
-        for &(strip, size) in &self.strips {
+        let loops = poses
+            .and_then(|map| map.values().find(|body| !body.rubber_band_loops.is_empty()))
+            .map(|body| &body.rubber_band_loops);
+        for (i, &(strip, size)) in self.strips.iter().enumerate() {
+            if let Some(samples) = loops
+                .and_then(|map| {
+                    if self.legacy {
+                        map.get(&format!("net/{}/{}", self.id, i / 8))
+                    } else {
+                        map.get(&self.id)
+                    }
+                })
+                .filter(|samples| i % 4 == 0 && samples.len() >= 4)
+            {
+                let half = samples.len() / 2;
+                let span = if i % 8 == 0 {
+                    &samples[..half]
+                } else {
+                    &samples[half..]
+                };
+                for pair in span.windows(2) {
+                    let a = Vec3::from_array(pair[0]);
+                    let b = Vec3::from_array(pair[1]);
+                    if let Some(direction) = (b - a).try_normalize() {
+                        let segment = Mat4::from_rotation_translation(
+                            glam::Quat::from_rotation_arc(Vec3::X, direction),
+                            (a + b) * 0.5,
+                        );
+                        draw_box(
+                            body_to_view * segment,
+                            Vec3::new(a.distance(b), size.y, size.z),
+                            color,
+                        );
+                    }
+                }
+                continue;
+            }
             draw_box(transform * strip, size, color);
         }
     }

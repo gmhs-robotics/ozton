@@ -26,7 +26,7 @@ impl Editor {
         bundle: &mut RobotCadBundle,
         spec: Option<&SimRobotSpec>,
     ) -> bool {
-        ui.section("Cables and lift rails", false, |ui| {
+        ui.stack(|ui| {
             if self.draft.is_none() {
                 self.list(ui, bundle);
                 // Allow stale connector references to be repaired after a CAD reimport.
@@ -68,7 +68,6 @@ impl Editor {
             }
             false
         })
-        .unwrap_or_default()
     }
 
     fn list(&mut self, ui: &mut Form, bundle: &RobotCadBundle) {
@@ -91,21 +90,45 @@ impl Editor {
                 self.draft = Some(Draft::Slide(id.clone(), s.clone()));
             }
         }
-        ui.row(|ui| {
-            if ui.enabled_action(n >= 2, "Add cable") {
-                let id = (1..)
-                    .map(|i| format!("Cable {i}"))
-                    .find(|id| !profiles.cables.contains_key(id))
-                    .unwrap();
-                self.draft = Some(Draft::Cable(id, Cable::default()));
+    }
+    pub(super) fn begin(&mut self, bundle: &RobotCadBundle, points: &[String], guide: bool) {
+        let p = &bundle.overrides.components;
+        self.draft = Some(if guide {
+            let id = (1..)
+                .map(|i| format!("Guide {i}"))
+                .find(|id| !p.slides.contains_key(id))
+                .unwrap();
+            Draft::Slide(
+                id,
+                LinearSlide {
+                    lower: points[0].clone(),
+                    upper: points[1].clone(),
+                    carriage: points[2].clone(),
+                },
+            )
+        } else {
+            let id = (1..)
+                .map(|i| format!("String {i}"))
+                .find(|id| !p.cables.contains_key(id))
+                .unwrap();
+            let mut line = Cable {
+                start: points[0].clone(),
+                end: points.last().unwrap().clone(),
+                ..Default::default()
+            };
+            for entry in &points[1..points.len() - 1] {
+                line.pulleys
+                    .push(ozton_sim_core::components::mechanical::cable::Pulley {
+                        entry: entry.clone(),
+                        ..Default::default()
+                    });
             }
-            if ui.enabled_action(n >= 3, "Add rail") {
-                let id = (1..)
-                    .map(|i| format!("Rail {i}"))
-                    .find(|id| !profiles.slides.contains_key(id))
-                    .unwrap();
-                self.draft = Some(Draft::Slide(id, LinearSlide::default()));
+            if let Ok(robot) = bundle.compile() {
+                if let Ok(length) = line.initial_path_m(&robot) {
+                    line.length_m = length;
+                }
             }
+            Draft::Cable(id, line)
         });
     }
 }
@@ -158,8 +181,18 @@ impl Draft {
             }
             Self::Slide(id, slide) => {
                 if delete {
+                    profiles.start_slides_m.remove(&id);
                     profiles.slides.remove(&id);
                 } else {
+                    if let Some(c) = bundle
+                        .constraints
+                        .connectors
+                        .iter()
+                        .find(|c| c.id == slide.carriage)
+                    {
+                        profiles.start_free_bodies.remove(&c.body_id);
+                    }
+                    profiles.start_slides_m.remove(&id);
                     profiles.slides.insert(id, slide);
                 }
             }

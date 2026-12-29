@@ -87,8 +87,7 @@ pub(crate) enum Command {
     SetFirmwareLogging(bool),
     SetFirmwareSlot(u8),
     OpenRobotSection(RobotSection),
-    AddRubberBand,
-    AddRoller,
+    AddRobot(crate::workspaces::robot::Addition),
     SelectRubberBand(String, bool),
     OpenFieldInspector(usize),
     ReloadRobot,
@@ -133,7 +132,7 @@ pub(crate) enum Command {
     CopyRobotPose(Pose),
     ToggleBrainPopOut(u64),
     ToggleBrainOverlay(u64),
-    PlaceAprilTag([f64; 3]),
+    FitAprilTags(Vec<String>, f64),
     SelectCadPart(std::rc::Rc<crate::workspaces::robot::PickedCadPart>),
     SimField(u64, SimFieldCommand),
 }
@@ -195,16 +194,13 @@ impl Command {
                         Some(tab.id) == id.or(app.field.active) && tab.has_route_history()
                     })
             }
-            Self::PlaceAprilTag(_) => app.project.is_some(),
-            Self::AddRubberBand | Self::AddRoller => {
+            Self::FitAprilTags(..) => app.project.is_some(),
+            Self::AddRobot(_) => {
                 app.project.is_some()
                     && !app.deployment.busy()
                     && !app.sim_config.importing()
                     && !app.description.editing_device()
-                    && match self {
-                        Self::AddRubberBand => app.robot_ui.connectors.len() == 2,
-                        _ => hub.selected_sprockets().is_some(),
-                    }
+                    && app.sim_config.bundle().is_some()
             }
             Self::SelectRubberBand(..) | Self::SelectCadPart(_) => {
                 app.project.is_some() && !app.deployment.busy()
@@ -578,9 +574,12 @@ impl Hub {
                     self.brain.set_hidden(id, true);
                 }
             }
-            Command::PlaceAprilTag(coordinates) => self.place_apriltag_at(coordinates),
-            Command::AddRubberBand => self.add_selected_band(),
-            Command::AddRoller => self.add_roller(),
+            Command::FitAprilTags(path, height) => self.fit_apriltags(&path, height),
+            Command::AddRobot(kind) => {
+                self.model.page = Page::Robot;
+                self.rules.close();
+                self.begin_addition(kind);
+            }
             Command::SelectRubberBand(id, legacy) => self.inspect_robot_modification(if legacy {
                 crate::workspaces::robot::RobotSelection::RubberBandNet(id)
             } else {

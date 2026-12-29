@@ -2,26 +2,33 @@
 use gpui::{Context, Window};
 
 use super::{command, header, Command, Hub};
-use crate::workspaces::robot::{RobotSection, RobotSelection};
+use crate::workspaces::robot::{Addition, RobotSection, RobotSelection};
 
 impl Hub {
     pub(crate) fn open_robot_add_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hint =
-            if self.model.robot_ui.connectors.len() == 2 || self.selected_sprockets().is_some() {
-                "ADD"
-            } else {
-                "Shift-click two connectors or two sprockets"
-            };
-        self.open_context_menu(
-            window.mouse_position(),
-            vec![
-                header(hint),
-                command("Rubber Band", Some("link"), None, Command::AddRubberBand),
-                command("Roller", Some("circle"), None, Command::AddRoller),
-            ],
-            window,
-            cx,
-        );
+        self.open_context_menu(window.mouse_position(), add_items(), window, cx);
+    }
+    pub(crate) fn begin_addition(&mut self, kind: Addition) {
+        self.model.field.inspector_open = Some(true);
+        if kind == Addition::Roller && self.selected_sprockets().is_some() {
+            self.add_roller();
+            return;
+        }
+        if kind == Addition::Band && self.model.robot_ui.connectors.len() == 2 {
+            self.add_selected_band();
+            return;
+        }
+        let ui = &mut self.model.robot_ui;
+        ui.clear_modes();
+        ui.clear_selection();
+        ui.set_section(if kind == Addition::Tags {
+            RobotSection::AprilTags
+        } else {
+            RobotSection::Parts
+        });
+        ui.adding = Some(kind);
+        ui.show_band_connectors = !matches!(kind, Addition::Tags | Addition::Roller);
+        ui.show_all_cad_connectors = kind != Addition::Band;
     }
 
     pub(crate) fn pick_connector(&mut self, id: &str, shift: bool) {
@@ -32,15 +39,21 @@ impl Hub {
             return;
         }
         let ui = &mut self.model.robot_ui;
-        ui.set_section(RobotSection::Modifications);
+        ui.set_section(RobotSection::Parts);
         ui.selection = None;
         ui.notice = None;
         self.model.field.inspector_open = Some(true);
         if let Some(i) = ui.connectors.iter().position(|c| c == id) {
             ui.connectors.remove(i);
         } else {
-            let direct = !shift && ui.connectors.len() == 1;
-            if !shift && !direct {
+            let sequence = matches!(
+                ui.adding,
+                Some(Addition::Tie | Addition::String | Addition::Guide)
+            );
+            let direct = !sequence
+                && (!shift || ui.adding == Some(Addition::Band))
+                && ui.connectors.len() == 1;
+            if !sequence && !shift && !direct {
                 ui.connectors.clear();
             }
             ui.connectors.push(id.to_owned());
@@ -100,4 +113,36 @@ impl Hub {
             }
         }
     }
+}
+
+pub(super) fn add_items() -> Vec<super::MenuItem> {
+    use super::MenuItem;
+    let item =
+        |kind: Addition, glyph| command(kind.title(), Some(glyph), None, Command::AddRobot(kind));
+    vec![
+        header("ADD"),
+        command(
+            "Search commands…",
+            Some("search"),
+            None,
+            Command::QuickActions,
+        ),
+        MenuItem::Separator,
+        MenuItem::Submenu(
+            "Rigging",
+            vec![
+                item(Addition::Band, "link"),
+                item(Addition::String, "link"),
+                item(Addition::Tie, "link"),
+            ],
+        ),
+        MenuItem::Submenu(
+            "Mechanisms",
+            vec![
+                item(Addition::Roller, "circle"),
+                item(Addition::Guide, "ruler"),
+            ],
+        ),
+        MenuItem::Submenu("Tracking", vec![item(Addition::Tags, "tag")]),
+    ]
 }

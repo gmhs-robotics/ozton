@@ -10,7 +10,7 @@ use serde::Deserialize;
 pub mod chain;
 mod identity;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Instance {
     pub mesh: usize,
     pub transform: Mat4,

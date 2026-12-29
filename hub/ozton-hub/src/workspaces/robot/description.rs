@@ -154,7 +154,7 @@ impl DescriptionEditor {
         Ok(draft.clone())
     }
 
-    /// Clean, compact chassis footprint & `(R, F, U)` tracking origin editor.
+    /// Clean, compact chassis footprint & `(X, Y, Z)` tracking origin editor.
     pub fn geometry_ui(&mut self, ui: &mut Form) {
         let Some(r) = &mut self.draft else {
             return;
@@ -177,12 +177,17 @@ impl DescriptionEditor {
                 changed |= ui.length_field("Height", v);
             }
         });
+        self.dirty |= changed;
+    }
+    pub fn tracking_ui(&mut self, ui: &mut Form) {
+        let Some(r) = &mut self.draft else { return };
+        let mut changed = false;
         ui.panel(|ui| {
             ui.strong("Tracking origin");
             changed |= ui.vec3_length(
-                "Offset in survey frame (Right, Forward, Up)",
+                "Offset in survey frame (X, Y, Z)",
                 &mut r.geometry.tracking_origin,
-                ["R", "F", "U"],
+                ["X", "Y", "Z"],
             );
         });
         if changed {

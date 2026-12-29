@@ -32,7 +32,7 @@ mod tests {
     fn match_loader_floaty() {
         let path =
             PathBuf::from(std::env::var_os("OZTON_CAD_LAB_BUNDLE").unwrap()).join("meshes.glb");
-        let assembly = Assembly::load_with_materials(&path, &BTreeMap::new()).unwrap();
+        let assembly = Assembly::load_with_materials(&path, &BTreeMap::new(), None).unwrap();
         let part = assembly
             .instances
             .iter()

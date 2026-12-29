@@ -1,7 +1,6 @@
 //! Target-aware context menus for the 3D Robot Setup viewport (`id == 0`).
 
 use gpui::{Pixels, Point};
-use ozton_analysis::project::RobotTag;
 
 use super::{command, header, hit_test::RobotHitTarget, toggle_command, MenuItem};
 use crate::{
@@ -14,12 +13,6 @@ use crate::{
     workspaces::robot::{PickedCadPart, RobotSection, RobotSelection},
 };
 
-fn next_free_tag_id(tags: &[RobotTag]) -> u32 {
-    (200..=255)
-        .find(|id| !tags.iter().any(|t| t.id == *id))
-        .unwrap_or(200)
-}
-
 pub(super) fn build_robot_viewport_menu(
     target: RobotHitTarget,
     preview_field: bool,
@@ -29,28 +22,22 @@ pub(super) fn build_robot_viewport_menu(
     match target {
         RobotHitTarget::CadPart { part, surface_hit } => {
             let label = part.label.clone();
-            let tag_pos = surface_hit.map_or(part.center_drivetrain_m, |hit| {
-                [
-                    f64::from(hit.x),
-                    f64::from(-hit.z),
-                    f64::from(hit.y).max(0.005),
-                ]
-            });
+            let height = surface_hit.map(|p| f64::from(p.y));
             vec![
                 header(label),
                 command(
                     "Select & Edit Part",
                     Some("edit"),
                     None,
-                    Command::SelectCadPart(std::rc::Rc::new(part)),
+                    Command::SelectCadPart(std::rc::Rc::new(part.clone())),
                 ),
                 command(
-                    "Place AprilTag Here",
+                    "Fit AprilTags to face",
                     Some("tag"),
                     None,
-                    Command::PlaceAprilTag(tag_pos),
+                    Command::FitAprilTags(part.occurrence, height.unwrap_or_default()),
                 )
-                .enabled(has_project),
+                .enabled(has_project && height.is_some()),
                 UiMenuItem::Separator,
                 command(
                     "Fit View",
@@ -77,6 +64,7 @@ pub(super) fn build_robot_viewport_menu(
         ],
         RobotHitTarget::EmptySpace => vec![
             header("ROBOT VIEWPORT"),
+            UiMenuItem::Submenu("Add", super::robot_add::add_items()),
             toggle_command(
                 "Show Field Perimeter",
                 preview_field,
@@ -148,35 +136,38 @@ impl Hub {
         }
     }
 
-    pub(in crate::shell) fn place_apriltag_at(&mut self, [right_m, forward_m, height_m]: [f64; 3]) {
+    pub(crate) fn fit_apriltags(&mut self, path: &[String], height: f64) {
         let Some(project) = &mut self.model.project else {
             return;
         };
-        let mut tags = project.all_robot_tags();
-        let r = (right_m * 1000.0).round() / 1000.0;
-        let f = (forward_m * 1000.0).round() / 1000.0;
-        let h = (height_m.max(0.005) * 1000.0).round() / 1000.0;
-        let (idx, placed_id) = if tags.is_empty() {
-            let id = next_free_tag_id(&tags);
-            tags.push(RobotTag {
-                id,
-                size_m: 0.1016,
-                height_m: h,
-                right_m: r,
-                forward_m: f,
-                top_yaw_rad: 0.0,
-            });
-            (0, id)
-        } else {
-            let idx = self.model.robot_ui.active_tag_index.min(tags.len() - 1);
-            let tag = &mut tags[idx];
-            tag.right_m = r;
-            tag.forward_m = f;
-            tag.height_m = h;
-            (idx, tag.id)
+        let Some(robot) = self.model.preview_geometry.robot() else {
+            return;
         };
+        if !self.model.sim_config.bundle().is_some_and(|b| {
+            b.constraints
+                .bodies
+                .iter()
+                .any(|body| body.is_chassis && body.occurrences.iter().any(|p| p == path))
+        }) {
+            self.model
+                .fail("Tracking tags must be fixed to the chassis.");
+            return;
+        }
+        let mut tags = project.all_robot_tags();
+        let idx = tags.len();
+        let size = self.model.robot_ui.tag_size_m.unwrap_or(0.0635);
+        let added = match robot.fit_tags(path, height, size, &tags) {
+            Ok(items) => items,
+            Err(e) => {
+                self.model.fail(e);
+                return;
+            }
+        };
+        let count = added.len();
+        tags.extend(added);
         project.set_robot_tags(tags);
         self.model.dirty = true;
+        self.model.robot_ui.clear_modes();
         self.model.robot_ui.set_section(RobotSection::AprilTags);
         self.model.robot_ui.active_tag_index = idx;
         self.model.robot_ui.selection = Some(RobotSelection::AprilTag(idx));
@@ -184,7 +175,6 @@ impl Hub {
         if let Some(view) = self.views.get_mut(&0) {
             view.dirty = true;
         }
-        self.model
-            .succeed(format!("Placed AprilTag #{placed_id} on robot"));
+        self.model.succeed(format!("Fitted {count} AprilTags"));
     }
 }
