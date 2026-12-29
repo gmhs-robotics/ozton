@@ -1,14 +1,18 @@
 use gpui::Context;
 use ozton_simulator::games::{
     override_game::{
-        loaders::{DropPlan, Lift, Loader, Pin},
+        loaders::{DropPlan, Lift, Loader},
         LoaderId,
     },
     FieldControl,
 };
 
 use super::Hub;
-use crate::{replay::DriverSide, sim::field_actions::SimFieldKey, workspaces::field::Source};
+use crate::{
+    replay::DriverSide,
+    sim::field_actions::{LoadEdit, SimFieldKey},
+    workspaces::field::Source,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum CameraCommand {
@@ -31,7 +35,7 @@ pub(crate) enum SimFieldCommand {
     Shortcut(SimFieldKey),
     ToggleLift(Loader),
     SetLift(Loader, Lift),
-    QuickDrop(Loader, Option<Pin>, bool),
+    EditLoad(LoaderId, LoadEdit),
     Select(crate::scene::FieldPickTarget, bool),
     CancelPending(Loader),
     Drop(Loader),
@@ -117,8 +121,8 @@ impl Hub {
             SimFieldCommand::SetLift(loader, lift) => {
                 self.run_sim_field_action(id, |sim| sim.send_override_lift(loader, lift), cx)
             }
-            SimFieldCommand::QuickDrop(loader, pin, cup) => {
-                self.run_sim_field_action(id, |sim| sim.quick_drop_override(loader, pin, cup), cx)
+            SimFieldCommand::EditLoad(station, edit) => {
+                self.run_sim_field_action(id, |sim| sim.edit_override_load(station, edit), cx)
             }
             SimFieldCommand::Select(target, open_popover) => {
                 self.select_sim_field_target(id, target, open_popover, cx)

@@ -1,3 +1,5 @@
+mod plan;
+
 use super::*;
 use crate::shell::commands::{Command, SimFieldCommand};
 
@@ -203,149 +205,14 @@ pub(super) fn loader_popover(
         return content;
     }
 
-    let side_blocked = plan.entry == Entry::Back && active_lift == Lift::Down;
-    // Quick-drop stock row: pins + cup
-    let mut stock_row = div().flex().flex_wrap().gap_1();
-    for (idx_pin, &(pin, count)) in c.pins.iter().enumerate() {
-        let enabled = count > 0 && !side_blocked;
-        let pin_color = match pin {
-            Pin::Red => p.red,
-            Pin::Blue => p.blue,
-            Pin::Yellow => p.yellow,
-        };
-        let pin_label = match pin {
-            Pin::Red => "Red",
-            Pin::Blue => "Blue",
-            Pin::Yellow => "Yellow",
-        };
-        let tip = if side_blocked {
-            "Select Auto or Up for side loading".to_owned()
-        } else if count == 0 {
-            format!("No {pin_label} pins left")
-        } else {
-            format!("Drop 1 {pin_label} pin ({count} remaining)")
-        };
-        stock_row = stock_row.child(
-            Button::Secondary
-                .component_sized(
-                    ("field-drop-pin", id * 8 + idx_pin as u64),
-                    ButtonSize::Xs,
-                    enabled,
-                    p,
-                )
-                .flex_1()
-                .min_w(ui_px(52.))
-                .gap_1()
-                .child(div().size(ui_px(7.)).rounded_full().bg(pin_color))
-                .child(pin_label)
-                .child(
-                    div()
-                        .font_family(mono_font())
-                        .text_color(if enabled { p.muted } else { p.dim })
-                        .child(count.to_string()),
-                )
-                .tooltip(tip)
-                .when(enabled, |el| {
-                    el.on_click(cx.listener(move |hub, _, window, cx| {
-                        cx.stop_propagation();
-                        hub.dispatch(
-                            Command::SimField(
-                                id,
-                                SimFieldCommand::QuickDrop(end, Some(pin), false),
-                            ),
-                            window,
-                            cx,
-                        );
-                    }))
-                }),
-        );
-    }
-
-    let cup_enabled = c.cups > 0 && !side_blocked;
-    let cup_tip = if side_blocked {
-        "Select Auto or Up for side loading".to_owned()
-    } else if c.cups == 0 {
-        "No cups left".to_owned()
-    } else {
-        format!("Drop 1 cup ({} remaining)", c.cups)
-    };
-    stock_row = stock_row.child(
-        Button::Secondary
-            .component_sized(("field-drop-cup", id), ButtonSize::Xs, cup_enabled, p)
-            .flex_1()
-            .min_w(ui_px(52.))
-            .gap_1()
-            .child(
-                div()
-                    .size(ui_px(7.))
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(p.outline)
-                    .bg(p.bg),
-            )
-            .child("Cup")
-            .child(
-                div()
-                    .font_family(mono_font())
-                    .text_color(if cup_enabled { p.muted } else { p.dim })
-                    .child(c.cups.to_string()),
-            )
-            .tooltip(cup_tip)
-            .when(cup_enabled, |el| {
-                el.on_click(cx.listener(move |hub, _, window, cx| {
-                    cx.stop_propagation();
-                    hub.dispatch(
-                        Command::SimField(id, SimFieldCommand::QuickDrop(end, None, true)),
-                        window,
-                        cx,
-                    );
-                }))
-            }),
-    );
-
-    let mut plan_for_end = plan;
-    plan_for_end.loader = end;
-    let blocker = drop_blocker(&plan_for_end, c);
-    let drop_enabled = blocker.is_none();
-    let drop_label = if plan_for_end.pin.is_some() || plan_for_end.cup {
-        format!(
-            "Drop {} × {}",
-            plan_summary(&plan_for_end),
-            plan_for_end.quantity
-        )
-    } else {
-        "Drop Current Plan".into()
-    };
-
-    content = content.child(stock_row).child(
-        Button::Primary
-            .component_sized(("field-drop-plan", id), ButtonSize::Sm, drop_enabled, p)
-            .label(drop_label)
-            .tooltip(crate::ui::shortcut_hint(
-                "Drop current load plan",
-                keybindings.display_for(ShortcutAction::DropLoaderPlan),
-            ))
-            .w_full()
-            .when(drop_enabled, |el| {
-                el.on_click(cx.listener(move |hub, _, window, cx| {
-                    cx.stop_propagation();
-                    hub.dispatch(
-                        Command::SimField(id, SimFieldCommand::Drop(end)),
-                        window,
-                        cx,
-                    );
-                }))
-            }),
-    );
-
-    if let Some(reason) = blocker {
-        content = content.child(
-            div()
-                .text_size(ui_px(11.))
-                .text_color(p.muted)
-                .child(reason),
-        );
-    }
-
-    content
+    content.child(plan::editor(
+        id,
+        loader_id,
+        end,
+        plan,
+        c,
+        keybindings,
+        p,
+        cx,
+    ))
 }

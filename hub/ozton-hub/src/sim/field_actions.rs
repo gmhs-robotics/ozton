@@ -3,7 +3,7 @@ use ozton_simulator::{
     games::{
         override_game::{
             controls::{drop_blocker, sync_pin},
-            loaders::{Controls, DropPlan, Lift, Loader, Pin, Status},
+            loaders::{Controls, DropPlan, Lift, Loader, Status},
             wire::Details,
             LoaderId,
         },
@@ -15,6 +15,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{game_ui::Sidebar, ipc::SimCommand, Form, Sim};
+mod load_edit;
+pub(crate) use load_edit::LoadEdit;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SimFieldKey {
@@ -175,44 +177,6 @@ pub(crate) fn drop_current_plan_command(
     }
 }
 
-pub(crate) fn quick_drop_item_command(
-    loader: Loader,
-    pin: Option<Pin>,
-    cup: bool,
-    draft: &mut Value,
-    status: &Status,
-) -> FieldActionOutcome {
-    let Some(c) = &status.controls else {
-        return FieldActionOutcome::Blocked("Match loading is closed this period.".into());
-    };
-    let pending = c.pending[loader as usize];
-    if pending > 0 {
-        return FieldActionOutcome::Blocked(format!(
-            "{pending} pending on {} — cancel pending drops first.",
-            station_name(loader, c.west)
-        ));
-    }
-    let mut plan = current_drop_plan(draft, Some(c));
-    plan.loader = loader;
-    plan.pin = pin;
-    plan.cup = cup;
-    plan.quantity = 1;
-    plan.lift = None;
-    plan.cancel = false;
-    *draft = serde_json::json!(plan);
-    if let Some(reason) = drop_blocker(&plan, c) {
-        return FieldActionOutcome::Blocked(reason);
-    }
-    let payload = serde_json::json!(plan).to_string();
-    let item = plan_summary(&plan);
-    FieldActionOutcome::Command {
-        loader,
-        plan,
-        payload,
-        feedback: format!("Dropped {item} into {}", station_name(loader, c.west)),
-    }
-}
-
 pub(crate) fn cancel_pending_command(loader: Loader, status: &Status) -> FieldActionOutcome {
     let Some(c) = &status.controls else {
         return FieldActionOutcome::Blocked("Match loading is closed this period.".into());
@@ -335,22 +299,6 @@ impl Sim {
         plan.loader = loader;
         self.load_plan = serde_json::json!(plan);
         self.dispatch_outcome(toggle_lift_command(loader, status))
-    }
-
-    pub(crate) fn quick_drop_override(
-        &mut self,
-        loader: Loader,
-        pin: Option<Pin>,
-        cup: bool,
-    ) -> FieldActionOutcome {
-        let Some(details) = self.latest_override_details() else {
-            return FieldActionOutcome::Blocked("Field state unavailable.".into());
-        };
-        let Some(status) = details.loaders.as_ref() else {
-            return FieldActionOutcome::Blocked("Match loaders unavailable.".into());
-        };
-        let outcome = quick_drop_item_command(loader, pin, cup, &mut self.load_plan, status);
-        self.dispatch_outcome(outcome)
     }
 
     pub(crate) fn drop_override_plan(&mut self, loader: Option<Loader>) -> FieldActionOutcome {
