@@ -34,13 +34,11 @@ impl Run {
         fingerprint: [u8; 32],
     ) -> Result<Self, String> {
         use crate::route::RouteEvent;
-        let mut events = session
-            .rows
-            .iter()
-            .filter_map(|r| match RouteEvent::read(r) {
-                Some((RouteEvent::Started, message)) => Some((r, message)),
-                _ => None,
-            });
+        let mut events = session.rows.iter().filter_map(|r| {
+            RouteEvent::read(r)
+                .filter(|m| m.event == RouteEvent::Started)
+                .map(|m| (r, m))
+        });
         let (event, start) = events
             .next()
             .ok_or("Missing autonomous route start. Enable event logging.")?;
@@ -52,13 +50,8 @@ impl Run {
             Some(Some(Source::PhysicalHardware)) => false,
             _ => return Err("Missing or ambiguous firmware source.".into()),
         };
-        let route = start
-            .trim_start_matches("Starting route ")
-            .trim()
-            .to_owned();
-        let label = route
-            .rsplit_once(", alliance=")
-            .map_or(route.as_str(), |v| v.0);
+        let route = start.description.to_owned();
+        let label = start.label();
         if label.trim_matches('"').trim().is_empty() {
             return Err("Missing route name.".into());
         }
@@ -70,7 +63,8 @@ impl Run {
             .find(|r| {
                 r.stream_id == stream
                     && r.time.is_some_and(|t| t > begin)
-                    && matches!(RouteEvent::read(r), Some((RouteEvent::Completed, message)) if message.strip_prefix("Completed route ") == Some(label))
+                    && RouteEvent::read(r)
+                        .is_some_and(|m| m.event == RouteEvent::Completed && m.label() == label)
             })
             .and_then(|r| r.time)
             .ok_or("Route did not complete or is missing its completion event.")?;
