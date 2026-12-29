@@ -10,6 +10,7 @@ use ozton_simulator::{
 };
 
 pub enum SimCommand {
+    PieceDrag(ozton_simulator::protocol::PieceDrag),
     GameAction(String),
     SetCompetition(u32),
     Touch(i16, i16),
@@ -31,6 +32,10 @@ impl SimCommand {
             SimCommand::SetCompetition(flags) => {
                 encode_frame(CMD_SET_COMP, &[(flags & 0xFF) as u8])
             }
+            SimCommand::PieceDrag(action) => encode_frame(
+                ozton_simulator::protocol::CMD_PIECE_DRAG,
+                &serde_json::to_vec(&action).ok()?,
+            ),
             SimCommand::GameAction(id) => {
                 encode_frame(ozton_simulator::protocol::CMD_GAME_ACTION, id.as_bytes())
             }

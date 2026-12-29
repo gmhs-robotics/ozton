@@ -50,6 +50,7 @@ pub(super) use crate::field::fixtures::{FLOOR, GOAL, OBSTACLE, PIECE, TOGGLE_BAS
 pub(super) struct PhysicsScene {
     pub sim: rapier3d_f64::prelude::PhysicsWorld,
     pub pieces: Vec<RigidBodyHandle>,
+    pub(super) grab: Option<super::piece_drag::Grab>,
     pub pending_dt_s: f64,
     pub ccd_prediction: f64,
     pub contacts_initialized: bool,

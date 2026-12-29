@@ -44,13 +44,16 @@ pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: 
             }
             return;
         }
+        let mut pin = p.pin;
+        let mut cup = p.cup;
         ui.row(&mut |ui| {
-            ui.choice(&mut p.pin, None, "No pin");
-            for &(pin, n) in &c.pins {
-                ui.choice(&mut p.pin, Some(pin), format!("{pin:?} ({n})"));
+            ui.choice(&mut pin, None, "No pin");
+            for &(color, n) in &c.pins {
+                ui.choice(&mut pin, Some(color), format!("{color:?} ({n})"));
             }
         });
-        ui.toggle(&mut p.cup, &format!("Cup ({})", c.cups));
+        ui.toggle(&mut cup, &format!("Cup ({})", c.cups));
+        p.select_pieces(pin, cup);
         ui.row(&mut |ui| {
             ui.choice(&mut p.entry, Entry::Top, "Top");
             ui.choice(&mut p.entry, Entry::Back, "Raised side gap");
@@ -99,9 +102,7 @@ pub fn release_options(ui: &mut dyn GameUi, p: &mut DropPlan) {
     if p.cup {
         ui.toggle(&mut p.gray_up, "Gray end up");
     }
-    if p.cup && p.pin.is_some() {
-        ui.toggle(&mut p.pin_below, "Pin below cup");
-    }
+    super::items::drop_order(ui, p);
     ui.row(&mut |ui| {
         ui.label("Quantity");
         ui.quantity(&mut p.quantity, Some(1..=u8::MAX), "×");

@@ -49,6 +49,26 @@ impl SceneEncoder {
             }
             SceneFrame::Hardware(stats) => {
                 power::encode_hardware(out, stats)?;
+                ozton_log::encode_in(
+                    out,
+                    super::PHYSICS_STREAM,
+                    "SIM_PERFORMANCE",
+                    Some(std::time::Duration::from_micros(stats.time_us)),
+                    [
+                        (
+                            "realtime_ratio",
+                            ozton_log::Value::Number(f64::from(stats.realtime_ratio)),
+                        ),
+                        (
+                            "sim_step_us",
+                            ozton_log::Value::Number(f64::from(stats.sim_step_us)),
+                        ),
+                        (
+                            "cpu_usage_pct",
+                            ozton_log::Value::Number(f64::from(stats.cpu_usage_pct)),
+                        ),
+                    ],
+                )?;
                 if self.fidelity != Some(stats.fidelity) {
                     let json = serde_json::to_string(&stats.fidelity)?;
                     let mut settings = Vec::new();
@@ -107,6 +127,26 @@ mod tests {
                 count
             );
         }
+    }
+
+    #[test]
+    fn recording_keeps_live_performance_samples() {
+        let mut encoder = SceneEncoder::default();
+        let mut decoder = ozton_log::Decoder::default();
+        let frame = SceneFrame::Hardware(SimHardwareStats {
+            time_us: 1234,
+            realtime_ratio: 0.5,
+            sim_step_us: 1600.0,
+            cpu_usage_pct: 95.0,
+            ..Default::default()
+        });
+        decoder.push(encoder.encode(&frame).unwrap());
+        let sample = decoder
+            .find(|packet| packet.kind() == "SIM_PERFORMANCE")
+            .unwrap();
+        assert_eq!(sample.micros(), Some(1234));
+        assert!(sample.fields().any(|(name, value)| name == "realtime_ratio"
+            && matches!(value, ozton_log::Value::Number(0.5))));
     }
 
     #[test]

@@ -11,17 +11,17 @@ pub(crate) enum LoadEdit {
     Cup,
     ColorUp,
     GrayUp,
-    PinBelow,
+    PinFirst(bool),
 }
 
 impl LoadEdit {
     fn apply(self, plan: &mut DropPlan) {
         match self {
-            Self::Pin(pin) => plan.pin = (plan.pin != Some(pin)).then_some(pin),
-            Self::Cup => plan.cup = !plan.cup,
+            Self::Pin(pin) => plan.select_pieces((plan.pin != Some(pin)).then_some(pin), plan.cup),
+            Self::Cup => plan.select_pieces(plan.pin, !plan.cup),
             Self::ColorUp => plan.color_up = !plan.color_up,
             Self::GrayUp => plan.gray_up = !plan.gray_up,
-            Self::PinBelow => plan.pin_below = !plan.pin_below,
+            Self::PinFirst(pin_first) => plan.pin_below = pin_first,
         }
     }
 }
@@ -74,11 +74,28 @@ mod tests {
     use crate::sim::field_actions::{drop_current_plan_command, Controls, Lift, Status};
 
     #[test]
+    fn the_first_selected_piece_enters_first() {
+        let mut plan = DropPlan::default();
+        LoadEdit::Cup.apply(&mut plan);
+        LoadEdit::Pin(Pin::Red).apply(&mut plan);
+        assert!(!plan.pin_below);
+        assert_eq!(plan_summary(&plan), "Cup → Red pin");
+        let cup_first = plan.raised_preview(true, 0.0);
+        assert!(cup_first.pieces[0].pos_m[2] < cup_first.pieces[1].pos_m[2]);
+        LoadEdit::PinFirst(true).apply(&mut plan);
+        assert!(plan.pin_below);
+        assert_eq!(plan_summary(&plan), "Red pin → Cup");
+        let pin_first = plan.raised_preview(true, 0.0);
+        assert!(pin_first.pieces[1].pos_m[2] < pin_first.pieces[0].pos_m[2]);
+        LoadEdit::PinFirst(false).apply(&mut plan);
+        assert!(!plan.pin_below);
+    }
+
+    #[test]
     fn pin_and_cup_edits_become_one_drop_plan() {
         let mut draft = DropPlan::default();
         LoadEdit::Pin(Pin::Red).apply(&mut draft);
         LoadEdit::Cup.apply(&mut draft);
-        LoadEdit::PinBelow.apply(&mut draft);
         LoadEdit::Pin(Pin::Yellow).apply(&mut draft);
 
         let status = Status {

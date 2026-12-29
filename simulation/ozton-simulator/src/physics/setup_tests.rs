@@ -1,7 +1,7 @@
 use super::*;
 use crate::{ColliderShape, ColliderSurface, RobotCadBundle};
 
-fn drivetrain() -> SimRobotSpec {
+pub(super) fn drivetrain() -> SimRobotSpec {
     RobotCadBundle::load_from_dir(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/drivetrain-28002a/cad/robot.ozcad"),

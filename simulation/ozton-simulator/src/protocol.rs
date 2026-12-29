@@ -50,6 +50,7 @@ pub const CMD_SET_FIDELITY: u8 = 0x1A;
 pub const CMD_GAME_ACTION: u8 = 0x1B;
 pub const CMD_SAMPLE_SCENE: u8 = 0x1C;
 pub const CMD_LOAD_BEHAVIORS: u8 = 0x1D;
+pub const CMD_PIECE_DRAG: u8 = 0x1E;
 
 // V5 competition-control flags carried by SET_COMP and TruthSnapshot.
 pub const COMP_DISABLED: u32 = 1 << 0;
@@ -184,6 +185,7 @@ impl ControllerInput {
 
 #[derive(Clone, Debug)]
 pub enum HubCommand {
+    PieceDrag(PieceDrag),
     GameAction(String),
     SampleScene,
     SetCompetition(u32),
@@ -371,7 +373,16 @@ pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
         CMD_LOAD_BEHAVIORS => serde_json::from_slice(body)
             .ok()
             .map(HubCommand::LoadBehaviors),
+        CMD_PIECE_DRAG => serde_json::from_slice(body).ok().map(HubCommand::PieceDrag),
         CMD_QUIT => Some(HubCommand::Quit),
         _ => None,
     }
+}
+
+/// Rays are finite segments in the simulator's Z-up field coordinates.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum PieceDrag {
+    Begin { origin: [f64; 3], step: [f64; 3] },
+    Move { origin: [f64; 3], step: [f64; 3] },
+    End,
 }

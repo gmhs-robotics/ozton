@@ -1,4 +1,4 @@
-//! Persist physical quantities only. Process and solver diagnostics stay on IPC.
+//! Persist simulated power and cable state.
 use std::{io, time::Duration};
 
 use ozton_log::{encode_in, Value};

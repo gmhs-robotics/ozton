@@ -28,6 +28,7 @@ impl PlacementDrag {
 }
 
 mod camera;
+mod piece_drag;
 use camera::delta;
 pub(crate) use camera::CameraDrag;
 
@@ -247,10 +248,7 @@ impl Hub {
         }
     }
 
-    fn live_override_details(
-        &self,
-        id: u64,
-    ) -> Option<ozton_simulator::games::override_game::wire::Details> {
+    fn live_field_sim(&self, id: u64) -> Option<&crate::sim::Sim> {
         let tab = self.model.field.tabs.iter().find(|t| t.id == id)?;
         let Source::Simulation(sim) = &tab.source else {
             return None;
@@ -272,6 +270,14 @@ impl Hub {
         if layout == scene::FieldLayout::Empty {
             return None;
         }
+        Some(sim)
+    }
+
+    fn live_override_details(
+        &self,
+        id: u64,
+    ) -> Option<ozton_simulator::games::override_game::wire::Details> {
+        let sim = self.live_field_sim(id)?;
         self.views
             .get(&id)
             .and_then(|pane| pane.sim_score.as_ref())
@@ -377,7 +383,7 @@ impl Hub {
         if let Some(pane) = self.views.get(&id) {
             if pane.hovered_string.is_some() {
                 area = area.cursor_pointer();
-            } else if pane.placement_drag.is_some() {
+            } else if pane.placement_drag.is_some() || pane.piece_drag {
                 area = area.cursor_grabbing();
             } else if pane.placement_hover.is_some() {
                 area = area.cursor_grab();
@@ -410,6 +416,9 @@ impl Hub {
                                         cx.notify();
                                         return;
                                     }
+                                }
+                                if hub.move_piece_drag(id, event, cx) {
+                                    return;
                                 }
                                 hub.move_camera(id, event, cx);
                                 hub.update_start_pose_pointer(id, event, cx);
@@ -459,6 +468,7 @@ impl Hub {
                                 {
                                     cx.notify();
                                 }
+                                hub.finish_piece_drag(id, cx);
                                 hub.finish_cube_drag(id, event, cx);
                                 hub.finish_start_pose_drag(id, cx);
                             });
@@ -478,7 +488,9 @@ impl Hub {
                     if id != 0 {
                         hub.model.field.focus(id);
                         if button == MouseButton::Left
-                            && (hub.begin_start_pose_drag(id, event.position, cx)
+                            && ((event.modifiers.control
+                                && hub.begin_piece_drag(id, event.position))
+                                || hub.begin_start_pose_drag(id, event.position, cx)
                                 || hub.handle_sim_field_click(id, event, window, cx))
                         {
                             cx.stop_propagation();

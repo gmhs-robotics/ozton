@@ -87,20 +87,6 @@ pub(super) fn editor(
             )
             .label("Gray end up"),
         );
-        if plan.pin.is_some() {
-            options = options.child(
-                edit_button(
-                    ("field-load-order", id),
-                    plan.pin_below,
-                    LoadEdit::PinBelow,
-                    id,
-                    station,
-                    p,
-                    cx,
-                )
-                .label("Pin below cup"),
-            );
-        }
     }
 
     let blocker = drop_blocker(&plan, controls);
@@ -116,6 +102,34 @@ pub(super) fn editor(
         .flex_col()
         .gap_2()
         .child(stock)
+        .when(plan.pin.is_some() && plan.cup, |el| {
+            el.child(
+                div()
+                    .text_size(ui_px(11.))
+                    .text_color(p.muted)
+                    .child("Drop order · first → last"),
+            )
+            .child(
+                div().flex().gap_1().children(
+                    [(true, "Pin → Cup"), (false, "Cup → Pin")]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, (pin_first, label))| {
+                            edit_button(
+                                ("field-load-order", id * 2 + index as u64),
+                                plan.pin_below == pin_first,
+                                LoadEdit::PinFirst(pin_first),
+                                id,
+                                station,
+                                p,
+                                cx,
+                            )
+                            .flex_1()
+                            .label(label)
+                        }),
+                ),
+            )
+        })
         .when(
             plan.pin.is_some_and(|pin| pin != Pin::Yellow) || plan.cup,
             |el| el.child(options),
@@ -125,7 +139,7 @@ pub(super) fn editor(
                 .component_sized(("field-drop-plan", id), ButtonSize::Sm, enabled, p)
                 .label(label)
                 .tooltip(crate::ui::shortcut_hint(
-                    "Drop current load plan",
+                    "Drop the selected pieces",
                     keybindings.display_for(ShortcutAction::DropLoaderPlan),
                 ))
                 .w_full()
