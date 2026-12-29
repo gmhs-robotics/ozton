@@ -4,7 +4,7 @@ pub use error::WorkspaceError;
 
 pub mod instance;
 pub mod onshape;
-pub mod session;
+mod session;
 
 pub mod commands;
 mod execute;

@@ -110,6 +110,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn v5_slot_validation_precedes_staging() -> Result<(), crate::AnalysisError> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Cargo.toml");
+        for slot in [0, 1, 8, 9] {
+            fs::write(&path, format!("[package]\nname = 'test'\n[package.metadata.v5]\nslot = {slot}\nupload-strategy = 'monolith'"))?;
+            let result = discover(dir.path());
+            if (1..=8).contains(&slot) {
+                let firmware = result?;
+                assert_eq!(firmware.slot, slot);
+                assert!(!firmware.differential);
+            } else {
+                assert!(result.is_err());
+            }
+        }
+        fs::write(path, "[package")?;
+        assert!(discover(dir.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn discovers_only_positive_channels_from_the_robot_sdk() -> Result<(), crate::AnalysisError> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();

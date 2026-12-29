@@ -73,11 +73,11 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | [`hub/ozton-hub/`](hub/ozton-hub/) | Native 3D desktop workspace (`GPUI` + `wgpu`) |
 | [`hub/ozton-workspace/`](hub/ozton-workspace/) | Project, simulation and recording backend with local IPC |
 | [`hub/ozton-mcp/`](hub/ozton-mcp/) | Streamable HTTP MCP server |
-| [`simulation/`](simulation/) | Rapier 3D simulator, contact physics, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
+| [`simulation/`](simulation/) | Rapier 3D simulator, contact physics, batch runner, and `vex-sdk-mock` bridge |
 | [`hub/ozton-analysis/`](hub/ozton-analysis/), [`crates/ozton-robot/`](crates/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
 | [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
 | [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
-| [`docs/`](docs/) | Public documentation website (Astro), [branding](docs/src/content/docs/branding.md), and [`agent-workflow.md`](docs/agent-workflow.md) |
+| [`docs/`](docs/) | Public documentation website (Astro) and [branding](docs/src/content/docs/branding.md) |
 
 ## Try the simulator
 

@@ -23,7 +23,7 @@ pub fn execute(
     if read_only && !tool.read_only {
         return Err("This session is read-only".into());
     }
-    let input = &(tool.decode)(request.arguments)?;
+    let mut input = (tool.decode)(request.arguments)?;
     // Serialize project mutations across concurrent HTTP sessions, including
     // read-modify-write operations.
     let _writer = if tool.read_only {
@@ -46,96 +46,46 @@ pub fn execute(
         summary["running"] = true.into();
         summary["in_memory_session"] = snapshot.active_session.is_some().into();
     }
-    let state = &summary;
-    if matches!(name, "compare_poses" | "fuse_poses") {
-        let left = !input["left_origin_s"].is_null();
-        let right = !input["right_origin_s"].is_null();
-        if left != right {
-            return Err("Provide both elapsed origins or omit both".into());
-        }
-        let second_left = !input["left_second_s"].is_null();
-        let second_right = !input["right_second_s"].is_null();
-        if second_left != second_right || (second_left && !left) {
-            return Err("Provide both second event times with both elapsed origins".into());
-        }
-    }
-
+    let command = name.replace('_', "-");
     if name == "workspace_state" {
-        return Ok(
-            serde_json::json!({"schema_version":1,"command":"workspace-state","result":state}),
-        );
+        return Ok(serde_json::json!({"schema_version":1,"command":command,"result":summary}));
     }
-    let mut args = vec![name.replace('_', "-")];
     if tool.session {
-        let source = SessionSource::resolve(input, state)?;
-        args.push(source.log.clone());
-        if name != "inspect" {
-            args.push(source.index.to_string());
-        }
-        args.extend(
-            tool.keys
-                .iter()
-                .copied()
-                .filter(|key| !matches!(*key, "log" | "session"))
-                .filter_map(|key| argument(&input[key])),
-        );
-        if source.use_live_hub {
-            let session = snapshot
+        let source = SessionSource::resolve(&input, &summary)?;
+        let index = usize::try_from(source.index).map_err(|_| "Invalid session index")?;
+        let recorded;
+        let session = if source.use_live_hub {
+            snapshot
                 .and_then(|s| s.active_session.as_deref())
-                .ok_or("No active recording")?;
-            return crate::session::dispatch_on_session(
-                &args,
-                session,
-                &source.log,
-                source.index as usize,
-            );
-        }
-        if name == "inspect" {
+                .ok_or("No active recording")?
+        } else if name == "inspect" {
             return operations::inspect(&source.log);
-        }
-    } else {
-        for &key in tool.keys {
-            if matches!(key, "directory" | "robot_json") && input[key].is_null() {
-                args.push(
-                    state["project_dir"]
-                        .as_str()
-                        .ok_or("Open a project in Hub or supply an explicit project path")?
-                        .to_owned(),
-                );
-                continue;
-            }
-            let value = argument(&input[key]).or_else(|| sim_default(name, key).map(str::to_owned));
-            if let Some(value) = value {
-                if name == "fuse_poses" && key == "out_log" {
-                    args.push("--out-log".into());
-                }
-                args.push(value);
-            }
+        } else {
+            recorded = operations::session(&source.log, index)?;
+            &recorded
+        };
+        return crate::session::dispatch(&command, &input, session, &source.log, index);
+    }
+    for key in ["directory", "robot_json"] {
+        if input.get(key).is_some_and(Value::is_null) {
+            input[key] = summary["project_dir"]
+                .as_str()
+                .ok_or("Open a project in Hub or supply an explicit project path")?
+                .into();
         }
     }
-    operations::dispatch(&args)
+    operations::dispatch(&command, &input)
 }
 
-fn argument(value: &Value) -> Option<String> {
-    match value {
-        Value::Null => None,
-        Value::String(text) => Some(text.clone()),
-        _ => Some(value.to_string()),
-    }
+/// Borrow named values from the validated request, including nested JSON.
+pub(crate) trait Arguments {
+    fn arg<'a, T: serde::Deserialize<'a>>(&'a self, key: &str) -> Result<T, WorkspaceError>;
 }
 
-fn sim_default(name: &str, key: &str) -> Option<&'static str> {
-    if !matches!(name, "sim_run" | "sim_batch") {
-        return None;
+impl Arguments for Value {
+    fn arg<'a, T: serde::Deserialize<'a>>(&'a self, key: &str) -> Result<T, WorkspaceError> {
+        T::deserialize(&self[key]).map_err(|error| format!("Invalid {key}: {error}").into())
     }
-    Some(match key {
-        "route" => "",
-        "field" | "mode" => "auto",
-        "duration_s" => "25",
-        "count" => "8",
-        "seed" | "jitter_mm" | "workers" | "heading_jitter_deg" => "0",
-        _ => return None,
-    })
 }
 
 struct SessionSource {
@@ -171,5 +121,71 @@ impl SessionSource {
             ),
             use_live_hub,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn request(name: &str, arguments: Value) -> Request {
+        Request {
+            name: name.to_owned(),
+            arguments: arguments.as_object().unwrap().clone(),
+        }
+    }
+
+    #[test]
+    fn live_queries_keep_named_windows_and_pagination() {
+        let mut session = crate::log::Session::default();
+        session.series.insert(
+            "Left motor".into(),
+            vec![[0., 10.], [1., 11.], [2., 12.], [3., 13.]],
+        );
+        let snapshot = HubSnapshot {
+            active_session: Some(session.into()),
+            ..Default::default()
+        };
+        let query = request(
+            "series",
+            json!({"limit":1,"start_s":1,"offset":1,"channel":"Left motor","end_s":3}),
+        );
+        let response = execute(query, Some(&snapshot), true).unwrap();
+        assert_eq!(
+            response["result"],
+            json!({"offset":1,"count":1,"next_offset":2,"items":[[2.0,12.0]]})
+        );
+    }
+
+    #[test]
+    fn only_registered_operations_can_run_and_aliases_keep_permissions() {
+        let rejected = |name| {
+            execute(request(name, json!({})), None, true)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(rejected("decode"), "Unknown operation");
+        assert_eq!(rejected("sim_import_onshape"), "This session is read-only");
+        assert_eq!(
+            rejected("robot_import_onshape"),
+            rejected("sim_import_onshape")
+        );
+    }
+
+    #[test]
+    fn second_events_cannot_fill_omitted_origin_fields() {
+        let query = request(
+            "compare_poses",
+            json!({
+                "left_log":"a", "right_log":"b", "left_source":"robot", "right_source":"robot",
+                "left_session":0, "right_session":0, "max_gap_s":0.1, "left_second_s":1, "right_second_s":2
+            }),
+        );
+        assert!(execute(query, None, true)
+            .unwrap_err()
+            .to_string()
+            .contains("both elapsed origins"));
     }
 }

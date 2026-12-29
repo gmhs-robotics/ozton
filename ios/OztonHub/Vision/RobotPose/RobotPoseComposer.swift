@@ -140,29 +140,4 @@ enum RobotPoseComposer {
         }
         return best
     }
-
-    /// Produces a same-exposure `RobotReference` when GPS pose, unique AprilTag, and local mount agree.
-    static func composeReference(
-        cameraPose: GpsPoseEstimate?,
-        tagOutlines: [FieldOutline],
-        intrinsics: CameraIntrinsics?,
-        mount: ChassisTagMount?,
-        captureUnixUs: Int64?,
-        sessionID: UUID?
-    ) -> RobotReference? {
-        guard let cameraPose, let intrinsics, let mount, let captureUnixUs, let sessionID,
-              captureUnixUs > 0, captureUnixUs <= (1 << 53),
-              let fit = fit(cameraPose: cameraPose, tagOutlines: tagOutlines, intrinsics: intrinsics, mount: mount)
-        else { return nil }
-        return RobotReference(
-            lockID: sessionID.uuidString.lowercased(),
-            tagID: mount.id,
-            captureUnixUs: captureUnixUs,
-            xM: fit.xM,
-            yM: fit.yM,
-            headingRad: fit.headingRad,
-            confidence: fit.confidence,
-            reprojectionRMSEPx: fit.reprojectionRMSEPx
-        )
-    }
 }

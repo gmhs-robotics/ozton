@@ -26,17 +26,14 @@
 		B10000000000000000000050 /* ScannerDiagnosticWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000050 /* ScannerDiagnosticWindow.swift */; };
 		B10000000000000000000028 /* CompanionDiagnosticSpool.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000028 /* CompanionDiagnosticSpool.swift */; };
 		B10000000000000000000006 /* StatusPoller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000006 /* StatusPoller.swift */; };
-		B10000000000000000000007 /* FrameEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000007 /* FrameEncoder.swift */; };
 		B10000000000000000000008 /* CameraAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008 /* CameraAuthorization.swift */; };
 		B10000000000000000000009 /* CameraCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000009 /* CameraCaptureService.swift */; };
 		B10000000000000000000010 /* CameraPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000010 /* CameraPublisher.swift */; };
-		B10000000000000000000029 /* FrameUploadGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000029 /* FrameUploadGate.swift */; };
 		B1000000000000000000002A /* PoseBatchQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000002A /* PoseBatchQueue.swift */; };
 		B1000000000000000000002B /* PoseBatchDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000002B /* PoseBatchDelivery.swift */; };
 		B10000000000000000000011 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000011 /* ContentView.swift */; };
 		B10000000000000000000012 /* ConnectionSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000012 /* ConnectionSectionView.swift */; };
 		B10000000000000000000013 /* SessionListSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* SessionListSectionView.swift */; };
-		B10000000000000000000014 /* CameraPublisherSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014 /* CameraPublisherSectionView.swift */; };
 		B10000000000000000000016 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016 /* Assets.xcassets */; };
 		B10000000000000000000021 /* CameraPose.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000022 /* CameraPose.swift */; };
 		B10000000000000000000025 /* ScannerDiagnosticsRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000025 /* ScannerDiagnosticsRecorder.swift */; };
@@ -110,17 +107,14 @@
 		F10000000000000000000050 /* ScannerDiagnosticWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScannerDiagnosticWindow.swift; path = "OztonHub/Diagnostics/ScannerDiagnosticWindow.swift"; sourceTree = SOURCE_ROOT; };
 		F10000000000000000000028 /* CompanionDiagnosticSpool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionDiagnosticSpool.swift; path = "OztonHub/Diagnostics/CompanionDiagnosticSpool.swift"; sourceTree = SOURCE_ROOT; };
 		F10000000000000000000006 /* StatusPoller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusPoller.swift; sourceTree = "<group>"; };
-		F10000000000000000000007 /* FrameEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameEncoder.swift; sourceTree = "<group>"; };
 		F10000000000000000000008 /* CameraAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraAuthorization.swift; sourceTree = "<group>"; };
 		F10000000000000000000009 /* CameraCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureService.swift; sourceTree = "<group>"; };
 		F10000000000000000000010 /* CameraPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisher.swift; sourceTree = "<group>"; };
-		F10000000000000000000029 /* FrameUploadGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameUploadGate.swift; sourceTree = "<group>"; };
 		F1000000000000000000002A /* PoseBatchQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseBatchQueue.swift; sourceTree = "<group>"; };
 		F1000000000000000000002B /* PoseBatchDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseBatchDelivery.swift; sourceTree = "<group>"; };
 		F10000000000000000000011 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		F10000000000000000000012 /* ConnectionSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSectionView.swift; sourceTree = "<group>"; };
 		F10000000000000000000013 /* SessionListSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionListSectionView.swift; sourceTree = "<group>"; };
-		F10000000000000000000014 /* CameraPublisherSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisherSectionView.swift; sourceTree = "<group>"; };
 		F10000000000000000000016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F10000000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F10000000000000000000022 /* CameraPose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPose.swift; sourceTree = "<group>"; };
@@ -267,7 +261,6 @@
 		E10000000000000000000006 /* Camera */ = {
 			isa = PBXGroup;
 			children = (
-				F10000000000000000000007 /* FrameEncoder.swift */,
 				F10000000000000000000008 /* CameraAuthorization.swift */,
 				F10000000000000000000009 /* CameraCaptureService.swift */,
 				F3000000000000000000000C /* CameraFrameProcessor.swift */,
@@ -275,7 +268,6 @@
 				F3000000000000000000001B /* CameraFrameDelivery.swift */,
 				F71000000000000000000003 /* CameraExposureClock.swift */,
 				F10000000000000000000010 /* CameraPublisher.swift */,
-				F10000000000000000000029 /* FrameUploadGate.swift */,
 				F1000000000000000000002A /* PoseBatchQueue.swift */,
 				F1000000000000000000002B /* PoseBatchDelivery.swift */,
 			);
@@ -289,7 +281,6 @@
 				F10000000000000000000012 /* ConnectionSectionView.swift */,
 				F10000000000000000000052 /* PairingQRScanner.swift */,
 				F10000000000000000000013 /* SessionListSectionView.swift */,
-				F10000000000000000000014 /* CameraPublisherSectionView.swift */,
 				F40000000000000000000002 /* CameraPreviewLayerView.swift */,
 				F40000000000000000000003 /* FieldOverlayCanvas.swift */,
 				F40000000000000000000008 /* FieldOverlayProjection.swift */,
@@ -512,21 +503,18 @@
 				B10000000000000000000050 /* ScannerDiagnosticWindow.swift in Sources */,
 				B10000000000000000000028 /* CompanionDiagnosticSpool.swift in Sources */,
 				B10000000000000000000006 /* StatusPoller.swift in Sources */,
-				B10000000000000000000007 /* FrameEncoder.swift in Sources */,
 				B10000000000000000000008 /* CameraAuthorization.swift in Sources */,
 				B10000000000000000000009 /* CameraCaptureService.swift in Sources */,
 				B3000000000000000000000C /* CameraFrameProcessor.swift in Sources */,
 				B3000000000000000000001A /* CameraCaptureFormat.swift in Sources */,
 				B3000000000000000000001B /* CameraFrameDelivery.swift in Sources */,
 				B10000000000000000000010 /* CameraPublisher.swift in Sources */,
-				B10000000000000000000029 /* FrameUploadGate.swift in Sources */,
 				B1000000000000000000002A /* PoseBatchQueue.swift in Sources */,
 				B1000000000000000000002B /* PoseBatchDelivery.swift in Sources */,
 				B10000000000000000000011 /* ContentView.swift in Sources */,
 				B10000000000000000000012 /* ConnectionSectionView.swift in Sources */,
 				B10000000000000000000052 /* PairingQRScanner.swift in Sources */,
 				B10000000000000000000013 /* SessionListSectionView.swift in Sources */,
-				B10000000000000000000014 /* CameraPublisherSectionView.swift in Sources */,
 				B40000000000000000000001 /* OztonTheme.swift in Sources */,
 				B00000000000000000000FA1 /* Palette.swift in Sources */,
 				B00000000000000000000FA0 /* Palettes.generated.swift in Sources */,

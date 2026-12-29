@@ -3,11 +3,8 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-pub use crate::session::dispatch_on_session;
-use crate::{
-    analysis, log, project,
-    session::{arg, num},
-};
+use crate::{analysis, execute::Arguments, log, project};
+
 fn sessions(path: &str) -> Result<Vec<log::Session>, crate::WorkspaceError> {
     let s = log::read(Path::new(path))?;
     if s.is_empty() {
@@ -23,45 +20,42 @@ pub(crate) fn inspect(path: &str) -> Result<Value, crate::WorkspaceError> {
     Ok(json!({"schema_version":1,"command":"inspect","result":{"path":path,"sessions":summaries}}))
 }
 
-fn session(a: &[String]) -> Result<log::Session, crate::WorkspaceError> {
-    let mut s = sessions(arg(a, 1)?)?;
-    let index: usize = num(a, 2)?;
+pub(crate) fn session(path: &str, index: usize) -> Result<log::Session, crate::WorkspaceError> {
+    let mut s = sessions(path)?;
     if index >= s.len() {
         return Err(format!("Session {index} does not exist; {} available", s.len()).into());
     }
     Ok(s.swap_remove(index))
 }
-pub fn dispatch(a: &[String]) -> Result<Value, crate::WorkspaceError> {
-    let cmd = a.first().map(String::as_str).ok_or("Missing tool")?;
+pub(crate) fn dispatch(cmd: &str, input: &Value) -> Result<Value, crate::WorkspaceError> {
+    let directory = || input.arg::<&str>("directory").map(Path::new);
     let result = match cmd {
-        "compare-poses" => crate::pose_comparison::dispatch(&a[1..], false)?,
-        "session" | "session-compare" | "session-fuse" => {
-            crate::synchronized::dispatch(cmd, &a[1..])?
+        "compare-poses" | "fuse-poses" => {
+            crate::pose_comparison::dispatch(input, cmd == "fuse-poses")?
         }
-        "fuse-poses" => crate::pose_comparison::dispatch(&a[1..], true)?,
-        "channels" | "events" | "decode" | "query" | "series" | "tracking-error" | "step" => {
-            return dispatch_on_session(a, &session(a)?, arg(a, 1)?, num(a, 2)?);
+        "session" | "session-compare" | "session-fuse" => {
+            crate::synchronized::dispatch(cmd, input)?
         }
         "description-read" => {
-            let root = Path::new(arg(a, 1)?);
+            let root = directory()?;
             json!(ozton_simulator::load_project_description(root)?)
         }
         "project-info" => {
-            let root = Path::new(arg(a, 1)?);
+            let root = directory()?;
             json!({"firmware":crate::deploy::discover(root)?,"project":project::load(root)?,"metadata":project::manifest_for(root)})
         }
-        "builds" => json!(crate::deploy::artifacts(Path::new(arg(a, 1)?))?),
-        "verify-build" => json!(crate::deploy::verify(Path::new(arg(a, 1)?), arg(a, 2)?)?),
+        "builds" => json!(crate::deploy::artifacts(directory()?)?),
+        "verify-build" => json!(crate::deploy::verify(directory()?, input.arg("id")?)?),
         "behaviors-read" | "behaviors-save" | "behaviors-assign" => {
             use ozton_simulator::behavior::Library;
-            let root = Path::new(arg(a, 1)?);
+            let root = directory()?;
             let before = Library::load(root)?;
             let mut doc = before.clone();
             match cmd {
-                "behaviors-save" => doc = serde_json::from_str(arg(a, 2)?)?,
+                "behaviors-save" => doc = serde_json::from_str(input.arg("document_json")?)?,
                 "behaviors-assign" => {
-                    let names = serde_json::from_str(arg(a, 3)?)?;
-                    doc.routes.insert(arg(a, 2)?.to_owned(), names);
+                    let names = serde_json::from_str(input.arg("names_json")?)?;
+                    doc.routes.insert(input.arg("route")?, names);
                 }
                 _ => {}
             }
@@ -70,62 +64,48 @@ pub fn dispatch(a: &[String]) -> Result<Value, crate::WorkspaceError> {
             }
             json!(doc)
         }
-        "sim-run" => {
-            let root = Path::new(arg(a, 1)?);
-            let route = a
-                .get(2)
-                .map(String::as_str)
+        "sim-run" | "sim-batch" => {
+            let root = directory()?;
+            let route = input
+                .arg::<Option<String>>("route")?
                 .filter(|s| !s.is_empty())
-                .map(str::to_owned)
                 .unwrap_or_else(|| crate::sim::default_route_for_project(root));
-            let field = a.get(3).map(String::as_str);
-            let duration_s: f64 = if a.len() > 4 { num(a, 4)? } else { 25.0 };
-            let seed: u64 = if a.len() > 5 { num(a, 5)? } else { 0 };
-            crate::sim::run_with_options(
-                root,
-                &route,
-                field,
-                duration_s,
-                seed,
-                crate::sim::Options::parse(a, 6)?,
-            )?
-        }
-        "sim-batch" => {
-            let root = Path::new(arg(a, 1)?);
-            let route = a
-                .get(2)
-                .map(String::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| crate::sim::default_route_for_project(root));
-            let field = a.get(3).map(String::as_str);
-            let count: usize = if a.len() > 4 { num(a, 4)? } else { 8 };
-            let duration_s: f64 = if a.len() > 5 { num(a, 5)? } else { 25.0 };
-            let jitter_mm: f64 = if a.len() > 6 { num(a, 6)? } else { 0.0 };
-            let workers: usize = if a.len() > 7 { num(a, 7)? } else { 0 };
-            let heading_deg: f64 = if a.len() > 8 { num(a, 8)? } else { 0. };
-            crate::sim::batch(
-                root,
-                &route,
-                field,
-                count,
-                duration_s,
-                [jitter_mm, heading_deg],
-                workers,
-                crate::sim::Options::parse(a, 9)?,
-            )?
-        }
-        "robot-import-onshape" | "sim-import-onshape" => {
-            if a.len() != 3 {
-                return Err("Usage: robot-import-onshape ONSHAPE_URL PROJECT_DIR".into());
+            let field = input["field"].as_str().or(Some("auto"));
+            let duration = input.arg::<Option<f64>>("duration_s")?.unwrap_or(25.0);
+            let options = crate::sim::Options::parse(input["mode"].as_str())?;
+            if cmd == "sim-run" {
+                crate::sim::run_with_options(
+                    root,
+                    &route,
+                    field,
+                    duration,
+                    input.arg::<Option<u64>>("seed")?.unwrap_or_default(),
+                    options,
+                )?
+            } else {
+                crate::sim::batch(
+                    root,
+                    &route,
+                    field,
+                    input.arg::<Option<usize>>("count")?.unwrap_or(8),
+                    duration,
+                    [
+                        input.arg::<Option<f64>>("jitter_mm")?.unwrap_or_default(),
+                        input
+                            .arg::<Option<f64>>("heading_jitter_deg")?
+                            .unwrap_or_default(),
+                    ],
+                    input.arg::<Option<usize>>("workers")?.unwrap_or_default(),
+                    options,
+                )?
             }
-            crate::onshape::import_onshape(arg(a, 1)?, Path::new(arg(a, 2)?))?
         }
+        "robot-import-onshape" => crate::onshape::import_onshape(input.arg("url")?, directory()?)?,
         "sim-fields" => crate::sim::fields(),
         "init" => {
-            let root = Path::new(arg(a, 1)?);
-            let name = arg(a, 2)?.to_owned();
-            let drivetrain = match a.get(3).map(String::as_str) {
+            let root = directory()?;
+            let name = input.arg("name")?;
+            let drivetrain = match input["template"].as_str() {
                 None => false,
                 Some("drivetrain") => true,
                 Some(_) => {
@@ -135,11 +115,11 @@ pub fn dispatch(a: &[String]) -> Result<Value, crate::WorkspaceError> {
             crate::create_project(root, name, drivetrain)?
         }
         "validate" => {
-            let p = project::load(Path::new(arg(a, 1)?))?;
+            let p = project::load(Path::new(input.arg::<&str>("robot_json")?))?;
             json!({"valid":true,"warnings":p.validate()?,"project":p})
         }
-        "import" => project::import(Path::new(arg(a, 1)?), Path::new(arg(a, 2)?))?,
-        "runs" => project::runs(Path::new(arg(a, 1)?))?,
+        "import" => project::import(directory()?, Path::new(input.arg::<&str>("log")?))?,
+        "runs" => project::runs(directory()?)?,
         _ => return Err(format!("Unknown command {cmd}").into()),
     };
     Ok(json!({"schema_version":1,"command":cmd,"result":result}))

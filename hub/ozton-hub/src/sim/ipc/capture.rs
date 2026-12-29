@@ -4,12 +4,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use ozton_analysis::recording::SimulationClock;
+use ozton_analysis::recording::{SceneEncoder, SceneFrame, SimulationClock};
 use ozton_log::Decoder;
-use ozton_simulator::protocol::{
-    decode_joints, decode_score, TruthSnapshot, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG,
-    MSG_PIECES, MSG_SCORE, MSG_TRUTH,
-};
+use ozton_simulator::protocol::MSG_OZLOG;
 
 use super::{SimStatus, SimView};
 use crate::replay::capture::SimulationRecording;
@@ -48,18 +45,14 @@ pub(super) fn record(
 
 pub(super) struct Telemetry {
     receiver: Decoder,
-    last_time_us: u64,
-    wire_buf: Vec<u8>,
-    snapshots: crate::sim_events::SnapshotEncoder,
+    scene: SceneEncoder,
 }
 
 impl Telemetry {
     pub fn new() -> Self {
         Self {
             receiver: Decoder::default(),
-            last_time_us: 0,
-            wire_buf: Vec::with_capacity(4096),
-            snapshots: crate::sim_events::SnapshotEncoder::default(),
+            scene: SceneEncoder::default(),
         }
     }
 
@@ -70,101 +63,38 @@ impl Telemetry {
         status: &Mutex<SimStatus>,
         capture: &mut io::Result<Capture>,
     ) {
-        match kind {
-            MSG_OZLOG => {
-                self.receiver.push(body);
-                for packet in self.receiver.by_ref() {
-                    if matches!(packet.kind(), "MOTOR" | "BATTERY") {
-                        if let Ok(mut st) = status.lock() {
-                            st.hardware.receive(&packet);
-                        }
-                    }
-                    record(capture, |cap| cap.file.append(packet.bytes()));
-                }
-                if let Ok(cap) = capture.as_mut() {
-                    cap.file.set_rejected(self.receiver.corrupt() as u64);
-                }
-            }
-            ozton_simulator::protocol::MSG_STATS => {
-                if let Some(stats) = ozton_simulator::protocol::decode_stats(body) {
-                    record(capture, |cap| {
-                        crate::sim_events::encode_hardware(&mut self.wire_buf, &stats)?;
-                        cap.file.append(&self.wire_buf)
-                    });
+        if kind == MSG_OZLOG {
+            self.receiver.push(body);
+            for packet in self.receiver.by_ref() {
+                if matches!(packet.kind(), "MOTOR" | "BATTERY") {
                     if let Ok(mut st) = status.lock() {
-                        st.stats = Some(std::sync::Arc::new(stats));
+                        st.hardware.receive(&packet);
                     }
                 }
+                record(capture, |cap| cap.file.append(packet.bytes()));
             }
-            MSG_TRUTH => {
-                if let Some(snap) = TruthSnapshot::decode(body) {
-                    self.last_time_us = snap.time_us;
-                    if let Ok(mut st) = status.lock() {
-                        st.time_s = snap.time_us as f64 * 1e-6;
-                        st.colliding = snap.colliding;
-                        st.comp_status = snap.comp_status;
-                        st.received = true;
-                    }
-                    record(capture, |cap| {
-                        self.snapshots.encode(&mut self.wire_buf, &snap)?;
-                        cap.file.append(&self.wire_buf)
-                    });
+            if let Ok(cap) = capture.as_mut() {
+                cap.file.set_rejected(self.receiver.corrupt() as u64);
+            }
+            return;
+        }
+        let Some(frame) = SceneFrame::decode(kind, body) else {
+            return;
+        };
+        record(capture, |cap| cap.file.append(self.scene.encode(&frame)?));
+        match frame {
+            SceneFrame::Hardware(stats) => {
+                if let Ok(mut st) = status.lock() {
+                    st.stats = Some(Arc::new(stats));
                 }
             }
-            MSG_PIECES => {
-                record(capture, |cap| {
-                    crate::sim_events::encode_chunked_frame(
-                        &mut self.wire_buf,
-                        crate::sim_events::FIELD_OBJECTS,
-                        self.last_time_us,
-                        body,
-                    )?;
-                    cap.file.append(&self.wire_buf)
-                });
-            }
-            MSG_JOINTS => {
-                record(capture, |cap| {
-                    crate::sim_events::encode_joints_frame(
-                        &mut self.wire_buf,
-                        self.last_time_us,
-                        &decode_joints(body),
-                    )?;
-                    cap.file.append(&self.wire_buf)
-                });
-            }
-            MSG_BODIES => {
-                record(capture, |cap| {
-                    crate::sim_events::encode_chunked_frame(
-                        &mut self.wire_buf,
-                        crate::sim_events::BODY_POSES,
-                        self.last_time_us,
-                        body,
-                    )?;
-                    cap.file.append(&self.wire_buf)
-                });
-            }
-            MSG_DISPLAY => {
-                record(capture, |cap| {
-                    crate::sim_events::encode_display_frames(
-                        &mut self.wire_buf,
-                        self.last_time_us,
-                        body,
-                    )?;
-                    cap.file.append(&self.wire_buf)
-                });
-            }
-            MSG_SCORE => {
-                record(capture, |cap| {
-                    if let Some(decoded) = decode_score(body) {
-                        crate::sim_events::encode_score_frame(
-                            &mut self.wire_buf,
-                            self.last_time_us,
-                            &decoded,
-                        )?;
-                        cap.file.append(&self.wire_buf)?;
-                    }
-                    Ok(())
-                });
+            SceneFrame::Truth(snap) => {
+                if let Ok(mut st) = status.lock() {
+                    st.time_s = snap.time_us as f64 * 1e-6;
+                    st.colliding = snap.colliding;
+                    st.comp_status = snap.comp_status;
+                    st.received = true;
+                }
             }
             _ => {}
         }

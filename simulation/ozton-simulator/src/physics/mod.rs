@@ -286,25 +286,38 @@ impl PhysicsWorld {
         }
     }
 
+    /// Respawn the robot without rewinding play, inventory or the simulation clock.
     pub fn reset_pose(&mut self, x_m: f64, y_m: f64, heading_rad: f64) {
-        let pose = (x_m, y_m, heading_rad);
+        self.finish_step();
+        for band in self.robot_physics.rubber_bands.values() {
+            self.engine.sim.remove_soft_body(band.handle());
+        }
+        for &handle in self.robot_physics.links.values() {
+            self.engine.sim.remove_body(handle);
+        }
+        self.spawn_robot((x_m, y_m, heading_rad));
+        self.initialize_robot();
+        self.refresh_judging_robot();
+    }
+
+    fn spawn_robot(&mut self, pose: (f64, f64, f64)) {
         (self.motors, self.sensors) = Self::devices(&self.robot, pose);
         self.adi = Default::default();
         self.battery = BatteryComponent::from_spec(self.robot.battery.as_ref());
         self.brain = BrainComponent::from_spec(self.robot.brain.as_ref(), &self.battery);
-        self.engine = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
         self.robot_physics = robot::RobotPhysics::insert(&mut self.engine.sim, &self.robot, pose);
         self.chassis = ChassisTruth {
-            heading_rad,
+            heading_rad: pose.2,
             ..Default::default()
         };
-        self.initialize_state();
     }
 
     pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) {
         self.sim_time_s = 0.0;
         self.rng = SimRng::new(self.seed);
-        self.reset_pose(start_pose.0, start_pose.1, start_pose.2);
+        self.engine = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
+        self.spawn_robot(start_pose);
+        self.initialize_state();
     }
 
     pub fn start_imu_calibration(&mut self, port: u8, now_ms: u32) {

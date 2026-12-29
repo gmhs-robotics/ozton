@@ -22,6 +22,13 @@ pub(super) struct Practice {
 }
 
 impl Sim {
+    pub(super) fn launch_start(&self) -> ozton_simulator::launch::Start {
+        ozton_simulator::launch::Start {
+            pose: self.practice.custom.then(|| self.start_pose()),
+            alliance: self.practice.alliance,
+        }
+    }
+
     pub fn start_pose(&self) -> [f64; 3] {
         if self.practice.custom {
             let [x, y, h] = self.practice.pose;

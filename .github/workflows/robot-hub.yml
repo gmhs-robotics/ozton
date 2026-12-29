@@ -66,6 +66,7 @@ jobs:
       - run: cargo xtask themes --check
       - run: cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --check
       - run: cargo check --workspace --all-targets --locked
+      - run: cargo test --workspace --lib --locked
       - run: cargo check --manifest-path simulation/vex-sdk-mock/Cargo.toml --all-targets --locked
 
   windows:

@@ -1,3 +1,4 @@
+use ozton_analysis::route::RouteEvent;
 use ozton_simulator::behavior::{Library, Report, Trace};
 
 use super::*;
@@ -39,20 +40,13 @@ pub(super) fn next_unique_tag() -> u64 {
 /// Run a single headless simulation rollout against a pre-built robot binary.
 pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, RunError> {
     let profiles = Library::load(req.project_root)?;
-    run_rollout(req, &profiles, false, true)
-}
-
-pub(super) fn run_single_rollout_with_profiles(
-    req: &SingleRolloutRequest<'_>,
-    profiles: &Library,
-) -> Result<RolloutOutcome, RunError> {
-    run_rollout(req, profiles, false, false)
+    run_rollout(req, &profiles, None, true)
 }
 
 pub(super) fn run_rollout(
     req: &SingleRolloutRequest<'_>,
     profiles: &Library,
-    require_draft_support: bool,
+    draft_start: Option<ozton_simulator::launch::Start>,
     project_card: bool,
 ) -> Result<RolloutOutcome, RunError> {
     use ozton_simulator::local_socket::{UnixListener, UnixStream, temp_root};
@@ -76,7 +70,7 @@ pub(super) fn run_rollout(
     let tag = next_unique_tag();
 
     let socket_dir = tempfile::Builder::new()
-        .prefix("ozton-opt-")
+        .prefix("ozton-sim-")
         .tempdir_in(temp_root())?;
     let socket_path = socket_dir.path().join("ipc.sock");
 
@@ -84,7 +78,7 @@ pub(super) fn run_rollout(
     let params_file_path: Option<PathBuf> = if let Some(p) = req.params_file {
         Some(p.to_path_buf())
     } else if let Some(params) = req.physics_params {
-        let tmp_params = std::env::temp_dir().join(format!("ozton-opt-params-{tag}.json"));
+        let tmp_params = std::env::temp_dir().join(format!("ozton-sim-params-{tag}.json"));
         crate::save_physics_params(&tmp_params, params)?;
         _params_guard = Some(TempFileGuard(tmp_params.clone()));
         Some(tmp_params)
@@ -121,6 +115,9 @@ pub(super) fn run_rollout(
     settings.set("OZTON_SIM_SEED", req.seed.to_string());
     settings.set("OZTON_SIM_DURATION_S", duration_s.to_string());
 
+    if let Some(start) = draft_start {
+        settings.set_start(start);
+    }
     if let Some((dx, dy, dh)) = req.pose_jitter {
         settings.set("OZTON_SIM_POSE_JITTER", format!("{dx:.6},{dy:.6},{dh:.6}"));
     }
@@ -130,7 +127,7 @@ pub(super) fn run_rollout(
     for (k, v) in req.env_overrides {
         settings.set(k, v);
     }
-    // Parallel candidates must never race to create the same firmware log.
+    // Parallel rollouts must never race to create the same firmware log.
     if !project_card {
         settings.remove("OZTON_SIM_SD_DIRECTORY");
     } else if settings.get("OZTON_SIM_SD_DIRECTORY").is_none() {
@@ -141,7 +138,7 @@ pub(super) fn run_rollout(
     let mut output = ozton_simulator::launch::Output::redirect(&mut cmd)?;
     cmd.current_dir(req.project_root);
     // A recorded run needs the firmware's own diagnostics if it terminates
-    // before the last telemetry frame. Keep parallel search workers quiet.
+    // before the last telemetry frame. Keep parallel workers quiet.
     if req.save_log_path.is_none() {
         cmd.stderr(Stdio::null());
     }
@@ -218,8 +215,8 @@ pub(super) fn run_rollout(
     let mut completed_event: Option<String> = None;
     let mut stopped_event: Option<String> = None;
     let mut finish_us = None;
-    let mut frame = Vec::new();
-    let mut snapshots = crate::recording::SnapshotEncoder::default();
+    use crate::recording::{SceneEncoder, SceneFrame};
+    let mut scene = SceneEncoder::default();
     let mut capture_result = Ok(());
     let mut draft_ready = false;
     let start = Instant::now();
@@ -268,35 +265,42 @@ pub(super) fn run_rollout(
                                 capture_result = w.append(bytes);
                             }
                             let row = log::Row::from_packet(&packet, rows.len() + 1);
-                            if row.kind == "EVENT"
-                                && let Some(text) =
-                                    row.label("message").or_else(|| row.label("text"))
-                            {
-                                expects_route |= text == "Autonomous route required"
-                                    || text.starts_with("Starting route");
-                                if text.contains("Completed route") && completed_event.is_none() {
-                                    completed_event = Some(text.to_owned());
-                                    if matches!(mode, RunMode::Autonomous) {
-                                        finish_us.get_or_insert(
-                                            row.timestamp_us
-                                                .unwrap_or_default()
-                                                .saturating_add(250_000),
-                                        );
-                                    }
-                                } else if (text.contains("stopped (")
-                                    || text.contains("Auton stopped")
-                                    || text.contains("Fault")
-                                    || (matches!(mode, RunMode::Autonomous)
-                                        && text.starts_with("Aborted route")))
-                                    && stopped_event.is_none()
-                                {
-                                    stopped_event = Some(text.to_owned());
-                                    finish_us.get_or_insert(
-                                        row.timestamp_us
-                                            .unwrap_or_default()
-                                            .saturating_add(250_000),
-                                    );
+                            let event = RouteEvent::read(&row).map(|m| (m.event, m.raw));
+                            let stop = match event {
+                                Some((RouteEvent::Required | RouteEvent::Started, _)) => {
+                                    expects_route = true;
+                                    None
                                 }
+                                Some((RouteEvent::Completed, text)) => {
+                                    completed_event.get_or_insert_with(|| text.to_owned());
+                                    None
+                                }
+                                Some((RouteEvent::Aborted, _))
+                                    if !matches!(mode, RunMode::Autonomous) =>
+                                {
+                                    None
+                                }
+                                Some((_, text)) => Some(text),
+                                // Device faults are independent of the autonomous event source.
+                                None if row.kind == "EVENT" => row
+                                    .label("message")
+                                    .or_else(|| row.label("text"))
+                                    .filter(|text| {
+                                        text.starts_with("Fault ")
+                                            || text.starts_with("Control fault (")
+                                    }),
+                                None => None,
+                            };
+                            if let Some(text) = stop {
+                                stopped_event.get_or_insert_with(|| text.to_owned());
+                            }
+                            if stop.is_some()
+                                || (matches!(event, Some((RouteEvent::Completed, _)))
+                                    && matches!(mode, RunMode::Autonomous))
+                            {
+                                finish_us.get_or_insert_with(|| {
+                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000)
+                                });
                             }
                             rows.push(row);
                         }
@@ -308,9 +312,18 @@ pub(super) fn run_rollout(
                         break 'capture;
                     }
                 }
-                MSG_TRUTH => {
-                    if let Some(snap) = TruthSnapshot::decode(body) {
-                        if require_draft_support && !draft_ready {
+                _ => {
+                    if log_writer.is_none() && !matches!(kind, MSG_TRUTH | MSG_SCORE) {
+                        continue;
+                    }
+                    let Some(frame) = SceneFrame::decode(kind, body) else {
+                        if kind == MSG_SCORE {
+                            latest_score = None;
+                        }
+                        continue;
+                    };
+                    if let SceneFrame::Truth(snap) = &frame {
+                        if draft_start.is_some() && !draft_ready {
                             break 'capture;
                         }
                         // End on a fixed simulation timestamp, independent of CPU speed
@@ -319,57 +332,16 @@ pub(super) fn run_rollout(
                             let _ = stream.write_all(&encode_frame(CMD_QUIT, &[]));
                             break 'capture;
                         }
-                        if let Some(w) = log_writer.as_mut() {
-                            capture_result = capture_result
-                                .and_then(|()| snapshots.encode(&mut frame, &snap))
-                                .and_then(|()| w.append(&frame));
-                        }
-                        truth.push(snap);
+                        truth.push(*snap);
+                    }
+                    if let Some(writer) = log_writer.as_mut() {
+                        capture_result =
+                            capture_result.and_then(|()| writer.append(scene.encode(&frame)?));
+                    }
+                    if let SceneFrame::Score(score) = frame {
+                        latest_score = Some(score);
                     }
                 }
-                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_STATS | MSG_DISPLAY | MSG_BODIES => {
-                    if kind == MSG_SCORE {
-                        latest_score = decode_score(body);
-                    }
-                    if let Some(w) = log_writer.as_mut() {
-                        let time_us = truth.last().map_or(0, |t| t.time_us);
-                        capture_result = capture_result.and_then(|()| {
-                            match kind {
-                                MSG_BODIES => crate::recording::encode_chunked_frame(
-                                    &mut frame,
-                                    crate::recording::BODY_POSES,
-                                    time_us,
-                                    body,
-                                )?,
-                                MSG_DISPLAY => crate::recording::encode_display_frames(
-                                    &mut frame, time_us, body,
-                                )?,
-                                MSG_JOINTS => crate::recording::encode_joints_frame(
-                                    &mut frame,
-                                    time_us,
-                                    &decode_joints(body),
-                                )?,
-                                MSG_PIECES => crate::recording::encode_chunked_frame(
-                                    &mut frame,
-                                    crate::recording::FIELD_OBJECTS,
-                                    time_us,
-                                    body,
-                                )?,
-                                MSG_STATS if let Some(stats) = decode_stats(body) => {
-                                    crate::recording::encode_hardware(&mut frame, &stats)?;
-                                }
-                                MSG_SCORE if let Some(score) = &latest_score => {
-                                    crate::recording::encode_score_frame(
-                                        &mut frame, time_us, score,
-                                    )?;
-                                }
-                                _ => return Ok(()),
-                            }
-                            w.append(&frame)
-                        });
-                    }
-                }
-                _ => {}
             }
         }
     }
@@ -379,7 +351,7 @@ pub(super) fn run_rollout(
     let _ = child.wait();
     let sync_result = log_writer.map_or(Ok(()), |mut writer| writer.sync());
     capture_result.and(sync_result)?;
-    if require_draft_support && !draft_ready {
+    if draft_start.is_some() && !draft_ready {
         return Err(RunError::Sim(
             "Update the project SDK to test the in-memory behavior draft.".into(),
         ));

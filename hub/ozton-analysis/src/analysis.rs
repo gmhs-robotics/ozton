@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use crate::log::{Row, Session};
+use crate::{
+    log::{Row, Session},
+    route::RouteEvent,
+};
 pub fn event(r: &Row) -> bool {
     matches!(
         r.kind.as_str(),
@@ -86,18 +89,14 @@ pub fn summary(s: &Session) -> Value {
             "ERROR" => errors += 1,
             _ => {}
         }
-        if r.kind == "EVENT" && r.text("source") == "autonomous" {
-            let message = r.text("message");
-            if message.starts_with("Starting route") {
+        if let Some(route) = RouteEvent::read(r) {
+            let (event, message) = (route.event, route.raw);
+            if event == RouteEvent::Started {
                 if let Some(old) = active_route.replace(r) {
                     routes
                         .push(json!({"start":row(old),"outcome":"unknown: another route started"}));
                 }
-            } else if message.starts_with("Completed route")
-                || message.starts_with("Failed route")
-                || message.starts_with("Aborted route")
-                || message.contains("timed out")
-            {
+            } else if event != RouteEvent::Required {
                 let start = active_route.take();
                 routes.push(json!({"start":start.map(row),"end":row(r),"duration_s":start.and_then(|a|Some(r.time?-a.time?)),"outcome":message}));
             }

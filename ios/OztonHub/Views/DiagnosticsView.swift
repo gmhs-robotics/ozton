@@ -31,15 +31,13 @@ struct DiagnosticsView: View {
                     LabeledContent("Poses dropped", value: "\(stats.droppedPoses)")
                     LabeledContent("Poses failed", value: "\(stats.failedPoses)")
                 }
-                if stats.lastSequence > 0 || stats.failedFrames > 0 {
-                    LabeledContent("Previews sent", value: "\(stats.uploadedFrames)")
-                    LabeledContent("Previews dropped", value: "\(stats.droppedFrames)")
-                    LabeledContent("Previews failed", value: "\(stats.failedFrames)")
+                if let error = store.publisher.lastErrorMessage {
+                    Text(error)
                 }
             } header: {
                 Text("Scanner")
             } footer: {
-                Text("While connected, Ozton sends scanner events and performance summaries to Hub. Start live sharing in Field scan to send poses. Camera previews are off by default.")
+                Text("While connected, Ozton sends scanner events and performance summaries to Hub. Start live sharing in Field scan to send poses. Camera images stay on the phone.")
             }
             Section("About") {
                 LabeledContent("Ozton", value: version)

@@ -136,13 +136,6 @@ impl MotorState {
         self.gearset.ticks_per_rev()
     }
 
-    /// Software encoder position quantized to the cartridge's native tick resolution
-    /// (300 ticks/rev Blue, 900 Green/EXP, 1800 Red), contrasting with high-precision Rotation sensors.
-    pub fn quantized_position_rev(&self) -> f64 {
-        let ticks = self.ticks_per_rev().max(1.0);
-        (self.position_rev * ticks).round() / ticks
-    }
-
     /// Tare the software-visible encoder position without disturbing the physical shaft.
     pub fn set_position_rev(&mut self, rev: f64) {
         self.position_rev = rev;
@@ -159,10 +152,6 @@ impl MotorState {
         }
     }
 
-    pub fn shaft_velocity_rpm(&self) -> f64 {
-        self.velocity_rpm * self.direction()
-    }
-
     /// Independent sensors observe the shaft, even when firmware tares the motor.
     pub fn shaft_position_rev(&self) -> f64 {
         self.shaft_position_rev
@@ -173,22 +162,6 @@ impl MotorState {
         self.position_rev += (shaft_rev - self.shaft_position_rev) * self.direction();
         self.shaft_position_rev = shaft_rev;
         self.velocity_rpm = velocity_rpm * self.direction();
-    }
-
-    /// Advance physical shaft by delta revolutions (used for uncoupled or free-spinning shafts).
-    pub fn advance_shaft_by(&mut self, delta_rev: f64, velocity_rpm: f64) {
-        self.sync_shaft(self.shaft_position_rev + delta_rev, velocity_rpm);
-    }
-
-    pub fn reset_motion(&mut self) {
-        self.velocity_rpm = 0.0;
-        self.applied_voltage_v = 0.0;
-        self.current_a = 0.0;
-        self.torque_nm = 0.0;
-        self.vel_integral = 0.0;
-        self.latched_v_cmd = 0.0;
-        self.filtered_current_a = 0.0;
-        self.pid_accum_s = V5_PID_PERIOD_S;
     }
 }
 
