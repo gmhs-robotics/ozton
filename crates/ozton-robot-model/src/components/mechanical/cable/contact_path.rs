@@ -45,6 +45,9 @@ impl<P: Copy> Route<P> {
                     span += 1;
                 },
                 |arc| {
+                    if arc.terminal {
+                        return;
+                    }
                     // A vanishing turn crosses the atan2 branch cut in reverse.
                     if self.guides[i]
                         .angle

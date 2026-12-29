@@ -8,6 +8,7 @@ fn site(x: f64, y: f64, z: f64, radius: f64) -> Site<usize> {
         center: Vector::new(x, y, z),
         axis: Vector::Z,
         radius,
+        tie: None,
     }
 }
 
