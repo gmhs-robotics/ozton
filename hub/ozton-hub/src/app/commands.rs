@@ -33,16 +33,14 @@ impl Action {
     pub(crate) fn run(self, app: &mut App) {
         match self {
             Self::New => app.new_project(),
-            Self::Open => app.pick_project(),
             Self::CloseProject => app.close_project(),
             Self::Save => {
                 app.save_changes();
             }
-            Self::OpenRecording => app.open_recording(),
-            Self::Import => app.import_dialog(),
             Self::Export => app.export_report(),
             Self::Build => app.start_build(),
             Self::Run => app.run_recording(),
+            Self::Open | Self::OpenRecording | Self::Import => {}
         }
     }
 }
@@ -50,12 +48,6 @@ impl Action {
 impl App {
     pub(crate) fn open_quick_actions(&mut self) {
         self.palette_open = true;
-    }
-
-    pub(crate) fn pick_project(&mut self) {
-        if let Some(path) = rfd::FileDialog::new().pick_folder() {
-            self.open_project(path);
-        }
     }
 
     pub(crate) fn new_project(&mut self) {
