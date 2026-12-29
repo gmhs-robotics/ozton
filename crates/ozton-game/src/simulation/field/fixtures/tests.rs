@@ -35,8 +35,10 @@ fn built_in_override_installs_solid_support_and_cad_obstacles() {
     assert!(floors[0].1.shape().as_cuboid().is_some());
     assert_eq!(floors[0].1.compute_aabb().maxs.z, 0.);
     for (_, collider) in world.colliders.iter() {
-        if (OBSTACLE..TOGGLE_BASE).contains(&collider.user_data) {
+        if (OBSTACLE..GOAL).contains(&collider.user_data) {
             assert!(collider.shape().as_trimesh().is_some());
+        } else if (GOAL..TOGGLE_BASE).contains(&collider.user_data) {
+            assert!(collider.shape().as_compound().is_some());
         }
     }
 }
@@ -120,4 +122,56 @@ fn starting_pieces_touch_their_floor_cup_or_goal_support() {
         assert!(intersects(-CONTACT_TOLERANCE_M), "floating {}", piece.id);
     }
     assert_eq!(placed, 5);
+}
+
+#[test]
+fn loader_chute_preserves_cad_clearance() {
+    use ozton_rigid_body::CONTACT_TOLERANCE_M;
+    use rapier3d_f64::parry::query::Ray;
+
+    use crate::catalog::loader;
+
+    let chute = cad::LOADER_BODY.shape(Vector::ONE);
+    let middle = Vector::Z * (loader::TOP / 2.);
+    for (direction, clearance) in [
+        (Vector::X, loader::HALF_WIDTH),
+        (-Vector::X, loader::HALF_WIDTH),
+        (Vector::Y, loader::X - loader::FRONT),
+    ] {
+        let ray = Ray::new(middle, direction);
+        let hit = chute
+            .cast_local_ray(&ray, clearance + loader::SHEET_THICKNESS, false)
+            .unwrap();
+        assert!((hit - clearance).abs() < CONTACT_TOLERANCE_M);
+    }
+}
+
+#[test]
+fn goal_housings_meet_their_bases_and_leave_the_bore_open() {
+    use ozton_rigid_body::CONTACT_TOLERANCE_M;
+    use rapier3d_f64::parry::query::Ray;
+
+    let (_, field) = crate::simulation::field::FieldRegistry::resolve("override_match").unwrap();
+    for goal in &field.goals {
+        let collider = goal.stock_collider().build();
+        let shape = collider.shape();
+        let down = Ray::new(Vector::Z * goal.top_m, -Vector::Z);
+        let depth = shape.cast_local_ray(&down, goal.top_m, false).unwrap();
+        let base = goal.top_m - depth;
+        assert!(base > goal.riser_m);
+        let radius_at = |height| {
+            shape
+                .cast_local_ray(
+                    &Ray::new(Vector::Z * height, Vector::X),
+                    goal.housing_half_m,
+                    false,
+                )
+                .unwrap()
+        };
+        let bottom = radius_at(base + CONTACT_TOLERANCE_M);
+        let middle = radius_at((goal.top_m + base) / 2.);
+        let lip = radius_at(goal.top_m - CONTACT_TOLERANCE_M);
+        assert!(bottom > 0. && bottom < middle && middle < lip);
+        assert!((lip - goal.opening_radius_m).abs() < 0.001, "{lip}");
+    }
 }

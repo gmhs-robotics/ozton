@@ -70,15 +70,23 @@ impl Mesh {
     }
 
     pub fn segments(&self, axis: usize, height: f64) -> impl Iterator<Item = [Point; 2]> + '_ {
+        self.plane_segments(move |p| p[axis] - height)
+    }
+
+    pub fn plane_segments<'a>(
+        &'a self,
+        distance: impl Fn(Point) -> f64 + Copy + 'a,
+    ) -> impl Iterator<Item = [Point; 2]> + 'a {
         self.triangles.iter().filter_map(move |&[a, b, c]| {
             let mut cut = [(a, b), (b, c), (c, a)]
                 .into_iter()
                 .filter_map(move |(i, j)| {
                     let (p, q) = (self.points[i], self.points[j]);
-                    if (p[axis] < height) == (q[axis] < height) {
+                    let (u, v) = (distance(p), distance(q));
+                    if (u < 0.) == (v < 0.) {
                         return None;
                     }
-                    let t = (height - p[axis]) / (q[axis] - p[axis]);
+                    let t = u / (u - v);
                     Some(std::array::from_fn(|k| p[k] + t * (q[k] - p[k])))
                 });
             Some([cut.next()?, cut.next()?])
@@ -146,6 +154,7 @@ impl Export {
         Ok(Self { path, meshes })
     }
 
+    #[cfg(feature = "simulation")]
     pub fn group<'a>(&'a self, root: &'a str) -> impl Iterator<Item = &'a Mesh> {
         self.meshes.iter().filter_map(move |(name, mesh)| {
             (name == root || name.strip_prefix(root).is_some_and(|s| s.starts_with('_')))

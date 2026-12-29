@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn goals(export: &Export, goal: &mut Table) -> Result<(), Error> {
+pub(super) fn goals(export: &Export, goal: &mut Table, out: &Path) -> Result<(), Error> {
     let [alliance, neutral, midfield] = nodes(export, goal)?;
     let [a, n, m] = [alliance, neutral, midfield].map(|mesh| mesh.range(|p| p[1])[1]);
     // Exclude fasteners below the floor and decals around the housing.
@@ -22,6 +22,9 @@ pub(super) fn goals(export: &Export, goal: &mut Table) -> Result<(), Error> {
     // The bottom of the proxy is a solid sheet. Use the thickness of
     // the broad horizontal faces in the base of the alliance goal, which has no riser.
     let [under, over] = alliance.plate(|p| p[1] < a / 2., |p| p[1])?;
+    if std::env::var_os("CARGO_FEATURE_SIMULATION").is_some() {
+        goal_sections(alliance, over, out)?;
+    }
     let radius = radial_range(alliance.slice(1, a / 2.))?[1];
     let upper = 2. * radius * (std::f64::consts::PI / 8.).cos();
     put(
@@ -105,4 +108,40 @@ pub(super) fn loader(export: &Export, loader: &mut Table, span: f64) -> Result<(
             ("front", x + front),
         ],
     )
+}
+
+// Cut the common housing into vertical radial profiles. Adjacent cuts bound
+// one convex wedge, keeping the tapered bore open without the internal ribs.
+fn goal_sections(mesh: &Mesh, base: f64, out: &Path) -> Result<(), Error> {
+    // Four sectors per face of the octagonal housing.
+    const SECTORS: usize = 32;
+    let mut code = format!("const GOAL_BASE_TOP_M: f64 = {base:?};\n");
+    code.push_str("const GOAL_SECTIONS: &[&[[f64; 3]]] = &[\n");
+    for i in 0..SECTORS {
+        let (sin, cos) = (std::f64::consts::TAU * i as f64 / SECTORS as f64).sin_cos();
+        let mut points = Vec::new();
+        for [a, b] in mesh.plane_segments(|[x, _, z]| x * sin + z * cos) {
+            // Clip at the top of the solid bottom plate.
+            for ([x, y, z], q) in [(a, b), (b, a)] {
+                if y > base + MICRON && x * cos - z * sin > 0. {
+                    points.push([x, -z, y]);
+                    if q[1] <= base + MICRON {
+                        let t = ((base - y) / (q[1] - y)).min(1.);
+                        points.push([x + t * (q[0] - x), -z - t * (q[2] - z), base]);
+                    }
+                }
+            }
+        }
+        // Each shared edge contributes the same cut on both incident faces.
+        let key = |p: &Point| p.map(|v| (v / MICRON).round() as i64);
+        points.sort_by_key(key);
+        points.dedup_by_key(|p| key(p));
+        if points.is_empty() {
+            return Err("empty goal cross section".into());
+        }
+        writeln!(code, "    &{points:?},")?;
+    }
+    writeln!(code, "];")?;
+    fs::write(out.join("goal_sections.rs"), code)?;
+    Ok(())
 }

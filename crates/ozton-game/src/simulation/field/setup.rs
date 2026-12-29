@@ -163,9 +163,6 @@ impl CompetitionField for ConfiguredField {
     fn referee(&self) -> Option<Box<dyn judging::Referee>> {
         self.base.referee()
     }
-    fn starts_at_rest(&self, spec: &FieldSpec) -> bool {
-        self.base.starts_at_rest(spec)
-    }
     fn components(&self) -> Option<&FieldComponents> {
         Some(&self.components)
     }
