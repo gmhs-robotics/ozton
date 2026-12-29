@@ -132,13 +132,13 @@ Each closed loop runs along two opposite grooves and returns across both outside
 
 1. Make each stage a separate rigid body. Add named Onshape **Mate connectors** at the endpoints and on the axes of the spacers at the depth where the line runs. Reimport the assembly.
 2. Open **Shift+A → Mechanisms → Linear guide**. Pick the lower and upper stops on the frame and a carriage pin on stage 1. Click **Finish**, then **Apply**. Repeat with stops on stage 1 and a pin on stage 2. The pin’s projection along the rail sets its travel. Hub preserves the lateral offset and orientation.
-3. Choose **Shift+A → Rigging → String**. Select both ends and every spacer the line can touch, in any order. Choose **Draw string**. The other parts fade and the view looks along the spacer axis. Each round support has an outline. Click the winch tie hole, sweep around the side of the drum you want, move over the upper spacer and back down, then click the stage 1 anchor. Press **Esc** to discard a drawing. In the inspector, enable **Wind on a drum**, choose its revolute joint and enter the winding radius. Positive rotation winds in line unless you reverse it. Choose **Fit to path** for zero initial slack or enter the measured unstretched length outside the drum. Click **Apply**.
-4. Add a second continuous line from a low frame tie, over a **moving pulley on stage 1**, down to a tie on stage 2. Leave the drum off. With parallel vertical spans and a taut line, raising stage 1 by 50 mm raises stage 2 by about 100 mm relative to the frame, less any additional stretch.
+3. Choose **Shift+A → Rigging → String**. Select both ends and every spacer the line can touch, in any order. Choose **Draw string**. The other parts fade and the view looks along the spacer axis. Each round support has an outline. Click the winch tie hole, sweep around the side of the drum you want, move over the upper spacer and back down, then click the stage 1 anchor. Press **Esc** to discard a drawing. The tie follows the drum surface. Choose **Fit to path** for zero initial slack or enter the measured unstretched length including the turns on the drum. Click **Apply**.
+4. Add a second continuous line from a low frame tie, over a **moving pulley on stage 1**, down to a tie on stage 2. With parallel vertical spans and a taut line, raising stage 1 by 50 mm raises stage 2 by about 100 mm relative to the frame, less any additional stretch.
 5. To assist the lift, add a rubber band from the top of the frame to the carriage using its measured force curve. **Save** and start a new run. Compare cable tension with and without the band. Too much assistance can lift the carriage faster than the drum winds and create slack.
 
 ### Edit a string in Robot
 
-Click a string in the viewport or choose it in **Parts**. **Redraw** reuses the current points. **Edit points** lets you add or remove supports first. The two endpoint clicks set the ties. Redrawing keeps the cut length and drum settings. Check the initial slack or stretch before choosing **Apply**, then **Save** the project. **Cancel** discards the draft.
+Click a string in the viewport or choose it in **Parts**. **Redraw** reuses the current points. **Edit points** lets you add or remove supports first. The two endpoint clicks set the ties. Redrawing keeps the cut length. Check the initial slack or stretch before choosing **Apply**, then **Save** the project. **Cancel** discards the draft.
 
 Use the usual zoom, pan and orbit controls while drawing. **Side view** realigns the view with the supports. Press **Space** to pause or resume the free end and **Backspace** to restart from the same points. Finishing or cancelling a drawing restores the previous view.
 
@@ -148,11 +148,17 @@ In the string, rubber band, roller and guide editors, **Other parts** lets you s
 
 The line follows the pointer without a held button. Sweep past a spacer on the side you want. When the taut span reaches the spacer, the string bends around it. Pulling clear releases the contact. The same spacer can catch the line again during drawing or simulation. Only the two ends stay attached.
 
-A centered end normally uses the nearest surface point. To tie on the far side, sweep around the outline before clicking the center. An off-axis tie hole fixes the attachment on the rim in the direction of the hole. At either end the line runs straight to a visible tie and wraps around the rim to reach a hidden one. The saved length includes those arcs. A connector without a round profile remains a point endpoint.
+For a centered connector, the pointer’s first crossing of the rim fixes the tie on that surface. To tie on the far side, sweep around the outline before clicking the center. An off-axis tie hole fixes the attachment on the rim in the direction of the hole. At either end the line runs straight to a visible tie and wraps around the rim to reach a hidden one. The saved length includes those arcs. A connector without a round profile remains a point endpoint.
 
-Only selected supports can catch a drawn string. Hub uses the outermost coaxial cylinder or the circular section of a revolute drum at the connector depth. It accounts for the string radius. A tie on the stationary mount can use the rotating drum’s profile. The winding radius in **Wind on a drum** controls how much line the joint takes up per radian. Check the highlighted parts before drawing. The side view tests contact in each spacer’s cross section. The resulting spans connect the actual 3D contact planes, so a line can change depth. To correct a plane, open the string in **Parts** and choose a different spacer connector. Use **Fit to path** if the length should change too.
+Select round supports to route the line around them. Other colliders can press against a taut span. Hub uses the outermost coaxial cylinder or the circular section of a revolute drum at the connector depth. It accounts for the string radius. When the exported mate is on the mount and the matching rim belongs to the rotor, the tie follows the rotor. Check the highlighted parts before drawing. The side view tests contact in each spacer’s cross section. The resulting spans connect the actual 3D contact planes, so a line can change depth. To correct a plane, open the string in **Parts** and choose a different spacer connector. Use **Fit to path** if the length should change too.
 
-The simulator uses a constant drum radius and a massless line with equal tension across frictionless contacts. The path includes each free span and the arc along each contacted spacer.
+### Wind a string or counterwind a second line
+
+Start at the drum and circle it with the pointer to lay down turns before pulling the line to the next support. Watch **Wrap at start**. Reverse your sweep to take turns off. For a counterline on the same shaft, sweep the other way. Check the wrap and slack in the inspector before saving.
+
+To tie at a different height, use **Starting pose** to position the guided stages and shaft, then draw the taut line there. Changing the shaft angle in **Starting pose** carries existing ties around the rim and keeps their cut lengths. Set the stage positions as well. A pose edit places parts directly. Use simulation to see the forces move them.
+
+A rotating surface moves the tie. The line leaves the rim at a tangent until the last wrap comes off. It can then pull directly from the tie or wind onto the opposite side. Tension acts on the bodies at the span endpoints, including the drum. The massless line has equal tension across frictionless guides. Each turn uses the same circular section. The model does not simulate loose coils, slip between layers or growth in winding radius.
 
 ### Existing manual pulley routes
 
@@ -166,7 +172,7 @@ This is a repeatable failure scenario. Measure the release settings on your own 
 
 **80 lb monofilament** uses a [0.035 in (0.889 mm) diameter and 80 lb rating](https://www.sportsmans.com/fishing-gear-supplies/fishing-line/berkley-trilene-big-game-monofilament-fishing-line/p/1779893) (about 356 N). The 1.94 GPa modulus is an estimate from a [study of thinner nylon fishing line](https://ejournal.unib.ac.id/kumparan_fisika/article/view/12046). The string search currently offers only this preset. Opening an older project preserves its material unless you select a replacement.
 
-The line only pulls when stretched. Axial stiffness is modulus times circular cross-sectional area divided by unstretched length outside the drum. Reaching the breaking force permanently removes tension for the run.
+The line only pulls when stretched. Axial stiffness is modulus times circular cross-sectional area divided by the total unstretched length. Reaching the breaking force permanently removes tension for the run.
 
 <details>
 <summary>Example cable and rail in the CAD bundle</summary>
@@ -181,7 +187,6 @@ Merge these entries into `configuration.components` in `cad/robot.ozcad/bundle.j
   "cables": {
     "drive": {
       "start": "base",
-      "winch": { "joint": "drum", "radius_m": 0.01 },
       "pulleys": [
         {
           "entry": "in", "exit": "out", "wrap_m": 0.03,

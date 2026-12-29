@@ -26,7 +26,14 @@ impl Draft {
                     line.surface_end = round(&line.end);
                 }
                 ui.separator();
-                let path = line.initial_path_m(spec)?;
+                let geometry =
+                    ozton_robot_model::components::mechanical::cable::CablePath::new(line, spec)?;
+                let path = geometry.length_m()?;
+                for (label, turns) in ["Start", "End"].into_iter().zip(geometry.turns()) {
+                    if turns > 0. {
+                        ui.monospace(format!("{label} wrap · {turns:.2} turns"));
+                    }
+                }
                 ui.row(|ui| {
                     ui.monospace(format!("Path {:.2} mm", path * 1000.0));
                     if ui.button("Fit to path") {
@@ -36,8 +43,12 @@ impl Draft {
                 controls::millimeters(ui, "Unstretched length", &mut line.length_m);
                 line.validate(spec)?;
                 let slack = (line.length_m - path) * 1000.0;
-                let label = if slack >= 0.0 { "slack" } else { "stretch" };
-                ui.weak(format!("{:.2} mm {label} at the initial pose", slack.abs()));
+                if (slack * 100.).round() == 0. {
+                    ui.weak("Taut at the initial pose");
+                } else {
+                    let label = if slack > 0.0 { "slack" } else { "stretch" };
+                    ui.weak(format!("{:.2} mm {label} at the initial pose", slack.abs()));
+                }
                 Ok(())
             }
             Self::Slide(_, slide) => {

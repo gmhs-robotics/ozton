@@ -58,9 +58,13 @@ impl Contact {
     }
 }
 impl InstalledCable {
-    pub fn solve_contacts(&self, sim: &mut PhysicsWorld, dt: f64) {
-        if self.selected_only || self.state.broken || self.state.slack_m > 0. {
+    pub fn solve_contacts(&mut self, sim: &mut PhysicsWorld, dt: f64) {
+        if self.state.broken || self.state.tension_n <= 0. {
             return;
+        }
+        // Collision queries use post-integration bodies and spans together.
+        for (pose, pull) in self.poses.iter_mut().zip(&self.pulls) {
+            *pose = *sim.bodies[pull.handle].position();
         }
         let _ = self.route.visit(
             |i| self.poses[i],
@@ -81,7 +85,7 @@ impl InstalledCable {
                         || endpoints.iter().any(|&(h, p)| {
                             other.parent() == Some(h)
                                 && other.shape().distance_to_point(other.position(), p, true)
-                                    <= self.radius
+                                    <= self.radius + ozton_rigid_body::CONTACT_TOLERANCE_M
                         })
                     {
                         continue;

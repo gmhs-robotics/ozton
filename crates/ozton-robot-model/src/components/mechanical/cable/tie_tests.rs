@@ -8,7 +8,7 @@ use super::{
 use crate::SimRobotSpec;
 
 // The tie belongs to the mount. The barrel and flange are on the revolute child.
-fn fixture() -> SimRobotSpec {
+pub(super) fn fixture() -> SimRobotSpec {
     let rim: Vec<_> = (0..12)
         .map(|i| {
             let (s, c) = (i as f64 * std::f64::consts::TAU / 12.).sin_cos();

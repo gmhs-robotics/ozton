@@ -90,11 +90,7 @@ impl PhysicsWorld {
         self.robot_physics
             .step_rubber_bands(&mut self.engine.sim.soft_bodies);
         for cable in self.robot_physics.cables.values_mut() {
-            cable.step(
-                &mut self.engine.sim.bodies,
-                &self.robot_physics.joint_positions,
-                dt,
-            );
+            cable.step(&mut self.engine.sim.bodies, dt);
         }
         if !self.robot_physics.cables.is_empty() {
             self.robot_physics.project(&mut self.engine.sim);
@@ -109,7 +105,7 @@ impl PhysicsWorld {
         self.robot_physics.flex.solve(&mut self.engine.sim, dt);
         self.step_contact_surfaces(dt);
         self.solve_chain_contacts(dt);
-        for cable in self.robot_physics.cables.values() {
+        for cable in self.robot_physics.cables.values_mut() {
             cable.solve_contacts(&mut self.engine.sim, dt);
         }
         self.robot_physics.project(&mut self.engine.sim);

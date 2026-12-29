@@ -1,11 +1,14 @@
 use ozton_rigid_body::CONTACT_TOLERANCE_M as TOL;
-use rapier3d_f64::prelude::{Rotation, Vector};
+use rapier3d_f64::prelude::{Pose, Rotation, Vector};
 
 use super::{Winding, geometry::Site};
 use crate::{BodySpec, CadConnector, ColliderShape, JointKind, SimRobotSpec};
 
 /// Circular section at the selected mate, in the connector body's frame.
 pub struct Profile<'a> {
+    pub body_id: &'a str,
+    /// Transform from the mate frame to the surface owner's local frame.
+    pub to_body: Pose,
     pub center: Vector,
     pub axis: Vector,
     pub radius_m: f64,
@@ -31,6 +34,8 @@ fn cylinder(body: &BodySpec, point: Vector) -> Option<Profile<'_>> {
                 && station.abs() <= half_height_m
                 && point.distance(center) <= radius_m + TOL)
                 .then_some(Profile {
+                    body_id: &body.id,
+                    to_body: Pose::IDENTITY,
                     center,
                     axis,
                     radius_m,
@@ -58,9 +63,8 @@ pub fn support<'a>(robot: &'a SimRobotSpec, c: &CadConnector) -> Option<Profile<
     {
         return local;
     }
-    // Assembly mates can belong to the stationary mount while the barrel
-    // belongs to its rotating child. Keep the section on the mount: the
-    // separate drum coordinate already accounts for winding and torque.
+    // A mate may be exported on the stationary mount. The surface and
+    // the reaction at its tangent belong to the actual collider owner.
     robot
         .joints
         .iter()
@@ -89,7 +93,12 @@ pub fn support<'a>(robot: &'a SimRobotSpec, c: &CadConnector) -> Option<Profile<
                 .chain(rim(child, at, direction))
                 .filter(|p| center.distance(point) <= p.radius_m + TOL)
                 .max_by(|a, b| a.radius_m.total_cmp(&b.radius_m))
-                .map(|p| Profile { axis, center, ..p })
+                .map(|p| Profile {
+                    axis,
+                    center,
+                    to_body: Pose::from_parts(at - to_child * center, to_child),
+                    ..p
+                })
         })
         .chain(local)
         .min_by(|a, b| {
@@ -99,31 +108,47 @@ pub fn support<'a>(robot: &'a SimRobotSpec, c: &CadConnector) -> Option<Profile<
         })
 }
 
-impl<P> Site<P> {
+pub(super) enum Contact {
+    Guide,
+    Endpoint(Option<super::Tie>),
+}
+
+impl<P: Copy> Site<P> {
     pub(super) fn bind(
         robot: &SimRobotSpec,
         c: &CadConnector,
-        body: P,
+        bind: &mut impl FnMut(&str) -> P,
         winding: Option<Winding>,
         rope_radius: f64,
+        contact: Contact,
     ) -> Result<Self, crate::ModelError> {
-        let mut node = Site {
-            body,
-            center: c.position_body_m.into(),
-            axis: Vector::ZERO,
-            radius: 0.,
-            tie: None,
+        let point = Vector::from(c.position_body_m);
+        let Some(turn) = winding else {
+            return Ok(Site {
+                body: bind(&c.body_id),
+                center: point,
+                axis: Vector::ZERO,
+                radius: 0.,
+                tie: None,
+            });
         };
-        if let Some(turn) = winding {
-            let profile =
-                support(robot, c).ok_or_else(|| format!("{} needs a round support", c.name))?;
-            node.radius = profile.radius_m + rope_radius;
-            node.center = profile.center;
-            node.axis = profile.axis;
-            if turn == Winding::Negative {
-                node.axis = -node.axis;
-            }
+        let p = support(robot, c).ok_or_else(|| format!("{} needs a round support", c.name))?;
+        let site = Site {
+            body: bind(p.body_id),
+            center: p.center,
+            axis: if turn == Winding::Negative {
+                -p.axis
+            } else {
+                p.axis
+            },
+            radius: p.radius_m + rope_radius,
+            tie: None,
         }
-        Ok(node)
+        .world(p.to_body);
+        if let Contact::Endpoint(tie) = contact {
+            site.attach(p.to_body.transform_point(point), tie, &c.name)
+        } else {
+            Ok(site)
+        }
     }
 }

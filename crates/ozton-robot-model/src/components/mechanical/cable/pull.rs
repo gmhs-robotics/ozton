@@ -8,7 +8,6 @@ pub struct Pull {
     path: CablePath,
     cable: Cable,
     cursor: Vector,
-    departure: Option<Vector>,
     holes: Vec<Option<Tie>>,
     arrival: Option<(usize, Vector)>,
 }
@@ -29,14 +28,7 @@ impl Pull {
             }
         }
         let mut path = CablePath::bind(&cable, robot)?;
-        let poses = robot.starting_poses()?;
-        for (id, pose) in &mut path.bodies {
-            if let Some(current) = poses.get(id) {
-                *pose = *current;
-            }
-        }
         let start = path.route.start;
-        cable.start_tie = start.tie;
         let world = start.world(path.bodies[start.body].1);
         let cursor = world.center
             + world
@@ -47,19 +39,30 @@ impl Pull {
             .spacers
             .iter()
             .zip(&cable.spacers)
-            .map(|(s, id)| Ok(s.attach(connector(robot, id)?, None)?.tie))
+            .map(|(s, id)| {
+                let c = connector(robot, id)?;
+                let p = support(robot, c).ok_or("Missing round support")?;
+                Ok(s.attach(
+                    p.to_body.transform_point(c.position_body_m.into()),
+                    None,
+                    &c.name,
+                )?
+                .tie)
+            })
             .collect::<Result<_, ModelError>>()?;
-        path.bodies[path.route.end.body] = (String::new(), rapier3d_f64::prelude::Pose::IDENTITY);
+        // The free end needs a frame independent of all selected supports.
+        let cursor_body = path.bodies.len();
+        path.bodies
+            .push((String::new(), rapier3d_f64::prelude::Pose::IDENTITY));
         path.route.end = Site {
             center: cursor,
             axis: Vector::ZERO,
             radius: 0.,
             tie: None,
-            body: path.route.end.body,
+            body: cursor_body,
         };
         Ok(Self {
             holes,
-            departure: None,
             arrival: None,
             path,
             cable,
@@ -87,7 +90,7 @@ impl Pull {
             if route.guides.is_empty() && route.start.radius > 0. {
                 let start = &mut route.start;
                 let local = pose(start.body).inverse_transform_point(p);
-                if !start.depart(local, self.cable.start_tie, &mut self.departure) {
+                if !start.depart(local) {
                     continue;
                 }
             }
@@ -121,6 +124,11 @@ impl Pull {
         self.cursor = target;
     }
 
+    /// Turns from the first tie to its current point of departure.
+    pub fn start_turns(&self) -> f64 {
+        self.path.turns()[0]
+    }
+
     pub fn segments(&self, segment: impl FnMut([f64; 3], [f64; 3])) {
         if let Some((index, radial)) = self.arrival {
             self.terminated(index, radial)
@@ -148,22 +156,25 @@ impl Pull {
         let d = self.path.bodies[end.body].1.inverse_transform_point(from) - end.center;
         let hole = self.holes[index];
         let radial = hole.map_or(radial, |t| Vector::from(t.radial));
-        if hole.is_some() || radial.dot(d) < end.radius {
-            end.tie = Some(Tie {
-                radial: radial.into(),
-                winding: Some(turn.unwrap_or_else(|| winding(end.axis, radial, d, false))),
-            });
-        }
+        end.tie = Some(Tie {
+            radial: radial.into(),
+            wrap_rad: 0.,
+            winding: Some(turn.unwrap_or_else(|| winding(end.axis, radial, d, false))),
+        });
         route
     }
 
     pub fn finish(&mut self, robot: &SimRobotSpec, end: &str) -> Result<Cable, ModelError> {
         let c = super::route::connector(robot, end)?;
-        let poses = robot.starting_poses()?;
-        let center = poses.get(&c.body_id).map_or_else(
-            || super::route::position(robot, c),
-            |pose| pose.transform_point(c.position_body_m.into()),
-        );
+        let center = if let Some(i) = self.cable.spacers.iter().position(|id| id == end) {
+            let site = self.path.route.spacers[i];
+            site.world(self.path.bodies[site.body].1).center
+        } else {
+            robot.starting_poses()?.get(&c.body_id).map_or_else(
+                || super::route::position(robot, c),
+                |pose| pose.transform_point(c.position_body_m.into()),
+            )
+        };
         self.move_to(center.into());
         let mut cable = self.cable.clone();
         cable.end = end.into();

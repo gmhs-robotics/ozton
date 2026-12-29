@@ -78,6 +78,8 @@ pub(super) fn rim(body: &BodySpec, center: Vector, axis: Vector) -> Option<Profi
                 return None;
             }
             Some(Profile {
+                body_id: &body.id,
+                to_body: rapier3d_f64::prelude::Pose::IDENTITY,
                 center,
                 axis,
                 radius_m,

@@ -11,7 +11,7 @@ impl<P: Copy> Route<P> {
     /// Re-evaluate each newly divided span before continuing down the string.
     /// With disjoint supports each insertion consumes a previously clear spacer.
     pub(super) fn follow(&mut self, pose: impl Fn(P) -> Pose + Copy) -> Option<()> {
-        if self.spacers.is_empty() {
+        if self.spacers.is_empty() && self.start.tie.is_none() && self.end.tie.is_none() {
             return Some(());
         }
         let mut angles = std::mem::take(&mut self.angles);
@@ -22,6 +22,7 @@ impl<P: Copy> Route<P> {
             let mut release = None;
             let mut i = 0;
             angles.clear();
+            let mut contacts = [None, None];
             self.visit(
                 pose,
                 |_, a, _, b| {
@@ -45,7 +46,8 @@ impl<P: Copy> Route<P> {
                     span += 1;
                 },
                 |arc| {
-                    if arc.terminal {
+                    if let Some(end) = arc.terminal {
+                        contacts[end as usize] = Some((arc.axis, arc.angle));
                         return;
                     }
                     // A vanishing turn crosses the atan2 branch cut in reverse.
@@ -59,6 +61,18 @@ impl<P: Copy> Route<P> {
                     i += 1;
                 },
             )?;
+            for (site, contact) in [&mut self.start, &mut self.end].into_iter().zip(contacts) {
+                if let Some(tie) = &mut site.tie {
+                    tie.wrap_rad = contact.map_or(0., |(_, angle)| angle);
+                    tie.winding = contact.map(|(axis, _)| {
+                        if axis.dot(pose(site.body).rotation * site.axis) < 0. {
+                            Winding::Negative
+                        } else {
+                            Winding::Positive
+                        }
+                    });
+                }
+            }
             if let Some(i) = release {
                 self.guides.remove(i);
                 continue;

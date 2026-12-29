@@ -40,21 +40,6 @@ pub(super) fn route(ui: &mut Form, cad: &CadConstraints, line: &mut Cable, query
     if before != line.start {
         line.start_tie = None;
     }
-    optional(ui, "Wind on a drum", &mut line.winch);
-    if let Some(w) = &mut line.winch {
-        let current = cad
-            .joints
-            .iter()
-            .find(|j| j.id == w.joint)
-            .map_or("Choose joint", |j| &j.name);
-        ui.menu(format!("Drum · {current}"), |ui| {
-            for j in &cad.joints {
-                ui.choice(&mut w.joint, j.id.clone(), &j.name);
-            }
-        });
-        millimeters(ui, "Drum radius", &mut w.radius_m);
-        ui.toggle(&mut w.reverse, "Wind on negative rotation");
-    }
     if line.selected_only {
         for (i, id) in line.spacers.iter_mut().enumerate() {
             let before = id.clone();

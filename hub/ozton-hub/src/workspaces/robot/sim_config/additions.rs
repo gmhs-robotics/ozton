@@ -38,6 +38,10 @@ impl SimConfigPanel {
                 {
                     ui.colored_label(ui.p.green, format!("Start · {}", start.display_name()));
                 }
+                let turns = drawing.start_turns();
+                if turns > 0. {
+                    ui.monospace(format!("Wrap at start · {turns:.2} turns"));
+                }
                 ui.weak("Scroll to zoom · Drag to navigate · Backspace to restart");
                 if ui.button("Side view") {
                     drawing.align_requested = true;
