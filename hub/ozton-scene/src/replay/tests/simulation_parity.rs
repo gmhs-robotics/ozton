@@ -7,27 +7,26 @@ fn live_and_replay_agree_on_pose_motion_and_piece_slots() {
         protocol::{LiveScene, TruthSnapshot},
     };
     use simulation::{SceneEncoder, SceneFrame};
-    let live = LiveScene {
-        truth: TruthSnapshot {
-            x_m: 0.3,
-            y_m: -0.8,
-            z_m: 0.11,
-            heading_rad: 1.5,
-            pitch_rad: 0.2,
-            roll_rad: -0.1,
+    let truth = TruthSnapshot {
+        x_m: 0.3,
+        y_m: -0.8,
+        z_m: 0.11,
+        heading_rad: 1.5,
+        pitch_rad: 0.2,
+        roll_rad: -0.1,
+        ..Default::default()
+    };
+    let pieces = [
+        WirePiece::default(),
+        WirePiece {
+            active: true,
+            x_m: 1.,
+            quat_mq: [0., 0., 0., 1.],
             ..Default::default()
         },
-        bodies: BTreeMap::new(),
-        pieces: vec![
-            WirePiece::default(),
-            WirePiece {
-                active: true,
-                x_m: 1.,
-                quat_mq: [0., 0., 0., 1.],
-                ..Default::default()
-            },
-        ],
-    };
+    ];
+    let live =
+        LiveScene::decode(&LiveScene::encode(truth, &pieces, &BTreeMap::new()).unwrap()).unwrap();
     let mut encoder = SceneEncoder::default();
     let s = recording(&[
         encoder

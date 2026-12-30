@@ -63,8 +63,17 @@ pub(crate) fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std
         ("slip_left_mps", Value::Number(snap.slip_left_mps)),
         ("slip_right_mps", Value::Number(snap.slip_right_mps)),
         ("colliding", Value::Bool(snap.colliding)),
-        ("comp_status", Value::Unsigned(u64::from(snap.comp_status))),
+        (
+            "comp_status",
+            Value::Unsigned(u64::from(snap.competition.flags)),
+        ),
     ]);
+    fields.extend(
+        snap.competition
+            .clock
+            .into_iter()
+            .flat_map(ozton_log::competition::MatchClock::fields),
+    );
     if let Some(lcd) = &lcd {
         fields.push(("screen_plane", Value::Text(lcd)));
     }

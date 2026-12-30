@@ -102,7 +102,9 @@ impl PhysicsWorld {
     /// Standalone physics can run without a field switch. An attached switch
     /// can inhibit actuation independently of the caller's stop request.
     pub(super) fn field_disabled(&self) -> bool {
-        self.judging.competition.is_some_and(|state| !state.enabled())
+        self.judging
+            .competition
+            .is_some_and(|state| !state.enabled())
     }
 
     pub fn set_competition(&mut self, state: Snapshot) {

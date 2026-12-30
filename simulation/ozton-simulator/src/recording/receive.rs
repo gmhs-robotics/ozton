@@ -99,7 +99,9 @@ pub(crate) fn truth(packet: &Packet) -> Option<TruthSnapshot> {
     if pose.method != PoseMethod::Truth {
         return None;
     }
+    use ozton_log::competition::{MatchClock, MatchStage, Snapshot};
     let mut comp_status = None;
+    let (mut stage, mut elapsed_ms, mut remaining_ms) = (None, None, None);
     let mut colliding = None;
     let mut snap = TruthSnapshot {
         time_us: packet.micros()?,
@@ -119,6 +121,9 @@ pub(crate) fn truth(packet: &Packet) -> Option<TruthSnapshot> {
             ("slip_left_mps", Value::Number(v)) => snap.slip_left_mps = v,
             ("slip_right_mps", Value::Number(v)) => snap.slip_right_mps = v,
             ("comp_status", Value::Unsigned(v)) => comp_status = Some(v.try_into().ok()?),
+            ("stage", Value::Text(s)) => stage = Some(MatchStage::named(s)?),
+            ("elapsed_ms", Value::Unsigned(v)) => elapsed_ms = Some(v),
+            ("remaining_ms", Value::Unsigned(v)) => remaining_ms = Some(v),
             ("colliding", Value::Bool(v)) => colliding = Some(v),
             ("screen_plane", Value::Text(v)) => {
                 snap.screen_plane = Some(serde_json::from_str(v).ok()?)
@@ -126,7 +131,14 @@ pub(crate) fn truth(packet: &Packet) -> Option<TruthSnapshot> {
             _ => {}
         }
     }
-    snap.comp_status = comp_status?;
+    snap.competition = Snapshot::from_flags(comp_status?);
+    if stage.is_some() || elapsed_ms.is_some() || remaining_ms.is_some() {
+        snap.competition.clock = Some(MatchClock {
+            stage: stage?,
+            elapsed_ms: elapsed_ms?,
+            remaining_ms,
+        });
+    }
     snap.colliding = colliding?;
     Some(snap)
 }

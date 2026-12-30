@@ -20,6 +20,18 @@ pub enum MatchStage {
 }
 
 impl MatchStage {
+    pub fn named(name: &str) -> Option<Self> {
+        [
+            Self::Ready,
+            Self::Autonomous,
+            Self::Intermission,
+            Self::Driver,
+            Self::Complete,
+        ]
+        .into_iter()
+        .find(|s| s.name() == name)
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Ready => "ready",
