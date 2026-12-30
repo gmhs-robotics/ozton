@@ -1,16 +1,8 @@
 //! Top-bar firmware Build, Upload, and Run action buttons.
-use super::{
-    commands::Command,
-    context_menus::{command, header, toggle_command, MenuItem},
-    popup_menus::popup_button,
-    *,
-};
+use super::{commands::Command, *};
+mod panels;
 use crate::{
-    app::{
-        commands::Action,
-        deploy::{NextUpload, RunMode},
-        keybindings::ShortcutAction,
-    },
+    app::{commands::Action, deploy::RunMode, keybindings::ShortcutAction},
     theme::ui_px,
     ui::{icons::icon_sized, shortcut_hint, Button, ButtonSize},
 };
@@ -57,7 +49,6 @@ impl Hub {
                 .when(enabled, |el| {
                     el.on_click(cx.listener(move |hub, _, window, cx| {
                         hub.focus.focus(window, cx);
-                        hub.menu = None;
                         hub.dispatch(command.clone(), window, cx);
                     }))
                 })
@@ -73,39 +64,19 @@ impl Hub {
                 )
                 .child(icon_sized(glyph, glyph_color, icon_px))
                 .when(!icon_only, |el| el.child(label))
-                .when(
-                    id == "top-upload"
-                        && (!icon_only || m.deployment.next != NextUpload::default()),
-                    |el| {
-                        el.w_auto().child(
-                            div()
-                                .text_size(ui_px(11.))
-                                .text_color(if m.deployment.next != NextUpload::default() {
-                                    p.accent
-                                } else {
-                                    p.muted
-                                })
-                                .child(format!("· {}", m.deployment.upload_slot())),
-                        )
-                    },
-                )
+                .when(id == "top-upload" && !icon_only, |el| {
+                    el.child(
+                        div()
+                            .text_size(ui_px(11.))
+                            .px_1()
+                            .rounded_sm()
+                            .bg(p.raised)
+                            .text_color(p.muted)
+                            .child(m.deployment.target_slot().to_string()),
+                    )
+                })
         };
 
-        let menu = |id: &'static str, name: &'static str, items: fn(&Hub) -> Vec<MenuItem>| {
-            popup_button(
-                Button::Quiet
-                    .component_sized(id, ButtonSize::Sm, true, p)
-                    .accessibility_label(name)
-                    .tooltip(name)
-                    .px_0()
-                    .w(ui_px(22.))
-                    .child(icon_sized("down", p.muted, 12.)),
-                Anchor::TopRight,
-                items,
-                p,
-                cx,
-            )
-        };
         let divider = || div().w_px().h(ui_px(18.)).bg(p.border);
         div()
             .flex()
@@ -146,11 +117,7 @@ impl Hub {
                 None,
                 Command::UploadFirmware,
             ))
-            .child(menu(
-                "upload-options",
-                "Next upload options",
-                Self::upload_options,
-            ))
+            .child(self.firmware_popover(false, p, cx))
             .child(divider())
             .child(action_btn(
                 "top-run",
@@ -171,86 +138,6 @@ impl Hub {
                 Some(p.green),
                 Command::RunFirmware,
             ))
-            .child(menu("run-options", "Run options", Self::run_options))
-    }
-
-    fn run_options(&self) -> Vec<MenuItem> {
-        let mut items = vec![header(format!(
-            "BUILD & UPLOAD TO SLOT {}",
-            self.model.deployment.upload_slot()
-        ))];
-        for mode in [RunMode::Run, RunMode::Connect] {
-            items.push(toggle_command(
-                mode.label(),
-                self.model.prefs.run_mode == mode,
-                Command::RunWithMode(mode),
-            ));
-        }
-        items
-    }
-
-    fn upload_options(&self) -> Vec<MenuItem> {
-        let d = &self.model.deployment;
-        let next = d.next;
-        let mut items = vec![
-            header(format!("NEXT UPLOAD OR RUN · SLOT {}", d.upload_slot())),
-            toggle_command(
-                "Use project settings",
-                next == NextUpload::default(),
-                Command::NextUpload(NextUpload::default()),
-            ),
-            MenuItem::Submenu(
-                "Brain slot",
-                (1..=8)
-                    .map(|slot| {
-                        toggle_command(
-                            format!("Slot {slot}"),
-                            d.upload_slot() == slot,
-                            Command::NextUpload(NextUpload {
-                                slot: (slot != d.target_slot()).then_some(slot),
-                                ..next
-                            }),
-                        )
-                    })
-                    .collect(),
-            ),
-            MenuItem::Submenu(
-                "Logging",
-                [
-                    (None, "Project settings"),
-                    (Some(true), "Preset"),
-                    (Some(false), "Off"),
-                ]
-                .into_iter()
-                .map(|(logging, label)| {
-                    toggle_command(
-                        label,
-                        next.logging == logging,
-                        Command::NextUpload(NextUpload { logging, ..next }),
-                    )
-                    .enabled(logging != Some(true) || d.preset_available())
-                })
-                .collect(),
-            ),
-        ];
-        if d.firmware.as_ref().is_some_and(|f| f.differential) {
-            let cold = next.cold.unwrap_or(d.cold);
-            items.push(toggle_command(
-                "Refresh differential base",
-                cold,
-                Command::NextUpload(NextUpload {
-                    cold: (cold == d.cold).then_some(!cold),
-                    ..next
-                }),
-            ));
-        }
-        items.push(MenuItem::Separator);
-        items.push(command(
-            "Firmware settings",
-            Some("chip"),
-            None,
-            Command::FirmwareSettings,
-        ));
-        items
+            .child(self.firmware_popover(true, p, cx))
     }
 }

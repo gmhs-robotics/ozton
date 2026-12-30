@@ -61,7 +61,6 @@ impl Hub {
                 .when(!label.is_empty(), |el| el.child(label))
                 .on_click(cx.listener(move |hub, _, window, cx| {
                     focus(hub, window, cx);
-                    hub.menu = None;
                     hub.dispatch(command.clone(), window, cx);
                 }))
         };

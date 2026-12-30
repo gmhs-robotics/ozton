@@ -23,7 +23,7 @@ impl Workspace {
         let mut notices = Vec::new();
         if self.companion_project.as_deref() != root {
             self.stop_listener();
-            self.pairing_code = None;
+            self.hide_pairing_code();
             self.companion_project = root.map(Path::to_path_buf);
             self.checked_pairing = false;
         }

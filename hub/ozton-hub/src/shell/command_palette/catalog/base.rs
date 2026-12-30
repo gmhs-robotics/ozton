@@ -6,7 +6,6 @@ use crate::{
 pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
     let m = &hub.model;
     let slot = m.deployment.target_slot();
-    let transfer = m.deployment.upload_slot();
     let build_blocked = m.build_blocked();
     let pipe_blocked = m.pipeline_blocked();
     let slot_blocked = m.slot_port().err();
@@ -84,7 +83,7 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Firmware,
             glyph: "upload",
-            title: format!("Build and upload to Brain slot {transfer}"),
+            title: format!("Build and upload to Brain slot {slot}"),
             subtitle: pipe_blocked.map(str::to_owned),
             command: Command::UploadFirmware,
         },
@@ -92,7 +91,7 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             group: Group::Firmware,
             glyph: "play",
             title: format!(
-                "Build, upload and {} on slot {transfer}",
+                "Build, upload and {} on slot {slot}",
                 m.prefs.run_mode.label()
             ),
             subtitle: m.run_blocked(m.prefs.run_mode).map(str::to_owned),

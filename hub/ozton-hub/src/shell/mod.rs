@@ -57,16 +57,10 @@ use crate::{
     App as Model,
 };
 
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub(crate) enum Menu {
-    Phone,
-}
-
 pub(crate) struct Hub {
     native_picker_open: bool,
     driver: Option<driver::Fullscreen>,
     controller: controller::Navigation,
-    pub(crate) menu: Option<Menu>,
     pub(crate) context_menu: Option<ContextMenu>,
     pub(crate) brain: brain_overlay::BrainState,
     pub(crate) rules: rulebook::Reader,
@@ -194,7 +188,6 @@ impl Hub {
     ) -> Self {
         Hub {
             model,
-            menu: None,
             context_menu: None,
             brain: brain_overlay::BrainState::default(),
             inspector_window_open: false,
@@ -252,6 +245,9 @@ impl Render for Hub {
         }
         self.poll_agents(window, cx);
         self.poll_phone(window, cx);
+        if !self.iphone_devices_open() {
+            self.model.field.hide_pairing_code();
+        }
         let m = &mut self.model;
         m.poll(dt);
         m.sync_ipc();

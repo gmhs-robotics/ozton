@@ -1,98 +1,137 @@
 use gpui::{prelude::*, *};
 
+use super::PairingPanel;
 use crate::{
-    shell::Hub,
-    theme::{mono_font, ui_px, Palette},
-    ui::Button,
+    shell::{
+        commands::{Command, DeviceCommand, PairingValue},
+        Hub,
+    },
+    theme::{ui_px, Palette},
+    ui::{self, icons::icon, Button, ButtonSize},
 };
 
 impl Hub {
-    pub(super) fn iphone_qr_row(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
-        let code = self.model.field.pairing_code.as_ref()?.code();
-        let listener = self.model.field.listener()?;
-        let modules = code.width() + 8;
-        let colors = code.to_colors();
-        let qr = canvas(
-            |_, _, _| (),
-            move |bounds, _, window, _| {
-                let step = (f32::from(bounds.size.width) / modules as f32)
-                    .floor()
-                    .max(1.);
-                window.paint_quad(fill(bounds, rgb(0xffffff)));
-                for (i, c) in colors.iter().enumerate() {
-                    if *c == qrcode::Color::Dark {
-                        let origin = bounds.origin
-                            + point(
-                                px(((i % (modules - 8)) + 4) as f32 * step),
-                                px(((i / (modules - 8)) + 4) as f32 * step),
-                            );
-                        window.paint_quad(fill(
-                            Bounds::new(origin, size(px(step), px(step))),
-                            rgb(0),
-                        ));
-                    }
-                }
-            },
-        )
-        .size(px(210.))
-        .rounded_md()
-        .overflow_hidden();
-
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_5()
-                .px_4()
-                .py_4()
-                .bg(p.bg)
-                .child(qr)
+    pub(super) fn iphone_pairing(
+        &self,
+        panel: PairingPanel,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> Div {
+        let scan = panel == PairingPanel::Scan;
+        let tabs = ui::segments(p).children(
+            [
+                ("QR code", scan, DeviceCommand::ShowPairingCode),
+                ("Manual", !scan, DeviceCommand::ManualPairing),
+            ]
+            .into_iter()
+            .map(|(name, active, command)| {
+                ui::segment(name, active, true)
+                    .px_3()
+                    .child(name)
+                    .on_click(cx.listener(move |hub, _, w, cx| {
+                        hub.dispatch(Command::Device(command.clone()), w, cx);
+                    }))
+            }),
+        );
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .py_4()
+            .child(
+                div()
+                    .flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .child(tabs)
+                    .child(
+                        Button::Secondary
+                            .component_sized("close-pairing", ButtonSize::Sm, true, p)
+                            .label("Done")
+                            .on_click(cx.listener(|hub, _, w, cx| {
+                                hub.dispatch(
+                                    Command::Device(DeviceCommand::HidePairingCode),
+                                    w,
+                                    cx,
+                                );
+                            })),
+                    ),
+            );
+        if scan {
+            if let Some(pair) = &self.model.field.pairing_code {
+                body = body
+                    .child(pairing_image(pair.code()))
+                    .child("On iPhone, open Hub → Connect to Hub → Scan pairing QR.");
+            }
+        } else {
+            let fingerprint = self
+                .model
+                .field
+                .listener()
+                .is_some_and(|l| l.certificate_fingerprint.is_some());
+            body = body
+                .child("In Ozton on iPhone, choose Manual pairing.")
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w(ui_px(220.))
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_size(ui_px(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child("Scan with one or more iPhones"),
-                        )
-                        .child(
-                            div()
-                                .text_size(ui_px(12.5))
-                                .text_color(p.muted)
-                                .child("In Ozton on each iPhone, open Hub → Scan pairing QR. Multiple iPhones can scan the same code simultaneously and stream into one combined pose array."),
-                        )
-                        .child(
-                            div()
-                                .font_family(mono_font())
-                                .text_size(ui_px(12.))
-                                .text_color(p.text)
-                                .child(listener.url()),
-                        )
-                        .child(
-                            div()
-                                .text_size(ui_px(11.5))
-                                .text_color(p.dim)
-                                .child("Keep this code private. Stop and forget revokes access for all phones."),
-                        )
-                        .child(
-                            div().pt_1().child(
-                                Button::Secondary
-                                    .component("devices-hide-qr", true, p)
-                                    .child("Hide QR")
-                                    .on_click(cx.listener(|hub, _, _, cx| {
-                                        hub.model.field.devices.show_qr = false;
-                                        cx.notify();
-                                    })),
-                            ),
-                        ),
-                ),
+                    div().flex().flex_wrap().justify_center().gap_2().children(
+                        [
+                            ("Hub URL", PairingValue::Url),
+                            ("Pairing token", PairingValue::Token),
+                            ("Fingerprint", PairingValue::Fingerprint),
+                        ]
+                        .into_iter()
+                        .filter(|(_, v)| fingerprint || !matches!(v, PairingValue::Fingerprint))
+                        .map(|(name, value)| {
+                            Button::Secondary
+                                .component(name, true, p)
+                                .accessibility_label(format!("Copy {name}"))
+                                .child(icon("copy", p.muted))
+                                .child(name)
+                                .on_click(cx.listener(move |hub, _, w, cx| {
+                                    hub.dispatch(
+                                        Command::Device(DeviceCommand::CopyPairingValue(value)),
+                                        w,
+                                        cx,
+                                    );
+                                }))
+                        }),
+                    ),
+                );
+        }
+        body.child(
+            div()
+                .text_size(ui_px(12.))
+                .text_color(p.muted)
+                .child("Keep pairing details private. They grant access to this Hub."),
         )
     }
+}
+
+fn pairing_image(code: &qrcode::QrCode) -> impl IntoElement {
+    let modules = code.width() + 8;
+    let colors = code.to_colors();
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let step = (f32::from(bounds.size.width) / modules as f32)
+                .floor()
+                .max(1.);
+            let padding = ((f32::from(bounds.size.width) - modules as f32 * step) / 2.).floor();
+            let origin = bounds.origin + point(px(padding), px(padding));
+            window.paint_quad(fill(bounds, rgb(0xffffff)));
+            for (i, c) in colors.iter().enumerate() {
+                if *c == qrcode::Color::Dark {
+                    let origin = origin
+                        + point(
+                            px(((i % (modules - 8)) + 4) as f32 * step),
+                            px(((i / (modules - 8)) + 4) as f32 * step),
+                        );
+                    window.paint_quad(fill(Bounds::new(origin, size(px(step), px(step))), rgb(0)));
+                }
+            }
+        },
+    )
+    .size(px(280.))
 }

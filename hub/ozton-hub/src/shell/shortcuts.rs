@@ -210,7 +210,6 @@ impl Hub {
             || bindings.matches(ShortcutAction::CommandPalette, &event.keystroke)
         {
             if !event.is_held {
-                self.menu = None;
                 self.context_menu = None;
                 self.model.v5.popover_open = false;
                 self.dispatch(Command::QuickActions, window, cx);
@@ -245,8 +244,7 @@ impl Hub {
                 .prefs
                 .keybindings
                 .matches(ShortcutAction::FullscreenSimulation, k);
-            if self.menu.is_none()
-                && self.context_menu.is_none()
+            if self.context_menu.is_none()
                 && ((fullscreen
                     && (workspace_focused || k.key == "f11")
                     && self.driver_target().is_some())
@@ -328,7 +326,7 @@ impl Hub {
                     }
                 }
             }
-            if self.menu.take().is_some() || m.modal_open() && !m.palette_open {
+            if m.modal_open() && !m.palette_open {
                 m.creation = None;
                 m.transition = None;
                 m.feedback.dismiss_details();
@@ -355,7 +353,6 @@ impl Hub {
                 m.robot_ui.clear_modes();
             }
             m.behaviors.view.cancel();
-            self.menu = None;
             self.context_menu = None;
             self.appearance.dialog = None;
             m.palette_open = false;

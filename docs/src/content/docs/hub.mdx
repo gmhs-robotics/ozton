@@ -197,9 +197,9 @@ Open a project and press **Ctrl + backtick** to show the bottom panel. **Termina
 
 - Drag to select text, then use **Ctrl+Shift+C** to copy or **Ctrl+Shift+V** to paste. On macOS, use **Cmd+C** and **Cmd+V**. **Ctrl+C** interrupts the foreground command.
 - Scroll or use **Shift+Page Up** and **Shift+Page Down** to review earlier output.
-- **Build** stages a local release. **Upload** builds and sends it to the displayed Brain slot. Open the arrow beside **Upload** to change the slot, logging or differential base for the next upload or run. **Use project settings** clears these choices. Save lasting defaults in **Firmware → Settings**. Expand **Channels, Cargo & SDK** for individual channels and Cargo features.
-- **Run** builds, uploads and requests a start. Choose **Run and Connect** from its arrow to also open Live USB on the upload port and save a recording under `runs/`. Hub uses your chosen channels or enables the project logging preset for this run if no channels are selected. Choosing **Off** in the Upload menu disables **Run and Connect**. The main button and shortcut repeat the last run choice.
-- To send an existing binary, select it in **Firmware → Staged builds**. Staged uploads and local builds leave one-time choices pending. For a local simulation, choose **Field → Set up simulation**. Progress and cancellation controls stay in the bottom status bar even when Terminal is open.
+- **Build** stages a local release. **Upload** builds and sends it to the displayed Brain slot. Use the arrow beside **Upload** to select a Brain slot, logging channels, Cargo features or differential base refresh. Choose **Save project** to apply your edits. **Firmware → Settings** shows the same project values.
+- **Run** builds, uploads and requests a start. Choose **Run and Connect** from its arrow to also open Live USB on the upload port and save a recording under `runs/`. Enable a preset or at least one logging channel to use **Run and Connect**. Both run actions use the same build settings. The main button and shortcut repeat the last run choice.
+- To send an existing binary, select it in **Firmware → Staged builds**. For a local simulation, choose **Field → Set up simulation**. Progress and cancellation controls stay in the bottom status bar even when Terminal is open.
 - For uploads, connect one V5 Brain over USB or one V5 serial controller linked to the Brain. Refresh the device list if Hub reports no connection. A HID gamepad navigates Hub and controls the simulator. It cannot upload firmware.
 - Use **Output** to filter or copy Hub logs. Its command field runs one command in the project folder and adds the command and output to the logs. Interactive shell input stays out of these logs.
 
@@ -257,9 +257,9 @@ Click the viewport to give it keyboard focus. On a trackpad, use your system's s
 Pair once to [watch sessions, review batch results, or print project tags](/docs/ios/). You can leave the camera off after pairing. Start sharing separately when you want to record a field scan.
 
 1. Connect both devices to the same private Wi-Fi, use USB with **Personal Hotspot** enabled, or connect both devices to Tailscale.
-2. On the desktop, open **Devices → Camera tracking**. Under **Network interface**, select the address the phone can reach. The default port is `8710`. **This computer only** is for local testing.
-3. Choose **Start listener**, then **Show pairing QR**. If Hub is already listening, go straight to the QR code.
-4. On iPhone, open **Ozton → Hub → Connect to Hub → Scan pairing QR**. If the camera is unavailable, choose **Manual pairing** and enter the URL, token, and any certificate fingerprint shown by Hub.
+2. On the desktop, select the iPhone button in the top bar or open **Devices → iPhone**. Under **Network interface**, select the address the phone can reach. The default port is `8710`. **This computer only** is for local testing.
+3. Choose **Start listener**, then **Pair iPhone**. If Hub is already listening, choose **Pair iPhone** directly.
+4. On iPhone, open **Ozton → Hub → Connect to Hub → Scan pairing QR**. For manual entry, select **Manual** on the desktop and **Manual pairing** on the phone. Copy the URL, token and certificate fingerprint if present.
 5. Check that the phone shows **Connected**. The desktop lists active cameras only after they start publishing.
 
 On NixOS with [the Ozton module enabled](#linux-with-nix-flakes), unlock the iPhone, accept **Trust This Computer** if prompted, and select **iPhone USB tether** in Hub. The module allows TCP port `8710` on the USB tether interface. Configure firewall access in your OS if you use a different port or connect over Wi-Fi.
@@ -277,12 +277,12 @@ If Hub replaces an expired certificate or a ten-year certificate from an older b
 ### Record an iPhone pose stream
 
 1. Open the destination project in desktop Hub. On iPhone, open [**Tools → Field scan**](/docs/ios/#scan-the-field) and tap **Share live pose**. Keep the scanner open.
-2. In **Devices → Camera tracking**, find the phone and choose **Open in Field**. Check the selected phone, then choose **Start recording**.
+2. In **Devices → iPhone**, find the phone and choose **Open in Field**. Check the selected phone, then choose **Start recording**.
 3. Wait for **Recording**. Choose **Stop & review** to open the saved replay, then **Stop sharing** on the phone. Hub records the camera pose and any robot poses measured from a [configured AprilTag](/docs/ios/#set-up-a-robot-apriltag).
 
 ### Combine iPhone pose streams
 
-Pair each iPhone and start sharing its pose. Mount the phones where they can see the same robot tag and register them to the same field map. In **Devices → Camera tracking**, select two or more publishers. **Open Combined View in Field** shows the fused robot pose and the contributing cameras. Use **Start Combined Recording**, then **Stop & Fuse Recording**, to save and open the combined recording.
+Pair each iPhone and start sharing its pose. Mount the phones where they can see the same robot tag and register them to the same field map. In **Devices → iPhone**, select two or more publishers. **Open Combined View in Field** shows the fused robot pose and the contributing cameras. Use **Start Combined Recording**, then **Stop & Fuse Recording**, to save and open the combined recording.
 
 ## Controller navigation
 

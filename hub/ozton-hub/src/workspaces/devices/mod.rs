@@ -29,12 +29,21 @@ pub(crate) enum CombinedCapture {
     Fusing(mpsc::Receiver<Result<PathBuf, crate::HubError>>),
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum PairingPanel {
+    #[default]
+    Closed,
+    Scan,
+    Manual,
+    Forget,
+}
+
 #[derive(Default)]
 pub(crate) struct DevicesState {
     category: category::DeviceCategory,
     pub(crate) selected_cameras: Vec<String>,
     pub(crate) combined_capture: CombinedCapture,
-    pub(crate) show_qr: bool,
+    pub(crate) pairing: PairingPanel,
     pub(crate) address_input: Option<Entity<InputState>>,
     pub(crate) last_fused_recording: Option<PathBuf>,
     pub(crate) last_fusion_error: Option<String>,

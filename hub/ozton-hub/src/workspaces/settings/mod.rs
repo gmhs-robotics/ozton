@@ -59,7 +59,6 @@ impl Hub {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menu = None;
         self.context_menu = None;
         self.settings.open = true;
         self.settings.runs_confirm_cleanup = false;

@@ -1,4 +1,3 @@
-mod companion_menu;
 mod layout;
 mod panes;
 mod referee;

@@ -160,7 +160,7 @@ impl Hub {
                 Command::CancelBuild(tab),
             ));
         } else {
-            let slot = self.model.deployment.upload_slot();
+            let slot = self.model.deployment.target_slot();
             let pipeline = self.model.pipeline_blocked().is_none();
             items.push(
                 command("Build", Some("build"), None, Command::Action(Action::Build))
