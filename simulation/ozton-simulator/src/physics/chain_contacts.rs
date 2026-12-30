@@ -87,6 +87,9 @@ impl PhysicsWorld {
         let sim = &mut self.engine.sim;
         let mut hits = Vec::new();
         for run in self.robot.cad.iter().flat_map(|cad| &cad.chain_runs) {
+            if !run.collisions {
+                continue;
+            }
             let [a, b] = run.joints;
             let Some(hinge) = &self.robot_physics.hinges[a] else {
                 continue;

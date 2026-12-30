@@ -285,6 +285,18 @@ fn preserve_configuration(
         }
         true
     });
+    ov.disabled_collisions.retain(|path| {
+        let keep = same_assembly
+            && !path.is_empty()
+            && constraints
+                .bodies
+                .iter()
+                .any(|body| body.occurrences.contains(path));
+        if !keep {
+            warnings.push(format!("Dropped collision override for {}", path.join("/")));
+        }
+        keep
+    });
     ov.contact_materials.retain(|entry| {
         let keep = same_assembly
             && constraints.bodies.iter().any(|body| {
