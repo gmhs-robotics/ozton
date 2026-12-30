@@ -1,4 +1,4 @@
-//! Lean YAML robot physical description (geometry, devices, and sensor mounts).
+//! CAD-derived robot geometry, devices, and sensor mounts.
 
 pub mod calibration;
 pub mod ozcad;
@@ -8,8 +8,7 @@ pub mod wiring;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 use serde::{Deserialize, Serialize};
@@ -31,8 +30,6 @@ pub enum DescriptionError {
     },
     #[error("invalid JSON syntax: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("invalid YAML syntax: {0}")]
-    Yaml(#[from] serde_yaml_ng::Error),
     #[error("{0}")]
     Validation(String),
 }
@@ -185,25 +182,6 @@ impl Robot {
         }
     }
 
-    pub fn parse(source: &str) -> Result<Self, DescriptionError> {
-        let robot: Self = serde_yaml_ng::from_str(source)?;
-        robot.validate()?;
-        Ok(robot)
-    }
-
-    pub fn read(path: &Path) -> Result<Self, DescriptionError> {
-        let text = fs::read_to_string(path).map_err(|source| DescriptionError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        Self::parse(&text)
-    }
-
-    pub fn to_yaml(&self) -> Result<String, DescriptionError> {
-        self.validate()?;
-        Ok(serde_yaml_ng::to_string(self)?)
-    }
-
     pub fn validate(&self) -> Result<(), DescriptionError> {
         if self.schema_version != DEFAULT_SCHEMA_VERSION {
             return Err(DescriptionError::Validation(format!(
@@ -215,7 +193,7 @@ impl Robot {
         Ok(())
     }
 
-    /// Validate physical data independently of the YAML format and its Rust field names.
+    /// Validate physical data independently of generated Rust field names.
     pub fn validate_model(&self) -> Result<(), DescriptionError> {
         if self.name.trim().is_empty() {
             return Err(DescriptionError::Validation(
@@ -316,8 +294,4 @@ impl Robot {
         }
         Ok(())
     }
-}
-
-pub fn source_path(root: &Path) -> PathBuf {
-    root.join("robot.yaml")
 }

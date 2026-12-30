@@ -28,7 +28,7 @@ let localization = LocalizationBuilder::new()
 let drivetrain = Drivetrain::new(drive.model, tracking, localization);
 ```
 
-Without CAD, start with [first_robot.rs](examples/first_robot.rs).
+For Rust-only firmware outside Hub, start with [first_robot.rs](examples/first_robot.rs).
 
 ```rust
 use std::time::Duration;
@@ -95,7 +95,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 ### Highlights
 
 - **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion and route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
-- **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
+- **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure CAD hardware, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
 - **Calibration** pairs simulator and physical OZLOG runs with optional iPhone robot-tag observations. Review the fitted models, save them with the project and rebuild firmware. Detected drivetrains apply the saved measurements automatically.
 - **CAD-driven 3D simulator (`simulation/`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, cable-driven lifts and rubber bands, and battery sag.
 - **[Ozton for iPhone](ios/README.md)** scans VEX GPS strips and robot AprilTags offline. Pair with Hub to watch live 3D simulations, review MCP connections, control replays, cancel simulation jobs, print project tags and share live poses.
@@ -111,7 +111,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | [`hub/ozton-workspace/`](hub/ozton-workspace/) | Project, simulation and recording backend with local IPC |
 | [`hub/ozton-mcp/`](hub/ozton-mcp/) | Streamable HTTP MCP server |
 | [`simulation/`](simulation/) | Rapier 3D simulator, contact physics, batch runner, and `vex-sdk-mock` bridge |
-| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`crates/ozton-robot/`](crates/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
+| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`crates/ozton-robot/`](crates/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, CAD hardware extraction, and native V5 build/differential upload |
 | [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
 | [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
 | [`docs/`](docs/) | Public documentation website (Astro) and brand assets |

@@ -80,7 +80,7 @@ impl NewProject {
             ui.weak(if self.drivetrain {
             "Choose an empty folder. Drive the six-motor robot in Practice or run its autonomous routine."
         } else {
-            "Choose an empty folder for a blank robot or select an existing Rust project."
+            "Choose an empty folder to start a CAD project, or select an existing CAD project."
         });
         }
         if let Creation::Failed(error) = &self.state {

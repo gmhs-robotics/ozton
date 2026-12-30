@@ -31,12 +31,19 @@ ozton = {{ path = {:?} }}
     )
     .unwrap();
     let check = |source: &str, body: &str, error: Option<&str>| {
+        let (attribute, argument) = if source.is_empty() {
+            ("#[ozton::main]".to_owned(), "hw: Peripherals")
+        } else {
+            (format!("#[ozton::main({source:?})]"), "hw: Hardware")
+        };
         fs::write(
             dir.join("src/main.rs"),
             format!(
                 r#"use ozton::prelude::*;
-#[ozton::main("{source}")]
-async fn main(hw: Hardware) -> InitResult<Runtime<()>> {{
+#[allow(unused_imports)]
+use ozton::vexide::{{math::Direction, prelude::Peripherals, smart::motor::{{Gearset, Motor}}}};
+{attribute}
+async fn main({argument}) -> InitResult<Runtime<()>> {{
     {body}
     Ok(Runtime::new(()))
 }}"#
@@ -69,41 +76,20 @@ async fn main(hw: Hardware) -> InitResult<Runtime<()>> {{
         let _: ozton::tracking::Mounted<ozton::vexide::smart::rotation::RotationSensor> = lift.sensor;
         let _ = (hw.peripherals.port_1, hw.peripherals.adi_h, hw.controller, hw.ports);
     "#;
-    fs::write(dir.join("robot.yaml"), ROBOT).unwrap();
-    check("robot.yaml", application, None);
     check(
-        "robot.yaml",
-        "let _a = hw.scoring.lift.motor; let _b = hw.scoring.lift.motor;",
-        Some("E0382"),
-    );
-    check(
-        "robot.yaml",
-        "let _radio = hw.peripherals.port_21;",
-        Some("E0609"),
-    );
-    let legacy_yaml = ROBOT
-        .split_once("wiring:")
-        .unwrap()
-        .0
-        .replace("motor-id", "lift_motor")
-        .replace("sensor-id", "lift_sensor");
-    fs::write(dir.join("robot.yaml"), legacy_yaml).unwrap();
-    check(
-        "robot.yaml",
-        "let _ = (hw.lift_motor, hw.lift_sensor, hw.footprint);",
+        "",
+        "let _motor = Motor::new(hw.port_1, Gearset::Green, Direction::Forward);",
         None,
     );
-    let mut bundle = example();
-    bundle.hardware = Default::default();
-    bundle
-        .import_legacy_hardware(Robot::parse(ROBOT).unwrap(), Default::default())
-        .unwrap();
+    check("robot.yaml", "", Some("expected an .ozcad folder"));
+    let mut bundle = nested_wiring_bundle();
     let file = dir.join("test.ozcad/bundle.json");
     let save = |bundle: &RobotCadBundle| {
         fs::write(
             &file,
             serde_json::to_vec(&json!({
-                "name":"fixture","schema_version":2,"hardware": bundle.hardware
+                "name":"fixture","schema_version":2,"hardware": bundle.hardware,
+                "constraints": bundle.constraints
             }))
             .unwrap(),
         )
@@ -111,11 +97,17 @@ async fn main(hw: Hardware) -> InitResult<Runtime<()>> {{
     };
     save(&bundle);
     check("test.ozcad", application, None);
-    let part = bundle
-        .hardware
-        .components
-        .get_mut("surveyed:motor-id")
-        .unwrap();
+    check(
+        "test.ozcad",
+        "let _a = hw.scoring.lift.motor; let _b = hw.scoring.lift.motor;",
+        Some("E0382"),
+    );
+    check(
+        "test.ozcad",
+        "let _radio = hw.peripherals.port_21;",
+        Some("E0609"),
+    );
+    let part = bundle.hardware.components.get_mut("motor-id").unwrap();
     part.label = Some("New label".into());
     part.smart_port = Some(15);
     save(&bundle);

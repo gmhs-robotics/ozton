@@ -20,8 +20,9 @@ pub use scene::{Config, Mount, Obstacle};
 pub use sdk::installed_sdk;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use starter::EMPTY_CAD_PATH;
-pub use storage::{init, init_drivetrain, load, manifest_for, metadata_value, read_scene};
+pub use storage::{
+    init, init_drivetrain, load, load_cad, manifest_for, metadata_value, read_scene,
+};
 pub use tag::RobotTag;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -244,8 +244,6 @@ impl App {
                 self.sim_config.cad_import_ui(ui, &root);
                 if let Some(bundle) = self.sim_config.bundle() {
                     editor::bounds(ui, bundle)
-                } else if self.description.active() {
-                    self.description.geometry_ui(ui);
                 } else {
                     self.no_description_banner(ui, &root);
                 }
@@ -265,15 +263,13 @@ impl App {
                     self.project.as_ref().and_then(|p| p.calibration.as_ref()),
                 );
                 if self.description.active() {
-                    let title = if self.description.is_cad() {
-                        "Additional devices"
-                    } else {
-                        "Smart Port Devices"
-                    };
-                    let open = !self.description.is_cad() || self.description.editing_device();
-                    ui.card_section(title, open, |ui| {
-                        self.description.devices_ui(ui, &mut self.sim_config);
-                    });
+                    ui.card_section(
+                        "Additional devices",
+                        self.description.editing_device(),
+                        |ui| {
+                            self.description.devices_ui(ui, &mut self.sim_config);
+                        },
+                    );
                 } else {
                     self.no_description_banner(ui, &root);
                 }
@@ -356,18 +352,11 @@ impl App {
     }
 
     fn no_description_banner(&mut self, ui: &mut Form, root: &Path) {
-        if let Some(project) = &self.project {
+        if !self.description.message().is_empty() {
             ui.panel(|ui| {
-                if !self.description.message().is_empty() {
-                    ui.colored_label(ui.p.red, self.description.message());
-                    if ui.button("Reload robot model") {
-                        self.description.open(root);
-                    }
-                    return;
-                }
-                ui.weak("Create robot.yaml to describe a robot without CAD.");
-                if ui.primary("Create robot.yaml") {
-                    self.description.create(root, project.name.clone());
+                ui.colored_label(ui.p.red, self.description.message());
+                if ui.button("Reload robot model") {
+                    self.description.open(root);
                 }
             });
         }

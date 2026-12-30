@@ -66,27 +66,41 @@ pub fn load(path: &Path) -> Result<Project, crate::AnalysisError> {
 }
 
 fn attach_description(root: &Path, p: &mut Project) -> Result<(), crate::AnalysisError> {
-    if ozton_robot_model::project_description_path(root).is_file() {
-        let robot = ozton_robot_model::load_project_description(root)?;
-        apply_description(p, &robot)?;
+    if let Some(bundle) = load_cad(root)? {
+        apply_description(p, &bundle.description())?;
     }
     Ok(())
 }
 
-pub fn read_scene(path: &Path) -> Result<Config, crate::AnalysisError> {
-    if path.is_dir()
-        || path
-            .file_name()
-            .is_some_and(|v| v == "robot.yaml" || v == "ozton.json")
+pub fn load_cad(
+    root: &Path,
+) -> Result<Option<ozton_robot_model::RobotCadBundle>, crate::AnalysisError> {
+    use ozton_robot_model::RobotCadBundle;
+
+    let directory = RobotCadBundle::bundle_dir_for_project(root);
+    match directory.symlink_metadata() {
+        Ok(_) => return Ok(Some(RobotCadBundle::load_from_dir(&directory, Some(root))?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let path = root.join(super::starter::EMPTY_CAD_PATH);
+    let cad = gltf::Gltf::open(&path).map_err(|error| {
+        format!(
+            "Hub requires project CAD. Open a project with cad/robot.ozcad or create a CAD project in Hub ({error})"
+        )
+    })?;
+    if cad
+        .default_scene()
+        .is_none_or(|scene| scene.nodes().next().is_some())
     {
-        let root = if path.is_dir() {
-            path
-        } else {
-            path.parent().unwrap_or(Path::new("."))
-        };
-        if ozton_robot_model::project_description_path(root).is_file() {
-            return Ok(load(root)?.scene);
-        }
+        return Err(format!("{} must contain an empty default scene", path.display()).into());
+    }
+    Ok(None)
+}
+
+pub fn read_scene(path: &Path) -> Result<Config, crate::AnalysisError> {
+    if path.is_dir() || path.file_name().is_some_and(|name| name == "ozton.json") {
+        return Ok(load(path)?.scene);
     }
     let data: Value = serde_json::from_reader(fs::File::open(path)?)?;
     let mut scene = if data.get("schema_version").is_some() {
@@ -129,7 +143,7 @@ fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, crat
     }
     let warnings = match fs::symlink_metadata(root.join("Cargo.toml")) {
         Ok(_) if drivetrain => {
-            return Err("Choose an empty folder for the drivetrain example".into())
+            return Err("Choose an empty folder for the drivetrain example".into());
         }
         Ok(_) => {
             crate::deploy::discover(root)?;
@@ -137,7 +151,6 @@ fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, crat
             for folder in ["runs", "cad"] {
                 fs::create_dir_all(root.join(folder))?;
             }
-            super::starter::add_empty_cad_if_missing(root)?;
             write_metadata(root, &p)?
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -186,46 +199,41 @@ mod tests {
             "axis_right_forward_up": [0., 0., 1.], "position_at_rest": 0.25
         }});
         fs::write(&path, metadata.to_string()).unwrap();
+        assert!(load(root)
+            .unwrap_err()
+            .to_string()
+            .contains("Hub requires project CAD"));
+        fs::create_dir(root.join("cad")).unwrap();
+        fs::write(
+            root.join(crate::project::starter::EMPTY_CAD_PATH),
+            include_bytes!("starter/empty.gltf"),
+        )
+        .unwrap();
         let original = metadata_value(&load(root).unwrap(), &path).unwrap();
-        for source in ["robot.yaml", "cad"] {
-            if source == "robot.yaml" {
-                fs::write(
-                    root.join(source),
-                    "name: Rig
-geometry: {left: 6 in, right: 6 in, front: 6 in, rear: 6 in, tracking_origin: [0 m, 0 m, 0 m]}
-devices:
-  motor: {port: 4, kind: motor, gearset: green}",
-                )
-                .unwrap();
-            } else {
-                let bundle = ozton_robot_model::BUNDLE_DIR;
-                fs::create_dir(root.join("cad")).unwrap();
-                sdk::copy_bundle(
-                    &sdk::checkout()
-                        .join("examples/drivetrain-28002a")
-                        .join(bundle),
-                    &root.join(bundle),
-                )
-                .unwrap();
-            }
-            let saved = metadata_value(&load(root).unwrap(), &path).unwrap();
-            assert!(saved["scene"].get("robot_width_m").is_none());
-            fs::write(&path, saved.to_string()).unwrap();
-            let reopened = metadata_value(&load(root).unwrap(), &path).unwrap();
-            for key in ["drive", "ports", "cad", "simulation_replay_joints"] {
-                assert_eq!(reopened[key], original[key], "{source} {key}");
-            }
-            fs::write(
-                &path,
-                serde_json::to_vec(&Project::new("New".into())).unwrap(),
-            )
-            .unwrap();
-            let fresh = load(root).unwrap();
-            assert!(fresh.ports.is_empty());
-            let clean = metadata_value(&fresh, &path).unwrap();
-            assert!(clean.get("ports").is_none());
-            assert!(clean.get("drive").is_none());
-            fs::write(&path, saved.to_string()).unwrap();
+        let bundle = ozton_robot_model::BUNDLE_DIR;
+        sdk::copy_bundle(
+            &sdk::checkout()
+                .join("examples/drivetrain-28002a")
+                .join(bundle),
+            &root.join(bundle),
+        )
+        .unwrap();
+        let saved = metadata_value(&load(root).unwrap(), &path).unwrap();
+        assert!(saved["scene"].get("robot_width_m").is_none());
+        fs::write(&path, saved.to_string()).unwrap();
+        let reopened = metadata_value(&load(root).unwrap(), &path).unwrap();
+        for key in ["drive", "ports", "cad", "simulation_replay_joints"] {
+            assert_eq!(reopened[key], original[key], "{key}");
         }
+        fs::write(
+            &path,
+            serde_json::to_vec(&Project::new("New".into())).unwrap(),
+        )
+        .unwrap();
+        let fresh = load(root).unwrap();
+        assert!(fresh.ports.is_empty());
+        let clean = metadata_value(&fresh, &path).unwrap();
+        assert!(clean.get("ports").is_none());
+        assert!(clean.get("drive").is_none());
     }
 }

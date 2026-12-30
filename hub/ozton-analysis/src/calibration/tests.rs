@@ -10,14 +10,55 @@ fn paired_recordings_fit_and_reject_incompatible_evidence() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let mut data = Dataset::default();
-    let robot = Robot::parse(
-        "name: Rig
-geometry: {left: 6 in, right: 6 in, front: 6 in, rear: 6 in, tracking_origin: [0 m, 0 m, 0 m]}
-devices:
-  lift: {port: 4, kind: motor, gearset: green}
-  intake: {port: 5, kind: motor, gearset: green}
-  range: {port: 6, kind: distance, mount: {right: 0 m, forward: 0 m, up: 0 m, yaw: 0 deg}}
-  imu: {port: 7, kind: inertial, mount: {right: 0 m, forward: 0 m, up: 0 m, yaw: 0 deg}}",
+    let robot = serde_json::from_str::<Robot>(
+        r#"
+{
+  "name": "Rig",
+  "geometry": {
+    "left": "6 in",
+    "right": "6 in",
+    "front": "6 in",
+    "rear": "6 in",
+    "tracking_origin": [
+      "0 m",
+      "0 m",
+      "0 m"
+    ]
+  },
+  "devices": {
+    "lift": {
+      "port": 4,
+      "kind": "motor",
+      "gearset": "green"
+    },
+    "intake": {
+      "port": 5,
+      "kind": "motor",
+      "gearset": "green"
+    },
+    "range": {
+      "port": 6,
+      "kind": "distance",
+      "mount": {
+        "right": "0 m",
+        "forward": "0 m",
+        "up": "0 m",
+        "yaw": "0 deg"
+      }
+    },
+    "imu": {
+      "port": 7,
+      "kind": "inertial",
+      "mount": {
+        "right": "0 m",
+        "forward": "0 m",
+        "up": "0 m",
+        "yaw": "0 deg"
+      }
+    }
+  }
+}
+"#,
     )
     .unwrap();
     for (name, source, x, width, route) in [

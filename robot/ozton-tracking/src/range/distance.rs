@@ -73,7 +73,7 @@ impl DistanceTracker {
         }
     }
 
-    /// Construct from a `Mounted<DistanceSensor>` produced by `#[ozton::main("robot.yaml")]`.
+    /// Construct from a `Mounted<DistanceSensor>` produced by `#[ozton::main("cad/robot.ozcad")]`.
     pub fn mounted(mounted: crate::Mounted<DistanceSensor>) -> Self {
         Self::at_mount(mounted.device, mounted.mount)
     }

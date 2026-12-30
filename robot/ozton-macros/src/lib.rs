@@ -14,7 +14,7 @@ use quote::{format_ident, quote};
 use syn::{FnArg, Ident, ItemFn, ReturnType, Type, parse_macro_input};
 
 /// Initialize an Ozton runtime, optionally generating a typed `Hardware` struct
-/// from an `.ozcad` folder or a standalone `robot.yaml` description.
+/// from an `.ozcad` folder. Omit the path to wire hardware in Rust.
 /// Use `#[ozton::main("cad/robot.ozcad")]` to use the drivetrain configuration
 /// saved in Hub. A detected differential drive supplies a model and tracking tuple.
 #[proc_macro_attribute]
@@ -44,10 +44,16 @@ fn expand_description(function: &mut ItemFn, path_lit: &syn::LitStr) -> syn::Res
         syn::Error::new_spanned(path_lit, "CARGO_MANIFEST_DIR is not set during expansion")
     })?;
     let mut abs_path = PathBuf::from(&manifest_dir).join(path_lit.value());
-    let cad = abs_path.extension().is_some_and(|value| value == "ozcad");
-    if cad {
-        abs_path.push(ozton_robot::ozcad::OZCAD_MODEL_FILE);
+    if abs_path
+        .extension()
+        .is_none_or(|extension| extension != "ozcad")
+    {
+        return Err(syn::Error::new_spanned(
+            path_lit,
+            "expected an .ozcad folder; omit the path to wire hardware in Rust",
+        ));
     }
+    abs_path.push(ozton_robot::ozcad::OZCAD_MODEL_FILE);
     let abs_str = abs_path
         .to_str()
         .ok_or_else(|| syn::Error::new_spanned(path_lit, "non-UTF-8 robot model path"))?;
@@ -58,16 +64,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &syn::LitStr) -> syn::Res
         syn::Error::new_spanned(path_lit, format!("robot model error: {err}"))
     };
     use ozton_robot::ozcad::FirmwareHardware;
-    let hardware = if cad {
-        FirmwareHardware::read(root, &abs_path).map_err(report)?
-    } else {
-        let robot = Robot::read(&abs_path).map_err(report)?;
-        let profile = ozton_robot::calibration::Calibration::read(root)
-            .map_err(report)?
-            .unwrap_or_default();
-        profile.check_hardware(&robot).map_err(report)?;
-        FirmwareHardware::Ports(robot, profile)
-    };
+    let hardware = FirmwareHardware::read(root, &abs_path).map_err(report)?;
     let layout = hardware.hardware().map_err(report)?;
     let (robot, profile, generated) = match &hardware {
         FirmwareHardware::Differential(drive) => {

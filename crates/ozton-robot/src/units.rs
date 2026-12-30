@@ -1,4 +1,4 @@
-//! Unit-bearing length and angle values parsed from human-readable YAML strings.
+//! Unit-bearing length and angle values parsed from human-readable unit strings.
 
 use core::fmt;
 

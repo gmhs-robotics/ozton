@@ -16,7 +16,7 @@ export const introCards = [
   },
   {
     title: "Find your project files",
-    description: "See which settings belong in CAD, YAML, Cargo and the Hub project.",
+    description: "See which settings belong in CAD, Cargo, Rust and the Hub project.",
     href: "/docs/architecture/",
   },
 ];

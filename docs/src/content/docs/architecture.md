@@ -13,7 +13,6 @@ A robot project is a Cargo package. Keep it separate from the Ozton checkout so 
 | `Cargo.toml` | SDK dependency and feature presets |
 | `rust-toolchain.toml` and `.cargo/config.toml` | Toolchain and V5 build settings supplied by the starter |
 | `cad/robot.ozcad/` | Imported assembly, meshes and Hub configuration. Keep the bundle together. |
-| `robot.yaml` | Surveyed geometry and named devices for a non-CAD project |
 | `ozton.json` | Project settings and references saved by Hub |
 | `behaviors.json` | Simulation behavior profiles, when present |
 | `runs/` | Recordings to revisit or share |

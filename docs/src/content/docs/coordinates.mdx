@@ -37,6 +37,6 @@ let quarter_turn = qty!(90 deg);
 
 The robot frame travels with the chassis. Looking forward from the robot, the example sensor sits 60 mm right, 140 mm forward and 90 mm above the origin. Its zero yaw points straight ahead. At a chassis heading of +90°, its beam points toward field −X.
 
-If you use [robot.yaml](/docs/robot-yaml/), measure the sensor and the tracking origin from the same datum. The generated mount subtracts the tracking origin. Subtracting it by hand as well shifts every predicted hit.
+For [Rust-only firmware](/docs/rust-only/), measure sensor offsets relative to the tracking origin and pass them directly to the mount constructor.
 
 For glTF viewers the same point uses `(right, up, −forward)`. Keep robot measurements in the Ozton frame and convert only at the viewer boundary.
