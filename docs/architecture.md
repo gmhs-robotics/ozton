@@ -1,5 +1,7 @@
 # Ozton maintainer map
 
+See the [unification plan](unification-plan.md) for proposed changes, migration dependencies and acceptance tests.
+
 Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `crates/`, `tools/xtask/`, and the host libraries in `simulation/`. The `robot/` workspace owns V5 firmware and pulls in shared crates by path. The standalone simulator SDK is the Cargo patch used to run robot binaries on the host.
 
 ## Robot
