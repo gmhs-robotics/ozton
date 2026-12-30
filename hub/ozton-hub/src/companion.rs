@@ -179,6 +179,7 @@ struct Data {
     approvals: Option<approvals::Requests>,
     controls: bool,
     motion: bool,
+    motion_sessions: Arc<()>,
     commands: std::collections::VecDeque<controls::Pending>,
     agents: Vec<ozton_workspace::instance::Agent>,
     cameras: BTreeMap<String, cameras::CameraSlot>,
@@ -237,7 +238,7 @@ impl Listener {
         let (stop, stopped) = oneshot::channel();
         let data = Arc::new(Mutex::new(Data {
             controls: direct && pairing.controls,
-            motion: direct && pairing.motion,
+            motion: direct && !pairing.images_only,
             approvals: (direct && pairing.mcp_approvals).then(Default::default),
             runs_dir,
             ..Data::default()
@@ -388,6 +389,11 @@ impl Listener {
             let _ = send.send(results);
         });
         receive
+    }
+
+    pub fn has_motion_sessions(&self) -> bool {
+        let data = self.data.lock().unwrap();
+        data.motion && Arc::strong_count(&data.motion_sessions) > 1
     }
 
     pub fn has_recent_status_poll(&self) -> bool {

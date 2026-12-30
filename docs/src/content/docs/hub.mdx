@@ -328,7 +328,7 @@ After [pairing an iPhone](#pair-an-iphone) over HTTPS, turn on **Settings → Ag
 
 Open **Hub** in the paired app and keep it in the foreground. The tab badge shows the pending count. Check the client name and requested access, then choose **Deny** or confirm **Allow** within 60 seconds. The first decision on either device closes that request. Turning off phone approvals leaves existing connections running.
 
-For local 3D rendering, **Settings → Agent & MCP → iPhone 60 FPS mode** lets every device with the current pairing receive robot and field display meshes. The phone can orbit and zoom without waiting for a network round trip. See [Watch a session](/docs/ios/#watch-a-session).
+New and existing HTTPS pairings use local 3D rendering by default. Every device with the pairing can receive robot and field display meshes. Turn off **Settings → Agent & MCP → iPhone 60 FPS mode** to keep meshes on the PC and send images instead. With local rendering, the phone can orbit and zoom without waiting for a network round trip. See [Watch a session](/docs/ios/#watch-a-session).
 
 Away from home, the phone still needs a route to the paired HTTPS address, such as a Hub paired over Tailscale. The app streams updates while active. Background push notifications are unavailable.
 

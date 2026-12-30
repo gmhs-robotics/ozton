@@ -34,7 +34,7 @@ impl Listener {
         if self.certificate_fingerprint.is_none() {
             return Err("Pair over private HTTPS first".into());
         }
-        Pairing::update(&self.token, |p| p.motion = enabled)?;
+        Pairing::update(&self.token, |p| p.images_only = !enabled)?;
         self.data.lock().unwrap().motion = enabled;
         Ok(())
     }

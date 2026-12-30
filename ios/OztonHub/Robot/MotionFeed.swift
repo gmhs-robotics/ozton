@@ -6,7 +6,11 @@ enum MotionFeed {
                       install: (MotionRenderer) -> Void, sample: (FieldSnapshot) -> Void) async throws {
         var view = request
         view.motion = true
+        view.compact = true
+        var cached = store.motionMesh
+        view.reuse = cached?.key
         let packets = try await store.liveFrames(view)
+        view.reuse = nil
         var renderer: MotionRenderer?
         // A separate sender keeps receipt independent of network round trips.
         let (acks, output) = AsyncStream.makeStream(of: ViewFeedback.self, bufferingPolicy: .bufferingNewest(1))
@@ -26,9 +30,22 @@ enum MotionFeed {
             try Task.checkCancellation()
             let packet = try await MotionPacket.decode(raw)
             try Task.checkCancellation()
+            guard store.motion, store.isConnected, store.robotRevision == view.revision else { return }
             let info = packet.info
-            if info.geometry {
-                let scene = try MotionRenderer(packet: packet, data: raw.image)
+            let installing = info.geometry || renderer == nil
+            if installing {
+                let mesh: MotionMesh
+                if info.geometry {
+                    mesh = try MotionMesh(packet: packet, data: raw.image)
+                } else if let cached, cached.key != nil, cached.key == info.mesh,
+                          cached.poseCount == packet.poses.count {
+                    mesh = cached
+                } else {
+                    throw CompanionError.invalidResponse
+                }
+                cached = nil
+                let scene = try MotionRenderer(packet: packet, mesh: mesh)
+                store.motionMesh = mesh.key == nil ? nil : mesh
                 renderer = scene
                 install(scene)
             } else if let renderer {
@@ -36,12 +53,12 @@ enum MotionFeed {
             } else {
                 throw CompanionError.invalidResponse
             }
-            if info.geometry || clock.now >= nextAck {
+            if installing || clock.now >= nextAck {
                 output.yield(ViewFeedback(stream: info.stream, sequence: info.sequence, view: view))
                 nextAck = clock.now.advanced(by: .milliseconds(40))
             }
             // Keep SwiftUI list layout independent of the Metal display clock.
-            if info.geometry || clock.now >= nextReadout {
+            if installing || clock.now >= nextReadout {
                 sample(info.frame)
                 nextReadout = clock.now.advanced(by: .milliseconds(100))
             }

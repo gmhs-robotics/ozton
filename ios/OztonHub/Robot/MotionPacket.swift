@@ -6,6 +6,8 @@ struct MotionInfo: Decodable, Sendable {
     let sequence: UInt64
     let frame: FieldSnapshot
     let geometry: Bool
+    let mesh: String?
+    let compact: Bool?
     let center: SIMD3<Float>
     let radius: Float
     let fieldRadius: Float
@@ -47,9 +49,18 @@ struct MotionPacket: Sendable {
             guard (2...8192).contains(count) else { throw CompanionError.invalidResponse }
             var poses = [MotionPose]()
             poses.reserveCapacity(count)
+            let compact = info.compact == true
+            guard !compact || !info.geometry else { throw CompanionError.invalidResponse }
             for _ in 0..<count {
-                let p = try SIMD3(input.scalar(), input.scalar(), input.scalar())
-                let q = try SIMD4(input.scalar(), input.scalar(), input.scalar(), input.scalar())
+                let p: SIMD3<Float>
+                let q: SIMD4<Float>
+                if compact {
+                    p = try SIMD3(input.short(), input.short(), input.short()) / 8192
+                    q = try SIMD4(input.short(), input.short(), input.short(), input.short()) / 32767
+                } else {
+                    p = try SIMD3(input.scalar(), input.scalar(), input.scalar())
+                    q = try SIMD4(input.scalar(), input.scalar(), input.scalar(), input.scalar())
+                }
                 guard (0.99...1.01).contains(simd_length_squared(q)) else { throw CompanionError.invalidResponse }
                 poses.append(MotionPose(position: p, orientation: simd_quatf(vector: simd_normalize(q))))
             }
@@ -75,6 +86,12 @@ struct MotionPacket: Sendable {
             guard offset + 4 <= bytes.count else { throw CompanionError.invalidResponse }
             defer { offset += 4 }
             return Int(bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self).littleEndian)
+        }
+
+        mutating func short() throws -> Float {
+            guard offset + 2 <= bytes.count else { throw CompanionError.invalidResponse }
+            defer { offset += 2 }
+            return Float(bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self).littleEndian)
         }
 
         mutating func scalar() throws -> Float {

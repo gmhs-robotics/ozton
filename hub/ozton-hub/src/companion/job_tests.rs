@@ -120,26 +120,39 @@ fn approved_job_streams_to_its_project() {
                     phone.data.lock().unwrap().motion = true;
                     let mut body = body.clone();
                     body["motion"] = json!(true);
+                    body["compact"] = json!(true);
                     let mut feed = stream::tests::client()
                         .post(format!("{}/v1/live/{revision}", phone.url()))
                         .header("Authorization", format!("Bearer {}", phone.token))
+                        .header("Accept-Encoding", "gzip")
                         .header("Content-Type", "application/json")
                         .send(body.to_string())
                         .unwrap();
-                    let mut reader = feed.body_mut().as_reader();
+                    assert_eq!(feed.headers()["content-encoding"], "gzip");
+                    let mut reader = flate2::read::GzDecoder::new(stream::tests::Meter::new(
+                        feed.body_mut().as_reader(),
+                    ));
                     let (first, mesh) = stream::tests::read_packet(&mut reader);
                     assert_eq!(first["geometry"], true);
+                    let initial_bytes = reader.get_ref().bytes;
                     let ack = json!({"view": body, "sequence": 1, "stream":first["stream"]});
                     let result = request(&phone, "feedback", &ack.to_string());
                     assert!(result.starts_with(b"HTTP/1.1 204"));
                     let (second, poses) = stream::tests::read_packet(&mut reader);
                     assert_eq!(second["geometry"], false);
                     assert!(poses.len() < mesh.len());
-                    eprintln!(
-                        "Simulation with field: {} B geometry, {} B motion",
-                        mesh.len(),
-                        poses.len()
-                    );
+                    assert_eq!(second["compact"], true);
+                    let count = u32::from_le_bytes(poses[..4].try_into().unwrap()) as usize;
+                    assert_eq!(poses.len(), 4 + 14 * count);
+                    let mut raw = poses.len();
+                    for _ in 1..8 {
+                        let (info, next) = stream::tests::read_packet(&mut reader);
+                        assert_eq!(info["geometry"], false);
+                        raw += next.len();
+                    }
+                    let motion_bytes = reader.get_ref().bytes - initial_bytes;
+                    eprintln!("Simulation with field: {} B geometry ({} B gzip), {} B motion ({} B gzip with metadata, mean over 8)",
+                        mesh.len(), initial_bytes, raw/8, motion_bytes/8);
                     assert!(
                         second["frame"]["seconds"].as_f64().unwrap()
                             > first["frame"]["seconds"].as_f64().unwrap()

@@ -70,6 +70,7 @@ final class CompanionStore {
         didSet {
             if oldValue.isConnected && !isConnected {
                 clearMCPRequests()
+                motionMesh = nil
                 robotRevision = nil
                 if !syncedHubRobotTags.isEmpty {
                     syncedHubRobotTags = []
@@ -78,6 +79,7 @@ final class CompanionStore {
             }
         }
     }
+    @ObservationIgnored var motionMesh: MotionMesh?
     private(set) var motion = false
     private(set) var paper = false
     private(set) var streaming = false
@@ -401,6 +403,7 @@ final class CompanionStore {
         companionDiagnostics.stop()
         connectionGeneration &+= 1
         activeConfiguration = nil
+        motionMesh = nil
         motion = false
         paper = false
         streaming = false
@@ -708,6 +711,7 @@ final class CompanionStore {
                 startPolling(immediate: true)
             }
         } else {
+            motionMesh = nil
             poller.stop()
             clearMCPRequests()
             if isPreviewing || isCameraStarting {
@@ -722,6 +726,7 @@ final class CompanionStore {
         let wasConnected = isConnected
         let previousHubTags = syncedHubRobotTags
         motion = status.motion == true && configuration.tlsPin != nil
+        if !motion || robotRevision != status.robotRevision { motionMesh = nil }
         paper = status.paper == true
         streaming = status.streaming == true
         controls = status.controls == true && configuration.tlsPin != nil && isSceneActive

@@ -152,3 +152,20 @@ pub(in crate::companion) fn watch_session(phone: &Listener, revision: u64, model
     assert_eq!(meta["frame"]["seconds"], 10.);
     super::motion_tests::watch_motion(phone, revision, publish);
 }
+
+pub(in crate::companion) struct Meter<R> {
+    inner: R,
+    pub(in crate::companion) bytes: usize,
+}
+impl<R> Meter<R> {
+    pub(in crate::companion) fn new(inner: R) -> Self {
+        Self { inner, bytes: 0 }
+    }
+}
+impl<R: Read> Read for Meter<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.inner.read(buf)?;
+        self.bytes += count;
+        Ok(count)
+    }
+}

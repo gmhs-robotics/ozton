@@ -11,6 +11,7 @@ struct MotionView: UIViewRepresentable {
         view.clearColor = MTLClearColorMake(0.07, 0.08, 0.09, 1)
         view.depthStencilPixelFormat = .depth32Float
         view.preferredFramesPerSecond = 60
+        renderer.invalidate()
         view.delegate = renderer
         return view
     }
@@ -27,6 +28,27 @@ struct MotionView: UIViewRepresentable {
     }
 }
 
+/// One immutable display mesh per foreground connection. Playback state,
+/// camera and GPU submissions belong to a single viewer.
+@MainActor
+struct MotionMesh {
+    let key: String?
+    let poseCount: Int
+    let buffer: MTLBuffer
+    let batches: [MotionBatch]
+
+    init(packet: MotionPacket, data: Data) throws {
+        guard let device = MTLCreateSystemDefaultDevice(), !packet.batches.isEmpty,
+              let buffer = data.withUnsafeBytes({ raw in
+                  device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
+              }) else { throw CompanionError.invalidResponse }
+        self.buffer = buffer
+        key = packet.info.mesh
+        poseCount = packet.poses.count
+        batches = packet.batches
+    }
+}
+
 @MainActor
 final class MotionRenderer: NSObject, MTKViewDelegate {
     let device: MTLDevice
@@ -40,20 +62,29 @@ final class MotionRenderer: NSObject, MTKViewDelegate {
     private var current: MotionPacket
     private var received = CACurrentMediaTime()
     private var duration: Double = 0
-    private let inFlight = DispatchSemaphore(value: 2)
-    var camera = RobotCamera()
-    var follow = false
+    private static let bufferCount = 2
+    private let inFlight = DispatchSemaphore(value: MotionRenderer.bufferCount)
+    var camera = RobotCamera() { didSet { if camera != oldValue { settled = false } } }
+    var follow = false { didSet { if follow != oldValue { settled = false } } }
 
-    init(packet: MotionPacket, data: Data) throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
-              let library = device.makeDefaultLibrary(),
-              let mesh = data.withUnsafeBytes({ raw in
-                  device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
-              }) else { throw CompanionError.invalidResponse }
+    private let poseBuffers: [MTLBuffer]
+    private var slot = 0
+    private var settled = false
+
+    init(packet: MotionPacket, mesh: MotionMesh) throws {
+        let device = mesh.buffer.device
+        guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else {
+            throw CompanionError.invalidResponse
+        }
         self.device = device
         self.queue = queue
-        self.mesh = mesh
-        batches = packet.batches
+        self.mesh = mesh.buffer
+        batches = mesh.batches
+        poseBuffers = try (0..<Self.bufferCount).map { _ in
+            guard let buffer = device.makeBuffer(length: mesh.poseCount * MemoryLayout<simd_float4x4>.stride,
+                                                 options: .storageModeShared) else { throw CompanionError.invalidResponse }
+            return buffer
+        }
         previous = packet.poses
         current = packet
         let descriptor = MTLRenderPipelineDescriptor()
@@ -76,6 +107,8 @@ final class MotionRenderer: NSObject, MTKViewDelegate {
         super.init()
     }
 
+    func invalidate() { settled = false }
+
     func update(_ next: MotionPacket) throws {
         guard next.poses.count == current.poses.count, next.info.stream == current.info.stream,
               next.info.sequence > current.info.sequence else { throw CompanionError.invalidResponse }
@@ -86,26 +119,33 @@ final class MotionRenderer: NSObject, MTKViewDelegate {
         previous = current.poses
         current = next
         received = now
+        settled = false
     }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { settled = false }
 
     func draw(in view: MTKView) {
-        guard inFlight.wait(timeout: .now()) == .success else { return }
+        guard !settled, inFlight.wait(timeout: .now()) == .success else { return }
         var submitted = false
         defer { if !submitted { inFlight.signal() } }
         let fraction = duration > 0 ? Float(min(1, (CACurrentMediaTime() - received) / duration)) : 1
-        let poses = zip(previous, current.poses).map { $1.matrix(from: $0, fraction: fraction) }
+        let buffer = poseBuffers[slot]
+        let poses = buffer.contents().bindMemory(to: simd_float4x4.self, capacity: current.poses.count)
+        for i in current.poses.indices {
+            poses[i] = current.poses[i].matrix(from: previous[i], fraction: fraction)
+        }
         var projection = matrix(chassis: poses[1])
-        guard let buffer = poses.withUnsafeBytes({ raw in
-            device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
-        }), let command = queue.makeCommandBuffer(), let pass = view.currentRenderPassDescriptor,
+        guard let command = queue.makeCommandBuffer(), let pass = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable, let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBuffer(buffer, offset: 0, index: 2)
         encoder.setVertexBytes(&projection, length: MemoryLayout<simd_float4x4>.stride, index: 3)
+        var translucent: Bool?
         for batch in batches {
-            encoder.setDepthStencilState(batch.translucent ? transparent : opaque)
+            if translucent != batch.translucent {
+                encoder.setDepthStencilState(batch.translucent ? transparent : opaque)
+                translucent = batch.translucent
+            }
             encoder.setVertexBuffer(mesh, offset: batch.vertices, index: 0)
             encoder.setVertexBuffer(mesh, offset: batch.instances, index: 1)
             encoder.drawIndexedPrimitives(type: .triangle, indexCount: batch.indexCount, indexType: .uint32,
@@ -115,6 +155,8 @@ final class MotionRenderer: NSObject, MTKViewDelegate {
         command.present(drawable)
         command.addCompletedHandler { [inFlight] _ in inFlight.signal() }
         command.commit()
+        slot = (slot + 1) % poseBuffers.count
+        settled = fraction >= 1
         submitted = true
     }
 
