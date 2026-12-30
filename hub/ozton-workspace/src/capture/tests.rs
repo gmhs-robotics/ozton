@@ -80,6 +80,29 @@ fn slow_preview_and_other_projects_cannot_interfere_with_capture() {
 }
 
 #[test]
+fn saving_mixed_history_again_preserves_original_damage() {
+    let root = project();
+    let mut owner = SessionOwner::new(&root).unwrap();
+    let mut info = InputInfo::new("usb", "robot", Some(ClockMap::identity()));
+    let original = log::RecordingIntegrity {
+        trailing_bytes: 12,
+        ..Default::default()
+    };
+    info.source_integrity = Some(original);
+    let mut history = sample();
+    Arc::make_mut(&mut history).recording_integrity = Some(Default::default());
+    let input = owner.attach(info, history).unwrap();
+    let path = owner.start(&[input], NonZeroUsize::MIN).unwrap();
+    owner.stop().unwrap();
+    let restored = log::read(&path).unwrap();
+    assert_eq!(
+        restored[0].input.as_ref().unwrap().source_integrity,
+        Some(original)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn producer_gap_fails_both_submission_and_stop() {
     let root = project();
     let mut owner = SessionOwner::new(&root).unwrap();

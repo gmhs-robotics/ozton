@@ -136,11 +136,7 @@ impl Workspace {
             if !matches!(tab.source, Source::Shared { .. }) {
                 continue;
             }
-            let Some(owner) = self
-                .tabs
-                .iter()
-                .find(|t| t.input == tab.input && !matches!(t.source, Source::Shared { .. }))
-            else {
+            let Some(owner) = self.owner_view(tab.input) else {
                 continue;
             };
             let source = Source::Shared {
