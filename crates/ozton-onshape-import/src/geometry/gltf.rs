@@ -62,7 +62,7 @@ pub(crate) fn decode_gltf(bytes: &[u8]) -> Result<Vec<TriangleMesh>, ImportError
             return Err(invalid("cyclic or shared glTF node"));
         }
         let m = node.transform().matrix();
-        let matrix = std::array::from_fn(|i| m[i % 4][i / 4] as f64);
+        let matrix = std::array::from_fn(|i| f64::from(m[i % 4][i / 4]));
         let transform = mul(parent, matrix);
         let mut frame: Option<(usize, Matrix)> =
             inherited.map(|(index, local)| (index, mul(local, matrix)));
