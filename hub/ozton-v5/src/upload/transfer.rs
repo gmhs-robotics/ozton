@@ -17,7 +17,7 @@ use vex_v5_serial::{
             },
         },
     },
-    serial::SerialConnection,
+    serial::SerialError,
 };
 
 use super::{UploadEvent, UploadStage, V5Error, V5Result, check_cancel, fixed_name};
@@ -26,7 +26,7 @@ use crate::{CancellationToken, metadata::file_metadata};
 const MAX_WRITE_CHUNK: u16 = 4096;
 
 pub(crate) async fn brain_file_metadata(
-    conn: &mut SerialConnection,
+    conn: &mut impl Connection<Error = SerialError>,
     file_name: FixedString<23>,
 ) -> V5Result<Option<FileMetadataReplyPayload>> {
     let reply = conn
@@ -49,7 +49,7 @@ pub(crate) async fn brain_file_metadata(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn upload_file_chunked(
-    conn: &mut SerialConnection,
+    conn: &mut impl Connection<Error = SerialError>,
     stage: UploadStage,
     file_name: &str,
     ext: &str,
