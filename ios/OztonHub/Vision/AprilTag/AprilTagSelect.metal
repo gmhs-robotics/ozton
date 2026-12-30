@@ -2,7 +2,7 @@
 
 namespace {
 
-bool isBetterTag(device const LandmarkObservation &candidate, device const LandmarkObservation &current,
+bool isBetterTag(device const TagObservation &candidate, device const TagObservation &current,
                  uint currentQuality) {
     if (candidate.identity.w != currentQuality) return candidate.identity.w > currentQuality;
     for (uint i = 0; i < 4; ++i) {
@@ -17,9 +17,9 @@ bool isBetterTag(device const LandmarkObservation &candidate, device const Landm
 
 // Independent AprilTag selection: keeps one highest-quality detection per tag ID,
 // and marks the slot ambiguous (identity.x = 3) when a second distinct copy appears.
-kernel void aprilTagSelect(device const LandmarkObservation *candidates [[buffer(0)]],
+kernel void aprilTagSelect(device const TagObservation *candidates [[buffer(0)]],
                            device const atomic_uint &counter [[buffer(1)]],
-                           device LandmarkObservation *selected [[buffer(2)]],
+                           device TagObservation *selected [[buffer(2)]],
                            uint tagIndex [[thread_position_in_grid]]) {
     uint candidateCount = atomic_load_explicit(&counter, memory_order_relaxed);
     selected[tagIndex].identity = 0;
@@ -34,7 +34,7 @@ kernel void aprilTagSelect(device const LandmarkObservation *candidates [[buffer
     }
     if (!bestQuality) return;
 
-    LandmarkObservation winner = candidates[bestIndex];
+    TagObservation winner = candidates[bestIndex];
     float tolerance = 0.3f * length(winner.image[2] - winner.image[0]);
     for (uint i = 0; i < candidateCount; ++i) {
         uint4 id = candidates[i].identity;
