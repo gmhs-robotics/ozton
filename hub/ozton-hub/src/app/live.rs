@@ -32,7 +32,7 @@ pub struct Live {
     retrying: bool,
     scanned: bool,
     review_ready: Option<PathBuf>,
-    pending_autoconnect: bool,
+    pending_autoconnect: Option<String>,
 }
 
 impl Live {
@@ -58,7 +58,7 @@ impl Live {
     }
 
     pub fn stop(&mut self) {
-        self.pending_autoconnect = false;
+        self.pending_autoconnect = None;
         if let Some(stream) = &mut self.stream {
             self.connected = false;
             stream.disconnect();
@@ -70,7 +70,7 @@ impl Live {
     }
 
     pub fn active(&self) -> bool {
-        self.stream.is_some()
+        self.stream.is_some() || self.pending_autoconnect.is_some()
     }
 
     pub fn connected(&self) -> bool {
@@ -93,11 +93,11 @@ impl Live {
         }
     }
 
-    pub fn autoconnect(&mut self) {
+    pub fn autoconnect(&mut self, port: String) {
         if self.active() {
             return;
         }
-        self.pending_autoconnect = true;
+        self.pending_autoconnect = Some(port);
         if self.scan.is_none() {
             self.scan = Some(usb::scan());
         }
@@ -125,7 +125,7 @@ impl Live {
                             self.ports = ports;
                         }
                         Err(error) => {
-                            self.pending_autoconnect = false;
+                            self.pending_autoconnect = None;
                             return Some(Err(error));
                         }
                     }
@@ -133,27 +133,22 @@ impl Live {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.scan = None;
                     self.scanned = true;
-                    self.pending_autoconnect = false;
+                    self.pending_autoconnect = None;
                     return Some(Err("Controller discovery stopped unexpectedly".into()));
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
-        if self.pending_autoconnect && self.scan.is_none() && !self.active() {
-            self.pending_autoconnect = false;
-            let port = self
-                .selected
-                .as_ref()
-                .filter(|port| !occupied.contains(port))
-                .cloned()
-                .or_else(|| {
-                    self.ports
-                        .iter()
-                        .map(|device| &device.system_port)
-                        .find(|port| !occupied.contains(port))
-                        .cloned()
-                });
-            if let Some(port) = port {
+        if self.scan.is_none() && self.stream.is_none() {
+            if let Some(port) = self.pending_autoconnect.take() {
+                // Never substitute another robot if the uploaded device disappeared.
+                if occupied.contains(&port) || !self.ports.iter().any(|d| d.system_port == port) {
+                    return Some(Err(format!(
+                        "Cannot start capture on {port}. Check the uploaded device and reconnect."
+                    )
+                    .into()));
+                }
+                self.selected = Some(port.clone());
                 let name = crate::workspaces::field::capture_name("usb");
                 let path = if let Some(root) = root {
                     let runs = root.join("runs");
@@ -414,5 +409,27 @@ impl App {
             Ok(_) => self.succeed(format!("USB log copied to {}", destination.display())),
             Err(error) => self.fail(format!("Could not copy USB log: {error}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_capture_reserves_usb_and_never_substitutes_a_missing_port() {
+        let mut live = Live {
+            pending_autoconnect: Some("uploaded".into()),
+            selected: Some("unrelated".into()),
+            ..Live::default()
+        };
+        assert!(live.active());
+        assert!(matches!(live.poll(None, &[]), Some(Err(_))));
+        assert!(!live.active());
+        assert!(live.capture_path().is_none());
+        live.pending_autoconnect = Some("uploaded".into());
+        live.stop();
+        assert!(!live.active());
+        assert!(live.poll(None, &[]).is_none());
     }
 }

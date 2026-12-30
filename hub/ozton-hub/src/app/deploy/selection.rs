@@ -63,6 +63,7 @@ impl App {
         };
         self.deployment.choose_logging(choice);
         if choice == LoggingChoice::Custom {
+            self.deployment.advanced_settings = true;
             return;
         }
         project.firmware.logging = Some(self.deployment.logging);

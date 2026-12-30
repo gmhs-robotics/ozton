@@ -93,7 +93,10 @@ pub(crate) enum Command {
     ReloadRobot,
     ImportModel(crate::workspaces::robot::ImportCommand),
     ApplySimulationPhysics,
+    FirmwareSettings,
     RunFirmware,
+    RunWithMode(crate::app::deploy::RunMode),
+    NextUpload(crate::app::deploy::NextUpload),
     RunBrainSlot,
     ConfirmEraseSlot(u8),
     CancelEraseSlot,
@@ -188,7 +191,10 @@ impl Command {
             Self::UploadStaged(artifact) => {
                 app.staged_upload_blocked(artifact.as_deref()).is_none()
             }
-            Self::UploadFirmware | Self::RunFirmware => app.pipeline_blocked().is_none(),
+            Self::NextUpload(_) => app.project.is_some() && !app.deployment.busy(),
+            Self::UploadFirmware => app.pipeline_blocked().is_none(),
+            Self::RunFirmware => app.run_blocked(app.prefs.run_mode).is_none(),
+            Self::RunWithMode(mode) => app.run_blocked(*mode).is_none(),
             Self::RunBrainSlot | Self::StopBrainSlot => app.slot_port().is_ok(),
             Self::RefreshV5 => !app.v5.paused_for_io,
             Self::CompareRecordings => !app.recordings.busy(),
@@ -362,7 +368,10 @@ impl Hub {
                     view.dirty = true;
                 }
             }
-            Command::RunFirmware => self.model.start_run(),
+            Command::FirmwareSettings => self.model.show_firmware_settings(),
+            Command::RunFirmware => self.model.start_run(self.model.prefs.run_mode),
+            Command::RunWithMode(mode) => self.model.start_run(mode),
+            Command::NextUpload(options) => self.model.deployment.next = options,
             Command::ConfirmEraseSlot(slot) => {
                 self.model.page = Page::Deploy;
                 self.model.set_erase_confirmation(Some(slot));

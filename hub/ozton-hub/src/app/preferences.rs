@@ -39,6 +39,7 @@ pub(crate) struct Preferences {
     pub(crate) render_shadows: Option<bool>,
     pub(crate) render_full_cad: Option<bool>,
     pub(crate) show_render_stats: Option<bool>,
+    pub(crate) run_mode: super::deploy::RunMode,
     pub(crate) default_slot: Option<u8>,
     pub(crate) default_logging_build: Option<bool>,
     pub(crate) default_cold_upload: Option<bool>,

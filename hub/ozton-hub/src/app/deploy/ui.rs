@@ -166,7 +166,7 @@ impl Hub {
         let navigation = controls::segmented_choices(
             "firmware-view",
             &[
-                (FirmwareView::Build, "Next build"),
+                (FirmwareView::Build, "Settings"),
                 (FirmwareView::Staged, "Staged builds"),
                 (FirmwareView::Programs, "Brain programs"),
             ],

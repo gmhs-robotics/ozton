@@ -13,6 +13,9 @@ use crate::{
 };
 
 pub(crate) mod format;
+mod options;
+pub(crate) use options::{NextUpload, RunMode};
+mod advanced_ui;
 mod selection;
 mod settings_ui;
 pub(crate) use selection::LoggingChoice;
@@ -26,10 +29,15 @@ pub(crate) enum BuildFilter {
     Competition,
 }
 
+type TransferResult = Result<(&'static str, Option<String>), (&'static str, String)>;
+
 enum Message {
     Line(String),
     Upload(UploadEvent),
-    Done(Result<Box<Artifact>, ozton_analysis::AnalysisError>),
+    Done(
+        Result<Box<Artifact>, ozton_analysis::AnalysisError>,
+        Option<String>,
+    ),
 }
 
 #[derive(Clone, Copy)]
@@ -37,14 +45,14 @@ enum Operation {
     Build,
     Upload,
     BuildAndUpload,
-    BuildUploadAndRun,
+    BuildUploadAndRun(RunMode),
 }
 
 impl Operation {
     fn builds(self) -> bool {
         matches!(
             self,
-            Self::Build | Self::BuildAndUpload | Self::BuildUploadAndRun
+            Self::Build | Self::BuildAndUpload | Self::BuildUploadAndRun(_)
         )
     }
 
@@ -53,7 +61,7 @@ impl Operation {
             Self::Build => "build",
             Self::Upload => "upload",
             Self::BuildAndUpload => "build+upload",
-            Self::BuildUploadAndRun => "run",
+            Self::BuildUploadAndRun(_) => "run",
         }
     }
 
@@ -62,7 +70,7 @@ impl Operation {
             Self::Build => "Building release firmware",
             Self::Upload => "Uploading staged firmware",
             Self::BuildAndUpload => "Building & uploading firmware",
-            Self::BuildUploadAndRun => "Building, uploading & running",
+            Self::BuildUploadAndRun(_) => "Building, uploading & running",
         }
     }
 
@@ -71,7 +79,7 @@ impl Operation {
             Self::Build => "Firmware staged",
             Self::Upload => "Firmware uploaded",
             Self::BuildAndUpload => "Firmware built & uploaded",
-            Self::BuildUploadAndRun => "Uploaded · start requested",
+            Self::BuildUploadAndRun(_) => "Uploaded · start requested",
         }
     }
 }
@@ -91,7 +99,8 @@ pub struct Deployment {
     build: BuildProgress,
     upload_event: Option<UploadEvent>,
     status: String,
-    run_completed: bool,
+    pub(crate) next: NextUpload,
+    pub(crate) advanced_settings: bool,
     confirm_clean: bool,
     confirm_erase_slot: Option<u8>,
     view: selection::FirmwareView,
@@ -132,10 +141,6 @@ impl Deployment {
         if let Some((_, flag, _)) = &self.active {
             flag.token().cancel();
         }
-    }
-
-    pub fn take_run_completed(&mut self) -> bool {
-        std::mem::take(&mut self.run_completed)
     }
 
     pub fn fraction(&self) -> Option<f32> {
@@ -290,8 +295,7 @@ impl Deployment {
             return;
         };
         let id = self.selected.clone();
-        let features = self.features.clone();
-        let (logging, slot, cold) = (self.logging, self.slot, self.cold);
+        let (features, logging, slot, cold) = self.build_options(operation);
         let (tx, rx) = mpsc::channel();
         let cancel = CancellationToken::new();
         let cancel_worker = cancel.clone();
@@ -341,7 +345,7 @@ impl Deployment {
                             ozton_analysis::AnalysisError::from("Select a staged build")
                         })
                     };
-                    let after = if matches!(operation, Operation::BuildUploadAndRun) {
+                    let after = if matches!(operation, Operation::BuildUploadAndRun(_)) {
                         "run"
                     } else {
                         "none"
@@ -364,11 +368,16 @@ impl Deployment {
             if let Ok(a) = &result {
                 crate::app::journal::event("INFO", source, format!("completed artifact={}", a.id));
             }
-            let _ = tx_ev.send(Message::Done(result.map(Box::new)));
+            let capture = if matches!(operation, Operation::BuildUploadAndRun(RunMode::Connect)) {
+                port
+            } else {
+                None
+            };
+            let _ = tx_ev.send(Message::Done(result.map(Box::new), capture));
         });
     }
 
-    pub fn poll(&mut self) -> Option<Result<&'static str, (&'static str, String)>> {
+    pub fn poll(&mut self) -> Option<TransferResult> {
         let (operation, _, receiver) = self.active.as_ref()?;
         let operation = *operation;
         let mut outcome = None;
@@ -383,8 +392,8 @@ impl Deployment {
                     self.build.phase = Phase::Uploading;
                     self.upload_event = Some(ev);
                 }
-                Ok(Message::Done(result)) => {
-                    outcome = Some(result);
+                Ok(Message::Done(result, capture)) => {
+                    outcome = Some(result.map(|a| (a, capture)));
                     break;
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
@@ -398,7 +407,7 @@ impl Deployment {
         self.active = None;
         self.upload_event = None;
         Some(match outcome {
-            Ok(artifact) => {
+            Ok((artifact, capture)) => {
                 self.status = operation.completed().into();
                 self.refresh();
                 self.selected = self
@@ -406,10 +415,7 @@ impl Deployment {
                     .iter()
                     .find(|a| a.id == artifact.id)
                     .map(|a| a.id.clone());
-                if matches!(operation, Operation::BuildUploadAndRun) {
-                    self.run_completed = true;
-                }
-                Ok(operation.completed())
+                Ok((operation.completed(), capture))
             }
             Err(error) => {
                 self.status = error.to_string();
@@ -443,20 +449,37 @@ impl App {
     pub(crate) fn upload_tooltip(&self) -> String {
         format!(
             "Build and upload firmware to Brain slot {} without starting it",
-            self.deployment.slot
+            self.deployment.upload_slot()
         )
     }
 
     pub(crate) fn run_tooltip(&self) -> String {
         format!(
-            "Build, upload to Brain slot {}, and request a start",
-            self.deployment.slot
+            "Build, upload to Brain slot {} and run{}",
+            self.deployment.upload_slot(),
+            if self.prefs.run_mode == RunMode::Connect {
+                " with live USB capture"
+            } else {
+                ""
+            }
         )
     }
 
     pub(crate) fn pipeline_blocked(&self) -> Option<&'static str> {
         self.build_blocked()
             .or_else(|| self.slot_port().err().map(|e| e.0))
+    }
+
+    pub(crate) fn run_blocked(&self, mode: RunMode) -> Option<&'static str> {
+        self.pipeline_blocked().or_else(|| match mode {
+            RunMode::Run => None,
+            RunMode::Connect => self.deployment.capture_blocked(),
+        })
+    }
+
+    pub(crate) fn show_firmware_settings(&mut self) {
+        self.deployment.view = selection::FirmwareView::Build;
+        self.page = crate::shell::Page::Deploy;
     }
 
     pub(crate) fn slot_port(&self) -> Result<&str, super::v5::Blocked> {
@@ -493,8 +516,16 @@ impl App {
         self.start_transfer(Operation::BuildAndUpload);
     }
 
-    pub(crate) fn start_run(&mut self) {
-        self.start_transfer(Operation::BuildUploadAndRun);
+    pub(crate) fn start_run(&mut self, mode: RunMode) {
+        if let Some(reason) = self.run_blocked(mode) {
+            self.fail(reason);
+            return;
+        }
+        if self.prefs.run_mode != mode {
+            self.prefs.run_mode = mode;
+            self.persist_preferences();
+        }
+        self.start_transfer(Operation::BuildUploadAndRun(mode));
     }
 
     pub(crate) fn staged_firmware(&self) -> impl Iterator<Item = (String, String)> + '_ {
