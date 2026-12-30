@@ -74,7 +74,7 @@ impl SimWorld {
             .map(PathBuf::from)
             .filter(|path| path.is_dir())
             .unwrap_or_else(|| RobotCadBundle::bundle_dir_for_project(&cwd));
-        let robot = RobotCadBundle::load_from_dir(&bundle, Some(&cwd))
+        let mut robot = RobotCadBundle::load_from_dir(&bundle, Some(&cwd))
             .and_then(|bundle| bundle.compile_for_project(&cwd))
             .unwrap_or_else(|e| panic!("[ozton-sim] failed to load CAD robot spec: {e}"));
 
@@ -137,24 +137,8 @@ impl SimWorld {
             .start_poses
             .get(placement.unwrap_or(route))
             .and_then(|p| p.preload.clone());
-        let mut physics =
-            PhysicsWorld::new_with_preload(robot, field_id, start_pose, seed, preload.as_ref())
-                .unwrap_or_else(|e| {
-                    let message = format!("Cannot start on {field_id}: {e}");
-                    settings().report_start_failure(&message);
-                    eprintln!("[ozton-sim] {message}");
-                    std::process::exit(1)
-                });
-
-        if physics.field_spec.mode == ozton_simulator::field::MatchMode::HeadToHead {
-            physics.alliance = match settings().get("OZTON_SIM_ALLIANCE") {
-                Some("red") => Alliance::Red,
-                Some("blue") => Alliance::Blue,
-                _ if route.to_ascii_lowercase().contains("red") => Alliance::Red,
-                _ => physics.alliance,
-            };
-        }
-
+        // Build the same solver, contacts and mechanism state whether a value
+        // came from the project, a batch override or a Hub session.
         if let Some(params_path) = settings().get("OZTON_SIM_PARAMS_FILE")
             && !params_path.trim().is_empty()
         {
@@ -168,17 +152,38 @@ impl SimWorld {
                         .report_start_failure(&format!("Cannot read physics parameters: {e}"));
                     std::process::exit(1)
                 });
-            physics.set_physics_params(params);
+            robot.physics = params;
+        }
+
+        robot.physics.fidelity = settings()
+            .fidelity(robot.physics.fidelity)
+            .expect("invalid OZTON_SIM_FIDELITY JSON");
+        let mut physics =
+            PhysicsWorld::new_with_preload(robot, field_id, start_pose, seed, preload.as_ref())
+                .unwrap_or_else(|e| {
+                    let message = format!("Cannot start on {field_id}: {e}");
+                    settings().report_start_failure(&message);
+                    eprintln!("[ozton-sim] {message}");
+                    std::process::exit(1)
+                });
+
+        if !physics.robot.physics.fidelity.battery_simulation {
+            physics.recharge_battery();
+        }
+        if !physics.robot.physics.fidelity.thermal_simulation {
+            physics.cool_motors();
+        }
+
+        if physics.field_spec.mode == ozton_simulator::field::MatchMode::HeadToHead {
+            physics.alliance = match settings().get("OZTON_SIM_ALLIANCE") {
+                Some("red") => Alliance::Red,
+                Some("blue") => Alliance::Blue,
+                _ if route.to_ascii_lowercase().contains("red") => Alliance::Red,
+                _ => physics.alliance,
+            };
         }
 
         let auto_start = resolve_auto_start(game);
-        let fidelity = settings()
-            .fidelity(physics.robot.physics.fidelity)
-            .expect("invalid OZTON_SIM_FIDELITY JSON");
-        if fidelity != physics.robot.physics.fidelity {
-            physics.set_fidelity(fidelity);
-        }
-
         let controller_script = settings()
             .get("OZTON_SIM_CONTROLLER_SCRIPT")
             .filter(|s| !s.trim().is_empty())
