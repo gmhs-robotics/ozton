@@ -34,46 +34,43 @@ final class ScannerVisionTests: XCTestCase {
     // A level camera looks along +Y at the north strip and a vertical 80 mm tag two meters away.
     private func image(
         blur: Int = 0, centers: [Int] = [1920], pitch: Int = 12, clutter: Bool = false,
-        showStrip: Bool = true, tag: ChassisTagMount? = nil, halfSize: Bool = false
+        showStrip: Bool = true, tag: ChassisTagMount? = nil
     ) throws -> CVPixelBuffer {
-        let divisor = halfSize ? 2 : 1
-        let width = intrinsics.width / divisor
-        let height = intrinsics.height / divisor
         var result: CVPixelBuffer?
         let attributes = [
             kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:]
         ] as CFDictionary
         XCTAssertEqual(CVPixelBufferCreate(
-            nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, attributes, &result
+            nil, 3840, 2160, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, attributes, &result
         ), kCVReturnSuccess)
         let buffer = try XCTUnwrap(result)
         XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, []), kCVReturnSuccess)
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(to: UInt8.self)
         let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
-        memset(bytes, 224, rowBytes * height)
+        memset(bytes, 224, rowBytes * 2160)
         let field = GPSField.portable
         let strip = try XCTUnwrap(field.strips.last)
         let pattern = field.pattern
-        let scale = intrinsics.fx / Double(divisor) / (Double(field.innerWallM) - cameraY)
-        let seam = Int((Double(height) / 2 + (0.9 - Double(field.stripTopM - field.rowHeightM)) * scale).rounded())
-        let stripHeight = Int((Double(field.rowHeightM) * scale).rounded())
+        let scale = intrinsics.fx / (Double(field.innerWallM) - cameraY)
+        let seam = Int((1080 + (0.9 - Double(field.stripTopM - field.rowHeightM)) * scale).rounded())
+        let height = Int((Double(field.rowHeightM) * scale).rounded())
         func boundary(_ column: Int) -> Int {
             let x = strip.startTopCornerM.x + Float(column) * field.columnWidth
-            return Int((Double(width) / 2 + Double(x) * scale).rounded())
+            return Int((1920 + Double(x) * scale).rounded())
         }
         for column in 0..<field.columnsPerStrip where showStrip {
             let darkTop = pattern[(strip.phase + column) % pattern.count] == 1
-            for row in -blur..<(stripHeight + blur) {
-                let start = (seam + row - (darkTop ? stripHeight : 0)) * rowBytes + boundary(column)
-                let darkSamples = min(stripHeight, row + blur + 1) - max(0, row - blur)
+            for row in -blur..<(height + blur) {
+                let start = (seam + row - (darkTop ? height : 0)) * rowBytes + boundary(column)
+                let darkSamples = min(height, row + blur + 1) - max(0, row - blur)
                 let value = 224 - 192 * darkSamples / (2 * blur + 1)
                 memset(bytes + start, Int32(value), boundary(column + 1) - boundary(column))
             }
         }
         // Short alternating edges mimic high-contrast clutter without a legal strip.
-        for y in stride(from: 64, to: 1400 / divisor, by: 64) where clutter {
-            for x in stride(from: 64, to: 3712 / divisor, by: 144) {
+        for y in stride(from: 64, to: 1400, by: 64) where clutter {
+            for x in stride(from: 64, to: 3712, by: 144) {
                 for row in 0..<12 {
                     for bar in 0..<6 {
                         memset(bytes + (y + row) * rowBytes + x + bar * 16 + (row < 6 ? 0 : 8), 32, 8)
@@ -93,8 +90,40 @@ final class ScannerVisionTests: XCTestCase {
                             || white.contains(SIMD2(UInt32(x / pitch), UInt32(v / pitch)))
                         sum += light ? 224 : 32
                     }
-                    bytes[(1680 / divisor - edge / 2 + y) * rowBytes + center / divisor - edge / 2 + x] = UInt8(sum / (2 * blur + 1))
+                    bytes[(1680 - edge / 2 + y) * rowBytes + center - edge / 2 + x] = UInt8(sum / (2 * blur + 1))
                 }
+            }
+        }
+        return buffer
+    }
+
+    private func halfResolution(_ source: CVPixelBuffer) throws -> CVPixelBuffer {
+        var result: CVPixelBuffer?
+        let attributes = [
+            kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:]
+        ] as CFDictionary
+        let width = CVPixelBufferGetWidth(source) / 2
+        let height = CVPixelBufferGetHeight(source) / 2
+        XCTAssertEqual(CVPixelBufferCreate(
+            nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, attributes, &result
+        ), kCVReturnSuccess)
+        let buffer = try XCTUnwrap(result)
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(source, .readOnly), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, []), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let input = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(source, 0)).assumingMemoryBound(to: UInt8.self)
+        let output = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(source, 0)
+        let outputStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        // Preserve fractional strip heights. Rounding each 10.5-pixel row to
+        // 11 independently changes the surveyed geometry by nearly 5 percent.
+        for y in 0..<height {
+            for x in 0..<width {
+                let index = 2 * (y * stride + x)
+                let top = Int(input[index]) + Int(input[index + 1])
+                let bottom = Int(input[index + stride]) + Int(input[index + stride + 1])
+                output[y * outputStride + x] = UInt8((top + bottom) / 4)
             }
         }
         return buffer
@@ -158,7 +187,7 @@ final class ScannerVisionTests: XCTestCase {
         let camera = CameraIntrinsics(
             fx: 1200, fy: 1200, cx: 959.5, cy: 539.5, width: 1920, height: 1080, source: .captureDevice
         )
-        let buffer = try image(pitch: 6, halfSize: true)
+        let buffer = try halfResolution(image())
         let tripod = try XCTUnwrap(processor.process(
             buffer, orientation: .up, intrinsics: camera, detectRobotTags: true,
             robotTagMount: mount, robotTagSessionID: session, exposureUnixUs: 1000, visionMode: lockedMode(camera)
@@ -170,7 +199,8 @@ final class ScannerVisionTests: XCTestCase {
                 robotTagMount: mount, robotTagSessionID: session, exposureUnixUs: 2000
             ))
             XCTAssertEqual(frame.analysis.pose?.stripIDs, [4], "\(orientation)")
-            XCTAssertEqual(frame.robotReference?.tagID, mount.id, "\(orientation)")
+            XCTAssertEqual(frame.analysis.outlines.filter { $0.kind == .robotTag }.map(\.id), [mount.id])
+            XCTAssertEqual(frame.robotReference?.tagID, mount.id, "\(orientation), pose \(String(describing: frame.analysis.pose))")
         }
     }
 
@@ -252,6 +282,25 @@ final class ScannerVisionTests: XCTestCase {
                     + "median_ms=\(samples[7]) max_ms=\(samples[14])")
             }
         }
+    }
+
+    func testRateChangeStartsNewDiagnosticWindow() {
+        var window = ScannerDiagnosticWindow()
+        let start = ContinuousClock.now
+        func observe(_ seconds: Int, fps: Double) -> [String] {
+            let profile = CameraCaptureProfile(width: 1920, height: 1080, fps: fps, pixelFormat: 0, requestedFPS: 60)
+            return window.observe(
+                mode: .tripod, fieldFix: false, seesTag: true, robotFix: true,
+                delivery: CameraDeliveryMetrics(profile: profile, deliveredFPS: fps, droppedFrames: 0, skippedFrames: 0),
+                frameGPUTimeMs: 2, analysisMs: 3, exposureAgeMs: 8, at: start + .seconds(seconds)
+            )
+        }
+        XCTAssertTrue(observe(0, fps: 60).isEmpty)
+        XCTAssertTrue(observe(4, fps: 30).isEmpty)
+        XCTAssertTrue(observe(5, fps: 30).isEmpty)
+        let summary = observe(9, fps: 30).joined(separator: " ")
+        XCTAssertTrue(summary.contains("requested_fps=60 target_fps=30.0"))
+        XCTAssertTrue(summary.contains("analyzed=2 "))
     }
 
     func testDiagnosticWindowSeparatesCadenceFromValidReferences() throws {

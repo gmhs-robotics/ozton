@@ -19,6 +19,8 @@ Open **Tools → Field scan** and frame the stock VEX GPS wall strips. Solid lin
 
 If you see **No fix**, bring more wall geometry into view, reduce glare and check that the camera has a calibrated format. Keep the strip edges visible. A brief overlay from a previous frame does not mean a new fix is available.
 
+**Settings → Camera → Auto** prefers 1080p at 60 fps to reduce camera work. For small or distant markers, try 4K at 30 fps. Manual choices persist. Low Power Mode, heat, or camera pressure can temporarily lower the frame rate while keeping the same resolution. The scanner shows the camera delivery rate and analysis rate separately.
+
 ## Pair with a desktop
 
 1. Open the robot project in Hub. In **Devices → iPhone**, choose a reachable Wi-Fi, USB tether or Tailscale interface and select **Start listener**.
