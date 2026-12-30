@@ -11,19 +11,15 @@ use super::{
 };
 use crate::{
     app::deploy::BuildFilter,
-    shell::{commands::Command, Hub},
+    shell::Hub,
     theme::{mono_font, ui_px, Palette},
     ui::{self as controls, icons::icon, Button},
 };
 
 impl Hub {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_builds_card(
         &self,
         search_input: &Entity<InputState>,
-        target_slot: u8,
-        upload_blocked: bool,
-        busy: bool,
         p: Palette,
         cx: &Context<Self>,
     ) -> Div {
@@ -66,7 +62,7 @@ impl Hub {
                 }))
         };
 
-        let clean_btn = if dep.artifacts.is_empty() {
+        let clean_btn = if dep.artifacts.is_empty() || dep.busy() {
             div()
         } else if dep.confirm_clean {
             div()
@@ -159,7 +155,7 @@ impl Hub {
                 let selected = dep.selected.as_deref() == Some(a.id.as_str());
                 let is_latest = newest_id == Some(a.id.as_str());
                 let id_select = a.id.clone();
-                let id_upload = a.id.clone();
+
                 let id_copy = a.id.clone();
                 let id_delete = a.id.clone();
                 let title = artifact_title(a);
@@ -262,22 +258,6 @@ impl Hub {
                                 .flex_none()
                                 .items_center()
                                 .gap_1()
-                                .when(selected && !busy && !upload_blocked, |el| {
-                                    el.child(
-                                        Button::Primary
-                                            .component(("build-upload", idx), true, p)
-                                            .child(icon("upload", p.on_action))
-                                            .child(format!("S{target_slot}"))
-                                            .on_click(cx.listener(move |hub, _, window, cx| {
-                                                cx.stop_propagation();
-                                                hub.dispatch(
-                                                    Command::UploadStaged(Some(id_upload.clone())),
-                                                    window,
-                                                    cx,
-                                                );
-                                            })),
-                                    )
-                                })
                                 .child(row_icon_btn(
                                     ("build-copy", idx),
                                     "copy",
@@ -322,7 +302,9 @@ impl Hub {
                                 )),
                         )
                         .on_click(cx.listener(move |hub, _, _, cx| {
-                            hub.model.deployment.selected = Some(id_select.clone());
+                            if !hub.model.deployment.busy() {
+                                hub.model.deployment.selected = Some(id_select.clone());
+                            }
                             cx.notify();
                         })),
                 );

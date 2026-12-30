@@ -13,7 +13,9 @@ use crate::{
 };
 
 pub(crate) mod format;
+mod selection;
 mod settings_ui;
+pub(crate) use selection::LoggingChoice;
 mod ui;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +71,7 @@ impl Operation {
             Self::Build => "Firmware staged",
             Self::Upload => "Firmware uploaded",
             Self::BuildAndUpload => "Firmware built & uploaded",
-            Self::BuildUploadAndRun => "Firmware running on Brain",
+            Self::BuildUploadAndRun => "Uploaded · start requested",
         }
     }
 }
@@ -92,6 +94,8 @@ pub struct Deployment {
     run_completed: bool,
     confirm_clean: bool,
     confirm_erase_slot: Option<u8>,
+    view: selection::FirmwareView,
+    custom_logging: bool,
     build_filter: BuildFilter,
     build_search: String,
 }
@@ -251,6 +255,7 @@ impl Deployment {
             .or(defaults.default_cold_upload)
             .unwrap_or(false);
         self.features.clone_from(&settings.features);
+        self.custom_logging = self.channel_count() != 0;
     }
 
     fn refresh(&mut self) {
@@ -263,7 +268,7 @@ impl Deployment {
                         .iter()
                         .any(|a| Some(&a.id) == self.selected.as_ref())
                     {
-                        self.selected = self.artifacts.first().map(|a| a.id.clone());
+                        self.selected = None;
                     }
                 }
                 Err(error) => self.status = error.to_string(),
@@ -416,7 +421,7 @@ impl App {
             Some("Wait for the terminal command to finish")
         } else if self.sim_building() {
             Some("Wait for the simulation build to finish")
-        } else if self.description.has_changes() {
+        } else if self.description.has_changes() || self.sim_config.has_changes() {
             Some("Save the robot model in Robot setup before building")
         } else if self.dirty {
             Some("Save project settings in Robot setup before building")
@@ -426,10 +431,7 @@ impl App {
     }
 
     pub(crate) fn build_tooltip(&self) -> String {
-        format!(
-            "Build and stage release firmware (slot {})",
-            self.deployment.slot
-        )
+        "Build and stage V5 release firmware locally".into()
     }
 
     pub(crate) fn upload_tooltip(&self) -> String {
@@ -462,7 +464,11 @@ impl App {
     }
 
     fn start_transfer(&mut self, operation: Operation) {
-        if let Some(reason) = self.build_blocked() {
+        if let Some(reason) = if operation.builds() {
+            self.build_blocked()
+        } else {
+            self.staged_upload_blocked(None)
+        } {
             self.fail(reason);
             return;
         }
@@ -483,18 +489,6 @@ impl App {
 
     pub(crate) fn start_run(&mut self) {
         self.start_transfer(Operation::BuildUploadAndRun);
-    }
-
-    pub(crate) fn staged_upload_enabled(&self, artifact: Option<&str>) -> bool {
-        self.pipeline_blocked().is_none()
-            && artifact
-                .or(self.deployment.selected.as_deref())
-                .is_some_and(|id| {
-                    self.deployment
-                        .artifacts
-                        .iter()
-                        .any(|artifact| artifact.id == id)
-                })
     }
 
     pub(crate) fn staged_firmware(&self) -> impl Iterator<Item = (String, String)> + '_ {

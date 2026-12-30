@@ -1,6 +1,7 @@
 use gpui::{prelude::*, *};
 use gpui_component::{checkbox::Checkbox, Disableable};
 
+use super::LoggingChoice;
 use crate::{
     app::commands::Action,
     shell::{commands::Command, Hub},
@@ -35,20 +36,51 @@ impl Hub {
             .gap_3()
             .px_4()
             .py_3()
+            .child("Logging")
             .child(
-                Checkbox::new("firmware-enable-logging")
-                    .label("Project logging preset")
-                    .checked(deployment.logging)
-                    .disabled(busy || !logging_available)
-                    .tooltip(if logging_available {
-                        "Adds the project’s logging feature to the channels selected below"
-                    } else {
-                        "This package does not declare a logging feature"
-                    })
-                    .on_change(cx.listener(|hub, enabled: &bool, window, cx| {
-                        hub.dispatch(Command::SetFirmwareLogging(*enabled), window, cx);
-                    })),
+                crate::ui::segments(p).children(
+                    [
+                        (LoggingChoice::Off, "Off"),
+                        (LoggingChoice::Preset, "Preset"),
+                        (LoggingChoice::Custom, "Custom"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, (choice, label))| {
+                        crate::ui::segment(
+                            ("log-choice", idx),
+                            deployment.logging_choice() == choice,
+                            !busy && (choice != LoggingChoice::Preset || logging_available),
+                        )
+                        .child(label)
+                        .on_click(cx.listener(
+                            move |hub, _, window, cx| {
+                                hub.dispatch(Command::SetFirmwareLogging(choice), window, cx);
+                            },
+                        ))
+                    }),
+                ),
             )
+            .when(deployment.logging_choice() == LoggingChoice::Custom, |el| {
+                el.child(format!("{} explicit channels", deployment.channel_count()))
+                    .when(logging_available, |el| {
+                        el.child(
+                            Checkbox::new("include-preset")
+                                .label("Include project preset")
+                                .checked(deployment.logging)
+                                .disabled(busy)
+                                .on_change(cx.listener(|hub, v: &bool, window, cx| {
+                                    hub.dispatch(
+                                        Command::SetFirmwareLogging(LoggingChoice::IncludePreset(
+                                            *v,
+                                        )),
+                                        window,
+                                        cx,
+                                    );
+                                })),
+                        )
+                    })
+            })
             .child(
                 Button::Secondary
                     .component(
@@ -64,10 +96,13 @@ impl Hub {
             .into_any_element()];
 
         for (is_channel, title) in [(false, "Cargo features"), (true, "Logging channels")] {
+            if is_channel && deployment.logging_choice() != LoggingChoice::Custom {
+                continue;
+            }
             let features = features
                 .iter()
                 .copied()
-                .filter(|f| f.contains("/log-") == is_channel)
+                .filter(|f| super::selection::channel(f) == is_channel)
                 .collect::<Vec<_>>();
             if features.is_empty() {
                 continue;
@@ -165,8 +200,8 @@ impl Hub {
         );
         rows.push(self.project_sdk(p, cx));
 
-        SectionBlock::new("Project build settings", p)
-            .description("Save these choices in ozton.json. Cargo.toml controls the binary, release profile, dependencies, and V5 package metadata.")
+        SectionBlock::new("V5 release", p)
+            .description("Off clears explicit logging requests. Preset uses the project’s logging feature. Other Cargo features can enable channels. Check the staged build for compiled channels.")
             .rows(rows)
             .into_div()
     }

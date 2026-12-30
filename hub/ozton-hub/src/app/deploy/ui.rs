@@ -3,7 +3,10 @@ use gpui::{prelude::*, *};
 use gpui_component::{checkbox::Checkbox, input::InputState, Disableable};
 use ozton_v5::V5BrainSnapshot;
 
-use super::format::{format_bytes, format_j2000, icon_label};
+use super::{
+    format::{format_bytes, format_j2000, icon_label},
+    selection::FirmwareView,
+};
 use crate::{
     app::commands::Action,
     shell::{commands::Command, Hub},
@@ -71,7 +74,8 @@ impl Hub {
         let firmware = self.model.deployment.firmware.clone();
         let target_slot = self.model.deployment.target_slot();
         let cold = self.model.deployment.cold;
-        let selected_id = self.model.deployment.selected.clone();
+        let view = self.model.deployment.view;
+        let selected = self.model.deployment.selected_build();
         let confirm_erase = self.model.deployment.confirm_erase_slot;
         let snap = self.model.v5.snapshot.clone();
         let v5_paused = self.model.v5.paused_for_io;
@@ -95,7 +99,7 @@ impl Hub {
                             .text_size(ui_px(22.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child("Firmware deployment"),
+                            .child("Firmware"),
                     )
                     .child(
                         div()
@@ -159,31 +163,49 @@ impl Hub {
                     ),
             );
 
-        // Brain slots visual grid card
-        let slots_card = render_slots_card(
-            snap.as_ref(),
-            connection_error,
-            v5_paused,
-            target_slot,
-            cold,
-            selected_id.is_some(),
-            live_blocked,
-            busy,
-            confirm_erase,
+        let navigation = controls::segmented_choices(
+            "firmware-view",
+            &[
+                (FirmwareView::Build, "Next build"),
+                (FirmwareView::Staged, "Staged builds"),
+                (FirmwareView::Programs, "Brain programs"),
+            ],
+            view,
             p,
             cx,
+            |hub: &mut Hub, next| {
+                hub.model.deployment.view = next;
+                hub.model.deployment.confirm_erase_slot = None;
+                hub.model.deployment.confirm_clean = false;
+            },
         );
-
-        // Staged builds card
-        let builds_card = self.render_builds_card(
-            &search_input,
-            target_slot,
-            self.model.pipeline_blocked().is_some(),
-            busy,
-            p,
-            cx,
-        );
-
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .when(view == FirmwareView::Build, |el| {
+                el.child(self.firmware_project_settings(p, cx))
+            })
+            .when(view == FirmwareView::Staged, |el| {
+                el.child(self.render_builds_card(&search_input, p, cx))
+            })
+            .when(view != FirmwareView::Build, |el| {
+                el.child(render_slots_card(
+                    snap.as_ref(),
+                    connection_error,
+                    v5_paused,
+                    target_slot,
+                    cold,
+                    selected,
+                    view == FirmwareView::Staged,
+                    self.model.staged_upload_blocked(None),
+                    live_blocked,
+                    busy,
+                    confirm_erase,
+                    p,
+                    cx,
+                ))
+            });
         // Status footer
         let status_text = if self.model.deployment.status.is_empty() {
             "Ready to build or deploy".to_owned()
@@ -219,9 +241,8 @@ impl Hub {
                 .gap_5()
                 .w_full()
                 .child(header)
-                .child(self.firmware_project_settings(p, cx))
-                .child(builds_card)
-                .child(slots_card)
+                .child(navigation)
+                .child(content)
                 .child(footer),
         )
     }
@@ -265,7 +286,9 @@ fn render_slots_card(
     v5_paused: bool,
     target_slot: u8,
     cold: bool,
-    has_selected_build: bool,
+    selected: Option<&super::Artifact>,
+    staged: bool,
+    upload_reason: Option<&'static str>,
     live_blocked: bool,
     busy: bool,
     confirm_erase: Option<u8>,
@@ -505,17 +528,16 @@ fn render_slots_card(
     };
 
     let target_occupied = snap.is_some_and(|s| s.slots[usize::from(target_slot - 1)].occupied);
-    let can_upload = !busy && !live_blocked && connection_error.is_none() && has_selected_build;
+    let can_upload = upload_reason.is_none() && selected.is_some();
+    let selected_id = selected.map(|a| a.id.clone());
     let can_ctrl = !busy && !live_blocked && connection_error.is_none();
 
-    let blocked_hint = if live_blocked {
+    let blocked_hint = if staged {
+        upload_reason
+    } else if live_blocked {
         Some("Stop Live USB capture or terminal job to deploy or control slots.")
-    } else if connection_error.is_some() {
-        connection_error
-    } else if !has_selected_build {
-        Some("Select or build a staged artifact below to upload.")
     } else {
-        None
+        connection_error
     };
 
     let can_erase = can_ctrl && target_occupied;
@@ -581,7 +603,11 @@ fn render_slots_card(
                                 .text_size(ui_px(15.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
-                                .child("Deployment target"),
+                                .child(if staged {
+                                    "Upload destination"
+                                } else {
+                                    "Program controls"
+                                }),
                         ),
                 )
                 .child(
@@ -622,71 +648,95 @@ fn render_slots_card(
                 .child(make_slot_row(5..=8)),
         )
         .child(div().h_px().bg(p.border))
+        .when(staged, |el| {
+            el.when_some(selected, |el, a| {
+                let channels = a
+                    .enabled_features
+                    .iter()
+                    .filter_map(|f| f.split_once("/log-").map(|(_, name)| name))
+                    .collect::<Vec<_>>();
+                let details = if channels.is_empty() {
+                    if a.logging {
+                        "Logging preset".to_owned()
+                    } else {
+                        "No logging features recorded".to_owned()
+                    }
+                } else {
+                    format!("{} channels · {}", channels.len(), channels.join(", "))
+                };
+                el.child(div().text_color(p.text).child(format!(
+                    "{} · {} → Slot {target_slot}",
+                    a.firmware.binary, a.id
+                )))
+                .child(
+                    div()
+                        .text_color(p.muted)
+                        .text_size(ui_px(13.))
+                        .child(details),
+                )
+            })
+        })
         .child(
             div()
                 .flex()
                 .items_center()
-                .justify_between()
+                .gap_2()
                 .flex_wrap()
-                .gap_3()
-                .child(
-                    div().flex().items_center().flex_wrap().gap_2().child(
-                        Checkbox::new("toggle-cold-upload")
-                            .disabled(busy)
-                            .checked(cold)
-                            .tooltip(
-                                "Send a fresh differential base binary instead of a small patch",
-                            )
-                            .label("Full cold upload")
-                            .on_change(cx.listener(|hub, _, window, cx| {
-                                hub.dispatch(Command::ToggleColdUpload, window, cx);
-                            })),
-                    ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            Button::Primary
-                                .component("slot-upload-selected", can_upload, p)
-                                .when(can_upload, |el| {
-                                    el.on_click(cx.listener(|hub, _, window, cx| {
-                                        hub.dispatch(Command::UploadStaged(None), window, cx);
-                                    }))
-                                })
-                                .child(icon(
-                                    "upload",
-                                    if can_upload { p.on_action } else { p.muted },
-                                ))
-                                .child(format!("Upload to Slot {target_slot}")),
+                .when(
+                    staged && selected.is_some_and(|a| a.firmware.differential),
+                    |el| {
+                        el.child(
+                            Checkbox::new("toggle-cold-upload")
+                                .disabled(busy)
+                                .checked(cold)
+                                .label("Always refresh differential base")
+                                .on_change(cx.listener(|hub, _, window, cx| {
+                                    hub.dispatch(Command::ToggleColdUpload, window, cx);
+                                })),
                         )
-                        .child(action_btn(
-                            "slot-run",
-                            icon("play", if can_ctrl { p.green } else { p.muted }),
-                            "Run",
-                            can_ctrl,
-                            p,
-                            cx,
-                            |hub, window, cx| {
-                                hub.dispatch(Command::RunBrainSlot, window, cx);
-                            },
-                        ))
-                        .child(action_btn(
-                            "slot-stop",
-                            icon("stop", if can_ctrl { p.text } else { p.muted }),
-                            "Stop",
-                            can_ctrl,
-                            p,
-                            cx,
-                            |hub, window, cx| {
-                                hub.dispatch(Command::StopBrainSlot, window, cx);
-                            },
-                        ))
-                        .child(erase_controls),
-                ),
+                    },
+                )
+                .when(staged, |el| {
+                    el.child(
+                        Button::Primary
+                            .component("slot-upload-selected", can_upload, p)
+                            .label(format!("Upload to slot {target_slot}"))
+                            .when(can_upload, |el| {
+                                el.on_click(cx.listener(move |hub, _, window, cx| {
+                                    hub.dispatch(
+                                        Command::UploadStaged(selected_id.clone()),
+                                        window,
+                                        cx,
+                                    );
+                                }))
+                            }),
+                    )
+                })
+                .when(!staged, |el| {
+                    el.child(action_btn(
+                        "slot-run",
+                        icon("play", if can_ctrl { p.green } else { p.muted }),
+                        "Run",
+                        can_ctrl,
+                        p,
+                        cx,
+                        |hub, window, cx| {
+                            hub.dispatch(Command::RunBrainSlot, window, cx);
+                        },
+                    ))
+                    .child(action_btn(
+                        "slot-stop",
+                        icon("stop", if can_ctrl { p.text } else { p.muted }),
+                        "Stop",
+                        can_ctrl,
+                        p,
+                        cx,
+                        |hub, window, cx| {
+                            hub.dispatch(Command::StopBrainSlot, window, cx);
+                        },
+                    ))
+                    .child(erase_controls)
+                }),
         )
         .when_some(blocked_hint, |el, msg| {
             el.child(div().text_size(ui_px(12.)).text_color(p.dim).child(msg))

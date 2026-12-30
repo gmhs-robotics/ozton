@@ -17,12 +17,12 @@ pub(super) fn firmware(hub: &Hub) -> Vec<MenuItem> {
     let slot = model.deployment.target_slot();
     let mut items = vec![
         action(
-            "Use standard firmware profile",
-            Command::SetFirmwareLogging(false),
+            "Turn off V5 logging requests",
+            Command::SetFirmwareLogging(crate::app::deploy::LoggingChoice::Off),
         ),
         action(
-            "Use logging firmware profile",
-            Command::SetFirmwareLogging(true),
+            "Use project logging preset only",
+            Command::SetFirmwareLogging(crate::app::deploy::LoggingChoice::Preset),
         ),
         action("Toggle cold firmware upload", Command::ToggleColdUpload),
         action(
@@ -38,7 +38,7 @@ pub(super) fn firmware(hub: &Hub) -> Vec<MenuItem> {
     }));
     items.extend(model.staged_firmware().map(|(title, id)| {
         action(
-            format!("Upload staged firmware: {title} ({id})"),
+            format!("Upload {title} ({id}) to Brain slot {slot}"),
             Command::UploadStaged(Some(id)),
         )
     }));

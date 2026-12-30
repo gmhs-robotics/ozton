@@ -168,7 +168,7 @@ impl Hub {
             );
             items.push(
                 command(
-                    format!("Upload to slot {slot}"),
+                    format!("Build & upload to slot {slot}"),
                     Some("upload"),
                     None,
                     Command::UploadFirmware,
@@ -177,7 +177,7 @@ impl Hub {
             );
             items.push(
                 command(
-                    format!("Upload and run on Brain slot {slot}"),
+                    format!("Build, upload & run on Brain slot {slot}"),
                     Some("play"),
                     None,
                     Command::RunFirmware,

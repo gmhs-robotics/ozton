@@ -81,7 +81,7 @@ impl Hub {
             ))
             .child(action_btn(
                 "top-upload",
-                "Upload",
+                "Build & upload",
                 pipe_blocked.is_none(),
                 upload_tip,
                 ShortcutAction::UploadFirmware,
@@ -96,7 +96,7 @@ impl Hub {
             ))
             .child(action_btn(
                 "top-run",
-                "Upload & Run",
+                "Build, upload & run",
                 pipe_blocked.is_none(),
                 run_tip,
                 ShortcutAction::RunFirmware,
