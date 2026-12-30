@@ -11,6 +11,7 @@ use super::{Connection, ViewRequest};
 pub(in crate::companion) type Viewers = Arc<Mutex<HashMap<String, Weak<Mutex<Viewer>>>>>;
 
 pub(in crate::companion) struct Viewer {
+    pub(super) _session: Option<Arc<()>>,
     pub(super) view: ViewRequest,
     pub(super) sent: u64,
     pub(super) displayed: u64,
@@ -49,7 +50,11 @@ pub(in crate::companion) async fn feedback(
     }
     if input.sequence >= active.displayed {
         active.displayed = input.sequence;
-        active.view = v;
+        // Local camera gestures need no new server-side rendering. Keep the
+        // encoding negotiated on the first request for the whole stream.
+        if !v.motion {
+            active.view = v;
+        }
     }
     Ok(StatusCode::NO_CONTENT)
 }

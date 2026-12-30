@@ -5293,6 +5293,7 @@ dependencies = [
  "emath",
  "enum-map",
  "fastrand",
+ "flate2",
  "getrandom 0.4.4",
  "gilrs",
  "glam 0.29.3",

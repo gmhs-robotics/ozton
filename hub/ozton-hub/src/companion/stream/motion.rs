@@ -2,8 +2,9 @@
 //! rigid poses cross the network, so a receiver can skip any intermediate tick.
 use std::{collections::BTreeMap, sync::Arc};
 
-use glam::{Mat4, Quat};
+use glam::Mat4;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::sample::Sample;
 use crate::{
@@ -11,14 +12,20 @@ use crate::{
         gpu::{GpuMesh, GpuMeshData},
         robot::RigidGroup,
     },
-    render3d, scene, sim_events,
+    scene, sim_events,
 };
 
-const MAX_SCENE: usize = 48 * 1024 * 1024;
+mod geometry;
+mod poses;
+
 const MAX_POSES: usize = 8192;
 
 #[derive(Default, PartialEq)]
-pub(super) struct Layout(Vec<(u64, u32, Mat4)>);
+pub(super) struct Layout {
+    instances: Vec<(u64, u32, Mat4)>,
+    fixtures: bool,
+    pose_count: usize,
+}
 
 struct Snapshot {
     poses: Vec<Mat4>,
@@ -36,7 +43,7 @@ impl Snapshot {
         if mesh.indices.is_empty() {
             return;
         }
-        self.layout.0.push((mesh.id, pose, local));
+        self.layout.instances.push((mesh.id, pose, local));
         self.meshes.entry(mesh.id).or_insert_with(|| mesh.clone());
     }
 
@@ -90,17 +97,7 @@ impl Snapshot {
                 .filter(|s| !s.pieces.is_empty())
                 .map(|s| sim_events::pieces_from_wire(&s.pieces))
                 .or_else(|| recording?.pieces());
-            let fixed = render3d::capture_geometry(|| {
-                if pieces.is_some() {
-                    field.draw_field_dynamic(&[]);
-                    field.draw_moving(None);
-                } else {
-                    field.draw_field(scene::FieldLayout::Empty);
-                }
-            });
-            for (mesh, local, _) in fixed {
-                frame.instance(&mesh, 0, local);
-            }
+            frame.layout.fixtures = pieces.is_some();
             for piece in pieces.iter().flatten() {
                 let index = frame.pose(piece.transform());
                 for mesh in field.piece_meshes(piece) {
@@ -108,50 +105,8 @@ impl Snapshot {
                 }
             }
         }
-        (frame.poses.len() <= MAX_POSES && !frame.meshes.is_empty()).then_some(frame)
-    }
-
-    fn geometry(&self, out: &mut Vec<u8>) -> Option<()> {
-        let mut batches = BTreeMap::<_, Vec<_>>::new();
-        for &(id, pose, local) in &self.layout.0 {
-            batches.entry(id).or_default().push((pose, local));
-        }
-        let mut sorted: Vec<_> = batches.into_iter().collect();
-        sorted.sort_by_key(|(id, _)| self.meshes[id].has_transparency);
-        out.extend((sorted.len() as u32).to_le_bytes());
-        for (id, instances) in sorted {
-            let mesh = &self.meshes[&id];
-            let size =
-                mesh.vertices.len() * 16 + mesh.indices.len() * 4 + instances.len() * 68 + 16;
-            if size + out.len() > MAX_SCENE {
-                return None;
-            }
-            for count in [
-                mesh.vertices.len(),
-                mesh.indices.len(),
-                instances.len(),
-                usize::from(mesh.has_transparency),
-            ] {
-                out.extend((count as u32).to_le_bytes());
-            }
-            out.reserve(size);
-            for v in &mesh.vertices {
-                for f in v.pos {
-                    out.extend(f.to_le_bytes());
-                }
-                out.extend(v.color.map(|v| (v * 255.).round() as u8));
-            }
-            for &i in &mesh.indices {
-                out.extend(i.to_le_bytes());
-            }
-            for (pose, local) in instances {
-                out.extend(pose.to_le_bytes());
-                for f in local.to_cols_array() {
-                    out.extend(f.to_le_bytes());
-                }
-            }
-        }
-        Some(())
+        frame.layout.pose_count = frame.poses.len();
+        (frame.poses.len() <= MAX_POSES).then_some(frame)
     }
 }
 
@@ -159,36 +114,38 @@ pub(super) fn encode(
     sample: Sample,
     stream: &str,
     sequence: u64,
+    view: &super::ViewRequest,
     layout: &mut Layout,
+    wire: &mut super::wire::Wire,
 ) -> Option<(Vec<u8>, bool)> {
-    let snapshot = Snapshot::collect(&sample)?;
+    let mut snapshot = Snapshot::collect(&sample)?;
     let install = snapshot.layout != *layout;
-    let mut bytes = Vec::new();
-    bytes.extend((snapshot.poses.len() as u32).to_le_bytes());
-    for pose in &snapshot.poses {
-        let q = Quat::from_mat4(pose).normalize();
-        if !q.is_finite() || !pose.is_finite() {
-            return None;
-        }
-        for f in pose
-            .w_axis
-            .truncate()
-            .to_array()
-            .into_iter()
-            .chain(q.to_array())
-        {
-            bytes.extend(f.to_le_bytes());
-        }
-    }
+    let (mut bytes, compact) = poses::encode(&snapshot.poses, view.compact && !install)?;
+    let mut geometry = install;
+    let mut key = None;
     if install {
-        snapshot.geometry(&mut bytes)?;
+        let start = bytes.len();
+        snapshot.install(&sample, &mut bytes)?;
+        // The GPU buffer includes a pose prefix. Include its count in the
+        // identity so cached batch offsets cannot refer to a different prefix.
+        let digest = Sha256::new()
+            .chain_update(&bytes[..4])
+            .chain_update(&bytes[start..])
+            .finalize();
+        let mesh = hex::encode(digest);
+        if sequence == 1 && view.reuse.as_ref() == Some(&mesh) {
+            bytes.truncate(start);
+            geometry = false;
+        }
+        key = Some(mesh);
         *layout = snapshot.layout;
     }
     let (min, max) = sample.model.model.bounds();
     let metadata = serde_json::to_vec(&json!({
-        "stream":stream,"sequence":sequence,"frame":sample.frame,"geometry":install,
+        "stream":stream,"sequence":sequence,"frame":sample.frame,"geometry":geometry,
+        "mesh":key, "compact": compact,
         "center": ((min+max)*0.5).to_array(),"radius": min.distance(max)*0.5,
         "fieldRadius":crate::field_map::field_map().gps.inner_wall_m as f32 * std::f32::consts::SQRT_2
     })).ok()?;
-    Some((super::packet(&metadata, &bytes), install))
+    Some((wire.send(&metadata, &bytes).ok()?, install))
 }

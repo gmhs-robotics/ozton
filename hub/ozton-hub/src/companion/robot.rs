@@ -66,6 +66,9 @@ impl RobotView {
 pub(super) struct ViewRequest {
     #[serde(default)]
     pub(super) motion: bool,
+    #[serde(default)]
+    pub(super) compact: bool,
+    pub(super) reuse: Option<String>,
     yaw: f32,
     pitch: f32,
     zoom: f32,

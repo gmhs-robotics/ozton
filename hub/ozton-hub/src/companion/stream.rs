@@ -1,24 +1,19 @@
 //! A pull-driven HTTP body keeps one render in flight and skips missed ticks.
 //! Each packet starts with two big-endian u32 lengths, then JSON and an optional binary payload.
-use std::{
-    convert::Infallible,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{convert::Infallible, time::Duration};
 
 use axum::{
     body::Body,
-    extract::{Path, State},
-    http::{header, StatusCode},
+    extract::State,
+    http::header,
     response::{IntoResponse, Response},
-    Json,
 };
 use futures_util::stream::{self, Stream};
 use tokio::time::{interval, Interval, MissedTickBehavior};
 
 mod motion;
 mod sample;
-use sample::sample;
+mod wire;
 
 use super::{
     http::{snapshot, Connection},
@@ -27,7 +22,6 @@ use super::{
 
 const HEARTBEAT: Duration = Duration::from_secs(1);
 const STATUS_INTERVAL: Duration = Duration::from_millis(150);
-const VIEW_INTERVAL: Duration = Duration::from_millis(40);
 
 fn clock(period: Duration) -> Interval {
     let mut timer = interval(period);
@@ -73,119 +67,11 @@ pub(super) async fn events(State(state): State<Connection>) -> Response {
 }
 
 mod feedback;
-use feedback::Viewer;
+
 pub(super) use feedback::{feedback, Viewers};
 
-pub(super) async fn live(
-    State(state): State<Connection>,
-    Path(revision): Path<u64>,
-    Json(view): Json<ViewRequest>,
-) -> Result<Response, StatusCode> {
-    if !view.valid() || view.pick.is_some() || view.job.is_some() == view.session.is_some() {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let local = view.motion;
-    if local && !state.data.lock().unwrap().motion {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let mut nonce = [0; 16];
-    getrandom::fill(&mut nonce).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let stream_id = hex::encode(nonce);
-    let viewer = Arc::new(Mutex::new(Viewer {
-        view,
-        sent: 0,
-        displayed: 0,
-        installing: 0,
-    }));
-    {
-        let mut viewers = state.viewers.lock().unwrap();
-        viewers.retain(|_, v| v.strong_count() > 0);
-        viewers.insert(stream_id.clone(), Arc::downgrade(&viewer));
-    }
-    let period = if local {
-        Duration::from_secs_f64(1. / 60.)
-    } else {
-        VIEW_INTERVAL
-    };
-    let initial = (
-        state,
-        viewer,
-        stream_id,
-        clock(period),
-        None,
-        motion::Layout::default(),
-    );
-    Ok(response(stream::unfold(
-        initial,
-        move |(state, viewer, stream_id, mut timer, previous, mut layout)| async move {
-            let start = tokio::time::Instant::now();
-            loop {
-                timer.tick().await;
-                if local && !state.data.lock().ok()?.motion {
-                    return None;
-                }
-                let view = {
-                    let active = viewer.lock().unwrap();
-                    if let Some(timeout) = active.blocked() {
-                        if start.elapsed() >= timeout {
-                            return None;
-                        }
-                        continue;
-                    }
-                    active.view.clone()
-                };
-
-                let Some(sample) = sample(&state, revision, &view) else {
-                    // A worker may still be responding to its first scene request.
-                    if start.elapsed() >= HEARTBEAT {
-                        return None;
-                    }
-                    continue;
-                };
-                let frame = sample.frame;
-                if previous
-                    .as_ref()
-                    .is_some_and(|(last, camera)| *last == frame && *camera == view)
-                    && start.elapsed() < HEARTBEAT
-                {
-                    continue;
-                }
-                let sequence = {
-                    let mut active = viewer.lock().unwrap();
-                    active.sent += 1;
-                    active.sent
-                };
-                let id = stream_id.clone();
-                let mut camera = view.clone();
-                camera.pose = frame.pose;
-                // A GPU readback for another viewer must not stall pose updates.
-                let slots = if local { &state.motion } else { &state.renders };
-                let permit = slots.clone().acquire_owned().await.ok()?;
-                let (bytes, next, install) = tokio::task::spawn_blocking(move || {
-                    let _permit = permit;
-                    let (bytes, install) = if local {
-                        motion::encode(sample, &id, sequence, &mut layout)?
-                    } else {
-                        (sample.encode(camera, sequence, id)?, false)
-                    };
-                    Some((bytes, layout, install))
-                })
-                .await
-                .ok()??;
-                if local && !state.data.lock().ok()?.motion {
-                    return None;
-                }
-                if install {
-                    viewer.lock().ok()?.installing = sequence;
-                }
-                return Some((
-                    Ok(bytes),
-                    (state, viewer, stream_id, timer, Some((frame, view)), next),
-                ));
-            }
-        },
-    )))
-}
+mod live;
+pub(super) use live::live;
 
 #[cfg(test)]
 pub(super) mod tests;

@@ -33,11 +33,11 @@ Open **Hub → Watch sessions** or **Tools → Watch sessions** and choose a sim
 
 To use the app away from home, pair with the Hub’s Tailscale address while both devices are connected to your private network. Keep Hub running with the project open. The app receives updates in the foreground. A slower connection can reduce the frame rate.
 
-To render on the phone, enable **Settings → Agent & MCP → iPhone 60 FPS mode** on the desktop. The **3D field · Metal** label confirms that this mode is active. A display mesh downloads when you open a live view or the scene changes. Orbit, zoom and follow then run locally. Hub sends rigid poses up to 60 times per second. The phone interpolates between samples and skips stale ones. Performance depends on the source, network and phone. Flexible cables, tread deformation and desktop lighting require the standard image stream. If the model is too large or Metal is unavailable, the viewer falls back to that stream.
+The phone renders live 3D views locally by default on HTTPS pairings. The **3D field · Metal** label confirms that this mode is active. The first view downloads a compressed display mesh. While the app stays in the foreground, reopening the same scene can reuse that mesh. Orbit, zoom and follow then run locally. Hub sends compressed positions and rotations up to 60 times per second. Watching a run requires no log download. The phone interpolates between samples and skips stale ones. Performance depends on the source, network and phone. Flexible cables, tread deformation and desktop lighting require the standard image stream. If the model is too large or Metal is unavailable, the viewer falls back to that stream.
 
-The three **Settings → Agent & MCP** permissions are independent and start off for each HTTPS pairing. Every device with the pairing receives the permissions you enable.
+Desktop **Settings → Agent & MCP** permissions apply to every device with the pairing. Approvals and playback controls each require separate opt-in.
 
-- **iPhone 60 FPS mode** allows paired devices to receive a copy of the robot and field display meshes. Only enable it for trusted devices.
+- **iPhone 60 FPS mode** lets paired devices receive robot and field display meshes by default, including on existing pairings after upgrade. Turn it off to keep meshes on the PC and stream images instead. Hub remembers this choice.
 - **iPhone approvals** shows pending MCP requests and connected agents on the Hub tab. Check the requested access before allowing a connection.
 - **iPhone playback and jobs** lets you play, pause, seek and step through open recordings. These actions move the shared replay cursor. You can also cancel a simulation job after confirming its name. Physical robot control stays local.
 
