@@ -68,6 +68,7 @@ impl Workspace {
                 },
             );
             self.tabs[next].source = lease;
+            self.tabs[next].controls = self.tabs[index].controls.take();
         }
         self.remove_tab(id);
         true
