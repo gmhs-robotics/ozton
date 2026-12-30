@@ -1,5 +1,7 @@
 mod cache;
 mod patch;
+#[cfg(test)]
+mod tests;
 mod transfer;
 
 use std::{
@@ -14,14 +16,16 @@ use tokio::time::sleep;
 pub(crate) use transfer::brain_file_metadata;
 use transfer::upload_file_chunked;
 use vex_v5_serial::{
+    Connection,
     commands::file::USER_PROGRAM_LOAD_ADDR,
     protocol::{VEX_CRC32, cdc2::file::FileExitAction},
-    serial::SerialConnection,
+    serial::{SerialConnection, SerialError},
 };
 
 use crate::{
     CancellationToken,
     connection::open_device,
+    control::erase_user_file,
     error::{V5Error, V5Result},
     metadata::{AfterUpload, UploadStrategy, V5Metadata, fixed_name},
     radio::switch_to_download_channel_on,
@@ -300,27 +304,11 @@ async fn upload_once(
                     None if opts.metadata.compress => gzip_compress(&raw_bin)?,
                     None => raw_bin.clone(),
                 };
-                total_uploaded += upload_file_chunked(
+                total_uploaded += replace_base(
                     conn,
-                    UploadStage::UploadingBase,
-                    &base_name,
-                    "bin",
-                    &uploaded_base,
-                    USER_PROGRAM_LOAD_ADDR,
-                    None,
-                    FileExitAction::DoNothing,
-                    cancel,
-                    on_event,
-                )
-                .await?;
-                total_uploaded += upload_file_chunked(
-                    conn,
-                    UploadStage::Finalizing,
                     &slot_bin,
-                    "bin",
-                    &DUMMY_PATCH_HEADER.to_le_bytes(),
-                    DIFF_LOAD_ADDR,
-                    Some(&base_name),
+                    &base_name,
+                    &uploaded_base,
                     opts.after.into(),
                     cancel,
                     on_event,
@@ -338,6 +326,66 @@ async fn upload_once(
         bytes_uploaded: total_uploaded,
         elapsed: started.elapsed(),
     })
+}
+
+async fn replace_base(
+    conn: &mut impl Connection<Error = SerialError>,
+    slot_bin: &str,
+    base_name: &str,
+    uploaded_base: &[u8],
+    after: FileExitAction,
+    cancel: Option<&CancellationToken>,
+    on_event: &mut impl FnMut(UploadEvent),
+) -> V5Result<usize> {
+    // Vexide applies the linked patch without checking which base it was built for.
+    // A disconnect after replacing the base must leave no old patch to launch.
+    check_cancel(cancel)?;
+    erase_user_file(conn, slot_bin).await?;
+    if brain_file_metadata(conn, fixed_name(slot_bin)?)
+        .await?
+        .is_some()
+    {
+        return Err(V5Error::SlotStillPresent(slot_bin.to_owned()));
+    }
+
+    on_event(UploadEvent {
+        stage: UploadStage::UploadingBase,
+        file_name: base_name.to_owned(),
+        bytes_sent: 0,
+        total_bytes: uploaded_base.len(),
+        speed_bps: 0.0,
+        eta_secs: 0.0,
+        note: Some(format!(
+            "Refreshing {base_name}. If interrupted, retry the upload before running this slot."
+        )),
+    });
+    let base_bytes = upload_file_chunked(
+        conn,
+        UploadStage::UploadingBase,
+        base_name,
+        "bin",
+        uploaded_base,
+        USER_PROGRAM_LOAD_ADDR,
+        None,
+        FileExitAction::DoNothing,
+        cancel,
+        on_event,
+    )
+    .await?;
+    let header_bytes = upload_file_chunked(
+        conn,
+        UploadStage::Finalizing,
+        slot_bin,
+        "bin",
+        &DUMMY_PATCH_HEADER.to_le_bytes(),
+        DIFF_LOAD_ADDR,
+        Some(base_name),
+        after,
+        cancel,
+        on_event,
+    )
+    .await?;
+    Ok(base_bytes + header_bytes)
 }
 
 fn check_cancel(cancel: Option<&CancellationToken>) -> V5Result<()> {
