@@ -26,30 +26,35 @@ In **Firmware → Settings → Logging**, choose **Preset** for the project feat
 
 ## Capture a source
 
-- **USB** — connect the Brain or a paired V5 Controller. Choose **Field → Add source → USB robot**, select the device and choose **Connect**. Once logging-enabled firmware is running, look for samples. USB works without an SD card.
+- **USB** — connect the Brain or a paired V5 Controller. Choose **Field → Add source → USB robot**. Hub connects when one V5 device is available. If several are available, select one and choose **Connect**. Once logging-enabled firmware is running, look for samples. USB works without an SD card.
 - **SD card** — logging firmware opens a numbered `.log` on a writable card. Copy the completed file to the computer. Preserve the original if Hub reports damage.
 - **Simulation** — run a [practice session](/docs/simulator/). The recording can include simulated body motion and firmware estimates from the same run.
-- **Phone** — [pair and share poses](/docs/ios/), then open **Phone camera** and start recording.
+- **Phone** — [pair and share poses](/docs/ios/), then choose **iPhone…** and pick a phone. Preview starts immediately. Choose **Record iPhone** to save a standalone capture.
 
-Use **Stop & review** for an active capture. Let saving finish before closing the project. To review a file later, use **Open recording…** and select the relevant session when offered.
+Use **Disconnect & review** for a USB log or **Stop & review** for a standalone iPhone or simulation capture. Let saving finish before closing the project. To review a file later, use **Open recording…** and select the relevant session when offered.
 
 ## Run field control from the PC
 
-Connect a paired **V5 Controller** as a USB source. The **FC** bar appears above live views in that session, including the phone view. Check the port label when several robots are connected. Direct Brain USB provides telemetry and mode readback. A running simulation has the same controls and uses simulation time.
+Connect a paired **V5 Controller** as a USB source. Find **Field control** under **Sources** in the **Control & Pose** sidebar, including when the phone is selected. If the sidebar is hidden, use the controls above the live view. Check the port label when several robots are connected. Direct Brain USB provides telemetry and mode readback. A running simulation has the same controls and uses simulation time.
 
 - **Start match** uses the game's competition sequence. Open **Timing** to change Ready, Auton, Break and Driver in seconds. Zero skips a phase. **Reset match** restores the preset.
-- For a single period, choose **∞** (zero seconds), **15 s** or type a duration under **Manual**, then click **Auton** or **Driver**. Timed periods finish in Disabled. Unlimited periods continue until you switch modes. Manual selections replace any running sequence. **Disabled** requests a stop without ending the recording.
+- For a single period, choose **∞** (zero seconds), **15 s** or **Custom** under **Manual**, then click **Auton** or **Driver**. Timed periods finish in Disabled. Unlimited periods continue until you switch modes. Manual selections replace any running sequence. **Disabled** requests a stop without ending the recording.
 - Connecting alone sends no field commands. You can select any mode before the robot program starts. The Controller acknowledgement and the Brain's last reported mode are separate. A dash means Hub has no current robot report.
 
-For a supervised autonomous run, add the phone and start its capture. Choose **Disabled** on the Controller's FC bar and verify the Controller shows Pause. Start the program on the Brain and select the route. Check both live sources and choose **Record session**. Select **∞** and **Auton**. When the run ends, choose **Disabled**, verify the robot has stopped, then **Finish session recording**.
+### Supervised autonomous run
+
+1. With the project open, choose **Field → Add source → New live session**. Add **USB robot**, then **+ iPhone** and pick the phone sharing poses. The views open side by side. Either source can be added first.
+2. In **Field control**, choose **Disabled** and verify the Controller shows Pause. Start your program on the Brain and select the route.
+3. Check both readings in **Sources**. **Connected** means the USB link is open. **Tag locked** means the phone has a fresh robot observation. Choose **Record session** once for both inputs.
+4. For an untimed run, choose **∞** and **Auton**. When finished, choose **Disabled**, verify the robot has stopped, then choose **Stop recording**. Use **Review last recording** when ready to leave the live view.
 
 The PC sends timed transitions over USB. A disconnected cable or a stopped PC can prevent the next command, including Disabled. Keep the field clear and the physical stop accessible. Verify the mode on the hardware if Hub reports a failed command.
 
 ## Record several inputs together
 
-With a project open, choose **Add source → New live session**. Attach the USB, phone, simulation or recorded sources you want. Check each source’s robot identity and **Include in recording** setting. If clocks are independent, align matching events in **Source options** first.
+Add the sources to one live session. Hub keeps a USB log from connection. The iPhone preview starts without writing a log. **Record session** starts capture for the included preview phones and follows the USB log, including earlier USB samples. **Stop recording** closes the session file and the phone captures it started. The USB connection and any separately started captures stay open.
 
-Select **Record session**. Hub uses the starting alignment for the included inputs. Choose **Finish session recording** to finalize the mixed OZLOG file. For a session made from existing recordings use **Save session recording**. Reopen the file and check that each source has data over the interval you intend to compare.
+Open **Session options** to change which inputs to include or adjust clock alignment. The recording uses the alignment in effect at the start. Independent clocks stay independent until you align matching events in **Source options**. For existing recordings, use **Save session**.
 
 ## Investigate a missed turn
 

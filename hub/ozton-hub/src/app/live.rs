@@ -23,6 +23,11 @@ pub(crate) enum UsbCaptureCommand {
     Stop,
 }
 
+enum ConnectTarget {
+    OnlyAvailable,
+    Port(String),
+}
+
 #[derive(Default)]
 pub struct Live {
     ports: Vec<ozton_v5::V5DeviceInfo>,
@@ -33,7 +38,7 @@ pub struct Live {
     retrying: bool,
     scanned: bool,
     review_ready: Option<PathBuf>,
-    pending_autoconnect: Option<String>,
+    pending_autoconnect: Option<ConnectTarget>,
 }
 
 impl Live {
@@ -115,11 +120,31 @@ impl Live {
         }
     }
 
+    pub(crate) fn discover(connect: bool) -> Self {
+        Self {
+            scan: Some(usb::scan()),
+            pending_autoconnect: connect.then_some(ConnectTarget::OnlyAvailable),
+            ..Self::default()
+        }
+    }
+
+    fn only_available(&self, occupied: &[String]) -> Option<String> {
+        let mut available = self
+            .ports
+            .iter()
+            .filter(|device| !occupied.contains(&device.system_port));
+        let first = available.next()?;
+        available
+            .next()
+            .is_none()
+            .then(|| first.system_port.clone())
+    }
+
     pub fn autoconnect(&mut self, port: String) {
         if self.active() {
             return;
         }
-        self.pending_autoconnect = Some(port);
+        self.pending_autoconnect = Some(ConnectTarget::Port(port));
         if self.scan.is_none() {
             self.scan = Some(usb::scan());
         }
@@ -162,11 +187,16 @@ impl Live {
             }
         }
         if self.scan.is_none() && self.stream.is_none() {
-            if let Some(port) = self.pending_autoconnect.take() {
+            let target = match self.pending_autoconnect.take() {
+                Some(ConnectTarget::OnlyAvailable) => self.only_available(occupied),
+                Some(ConnectTarget::Port(port)) => Some(port),
+                None => None,
+            };
+            if let Some(port) = target {
                 // Never substitute another robot if the uploaded device disappeared.
                 if occupied.contains(&port) || !self.ports.iter().any(|d| d.system_port == port) {
                     return Some(Err(format!(
-                        "Cannot start capture on {port}. Check the uploaded device and reconnect."
+                        "Cannot connect to {port}. Check the USB device and reconnect."
                     )
                     .into()));
                 }
@@ -243,7 +273,7 @@ impl Live {
     pub(crate) fn toolbar(&mut self, ui: &mut Form, id: u64, uploading: bool, occupied: &[String]) {
         let p = ui.p;
         if let Some(stream) = self.stream.as_mut() {
-            ui.monospace(&stream.port);
+            ui.weak("USB log");
             if self.retrying {
                 ui.colored_label(p.yellow, "Waiting for radio reply · retrying");
             }
@@ -253,7 +283,7 @@ impl Live {
             ui.command_button(
                 !stream.stopping(),
                 false,
-                "Stop & review",
+                "Disconnect & review",
                 Command::Session(id, SessionCommand::Usb(UsbCaptureCommand::Stop)),
             );
         } else {
@@ -368,26 +398,10 @@ impl Live {
                 Some(_) => ("Receiving pose", p.green),
             }
         };
-        ui.panel(|ui| {
-            ui.heading("Localization");
-            ui.colored_label(color, status);
-            ui.separator();
-            let pose = self.pose();
-            ui.table("live_pose", |ui| {
-                for (label, value, unit) in [
-                    ("Field X", pose.map(|p| p[0]), "m"),
-                    ("Field Y", pose.map(|p| p[1]), "m"),
-                    ("Heading", pose.map(|p| p[2].to_degrees()), "°"),
-                ] {
-                    ui.label(label);
-                    ui.monospace(value.map_or("—".into(), |value| format!("{value:.2} {unit}")));
-                    ui.end_row();
-                }
-            });
-        });
+        ui.colored_label(color, status);
         if self.retrying {
             ui.label("Start logging-enabled firmware on the paired Brain. Capture remains open and retries automatically.");
-        } else if self.connected {
+        } else if self.connected && sample.is_none() {
             ui.label("Run logging-enabled firmware and register the robot’s start pose.");
         } else if !self.active() {
             ui.label("Connect a V5 Brain directly or a paired V5 Controller over USB.");
@@ -442,7 +456,7 @@ mod tests {
     #[test]
     fn pending_capture_reserves_usb_and_never_substitutes_a_missing_port() {
         let mut live = Live {
-            pending_autoconnect: Some("uploaded".into()),
+            pending_autoconnect: Some(ConnectTarget::Port("uploaded".into())),
             selected: Some("unrelated".into()),
             ..Live::default()
         };
@@ -450,10 +464,32 @@ mod tests {
         assert!(matches!(live.poll(None, &[]), Some(Err(_))));
         assert!(!live.active());
         assert!(live.capture_path().is_none());
-        live.pending_autoconnect = Some("uploaded".into());
+        live.pending_autoconnect = Some(ConnectTarget::Port("uploaded".into()));
         live.stop();
         assert!(!live.active());
         assert!(live.poll(None, &[]).is_none());
+    }
+
+    #[test]
+    fn usb_discovery_only_selects_a_single_free_port() {
+        let live = Live {
+            ports: ["first", "second"]
+                .map(|port| ozton_v5::V5DeviceInfo {
+                    kind: ozton_v5::DeviceKind::Controller,
+                    system_port: port.into(),
+                    user_port: None,
+                })
+                .to_vec(),
+            ..Live::default()
+        };
+        assert!(live.only_available(&[]).is_none());
+        assert_eq!(
+            live.only_available(&["second".into()]).as_deref(),
+            Some("first")
+        );
+        assert!(live
+            .only_available(&["first".into(), "second".into()])
+            .is_none());
     }
 
     #[test]
@@ -464,11 +500,17 @@ mod tests {
             connected: true,
             ..Default::default()
         }));
-        let phone = field.add_phone();
+        let phone = field.add_phone("Tripod".into());
+        assert_eq!(field.visible(), [id, phone]);
+        assert_eq!(field.add_phone("Tripod".into()), phone);
+        assert_eq!(field.tabs.len(), 2);
         assert_eq!(field.live_targets(phone), [id]);
         assert_eq!(field.live_targets(id), [id]);
         field.begin_live();
-        let other_phone = field.add_phone();
+        let other_phone = field.add_phone("Tripod".into());
+        assert_ne!(phone, other_phone);
         assert!(field.live_targets(other_phone).is_empty());
+        let second = field.attach(Source::Usb(Live::default()));
+        assert_eq!(field.visible(), [other_phone, second]);
     }
 }

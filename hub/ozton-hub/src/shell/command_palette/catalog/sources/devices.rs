@@ -105,7 +105,7 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
             ));
         }
     }
-    for publisher in field.publishers().keys() {
+    for (publisher, camera) in field.publishers() {
         items.extend([
             action(
                 format!("Open iPhone: {publisher}"),
@@ -116,20 +116,11 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
                 Command::Device(D::ToggleCamera(publisher.clone())),
             ),
         ]);
-        if hub.model.page == Page::Field {
-            if let Some(tab) = field
-                .tabs
-                .iter()
-                .find(|tab| Some(tab.id) == field.active && matches!(tab.source, Source::Camera(_)))
-            {
-                items.push(action(
-                    format!("Use iPhone for active tab: {publisher}"),
-                    Command::Device(D::SelectPhone {
-                        tab: tab.id,
-                        publisher: publisher.clone(),
-                    }),
-                ));
-            }
+        if hub.model.page == Page::Field && camera.active() {
+            items.push(action(
+                format!("Add iPhone to session: {publisher}"),
+                Command::Device(D::AttachPhone(publisher.clone())),
+            ));
         }
     }
     items

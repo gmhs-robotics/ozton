@@ -11,7 +11,7 @@ impl Sessions {
             {
                 continue;
             }
-            if tab.is_loading() || tab.history().is_none_or(|s| s.rows.is_empty()) {
+            if !tab.capture_ready() {
                 return false;
             }
             selected = true;

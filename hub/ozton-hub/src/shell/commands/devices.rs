@@ -34,10 +34,7 @@ pub(crate) enum DeviceCommand {
         slot: usize,
         binding: crate::sim::gamepad::Binding<gilrs::GamepadId>,
     },
-    SelectPhone {
-        tab: u64,
-        publisher: String,
-    },
+    AttachPhone(String),
     StartPhoneRecording(u64),
 }
 
@@ -131,8 +128,20 @@ impl Hub {
                 };
                 sim.pads.select(slot, binding);
             }
-            DeviceCommand::SelectPhone { tab, publisher } => {
-                field.select_phone_publisher(tab, publisher);
+            DeviceCommand::AttachPhone(publisher) => {
+                if !field
+                    .publishers()
+                    .get(&publisher)
+                    .is_some_and(|camera| camera.active())
+                {
+                    self.model.fail(
+                        "This iPhone stopped streaming. Choose another phone or reconnect it.",
+                    );
+                    return true;
+                }
+                field.add_phone(publisher);
+                self.model.page = Page::Field;
+                field.inspector_open = Some(true);
             }
             DeviceCommand::StartPhoneRecording(tab) => {
                 if let Err(error) = field.start_phone_recording(tab) {
