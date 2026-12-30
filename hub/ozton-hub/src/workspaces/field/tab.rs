@@ -17,6 +17,10 @@ use crate::{
 };
 
 pub(crate) enum Source {
+    Shared {
+        title: String,
+        live: bool,
+    },
     Usb(Live),
     Replay {
         run: Arc<Loaded>,
@@ -30,6 +34,7 @@ pub(crate) enum Source {
 impl Source {
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::Shared { .. } => "view",
             Self::Usb(_) => "usb",
             Self::Replay { .. } => "replay",
             Self::Simulation(_) => "simulation",
@@ -41,18 +46,20 @@ impl Source {
 impl Tab {
     pub(crate) fn recording_path(&self) -> Option<&Path> {
         match &self.source {
+            Source::Shared { .. } => None,
             Source::Replay { run, .. } => Some(&run.path),
             Source::Usb(live) => live.capture_path(),
             Source::Simulation(sim) => sim.capture_path(),
-            Source::Camera(_) => match &self.data {
+            Source::Camera(view) => match &self.data {
                 Some(Data::Camera(camera)) => camera.recording_path(),
-                _ => None,
+                _ => view.path.as_deref(),
             },
         }
     }
 
     pub(crate) fn can_duplicate(&self) -> bool {
-        matches!(self.source, Source::Replay { loader: None, .. })
+        !self.is_loading()
+            && (self.has_route_history() || matches!(self.source, Source::Replay { .. }))
     }
 
     pub(crate) fn has_route_history(&self) -> bool {
@@ -61,6 +68,7 @@ impl Tab {
 
     pub(crate) fn title(&self) -> String {
         match &self.source {
+            Source::Shared { title, .. } => format!("{title} · View"),
             Source::Usb(live) => live
                 .port()
                 .map_or("USB".into(), |port| format!("USB · {port}")),
@@ -81,12 +89,16 @@ impl Tab {
 
 pub(crate) struct Tab {
     pub id: u64,
+    pub(super) input: u64,
+    pub(super) overlays: Vec<(String, [f64; 3])>,
+    pub(super) hidden: std::collections::HashSet<u64>,
     pub source: Source,
     pub replay: Replay,
     pub geometry: Geometry,
     pub data: Option<Data>,
     pub(super) pinned: bool,
     pub(crate) detached: bool,
+    pub(crate) background: bool,
 }
 
 /// Every producer supplies a snapshot for the frame. The 3D renderer, playback and
@@ -96,7 +108,7 @@ pub(crate) enum Data {
     Camera(Box<companion::Camera>),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Telemetry {
     pub session: Option<Arc<log::Session>>,
     live_scene: Option<Arc<log::Session>>,
@@ -109,6 +121,13 @@ pub(crate) struct Telemetry {
 }
 
 impl Telemetry {
+    pub(super) fn camera(session: Arc<log::Session>) -> Self {
+        Self {
+            session: Some(session),
+            streaming: true,
+            ..Default::default()
+        }
+    }
     pub fn score(&self, replay: &Replay) -> Option<ozton_simulator::ScoreRecord> {
         if !replay.scoring {
             return None;
@@ -174,6 +193,7 @@ impl Tab {
 
     pub fn telemetry(&self) -> Option<Telemetry> {
         match &self.source {
+            Source::Shared { .. } => None,
             Source::Usb(live) => {
                 let view = live.view();
                 let history = view.as_ref().filter(|v| v.rows != 0);
@@ -244,6 +264,7 @@ impl Tab {
 impl Source {
     pub fn streaming(&self) -> bool {
         match self {
+            Self::Shared { live, .. } => *live,
             Self::Usb(live) => live.active(),
             Self::Simulation(sim) => sim.running(),
             Self::Camera(view) => view.capture.started(),

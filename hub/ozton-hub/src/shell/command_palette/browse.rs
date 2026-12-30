@@ -34,7 +34,9 @@ impl Hub {
                     .find(|tab| Some(tab.id) == field.active)
                     .map(|tab| &tab.source)
                 {
-                    Some(Source::Replay { .. } | Source::Usb(_)) => Group::Recordings,
+                    Some(Source::Shared { .. } | Source::Replay { .. } | Source::Usb(_)) => {
+                        Group::Recordings
+                    }
                     Some(Source::Simulation(_)) => Group::Viewport,
                     Some(Source::Camera(_)) => Group::Devices,
                     None if self.model.project.is_some() => Group::Robot,

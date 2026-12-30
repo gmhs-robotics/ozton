@@ -20,10 +20,7 @@ use super::{
 use crate::{
     ui::context_menu::{ContextMenu, MenuItem as UiMenuItem},
     workspaces::{
-        field::{
-            brain_overlay::{BrainCorner, BrainDock},
-            Source,
-        },
+        field::brain_overlay::{BrainCorner, BrainDock},
         settings::SettingsSection,
     },
 };
@@ -309,8 +306,9 @@ impl Hub {
 
     pub(crate) fn transport_menu_items(&self, id: u64, duration: f64) -> Vec<MenuItem> {
         let tab = self.model.field.tabs.iter().find(|t| t.id == id);
-        let is_replay = tab.is_some_and(|t| matches!(t.source, Source::Replay { .. }));
-        let playing = tab.is_some_and(|t| t.replay.is_playing());
+        let is_replay = tab.is_some_and(|t| t.has_route_history());
+        let playing = tab
+            .is_some_and(|t| t.replay.is_playing() || t.source.streaming() && t.replay.follow_live);
         let speed = tab.map_or(1.0, |t| t.replay.speed);
         self.with_recording_link(
             id,

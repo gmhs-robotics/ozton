@@ -21,7 +21,9 @@ impl Split {
 
 impl Workspace {
     pub(crate) fn attached(&self) -> impl Iterator<Item = &Tab> {
-        self.tabs.iter().filter(|tab| !tab.detached)
+        self.tabs
+            .iter()
+            .filter(|tab| !tab.detached && !tab.background)
     }
 
     pub(crate) fn split_mode(&self) -> SplitMode {
@@ -43,9 +45,11 @@ impl Workspace {
     }
 
     pub fn focus(&mut self, id: u64) {
-        let Some(tab) = self.tabs.iter().find(|t| t.id == id && !t.detached) else {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id && !t.detached) else {
             return;
         };
+        tab.background = false;
+        self.live_setup = false;
         if matches!(tab.source, Source::Replay { .. }) {
             self.last_replay = Some(id);
         }
@@ -117,18 +121,21 @@ impl Workspace {
 
     fn duplicate_into_split(&mut self, id: u64, mode: SplitMode) -> Option<u64> {
         let tab = self.attached().find(|tab| tab.id == id)?;
-        let Source::Replay {
-            run,
-            index,
-            loader: None,
-        } = &tab.source
-        else {
+        if !tab.can_duplicate() {
             return None;
-        };
-        let source = Source::Replay {
-            run: Arc::clone(run),
-            index: *index,
-            loader: None,
+        }
+        let input = tab.input;
+        let follow = tab.replay.follow_live;
+        let source = match &tab.source {
+            Source::Replay { run, index, .. } => Source::Replay {
+                run: Arc::clone(run),
+                index: *index,
+                loader: None,
+            },
+            _ => Source::Shared {
+                title: tab.title(),
+                live: tab.source.streaming(),
+            },
         };
         let time = tab.replay.t;
         // Opening a tab replaces only the selection of the focused group.
@@ -137,7 +144,11 @@ impl Workspace {
             self.focus(split.selected[1 - split.side(id)]);
         }
         let new_id = self.add(source);
-        self.tab_mut(new_id)?.replay.seek(time);
+        self.sessions.remove(new_id);
+        let view = self.tab_mut(new_id)?;
+        view.input = input;
+        view.replay.seek(time);
+        view.replay.follow_live = follow;
         self.split.get_or_insert_with(|| Split {
             mode,
             selected: [id, new_id],

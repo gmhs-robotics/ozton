@@ -10,6 +10,7 @@ pub(crate) mod field_preview;
 pub(crate) mod gestures;
 mod groups;
 mod ipc;
+mod mixed;
 mod particles;
 mod poll;
 mod render;
@@ -54,6 +55,8 @@ pub(crate) struct Workspace {
     split: Option<groups::Split>,
     pub last_replay: Option<u64>,
     next_id: u64,
+    pub(crate) live_setup: bool,
+    sessions: mixed::Sessions,
     tiled: bool,
     /// None follows the layout default until the user opens or closes the inspector.
     pub inspector_open: Option<bool>,
@@ -313,7 +316,7 @@ impl Workspace {
     }
 
     pub(crate) fn add_phone(&mut self) -> u64 {
-        self.add(Source::Camera(camera::CameraView::new(String::new())))
+        self.attach(Source::Camera(camera::CameraView::new(String::new())))
     }
 
     pub fn add(&mut self, source: Source) -> u64 {
@@ -333,13 +336,19 @@ impl Workspace {
         replay.follow_live = follow_live;
         self.tabs.push(Tab {
             id,
+            input: id,
+            overlays: Vec::new(),
+            hidden: Default::default(),
             source,
             replay,
             geometry: Geometry::default(),
             data: None,
             pinned: true,
             detached: false,
+            background: false,
         });
+        self.sessions.insert(id);
+        self.live_setup = false;
         self.join_focused_group(id);
         id
     }
@@ -351,6 +360,9 @@ impl Workspace {
     }
 
     pub fn close(&mut self, id: u64) {
+        if self.release_view(id) {
+            return;
+        }
         let listener = self.listener.as_ref();
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
             match &mut tab.source {
@@ -395,7 +407,11 @@ impl Workspace {
         if self.detached_controller == Some(id) {
             self.detached_controller = None;
         }
-        if !self.tabs.remove(index).detached {
+        let removed = self.tabs.remove(index);
+        if !self.tabs.iter().any(|t| t.input == removed.input) {
+            self.sessions.remove(removed.input);
+        }
+        if !removed.detached {
             self.leave_group(id);
         }
     }

@@ -32,7 +32,7 @@ pub struct Replay {
     pub(crate) follow: bool,
     pub(crate) show_gizmos: bool,
     pub(crate) gizmos: scene::Gizmos,
-    layout: Option<scene::FieldLayout>,
+    pub(crate) layout: Option<scene::FieldLayout>,
     pub(crate) scoring: bool,
     pub(crate) scene_view: Option<SceneView>,
     az: f32,

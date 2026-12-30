@@ -78,12 +78,13 @@ impl Hub {
     }
 
     pub(crate) fn source_menu_items(&self) -> Vec<MenuItem> {
-        [
+        let mut items: Vec<_> = [
             (
                 "Open recording…",
                 "record",
                 Command::Action(Action::OpenRecording),
             ),
+            ("New live session", "field", Command::StartLive),
             ("USB robot", "usb", Command::AddUsb),
             ("Simulation", "sim", Command::SetupSimulation),
             ("Phone camera", "camera", Command::AddPhone),
@@ -93,7 +94,24 @@ impl Hub {
             let enabled = value.enabled(self);
             command(label, Some(glyph), None, value).enabled(enabled)
         })
-        .collect()
+        .collect();
+        if let Some(id) = self.model.field.active {
+            items.push(command(
+                "Attach recording…",
+                Some("record"),
+                None,
+                Command::AttachRecording(id),
+            ));
+        }
+        for tab in self.model.field.tabs.iter().filter(|t| t.background) {
+            items.push(command(
+                format!("Show {}", tab.title()),
+                Some("eye"),
+                None,
+                Command::FocusTab(tab.id),
+            ));
+        }
+        items
     }
 
     pub(crate) fn project_menu_items(&self) -> Vec<MenuItem> {

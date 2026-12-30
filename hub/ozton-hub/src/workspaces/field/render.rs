@@ -117,7 +117,7 @@ impl App {
                 project,
                 spec,
                 if spec.is_some() { revision } else { 0 },
-                matches!(tab.source, Source::Camera(_)),
+                matches!(tab.data, Some(super::Data::Camera(_))),
                 recording,
                 &mut self.feedback,
             );

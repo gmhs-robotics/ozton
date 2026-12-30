@@ -31,6 +31,7 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ReplayCommand {
+    GoLive,
     TogglePlay,
     SeekBy(f64),
     StepSample { forward: bool },
@@ -67,9 +68,13 @@ pub(crate) enum Command {
     SetBrainScale(u32),
     HideBrain(u64),
     CloseTab(u64),
+    KeepRunning(u64),
+    StopAndReview(u64),
+    AttachRecording(u64),
     CancelBuild(Option<u64>),
     OpenV5,
     Device(DeviceCommand),
+    StartLive,
     SetupSimulation,
     AddUsb,
     AddPhone,
@@ -256,7 +261,7 @@ impl Hub {
             Command::BrowseActions(forward) => self.browse_actions(forward, window, cx),
             Command::ToggleDriverView => self.toggle_driver_view(window, cx),
             Command::CloseTabOrProject => match (self.model.page, self.model.field.active) {
-                (Page::Field, Some(id)) => self.model.field.close(id),
+                (Page::Field, Some(id)) => return self.dispatch(Command::CloseTab(id), window, cx),
                 _ if self.model.project.is_some() => self.model.close_project(),
                 _ => return false,
             },
@@ -283,7 +288,28 @@ impl Hub {
             Command::DockBrain(corner) => self.brain.dock_corner(corner),
             Command::SetBrainScale(scale) => self.brain.set_scale(scale),
             Command::HideBrain(id) => self.brain.set_hidden(id, true),
-            Command::CloseTab(id) => self.model.field.close(id),
+            Command::CloseTab(id) if self.model.field.last_live_view(id) => {
+                use super::context_menus::command;
+                let items = vec![
+                    command(
+                        "Keep running in background",
+                        Some("play"),
+                        None,
+                        Command::KeepRunning(id),
+                    ),
+                    command(
+                        "Stop and close",
+                        Some("stop"),
+                        None,
+                        Command::StopAndReview(id),
+                    ),
+                    command("Cancel", None, None, Command::FocusTab(id)),
+                ];
+                self.open_context_menu(window.mouse_position(), items, window, cx);
+            }
+            Command::KeepRunning(id) => self.model.field.keep_running(id),
+            Command::CloseTab(id) | Command::StopAndReview(id) => self.model.field.close(id),
+            Command::AttachRecording(_) => return false,
             Command::CancelBuild(tab) => self.model.cancel_active_build(tab),
             Command::OpenV5 => self.model.v5.popover_open = true,
             Command::Device(command) => {
@@ -291,10 +317,14 @@ impl Hub {
                     return false;
                 }
             }
+            Command::StartLive => {
+                self.model.page = Page::Field;
+                self.model.field.begin_live();
+            }
             Command::SetupSimulation => self.model.setup_simulation(),
             Command::AddUsb | Command::AddPhone => {
                 if matches!(command, Command::AddUsb) {
-                    self.model.field.add(Source::Usb(Default::default()));
+                    self.model.field.attach(Source::Usb(Default::default()));
                 } else {
                     self.model.field.add_phone();
                 }
@@ -422,11 +452,7 @@ impl Hub {
                 self.dispatch_recording_library(action);
             }
             Command::SelectRecordingSession(id, index) => {
-                let Some(tab) = self.model.field.tab_mut(id) else {
-                    return false;
-                };
-                tab.select_recording_session(index);
-                tab.data = tab.telemetry().map(Data::Telemetry);
+                self.model.field.select_recording_session(id, index);
             }
             Command::CopyRecordingLink(path) => {
                 match crate::workspaces::runs::recording_link(&path) {
@@ -508,9 +534,6 @@ impl Hub {
                 let Some(tab) = self.model.field.tab_mut(id) else {
                     return false;
                 };
-                if !matches!(tab.source, Source::Replay { .. }) {
-                    return false;
-                }
                 let Some(Data::Telemetry(data)) = &tab.data else {
                     return false;
                 };
@@ -519,6 +542,14 @@ impl Hub {
                 };
                 let duration = session.duration;
                 match action {
+                    ReplayCommand::GoLive if data.streaming => {
+                        tab.replay.seek(duration);
+                        tab.replay.follow_live = true;
+                    }
+                    ReplayCommand::GoLive => return false,
+                    ReplayCommand::TogglePlay if data.streaming && tab.replay.follow_live => {
+                        tab.replay.seek(duration)
+                    }
                     ReplayCommand::TogglePlay => tab.replay.transport(duration),
                     ReplayCommand::SeekBy(delta) => tab.replay.seek_by(delta, duration),
                     ReplayCommand::StepSample { forward } => {
@@ -595,7 +626,13 @@ impl Hub {
                 crate::workspaces::robot::RobotSelection::CadPart((*part).clone()),
             ),
             Command::SimField(id, action) => {
-                if !self.dispatch_sim_field(id, action, cx) {
+                if self
+                    .model
+                    .field
+                    .tab_mut(id)
+                    .is_some_and(|t| t.inspecting_history())
+                    || !self.dispatch_sim_field(id, action, cx)
+                {
                     return false;
                 }
             }

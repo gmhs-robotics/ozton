@@ -11,6 +11,7 @@ pub(in crate::shell) enum Purpose {
     Project,
     Create,
     Recording,
+    Attach(u64),
     Play,
     Import,
     Compare(Option<PathBuf>),
@@ -21,6 +22,7 @@ impl Purpose {
     pub(in crate::shell) fn for_command(hub: &Hub, command: &Command) -> Option<Self> {
         match command {
             Command::Action(Action::Open) => Some(Self::Project),
+            Command::AttachRecording(id) => Some(Self::Attach(*id)),
             Command::Action(Action::OpenRecording) => Some(Self::Recording),
             Command::Action(Action::Run) if hub.model.field.recording().is_none() => {
                 Some(Self::Play)
@@ -48,6 +50,7 @@ impl Purpose {
             Self::Project => "Open project",
             Self::Create => "Choose project folder",
             Self::Recording => "Open recording",
+            Self::Attach(_) => "Attach recording",
             Self::Play => "Play recording",
             Self::Import => "Import recording",
             Self::Compare(None) => "Choose first recording",
@@ -119,6 +122,11 @@ impl Purpose {
                     if dialog.needs_folder() {
                         dialog.create(path.clone(), cx);
                     }
+                }
+            }
+            Self::Attach(id) => {
+                for path in paths {
+                    hub.model.field.attach_recording(id, path);
                 }
             }
             Self::Recording if Action::OpenRecording.enabled(&hub.model) => {

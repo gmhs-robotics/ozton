@@ -81,7 +81,7 @@ impl DisplayMenu {
         let sim = matches!(tab.source, Source::Simulation(_));
         let has_physics =
             sim || matches!(&tab.data, Some(super::Data::Telemetry(data)) if data.simulator);
-        let camera = matches!(tab.source, Source::Camera(_));
+        let camera = matches!(tab.data, Some(super::Data::Camera(_)));
         let toggle = |name, field: fn(&mut Gizmos) -> &mut bool| {
             let mut state = replay.gizmos;
             self.row(name, *field(&mut state), move |hub, _, _| {

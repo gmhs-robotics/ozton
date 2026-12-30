@@ -11,7 +11,7 @@ impl App {
             if let Some((id, time)) = self.field.comparison.ui(ui, &self.field.tabs) {
                 self.field.focus(id);
                 if let Some(tab) = self.field.tab_mut(id) {
-                    if matches!(tab.source, Source::Replay { .. }) {
+                    if tab.has_route_history() {
                         tab.replay.seek(time);
                     }
                 }
@@ -33,6 +33,7 @@ impl App {
         ui.scope((id, inspector_tab), |ui| match inspector_tab {
             // 0: Control & Pose
             0 => {
+                self.session_controls(ui, id);
                 self.source_controls(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
                     if !matches!(tab.source, Source::Simulation(_)) {
@@ -101,7 +102,11 @@ impl App {
             .filter(|_| !self.modal_open() && !self.v5.popover_open);
         for tab in &mut self.field.tabs {
             if let Source::Simulation(sim) = &mut tab.source {
-                sim.poll_driver_input(ctx, Some(tab.id) == active, &self.gamepads);
+                sim.poll_driver_input(
+                    ctx,
+                    Some(tab.id) == active && tab.replay.follow_live,
+                    &self.gamepads,
+                );
             }
         }
     }

@@ -71,7 +71,7 @@ impl App {
                 Source::Simulation(sim) => sim.finishing(),
                 Source::Usb(live) => live.stopping(),
                 Source::Camera(cam) => cam.saving(),
-                Source::Replay { .. } => false,
+                Source::Shared { .. } | Source::Replay { .. } => false,
             };
             if saving {
                 jobs.push(Job::new(

@@ -53,6 +53,7 @@ fn source_label(
 
 pub(crate) fn source_glyph(source: &Source) -> &'static str {
     match source {
+        Source::Shared { .. } => "field",
         Source::Usb(_) => "usb",
         Source::Replay { .. } => "record",
         Source::Simulation(_) => "sim",
