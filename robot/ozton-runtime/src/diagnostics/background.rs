@@ -30,7 +30,7 @@ const REPORT: bool = ozton_tracking::hardware::SAMPLING_ENABLED || super::LOCALI
 const SAMPLE: bool = REPORT
     || channel_enabled("BATTERY")
     || channel_enabled("HARDWARE_SKIPPED")
-    || (cfg!(not(target_os = "vexos")) && channel_enabled("PROFILE"));
+    || channel_enabled("PROFILE");
 
 type Source = dyn Fn(Frame);
 
@@ -64,15 +64,26 @@ pub(crate) fn start_diagnostics() -> Task<()> {
         let mut shaft_sequence = 0;
         let mut shafts = Vec::new();
         let mut previous_status = None;
+        let mut last_poll = None;
         let mut last_sample = None;
         let mut skipped = 0u64;
         loop {
+            // The Brain FIFO can fill between shaft samples. Service it
+            // independently without increasing hardware or sensor poll rates.
+            #[cfg(target_os = "vexos")]
+            sleep(Duration::from_millis(5)).await;
+            #[cfg(not(target_os = "vexos"))]
             sleep(STATUS_POLL_INTERVAL).await;
             // Even a single unrelated channel needs the USB transport drained.
             serial::flush_usb();
             if !STATUS && !SAMPLE {
                 continue;
             }
+            let time = vexide::time::user_uptime();
+            if last_poll.is_some_and(|last| time.saturating_sub(last) < STATUS_POLL_INTERVAL) {
+                continue;
+            }
+            last_poll = Some(time);
             let status = competition::status();
             if STATUS && previous_status != Some(status) {
                 record_competition_status(status);
@@ -81,17 +92,9 @@ pub(crate) fn start_diagnostics() -> Task<()> {
             if !SAMPLE {
                 continue;
             }
-            #[cfg(target_os = "vexos")]
-            if serial::sd_enabled() && ozton_diagnostics::sd::under_pressure() {
-                if const { channel_enabled("HARDWARE_SKIPPED") } {
-                    skipped += 1;
-                }
-                continue;
-            }
             if !serial::recording_enabled() {
                 continue;
             }
-            let time = vexide::time::user_uptime();
             if const { channel_enabled(ozton_log::shaft::KIND) }
                 && status.mode() != competition::CompetitionMode::Disabled
             {
@@ -103,6 +106,13 @@ pub(crate) fn start_diagnostics() -> Task<()> {
                     },
                     &mut shafts,
                 );
+            }
+            #[cfg(target_os = "vexos")]
+            if serial::sd_enabled() && ozton_diagnostics::sd::under_pressure() {
+                if const { channel_enabled("HARDWARE_SKIPPED") } {
+                    skipped += 1;
+                }
+                continue;
             }
             let interval = if status.mode() == competition::CompetitionMode::Autonomous {
                 HARDWARE_SAMPLE_INTERVAL
@@ -142,8 +152,11 @@ pub(crate) fn start_diagnostics() -> Task<()> {
                     sample_sources(frame);
                 }
             }
-            #[cfg(not(target_os = "vexos"))]
-            if const { channel_enabled("PROFILE") } && sequence.is_multiple_of(8) {
+            // When a card is active its writer also flushes at mode boundaries.
+            if const { channel_enabled("PROFILE") }
+                && !serial::sd_enabled()
+                && sequence.is_multiple_of(8)
+            {
                 ozton_diagnostics::profile::flush_summary();
             }
         }

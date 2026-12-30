@@ -140,7 +140,7 @@ pub(super) fn enqueue(
         if text.write_fmt(fields).is_ok()
             && super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok()
         {
-            publish(packet, level.priority());
+            publish(packet, kind, level.priority());
         }
     }
 }
@@ -176,13 +176,13 @@ pub(super) fn enqueue_typed<'a, I>(
             .into_iter()
             .chain([("level", Value::Text(level.label()))]);
         if wire::encode_typed(&mut packet, kind, Some(time), prefix.chain(fields)).is_ok() {
-            publish(&packet, level.priority());
+            publish(&packet, kind, level.priority());
         }
     }
 }
 
 /// Every canonical frame is encoded once and offered independently to both sinks.
-fn publish(packet: &[u8], priority: bool) {
+fn publish(packet: &[u8], kind: &str, priority: bool) {
     #[cfg(target_os = "vexos")]
     {
         static SOURCE: std::sync::Once = std::sync::Once::new();
@@ -192,7 +192,7 @@ fn publish(packet: &[u8], priority: bool) {
                 .encode(&mut declaration, 0)
                 .is_ok()
             {
-                usb::enqueue(&declaration);
+                usb::enqueue(&declaration, "STREAM_SOURCE", true);
             }
         });
     }
@@ -200,9 +200,7 @@ fn publish(packet: &[u8], priority: bool) {
     if sd_enabled() {
         crate::sd::enqueue(packet, priority);
     }
-    #[cfg(not(target_os = "vexos"))]
-    let _ = priority;
-    usb::enqueue(packet);
+    usb::enqueue(packet, kind, priority);
 }
 
 mod samples;

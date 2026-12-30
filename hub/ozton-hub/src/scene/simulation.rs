@@ -19,6 +19,7 @@ pub(crate) fn draw_sim(
     if let Some(session) = s {
         draw_inner(
             session,
+            session,
             cfg,
             trail,
             gizmos,

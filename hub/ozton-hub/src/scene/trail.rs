@@ -68,6 +68,7 @@ impl Trail {
 
     pub(super) fn draw_registered(
         self,
+        history: &Session,
         session: &Session,
         stream: &str,
         layer: usize,
@@ -77,11 +78,19 @@ impl Trail {
         let height = 0.01 + layer as f32 * 0.003;
         let color = path_color(layer);
         let mut previous: Option<(f64, [f32; 2])> = None;
+        // A live USB window overlaps the recording. Draw its unpublished tail
+        // once, keeping the full trail without copying history on every frame.
+        let tail = (!std::ptr::eq(history, session)).then_some(session);
+        let positions = self.positions(history, stream).chain(
+            tail.into_iter()
+                .flat_map(|s| self.positions(s, stream))
+                .filter(|p| p.time > history.duration),
+        );
         for PoseSample {
             time,
             line,
             position,
-        } in self.positions(session, stream)
+        } in positions
         {
             if line <= registration.line
                 || line >= next_registration_line

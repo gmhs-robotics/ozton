@@ -5,7 +5,7 @@ use ozton_log::Decoder;
 
 use super::{live_scene::LiveScene, View};
 
-pub(super) struct Preview {
+pub(crate) struct Preview {
     view: Arc<Mutex<Arc<View>>>,
     decoder: Decoder,
     scene: LiveScene,
@@ -32,6 +32,12 @@ impl Preview {
             self.line += 1;
             self.scene.push(&packet, self.line);
         }
+    }
+
+    /// USB already validated this packet while removing the transport envelope.
+    pub fn push_usb(&mut self, packet: &ozton_log::Packet) {
+        self.line += 1;
+        self.scene.push_usb(packet, self.line);
     }
 
     pub fn publish(&mut self) {

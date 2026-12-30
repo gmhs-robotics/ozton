@@ -1,5 +1,5 @@
 //! The live edge needs current scene state, including complete sparse snapshots.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use ozton_log::{Packet, Source};
 
@@ -13,6 +13,7 @@ pub(super) struct LiveScene {
     clock_origin: Option<Row>,
     clock_edge: Option<Row>,
     metadata: Vec<Row>,
+    recent: VecDeque<Row>,
     registration: Option<Row>,
     poses: BTreeMap<&'static str, Row>,
     snapshots: BTreeMap<&'static str, Snapshot>,
@@ -53,6 +54,17 @@ impl Snapshot {
 }
 
 impl LiveScene {
+    pub fn push_usb(&mut self, packet: &Packet, line: usize) {
+        // Unlike simulation snapshots, a USB pose depends on successive shaft
+        // reports. Overlap windows so reconstruction keeps its physics worker.
+        const RECENT_ROWS: usize = 256;
+        if self.recent.len() == RECENT_ROWS {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(Row::from_packet(packet, line));
+        self.push(packet, line);
+    }
+
     pub fn push(&mut self, packet: &Packet, line: usize) {
         let timestamp = packet.micros();
         if timestamp.is_some() {
@@ -122,6 +134,7 @@ impl LiveScene {
             .iter()
             .chain(&self.clock_edge)
             .chain(&self.metadata)
+            .chain(&self.recent)
             .chain(&self.registration)
             .chain(self.poses.values())
             .chain(
