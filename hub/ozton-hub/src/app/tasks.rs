@@ -380,11 +380,11 @@ impl App {
         if let Some(result) = self.deployment.poll() {
             self.v5.trigger_refresh();
             match result {
-                Ok(message) => {
+                Ok((message, capture)) => {
                     self.succeed(message);
-                    if self.deployment.take_run_completed() {
+                    if let Some(port) = capture {
                         let mut live = crate::app::live::Live::default();
-                        live.autoconnect();
+                        live.autoconnect(port);
                         self.field.add(Source::Usb(live));
                         self.page = Page::Field;
                     }

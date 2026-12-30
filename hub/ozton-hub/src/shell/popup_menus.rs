@@ -160,7 +160,7 @@ impl Hub {
                 Command::CancelBuild(tab),
             ));
         } else {
-            let slot = self.model.deployment.target_slot();
+            let slot = self.model.deployment.upload_slot();
             let pipeline = self.model.pipeline_blocked().is_none();
             items.push(
                 command("Build", Some("build"), None, Command::Action(Action::Build))
@@ -177,12 +177,12 @@ impl Hub {
             );
             items.push(
                 command(
-                    format!("Build, upload & run on Brain slot {slot}"),
+                    format!("{} on Brain slot {slot}", self.model.prefs.run_mode.label()),
                     Some("play"),
                     None,
                     Command::RunFirmware,
                 )
-                .enabled(pipeline),
+                .enabled(self.model.run_blocked(self.model.prefs.run_mode).is_none()),
             );
         }
         items.push(MenuItem::Separator);
