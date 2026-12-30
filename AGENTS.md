@@ -1,60 +1,267 @@
-# Ozton
+# Rust coding guidelines
 
-## Production-quality engineering
+* Prioritize code correctness and clarity. Speed and efficiency are secondary priorities unless otherwise specified.
+* Do not write organizational or comments that summarize the code. Comments should only be written in order to explain "why" the code is written in some way in the case there is a reason that is tricky / non-obvious.
+* Prefer implementing functionality in existing files unless it is a new logical component. Avoid creating many small files.
+* Avoid using functions that panic like `unwrap()`, instead use mechanisms like `?` to propagate errors. (Workspace Clippy lints deny `unwrap_used`, `expect_used`, and `panic` outside tests.)
+* Be careful with operations like indexing which may panic if the indexes are out of bounds.
+* Never silently discard errors with `let _ =` on fallible operations. Always handle errors appropriately:
+  - Propagate errors with `?` when the calling function should handle them
+  - Log or surface errors when you need to ignore them intentionally so failures stay visible (for example, `detach_and_log_err(cx)` in GPUI)
+  - Use explicit error handling with `match` or `if let Err(...)` when you need custom logic
+  - Example: avoid `let _ = client.request(...).await?;` - use `client.request(...).await?;` instead
+* When implementing async operations that may fail, ensure errors propagate to the UI layer so users get meaningful feedback.
+* Avoid creative additions unless explicitly requested.
+* Use full words for variable names (no abbreviations like "q" for "queue").
+* Use variable shadowing to scope clones in async contexts for clarity, minimizing the lifetime of borrowed references.
+  Example:
+  ```rust
+  executor.spawn({
+      let task_ran = task_ran.clone();
+      async move {
+          *task_ran.borrow_mut() = true;
+      }
+  });
+  ```
 
-- Every change must be designed as a production-quality, maintainable solution. Do not commit temporary fixes, symptom-masking workarounds, ad hoc control loops, magic constants, or calibration-only substitutes for algorithms that belong in the reusable library.
-- Diagnose root causes using logs, source inspection, hardware specifications, and reproducible tests. Prefer established, appropriate algorithms and idiomatic Rust. Fix defects at the owning abstraction rather than patching individual callers. Keep robot-specific configuration in the application and general algorithms in Ozton; avoid unnecessary abstractions or broad rewrites.
-- Check the relevant repository code and established libraries before writing new infrastructure. Keep the change focused on the requested outcome. If the fix requires a broader rewrite, a new feature, or an unrelated migration, explain the scope change and confirm it first.
-- Reproduce simulator regressions with the reported run or replay when available. Derive behavior from CAD geometry, joints, contacts, and measured material or hardware data. Keep physical properties with the component or material that owns them. Avoid robot-specific outcomes encoded in the simulator. For performance regressions, profile the affected path and compare like-for-like runs.
-- Calibration must exercise the same production actuation, localization, motion-control, and safety implementations used on the robot, except for deliberate, explicitly identified characterization tests. Characterize and document hardware-specific tuning; do not present provisional gains as validated.
-- Preserve genuine safety invariants, mode-change cancellation, field containment, and hardware fault handling. Do not suppress errors or relax safeguards merely to make a test pass.
-- Review changes for correctness, API consistency, latency, resource usage, and edge cases. Run the relevant tests, builds, lint and formatting checks. Check CI and disclose any missing physical validation. Never claim production readiness when required verification is unavailable.
-- If a root cause or necessary hardware evidence is missing, report the blocker and what evidence is needed rather than shipping a guessed workaround. Temporary diagnostic instrumentation must be clearly identified and must not replace the production solution.
+# Architecture
 
-## Working in these repositories
+## Workspace boundaries
 
-- Split files approaching 200 lines into sibling modules when they contain distinct responsibilities. Keep shared algorithms and hardware conversions in one implementation.
-- Commit every change with a conventional commit message.
-- In Ozton, run `cargo check --workspace --all-targets --locked`. Check the `logging` feature as well when changing telemetry.
-- Reuse build artifacts and applicable prior verification. Coordinate expensive checks across agents and worktrees to avoid redundant Cargo jobs and duplicate target directories.
--, compile the `thumbv7a-vex-v5` release target. Override has no automated tests. Library tests belong in Ozton.
-- The checked-in Rust toolchain and Nix flakes supply the V5 toolchain. Run `nix run .#upload` from the Override checkout to build and upload to slot 1. Append `-- --logging` for diagnostics, `-- --cold` to refresh the differential upload base, or both flags together.
+| Workspace / area | Owns |
+| --- | --- |
+| Root (`Cargo.toml`) — `crates/` | Shared host/firmware libraries: `ozton-math` (SI units, control math), `ozton-log` (`OZLOG v5` schema + bindings), `ozton-game` (portable perimeter, season traits, CAD-measured game pieces, GPS vision map), `ozton-rigid-body` (materials, contacts, colliders), `ozton-robot` (`robot.yaml` + CAD drivetrain extraction), `ozton-robot-model` (CAD bundle, hardware TOML catalog, compiled robot spec), `onshape-api` & `ozton-onshape-import`. |
+| Root (`Cargo.toml`) — `simulation/` | `ozton-simulator` (Rapier 3D physics, component simulation, behavior profiles, live session protocol) and `ozton-simulation-runner` (host firmware builds, headless runner, shared batch/job pool). |
+| Root (`Cargo.toml`) — `hub/` | `ozton-analysis` (`OZLOG` decode, recording, telemetry queries, firmware staging/verification), `ozton-v5` (V5 binary/transport), `ozton-workspace` (shared project/sim/capture/recording backend + IPC), `ozton-mcp` (Streamable HTTP MCP frontend), `ozton-scene` (headless field/CAD scene, finishes, replay), `ozton-graphics` (pacing/upscaling), `ozton-hub` (GPUI + `wgpu` desktop app, companion listener). |
+| Root (`Cargo.toml`) — `tools/xtask/` | Codegen and packaging (`bindings`, `themes`, `stage-sdk`). |
+| `robot/Cargo.toml` | VEX V5 (`vexide`) firmware crates pulled together by `ozton`: `ozton-drivetrain`, `ozton-tracking`, `ozton-localization`, `ozton-motion`, `ozton-runtime`, `ozton-ui`, `ozton-diagnostics`, `ozton-macros`. |
+| `simulation/vex-sdk-mock/` | Standalone Cargo patch translating V5 SDK calls into host simulator actions and sensors. |
+| `ios/Ozton Hub.xcodeproj` | SwiftUI + Metal iPhone companion (GPS/AprilTag vision, 60 Hz Metal live rendering, remote monitoring/approvals). |
+| `docs/` | Astro docs scaffold and brand SVGs (`docs/public/assets/`). |
 
-## Firmware and telemetry
+## Core invariants
 
-Initialize devices before `.compete().await`. At Override startup, keep the mechanism stowed and the chassis still while references are established, the IMU calibrates, and the distance sensors become ready. Give each device one owner.
+### One format, one code path
+* `OZLOG v5` (`crates/ozton-log/schema/ozlog.fbs`) is the single format for live telemetry, SD/USB `.log` recordings, simulator captures, and iPhone pose streams. Files and live streams are transports wrapping `OZLOG`, not separate formats.
+* When replacing or unifying an implementation, retire the old path in the same change. Do not keep parallel streaming stacks, duplicate physics/playback worker threads, or compatibility branches alive side by side.
+* Route shared commands, settings, and event models through one backend (`ozton-workspace`) across desktop Hub, headless `ozton --mcp`, USB, Replay, and Simulation. Keep one Field workspace (Live vs Recorded) and one project-wide save action.
 
-The default firmware performs no logging. The `logging` feature emits USB diagnostics and automatically creates a new numbered `.log` file when the Brain has an SD card. The recording writer flushes in batches roughly once a second and retries after card errors. Inspect copied logs with the MCP `inspect` tool or open them in the Hub’s Field workspace. See `hub/ozton-hub/AGENTS.md` for MCP and recording analysis. PROFILE rows contain inclusive per-stage timing summaries. Wheel and IMU logs help verify tuning and geometry, while clearance, polarity, loaded stability, and contact thresholds require a robot.
+### Define hardware and physical data once
+* Keep robot-specific ports, dimensions, tuned gains, and match routines in robot application repos, never in Ozton library defaults.
+* CAD (`cad/robot.ozcad/`) is the primary hardware source; non-CAD projects use `robot.yaml`. Configure drivetrains in Ozton Hub (not macro attributes) and load via `#[ozton::main("cad/robot.ozcad")]` or manual wiring. Never duplicate CAD-derived geometry or sensor mounts into generated Rust config files or `ozton.json`.
+* Put static part, material, and contact data in build-time TOML catalogs (`crates/ozton-robot-model/catalog/`, `crates/ozton-rigid-body/catalog/`, `crates/ozton-game/catalog/`) keyed by stable string IDs rather than scattered constants or hardcoded enums.
+* Match real VEX catalog parts in CAD import; leave custom parts to user configuration instead of adding importer workarounds.
 
-## Drivetrain and tracking
+### Real physics, no shortcuts
+* Reuse the Rapier physics engine for simulation, replay mechanism reconstruction, cables/strings, rubber bands, chains, loaders, and field pieces. Derive behavior from CAD geometry, joints, contacts, and catalog measurements; never encode robot-specific outcomes in the simulator.
+* Get performance from simplified-but-accurate colliders and Rapier sleeping—never manually freeze pieces or run fake settle passes.
+* Robot assemblies collide with themselves; every physical component has intersectable geometry.
+* Isolate game-specific fields, scoring, and fixtures inside `ozton-game` behind traits built on `portable.rs`. Keep the competition clock/timer outside `ozton-game`.
 
-- Use `Drive::drive_vector` for normalized drive output. `Arcade` and `Tank` produce single-tick driver commands. `LateralDrive` marks drives that support lateral motion.
-- Put the footprint on `Differential` and wheel gearing, diameter, and track width in `DifferentialTracking`. Create shared groups with `shared_motors!` and supply ratios in motor order. `DifferentialTracking::inferred` accepts measured free wheel speed.
-- Initialize mounted sensors with `Tracking::new((drive_encoders, tracking_wheel, imu, range_sensor)).await`. Choose how observations contribute to pose with `LocalizationBuilder`, then assemble both with `Drivetrain::new`. Attach assists with `Arcade::new().with_assist(...)` and retain the driver across ticks. Keep robot-specific assists in Override.
-- Use SI quantities in new interfaces. Robot-mount coordinates are right, forward, up from the chassis origin. Field poses use right and forward. Zero heading faces forward and positive heading turns left. Use `position_xyzh!` for compile-time unit-bearing mounts.
-- Estimators share timestamped observations. Missing motion axes contribute zero predicted travel, and accepted wall observations can correct those axes. The filters weight corrections by measurement or particle uncertainty. Explicit DSR uses coherent fresh observations while stationary. Start with `SurfaceMap::new()`; optionally use `Field::PORTABLE.surface_map()` or `Field::METAL.surface_map()` for nominal perimeter geometry. Per-sensor height masks are compiled at localization startup. Model fixed goal housings as height bands. Treat movable scoring objects as transient observations. The application chooses the estimator and localization schedule; MCL only runs while the selected estimator is MCL and corrections are enabled. Register the surveyed start to align IMU heading with field coordinates.
+### Firmware, motion, and coordinates
+* Use SI units (`uom` / `qty!`). Field and robot coordinates are right / forward / up (`+X` right, `+Y` forward, `+Z` up); zero heading faces `+Y`, positive yaw turns left (CCW); `position_xyzh!`. glTF viewport coordinates map to `(right, up, -forward)`.
+* Preserve `vexide`'s single-owner device/port model (grouped named `hw.*`, initialized before `.compete().await`).
+* Motion API: passive `Drivetrain { model, tracking, localization }`, `const`-constructible controllers, assists independent of the controller, executed via `controller.action.run(&mut drivetrain).await?`.
+* Routes live only in compiled Rust (`Route::new`). Direct motion commands never search or replan; put motion exclusions in `MotionMap`, never optical localization.
+* Default firmware compiles out logging; additive `log-*` / `logging` / `logging-all` features enable recording. Preserve safety invariants, mode-change cancellation, field containment, and hardware fault propagation. Calibration uses production actuation, localization, motion, and safety code.
 
-## Routes and mechanisms
+### Hub UI, scope, and iOS companion
+* Keep the Robot workspace contextual (feature tree above selection-specific properties; hide controls irrelevant to the selection) and separate project settings from robot settings. Reuse the main viewport/camera instead of spawning extra cameras or popups.
+* What is rendered must reflect physical/recorded truth: never fabricate poses across sample gaps or infer contact/scoring from estimated pose alone.
+* Do not turn Ozton into a general CAD editor; only author what CAD cannot express (wiring, bands, strings, manual AprilTag placement, behaviors). AprilTag placement is manual only—do not add an automatic packing solver.
+* iOS live views default to 60 Hz Metal pose streaming over cached display meshes; JPEG rendering is for inspection/picking stills and oversized-mesh fallback.
 
-- Register callbacks with `Runtime::new(robot).with_ui(ui).driver(Robot::driver).routes([Route::new("Label", Robot::method)])`. Each async operation receives `RunContext`. See `examples/first_robot.rs` for wiring and stop handling. Keep match routines in the application.
-- Keep application wiring close to the device or subsystem it configures. Register ordinary async route callbacks by label and function, and keep shared mode dispatch, cancellation, and error reporting in the runtime. Add logging at the operation that produces the data. Avoid making each route repeat wrappers or setup for these concerns.
-- Configure optional motion exclusions by adding the same `Surface` type to an independent `MotionMap`, never to optical localization. Do not add a game-specific autonomous-line exclusion until the application supplies its actual geometry. Routes are authored ahead of time. Direct motion commands never search or replan; host-side authored geometry validation is separate. Hardware and event faults must propagate.
-- Register the surveyed start with `drivetrain.localization.set_pose(pose)?`. Pass a bare or assisted drive to a controller capability for point and pose commands or to the stationary distance reset. Build profiled paths on the host from native `Waypoint` values and embed validated samples.
-- Override's mechanisms own their local limits. Manual lift motion follows the measured lift height with the pivot. Independent `LiftPose` targets expose a wait handle. Background scoring and its actuator references remain owned by `Scoring` through mode changes. Keep the scoring sequence inside the scoring subsystem. The driver callback retains exclusive chassis output.
-- Put reusable algorithms in `ozton-math`, input and mechanism control laws in `ozton-math`, sensors and encoders in `ozton-tracking`, and pose estimation and field maps in `ozton-localization`. Keep drivetrain models in `ozton-drivetrain`, driver control, assists, and motion execution in `ozton-motion`, and application-owned routes and mechanism coordination in the application, mode dispatch in `ozton-runtime`, selector widgets in `ozton-ui`, and serial/SD formats in `ozton-diagnostics`.
+### MCP, simulation jobs, and hardware safety
+* MCP only inspects, executes, and tests compiled code—never edits/authors code or invents routes.
+* Never trigger physical V5 firmware uploads or start/stop/actuate a real robot through MCP, analysis, tuning, or tests. Build and upload are independent; never assume the latest staged build is intended; only build trusted projects.
+* Run simulation sweeps through the shared job runner (`sim_job_submit` / `sim_job_status` / `sim_job_cancel`) with paired seeds and explicit goals/behaviors rather than spawning uncoordinated Cargo or simulator pools.
+* Keep camera observations independent of robot localization and simulation controls.
 
-For published guides, use the [Markdown index](https://ozton.eli.best/llms.txt) to fetch the relevant page, such as [Hub](https://ozton.eli.best/docs/hub.md). For changes in this checkout, read the Astro sources in `docs/src/content/docs/`. Keep examples and the README aligned with API changes. Run `bun run --cwd docs build` before publishing. The production documentation project is `ozton-docs` on Vercel.
-Branding or interface changes start with the [Ozton branding guide](docs/src/content/docs/branding.md). Follow its links to the assets and design requirements for the affected surface.
+## Change propagation
 
-## Ozton Hub
+When you modify a source on the left, update or regenerate everything on the right in the same change:
 
-- Route shared commands through one implementation. Share settings and backend behavior across desktop and headless entry points, and use the same event model for USB, Replay, and Simulation. Save project edits through one project-wide save action. Keep context menus specific to the clicked target and put actions that can run without a target in the command picker.
-- Design around the operator's task. Make device connection, robot mode, and starting pose easy to find. Reuse existing controls, menu styles, icons, and shortcuts. Keep diagnostic details available in inspectors and keep routine displays focused on what the operator needs.
-- Exercise the affected workflow in the running app when available. Use the reported recording, device, or reproduction steps and confirm the build revision. For visual changes, inspect the rendered UI. Report which revision was verified and which checks still need a platform or device.
+| If you change… | Also update / run… |
+| --- | --- |
+| `crates/ozton-log/schema/ozlog.fbs` | Run `cargo xtask bindings` (CI checks `--check`); verify decode in `ozton-analysis` and `ios/`. |
+| `hub/ozton-hub/themes/` | Run `cargo xtask themes` (CI checks `--check`) to regenerate SwiftUI palettes. |
+| `crates/ozton-game/catalog/game.toml` `[vision]` | Bump `revision` for geometry changes; run `cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --write` (CI checks `--check`). |
+| Workspace crate membership | Set `<crate>.opt-level = 0` under `[profile.dev.package]` in every workspace that builds it (`Cargo.toml`, `robot/Cargo.toml`); update `tools/xtask/sdk.toml` if shipped with the desktop SDK. |
+| Catalog TOML or field GLBs | Rebuild the owning crate (`ozton-robot-model`, `ozton-rigid-body`, or `ozton-game`); Cargo build scripts regenerate constants automatically. |
+| Workspace / MCP operations | Implement once in `ozton-analysis` / `ozton-workspace`, declare schema and read-only scope in `hub/ozton-workspace/src/commands.rs`, and wire dispatch in `hub/ozton-workspace/src/session.rs`. |
+| Companion wire contract or iOS client | Keep `hub/ozton-hub/companion/v1/README.md` and `ios/OztonHub/` in lockstep (additive fields only on v1). |
+| Brand SVGs (`docs/public/assets/lockup*.svg`, `mark.svg`) | Update `hub/ozton-hub/src/ui/icons.rs`, `nix/ozton-hub.nix`, and `.github/workflows/robot-hub.yml` if paths change. |
+| Any invariant, API, path, or command documented here | Update or delete the affected line in `AGENTS.md` (and any contradicting crate README or `CONTRIBUTING.md`) in the same change. |
 
-See the [maintainer map](docs/architecture.md) for task-specific entry points and dependency checks.
+## Detailed contracts
 
-## Integration
+Read these only when working in their domain:
 
-- One writer works on clean `main`; parallel writers use task-scoped worktrees from the same base SHA with explicit file ownership and hand a fetchable commit, checks run, and unverified items to the lead.
-- Integration lands as a new commit on `main` (no force-push). Sync each platform's checkout to that exact SHA before building Ozton Hub. Preserve local edits and Xcode signing. Report the landed SHA, checks, and any missing physical hardware validation.
+* **OZLOG wire schema:** `crates/ozton-log/schema/ozlog.fbs`
+* **Hardware, material, and field CAD catalogs:** `crates/ozton-robot-model/catalog/README.md`
+* **VEX GPS field vision map:** `crates/ozton-game/catalog/vision.md`
+* **Companion HTTP/Metal streaming protocol v1:** `hub/ozton-hub/companion/v1/README.md`
+* **iOS companion architecture and tripod/vision rules:** `ios/README.md`
+
+# Timers in tests
+
+* In GPUI tests, prefer GPUI executor timers over `smol::Timer::after(...)` when you need timeouts, delays, or to drive `run_until_parked()`:
+  - Use `cx.background_executor().timer(duration).await` (or `cx.background_executor.timer(duration).await` in `TestAppContext`) so the work is scheduled on GPUI's dispatcher.
+  - Avoid `smol::Timer::after(...)` for test timeouts when you rely on `run_until_parked()`, because it may not be tracked by GPUI's scheduler and can lead to "nothing left to run" when pumping.
+
+# GPUI
+
+GPUI is a UI framework which also provides primitives for state and concurrency management.
+
+## Context
+
+Context types allow interaction with global state, windows, entities, and system services. They are typically passed to functions as the argument named `cx`. When a function takes callbacks they come after the `cx` parameter.
+
+* `App` is the root context type, providing access to global state and read and update of entities.
+* `Context<T>` is provided when updating an `Entity<T>`. This context dereferences into `App`, so functions which take `&App` can also take `&Context<T>`.
+* `AsyncApp` and `AsyncWindowContext` are provided by `cx.spawn` and `cx.spawn_in`. These can be held across await points.
+
+## `Window`
+
+`Window` provides access to the state of an application window. It is passed to functions as an argument named `window` and comes before `cx` when present. It is used for managing focus, dispatching actions, directly drawing, getting user input state, etc.
+
+## Entities
+
+An `Entity<T>` is a handle to state of type `T`. With `thing: Entity<T>`:
+
+* `thing.entity_id()` returns `EntityId`
+* `thing.downgrade()` returns `WeakEntity<T>`
+* `thing.read(cx: &App)` returns `&T`.
+* `thing.read_with(cx, |thing: &T, cx: &App| ...)` returns the closure's return value.
+* `thing.update(cx, |thing: &mut T, cx: &mut Context<T>| ...)` allows the closure to mutate the state, and provides a `Context<T>` for interacting with the entity. It returns the closure's return value.
+* `thing.update_in(cx, |thing: &mut T, window: &mut Window, cx: &mut Context<T>| ...)` takes a `AsyncWindowContext` or `VisualTestContext`. It's the same as `update` while also providing the `Window`.
+
+Within the closures, the inner `cx` provided to the closure must be used instead of the outer `cx` to avoid issues with multiple borrows.
+
+Trying to update an entity while it's already being updated must be avoided as this will cause a panic.
+
+`WeakEntity<T>` is a weak handle. It has `read_with`, `update`, and `update_in` methods that work the same, but always return an `anyhow::Result` so that they can fail if the entity no longer exists. This can be useful to avoid memory leaks - if entities have mutually recursive handles to each other they will never be dropped.
+
+## Concurrency
+
+All use of entities and UI rendering occurs on a single foreground thread.
+
+`cx.spawn(async move |cx| ...)` runs an async closure on the foreground thread. Within the closure, `cx` is `&mut AsyncApp`.
+
+When the outer cx is a `Context<T>`, the use of `spawn` instead looks like `cx.spawn(async move |this, cx| ...)`, where `this: WeakEntity<T>` and `cx: &mut AsyncApp`.
+
+To do work on other threads, `cx.background_spawn(async move { ... })` is used. Often this background task is awaited on by a foreground task which uses the results to update state.
+
+Both `cx.spawn` and `cx.background_spawn` return a `Task<R>`, which is a future that can be awaited upon. If this task is dropped, then its work is cancelled. To prevent this one of the following must be done:
+
+* Awaiting the task in some other async context.
+* Detaching the task via `task.detach()` or `task.detach_and_log_err(cx)`, allowing it to run indefinitely.
+* Storing the task in a field, if the work should be halted when the struct is dropped.
+
+A task which doesn't do anything but provide a value can be created with `Task::ready(value)`.
+
+## Elements
+
+The `Render` trait is used to render some state into an element tree that is laid out using flexbox layout. An `Entity<T>` where `T` implements `Render` is sometimes called a "view".
+
+Example:
+
+```rust
+struct TextWithBorder(SharedString);
+
+impl Render for TextWithBorder {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().border_1().child(self.0.clone())
+    }
+}
+```
+
+Since `impl IntoElement for SharedString` exists, it can be used as an argument to `child`. `SharedString` is used to avoid copying strings, and is either an `&'static str` or `Arc<str>`.
+
+UI components that are constructed just to be turned into elements can instead implement the `RenderOnce` trait, which is similar to `Render`, but its `render` method takes ownership of `self` and receives `&mut App` instead of `&mut Context<Self>`. Types that implement this trait can use `#[derive(IntoElement)]` to use them directly as children.
+
+The style methods on elements are similar to those used by Tailwind CSS.
+
+If some attributes or children of an element tree are conditional, `.when(condition, |this| ...)` can be used to run the closure only when `condition` is true. Similarly, `.when_some(option, |this, value| ...)` runs the closure when the `Option` has a value.
+
+## Input events
+
+Input event handlers can be registered on an element via methods like `.on_click(|event, window, cx: &mut App| ...)`.
+
+Often event handlers will want to update the entity that's in the current `Context<T>`. The `cx.listener` method provides this - its use looks like `.on_click(cx.listener(|this: &mut T, event, window, cx: &mut Context<T>| ...)`.
+
+## Actions
+
+Actions are dispatched via user keyboard interaction or in code via `window.dispatch_action(SomeAction.boxed_clone(), cx)` or `focus_handle.dispatch_action(&SomeAction, window, cx)`.
+
+Actions with no data are defined with the `actions!(some_namespace, [SomeAction, AnotherAction])` macro call. Otherwise the `Action` derive macro is used. Doc comments on actions are displayed to the user.
+
+Action handlers can be registered on an element via the event handler `.on_action(|action, window, cx| ...)`. Like other event handlers, this is often used with `cx.listener`.
+
+## Notify
+
+When a view's state has changed in a way that may affect its rendering, it should call `cx.notify()`. This will cause the view to be rerendered. It will also cause any observe callbacks registered for the entity with `cx.observe` to be called.
+
+## Entity events
+
+While updating an entity (`cx: Context<T>`), it can emit an event using `cx.emit(event)`. Entities register which events they can emit by declaring `impl EventEmitter<EventType> for EntityType {}`.
+
+Other entities can then register a callback to handle these events by doing `cx.subscribe(other_entity, |this, other_entity, event, cx| ...)`. This will return a `Subscription` which deregisters the callback when dropped. Typically `cx.subscribe` happens when creating a new entity and the subscriptions are stored in a `_subscriptions: Vec<Subscription>` field.
+
+# Build guidelines
+
+Run checks from the repository root (in the Nix dev shell on NixOS) so all workspaces share one `target/`. Narrow the loop with `-p PACKAGE` while iterating, then verify the affected workspace(s):
+
+```sh
+# Desktop Hub, simulator, shared crates
+cargo check --workspace --all-targets --locked
+cargo test --workspace --lib --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# Standalone simulator V5 SDK patch
+cargo check --manifest-path simulation/vex-sdk-mock/Cargo.toml --all-targets --locked
+
+# V5 firmware workspace (include logging when touching telemetry)
+cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
+cargo clippy --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging -- -D warnings
+(cd robot && cargo check -p ozton --examples --locked --target thumbv7a-vex-v5)
+
+# Generated bindings / palettes / vision map drift checks
+cargo xtask bindings --check
+cargo xtask themes --check
+cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --check
+```
+
+For `ios/` (macOS with Xcode):
+
+```sh
+xcodebuild -project "ios/Ozton Hub.xcodeproj" -scheme "Ozton Hub" \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' build
+```
+
+# Commit & pull request hygiene
+
+* Use conventional commit messages (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`).
+* State explicitly in PR descriptions and handoffs when physical V5 hardware, real iPhone camera, or field testing has not been run.
+
+# Rules Hygiene
+
+This root `AGENTS.md` is the single agent instruction file for Ozton and is read by every session. Keep it accurate, short, and high-signal.
+
+## Keep it permeable (no stale docs)
+When a change alters an invariant, workspace boundary, generated artifact, command, or file path referenced in `AGENTS.md`, **update or delete the stale entry in the same change**. Never layer a new rule on top of a contradicted one.
+
+## High bar for new rules
+Editing, fixing, or deleting stale rules is always welcome. Adding a *new* rule outside the direct scope of a code change must meet **all three** criteria:
+1. **Non-obvious** — someone familiar with the codebase would still get it wrong without the rule.
+2. **Repeatedly encountered** — it came up more than once (multiple hits in one session counts).
+3. **Specific enough to act on** — a concrete instruction, not a vague principle.
+
+## What NOT to put in `AGENTS.md`
+Avoid internal module layouts, per-file tours, or duplicated schemas/catalogs. These go stale fast and the agent can gather them by reading the code or the linked contract files. Keep rules as **invariants, boundaries, and change-propagation links**, not file-by-file maps.
+
+## No drive-by additions
+Speculative rules outside your change belong in your handoff notes, not inline edits:
+1. Agent notes a recurring pattern in the handoff or PR description.
+2. Maintainer validates the pattern.
+3. A dedicated edit adds or updates the rule with clear scope.

@@ -95,9 +95,9 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 - **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion and route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
 - **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
-- **[Calibration](docs/src/content/docs/hub.mdx#calibrate-a-robot)** pairs simulator and physical OZLOG runs with optional iPhone robot-tag observations. Review the fitted models, save them with the project and rebuild firmware. Detected drivetrains apply the saved measurements automatically.
-- **CAD-driven 3D simulator (`simulation/`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, [cable-driven lifts and rubber bands](docs/src/content/docs/sim-components.mdx#route-a-cable-through-a-cascading-lift), and battery sag.
-- **[Ozton for iPhone](docs/src/content/docs/ios.mdx)** scans VEX GPS strips and robot AprilTags offline. Pair with Hub to watch live 3D simulations, review MCP connections, control replays, cancel simulation jobs, print project tags and share live poses.
+- **Calibration** pairs simulator and physical OZLOG runs with optional iPhone robot-tag observations. Review the fitted models, save them with the project and rebuild firmware. Detected drivetrains apply the saved measurements automatically.
+- **CAD-driven 3D simulator (`simulation/`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, cable-driven lifts and rubber bands, and battery sag.
+- **[Ozton for iPhone](ios/README.md)** scans VEX GPS strips and robot AprilTags offline. Pair with Hub to watch live 3D simulations, review MCP connections, control replays, cancel simulation jobs, print project tags and share live poses.
 - **One shared log format:** Firmware and Hub use CRC-checked `OZLOG v5` recordings for Brain SD, Controller USB, simulator, and iPhone pose data. Select additive `log-*` channels at build time. With none selected, Ozton compiles out the recorder.
 
 ## Monorepo layout
@@ -113,22 +113,22 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | [`hub/ozton-analysis/`](hub/ozton-analysis/), [`crates/ozton-robot/`](crates/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
 | [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
 | [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
-| [`docs/`](docs/) | Public documentation website (Astro) and [branding](docs/src/content/docs/branding.md) |
+| [`docs/`](docs/) | Public documentation website scaffold (Astro) and brand assets |
 
 ## Try the simulator
 
-[Compare routes in one build](docs/src/content/docs/simulator.mdx#compare-routes-in-one-build) through Hub MCP and watch active simulation jobs on the paired iPhone.
+Compare routes in one build through Hub MCP and watch active simulation jobs on the paired iPhone.
 
-Download Ozton Hub, clone the matching release tag and drive the six-motor 28002A drivetrain with a gamepad or the on-screen controller. The desktop download includes the demo executable. See the [driving quickstart](examples/drivetrain-28002a/README.md).
+Download Ozton Hub, clone the matching release tag and drive the six-motor 28002A drivetrain with a gamepad or on-screen controls. The desktop download includes the demo executable. See the [driving quickstart](examples/drivetrain-28002a/README.md).
 
 ## Getting Started
 
-1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [Your first robot](docs/src/content/docs/getting-started.mdx). Agents can use the [Markdown index](https://ozton.eli.best/llms.txt) to fetch individual guides.
-2. **Try the desktop Hub & simulator:** Download Ozton Hub from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On NixOS, use the [Ozton flake module](docs/src/content/docs/hub.mdx#linux-with-nix-flakes) to install Hub with V5 and iPhone USB support. To launch Hub directly on Linux, run
+1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [examples/first_robot.rs](examples/first_robot.rs). Agents can use the [Markdown index](https://ozton.eli.best/llms.txt) to fetch individual guides.
+2. **Try the desktop Hub & simulator:** Download Ozton Hub from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On NixOS, use the Ozton flake module to install Hub with V5 and iPhone USB support. To launch Hub directly on Linux, run
    ```sh
    nix run github:gmhs-robotics/ozton
    ```
-   To develop from a checkout, run `cargo run -p ozton-hub` from the repository root. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with a V5 Controller, gamepad, or the on-screen controller.
+   To develop from a checkout, run `cargo run -p ozton-hub` from the repository root. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with a V5 Controller, gamepad, or on-screen controls.
 3. **Create a robot:** In Hub, choose **New**, enter a name, and select an empty folder. Hub writes a Cargo project with the pinned toolchain and `ozton` as its single dependency. Edit `src/main.rs` and use **Firmware → Build** to stage it. For an existing firmware project, add the Ozton dependency using a released tag:
    ```toml
    [dependencies]
@@ -144,7 +144,7 @@ New to Rust on VEX? Start with the first few chapters of [The Rust Book](https:/
 
 ## Hardware & Status
 
-See the [maintainer map](docs/architecture.md) for code ownership, dependencies, and local checks.
+See [AGENTS.md](AGENTS.md) for workspace boundaries, invariants, and local checks.
 
 CI verifies the Rust framework, Hub, MCP, simulators, iOS simulator build, and documentation site. Physical V5 accuracy, live iPhone camera calibration, and USB deployment require validation on real hardware.
 

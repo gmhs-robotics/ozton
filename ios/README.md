@@ -1,6 +1,6 @@
 # Ozton for iPhone
 
-Ozton is a SwiftUI companion for the desktop Hub. [Scan the field offline](../docs/src/content/docs/ios.mdx#scan-the-field) with Metal, or [pair with Hub](../docs/src/content/docs/hub.mdx#pair-an-iphone) to watch sessions, inspect simulation results, print project tags, and share poses. See the [companion protocol](../hub/ozton-hub/companion/v1/) for wire formats.
+Ozton is a SwiftUI companion for the desktop Hub. Scan the field offline with Metal, or pair with Hub to watch sessions, inspect simulation results, print project tags, and share poses. See the [companion protocol](../hub/ozton-hub/companion/v1/README.md) for wire formats.
 
 ## Appearance and settings
 
@@ -33,7 +33,7 @@ Run `cargo xtask themes` after editing either built-in desktop theme in `hub/ozt
 
 ## On-phone robot tag pose
 
-In desktop **Robot → Tracking**, set the tag ID, black edge length, center position and orientation, then save the project. On iPhone, open **Tools → Print tags** to print at actual size. Measure the black square and keep the white margin intact. For side or rear tags, mount the printed top straight up. See [tag setup](../docs/src/content/docs/ios.mdx#set-up-a-robot-apriltag) for the yaw convention.
+In desktop **Robot → Tracking**, set the tag ID, black edge length, center position and orientation, then save the project. On iPhone, open **Tools → Print tags** to print at actual size. Measure the black square and keep the white margin intact. For side or rear tags, mount the printed top straight up.
 
 While connected, valid Hub mounts take precedence. For offline use, add a mount or copy a project mount in **Tools → Robot & AprilTags**. Check accuracy against surveyed field positions and measured mounts.
 
