@@ -82,13 +82,14 @@ impl SimConfigPanel {
         } else {
             p.cables = components.cables;
         }
-        match next.compile() {
+        match self.compiler.compile(&next) {
             Ok(spec) => {
                 self.spec = Some(spec);
                 self.bundle = Some(next);
                 self.dirty = true;
                 self.inspection = None;
                 self.revision += 1;
+                self.geometry_revision = self.revision;
                 self.compile_error = None;
                 self.pose.message = None;
             }

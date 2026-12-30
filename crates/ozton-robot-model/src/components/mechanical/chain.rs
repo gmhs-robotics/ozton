@@ -29,6 +29,7 @@ mod motion;
 
 pub use motion::Drive;
 
+#[derive(Clone)]
 pub struct Route {
     pins: Vec<Vec3>,
     axis: Vec3,

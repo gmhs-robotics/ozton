@@ -17,7 +17,13 @@ impl SimConfigPanel {
         if let Some((ok, message)) = &interaction.notice {
             ui.colored_label(if *ok { ui.p.green } else { ui.p.yellow }, message);
         }
-        let contacts_changed = properties && collisions::show(ui, bundle, interaction.selected());
+        let contacts_changed = properties
+            && collisions::show(
+                ui,
+                bundle,
+                interaction.selected(),
+                self.compiler.skipped_fasteners(),
+            );
         let edited = match selection {
             RobotSelection::Multiple(items) => {
                 ui.heading(format!("{} selected", items.len()));
@@ -130,12 +136,17 @@ impl SimConfigPanel {
                 } else {
                     materials::show_contact(ui, bundle, &part.occurrence)
                 };
+                let was_custom = bundle.overrides.custom_parts.contains(&part.occurrence);
                 let assigned = !edited && self.product_picker.show(ui, bundle, &part);
                 if assigned {
                     self.dirty = true;
                     self.parts.invalidate();
                 }
-                edited || assigned || finish_changed
+                // Product identities only affect inventory. Removing a custom
+                // designation can also make a fastener eligible for filtering.
+                edited
+                    || finish_changed
+                    || (assigned && was_custom && bundle.overrides.skip_shielded_fasteners)
             }
             RobotSelection::CadComponent(id) => {
                 let kind = bundle.constraints.component_kind(&id);
@@ -196,7 +207,11 @@ impl SimConfigPanel {
             self.dirty = true;
             self.revision += 1;
             let snapshot = bundle.clone();
-            self.recompile(&snapshot);
+            if edited {
+                self.recompile(&snapshot);
+            } else {
+                self.compile_preview(&snapshot);
+            }
         }
     }
 }

@@ -285,18 +285,15 @@ fn preserve_configuration(
         }
         true
     });
-    ov.disabled_collisions.retain(|path| {
-        let keep = same_assembly
-            && !path.is_empty()
-            && constraints
-                .bodies
-                .iter()
-                .any(|body| body.occurrences.contains(path));
-        if !keep {
-            warnings.push(format!("Dropped collision override for {}", path.join("/")));
-        }
-        keep
-    });
+    for paths in [&mut ov.disabled_collisions, &mut ov.enabled_collisions] {
+        paths.retain(|path| {
+            let keep = !path.is_empty() && present(path);
+            if !keep {
+                warnings.push(format!("Dropped collision override for {}", path.join("/")));
+            }
+            keep
+        });
+    }
     ov.contact_materials.retain(|entry| {
         let keep = same_assembly
             && constraints.bodies.iter().any(|body| {
@@ -430,6 +427,7 @@ fn product_assignments_follow_only_the_same_assembly_and_occurrence() {
         .next()
         .unwrap()
         .clone();
+    previous.overrides.enabled_collisions = [known.clone(), vec!["gone".into()]].into();
     previous.overrides.part_assignments = [known.clone(), vec!["gone".into()]]
         .map(|occurrence| CadPartAssignment {
             occurrence,
@@ -439,8 +437,13 @@ fn product_assignments_follow_only_the_same_assembly_and_occurrence() {
     let mut warnings = Vec::new();
     preserve_configuration(&mut imported, &previous, &mut warnings);
     assert_eq!(imported.overrides.part_assignments.len(), 1);
+    assert_eq!(
+        imported.overrides.enabled_collisions,
+        [known.clone()].into()
+    );
     assert_eq!(imported.overrides.part_assignments[0].occurrence, known);
     imported.manifest.onshape.element_id.push_str("-other");
     preserve_configuration(&mut imported, &previous, &mut warnings);
     assert!(imported.overrides.part_assignments.is_empty());
+    assert!(imported.overrides.enabled_collisions.is_empty());
 }

@@ -36,6 +36,8 @@ mod rubber_bands;
 pub struct SimConfigPanel {
     loaded_root: Option<PathBuf>,
     pub(super) revision: u64,
+    geometry_revision: u64,
+    compiler: ozton_robot_model::spec::CadCompiler,
     bundle: Option<RobotCadBundle>,
     spec: Option<SimRobotSpec>,
     inspection: Option<(ProjectGame, Vec<Finding>)>,
@@ -138,7 +140,7 @@ impl SimConfigPanel {
 
     pub fn robot_spec(&mut self, root: &Path) -> (Option<&SimRobotSpec>, u64) {
         self.ensure_loaded(root);
-        (self.spec.as_ref(), self.revision)
+        (self.spec.as_ref(), self.geometry_revision)
     }
 
     pub fn robot_inspection(&mut self, root: &Path, game: ProjectGame) -> Option<&[Finding]> {
@@ -164,6 +166,7 @@ impl SimConfigPanel {
             ));
         }
         self.revision += 1;
+        self.compiler = Default::default();
         self.inspection = None;
         self.dirty = false;
         self.pose = Default::default();
@@ -194,8 +197,13 @@ impl SimConfigPanel {
     }
 
     fn recompile(&mut self, bundle: &RobotCadBundle) {
+        self.geometry_revision = self.revision;
+        self.compile_preview(bundle);
+    }
+
+    fn compile_preview(&mut self, bundle: &RobotCadBundle) {
         self.inspection = None;
-        match bundle.compile() {
+        match self.compiler.compile(bundle) {
             Ok(spec) => {
                 self.spec = Some(spec);
                 self.compile_error = None;
@@ -312,6 +320,7 @@ impl SimConfigPanel {
                 crate::app::journal::event("INFO", "cad_import", &message);
                 self.onshape_url
                     .clone_from(&result.bundle.manifest.onshape.url);
+                self.compiler = Default::default();
                 self.recompile(&result.bundle);
                 self.saved_bundle = Some(result.bundle.clone());
                 self.bundle = Some(result.bundle);
@@ -387,11 +396,25 @@ impl SimConfigPanel {
             if let Some(err) = &self.compile_error {
                 ui.colored_label(ui.p.yellow, format!("Bundle validation: {err}"));
             }
-            ui.weak("Restart simulations after changing mass, wiring or gear relations.");
-            if physics_ui::show(ui, bundle, self.spec.as_ref().map(|s| s.physics)) {
+            ui.weak(
+                "Save and restart simulations after changing collisions, mass, wiring or gears.",
+            );
+            let contacts_changed = ui.toggle(
+                &mut bundle.overrides.skip_shielded_fasteners,
+                "Skip shielded fasteners",
+            );
+            if bundle.overrides.skip_shielded_fasteners {
+                ui.weak(format!(
+                    "{} parts skipped. Select a part to override in Properties.",
+                    self.compiler.skipped_fasteners().len()
+                ));
+            }
+            let edited = physics_ui::show(ui, bundle, self.spec.as_ref().map(|s| s.physics));
+            if edited || contacts_changed {
                 self.dirty = true;
+                self.revision += 1;
                 let snapshot = bundle.clone();
-                self.recompile(&snapshot);
+                self.compile_preview(&snapshot);
             }
             if sim_running && self.spec.is_some() {
                 ui.command_button(
@@ -436,9 +459,10 @@ impl SimConfigPanel {
         self.bundle = Some(bundle.clone());
         self.revision += 1;
         self.dirty = false;
+        let previous = self.compiler.compile(&disk);
         self.recompile(&bundle);
         self.status_msg = Some((true, "Saved robot model".into()));
-        let needs_restart = match (disk.compile(), &self.spec) {
+        let needs_restart = match (previous, &self.spec) {
             (Ok(mut previous), Some(next)) => {
                 previous.physics = previous.physics.with_live_tuning(next.physics);
                 previous.name.clone_from(&next.name);

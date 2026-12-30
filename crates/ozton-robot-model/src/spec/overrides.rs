@@ -99,6 +99,11 @@ pub struct CadOverrides {
     /// Exact occurrence paths excluded from physical contact, retaining mass and visuals.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub disabled_collisions: BTreeSet<Vec<String>>,
+    /// Explicitly retain contacts even when shielded by the rest of the body.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub enabled_collisions: BTreeSet<Vec<String>>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub skip_shielded_fasteners: bool,
     /// CAD occurrences explicitly identified as custom parts in the Robot inspector.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub custom_parts: BTreeSet<Vec<String>>,
@@ -157,6 +162,8 @@ impl Default for CadOverrides {
             components: Default::default(),
             contact_materials: Vec::new(),
             disabled_collisions: BTreeSet::new(),
+            enabled_collisions: BTreeSet::new(),
+            skip_shielded_fasteners: false,
             custom_parts: BTreeSet::new(),
             part_assignments: Vec::new(),
             drive_wheels: None,

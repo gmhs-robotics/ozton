@@ -19,6 +19,7 @@ pub const BUNDLE_MESHES_FILE: &str = "meshes.glb";
 mod bodies;
 mod calibration;
 mod compile;
+pub use compile::CadCompiler;
 mod devices;
 mod geometry;
 mod hardware;
