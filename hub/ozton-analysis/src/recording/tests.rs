@@ -157,3 +157,48 @@ fn brain_phone_reconnect_and_paused_simulation_reopen_independently() {
 
 mod camera;
 mod capture;
+
+#[test]
+fn field_log_keeps_disabled_selection_and_only_observed_times() {
+    use ozton_log::CompetitionStatus;
+    use ozton_simulator::competition::{MatchTiming, Snapshot, AUTONOMOUS, DISABLED};
+    let mut encoder = SceneEncoder::default();
+
+    let mut decoder = ozton_log::Decoder::default();
+    let timing = MatchTiming {
+        ready_s: 1,
+        autonomous_s: 1,
+        intermission_s: 0,
+        driver_s: 0,
+    };
+    for (time_us, competition) in [
+        (0, Snapshot::from_flags(DISABLED)),
+        (1000, Snapshot::from_flags(DISABLED | AUTONOMOUS)),
+        (2000, timing.snapshot(0)),
+        (3000, timing.snapshot(1)),
+        (1_002_000, timing.snapshot(1000)),
+        (2_002_000, timing.snapshot(2000)),
+    ] {
+        decoder.push(
+            encoder
+                .encode(&SceneFrame::Truth(TruthSnapshot {
+                    time_us,
+                    competition,
+                    ..Default::default()
+                }))
+                .unwrap(),
+        );
+    }
+    let rows: Vec<_> = decoder
+        .filter(|p| p.kind() == CompetitionStatus::KIND)
+        .map(|p| crate::log::Row::from_packet(&p, 0))
+        .collect();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[1].text("mode"), "disabled");
+    assert_eq!(rows[1].text("selected_mode"), "autonomous");
+    assert_eq!(rows[1].num("remaining_ms"), None);
+    assert_eq!(rows[2].num("remaining_ms"), Some(1000.));
+    assert_eq!(rows[3].text("mode"), "autonomous");
+    assert_eq!(rows[4].text("stage"), "complete");
+    assert_eq!(rows[4].num("remaining_ms"), None);
+}

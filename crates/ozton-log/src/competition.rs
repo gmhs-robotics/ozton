@@ -86,17 +86,20 @@ impl Snapshot {
                 ("selected_mode", Value::Text(self.selected().name())),
                 ("enabled", Value::Bool(self.enabled())),
             ])
-            .chain(self.clock.into_iter().flat_map(|clock| {
-                [
-                    ("stage", Value::Text(clock.stage.name())),
-                    ("elapsed_ms", Value::Unsigned(clock.elapsed_ms)),
-                ]
-                .into_iter()
-                .chain(
-                    clock
-                        .remaining_ms
-                        .map(|ms| ("remaining_ms", Value::Unsigned(ms))),
-                )
-            }))
+            .chain(self.clock.into_iter().flat_map(MatchClock::fields))
+    }
+}
+
+impl MatchClock {
+    pub fn fields(self) -> impl Iterator<Item = (&'static str, Value<'static>)> + Clone {
+        [
+            ("stage", Value::Text(self.stage.name())),
+            ("elapsed_ms", Value::Unsigned(self.elapsed_ms)),
+        ]
+        .into_iter()
+        .chain(
+            self.remaining_ms
+                .map(|ms| ("remaining_ms", Value::Unsigned(ms))),
+        )
     }
 }

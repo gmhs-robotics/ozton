@@ -69,7 +69,13 @@ mod tests {
     fn viewport_is_a_complete_native_group() {
         let truth = TruthSnapshot {
             time_us: 42,
-            comp_status: 13,
+            competition: crate::competition::MatchTiming {
+                ready_s: 1,
+                autonomous_s: 1,
+                intermission_s: 0,
+                driver_s: 0,
+            }
+            .snapshot(1234),
             colliding: true,
             pitch_rad: 0.123456789,
             ..Default::default()
@@ -89,7 +95,7 @@ mod tests {
         let scene = LiveScene::decode(&bytes).unwrap();
         assert_eq!(scene.records(), bytes);
         assert_eq!(scene.truth.pitch_rad, truth.pitch_rad);
-        assert_eq!(scene.truth.comp_status, truth.comp_status);
+        assert_eq!(scene.truth.competition, truth.competition);
         assert!(scene.truth.colliding);
         assert_eq!(scene.pieces.len(), 200);
         bytes.pop();

@@ -54,6 +54,11 @@ mod tests {
             let stride = if compact { 14 } else { 28 };
             let poses = vec![42; super::super::MAX_POSES * stride];
             let frame = FieldSnapshot {
+                entity: 1,
+                policy: Default::default(),
+                clockwise: false,
+                layout: crate::scene::FieldLayout::Match,
+
                 seconds: 0.25,
                 duration: 1.,
                 pose: None,
