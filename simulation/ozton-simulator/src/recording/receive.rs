@@ -99,6 +99,8 @@ pub(crate) fn truth(packet: &Packet) -> Option<TruthSnapshot> {
     if pose.method != PoseMethod::Truth {
         return None;
     }
+    let mut comp_status = None;
+    let mut colliding = None;
     let mut snap = TruthSnapshot {
         time_us: packet.micros()?,
         x_m: pose.x_m,
@@ -116,14 +118,16 @@ pub(crate) fn truth(packet: &Packet) -> Option<TruthSnapshot> {
             ("omega_radps", Value::Number(v)) => snap.omega_radps = v,
             ("slip_left_mps", Value::Number(v)) => snap.slip_left_mps = v,
             ("slip_right_mps", Value::Number(v)) => snap.slip_right_mps = v,
-            ("comp_status", Value::Unsigned(v)) => snap.comp_status = v.try_into().ok()?,
-            ("colliding", Value::Bool(v)) => snap.colliding = v,
+            ("comp_status", Value::Unsigned(v)) => comp_status = Some(v.try_into().ok()?),
+            ("colliding", Value::Bool(v)) => colliding = Some(v),
             ("screen_plane", Value::Text(v)) => {
                 snap.screen_plane = Some(serde_json::from_str(v).ok()?)
             }
             _ => {}
         }
     }
+    snap.comp_status = comp_status?;
+    snap.colliding = colliding?;
     Some(snap)
 }
 
@@ -131,6 +135,26 @@ pub(crate) fn truth(packet: &Packet) -> Option<TruthSnapshot> {
 mod tests {
     use super::*;
     use crate::{SimHardwareStats, protocol::MSG_OBSERVATIONS};
+
+    #[test]
+    fn score_groups_preserve_all_chunks_and_the_original_archive_bytes() {
+        let mut send = SceneEncoder::default();
+        let mut receive = SceneDecoder::default();
+        let score = crate::ScoreRecord {
+            red_score: 7,
+            state: serde_json::Value::String("x".repeat(9000)),
+            ..Default::default()
+        };
+        let bytes = send.encode(&SceneFrame::Score(score.clone())).unwrap();
+        let group = receive.receive(MSG_OBSERVATIONS, bytes).unwrap().unwrap();
+        assert!(std::ptr::eq(bytes, group.records));
+        let Some(SceneFrame::Score(actual)) = group.frame else {
+            panic!()
+        };
+        assert_eq!(actual, score);
+        let first = packets(bytes).unwrap().remove(0);
+        assert!(receive.receive(MSG_OBSERVATIONS, first.bytes()).is_err());
+    }
 
     #[test]
     fn hardware_retains_power_cables_and_settings_across_groups() {

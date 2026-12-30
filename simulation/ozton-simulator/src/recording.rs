@@ -49,7 +49,9 @@ pub(crate) fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std
     out.clear();
     let lcd = snap
         .screen_plane
-        .and_then(|p| serde_json::to_string(&p).ok());
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
     let mut fields = Vec::with_capacity(20);
     fields.extend([
         ("z_m", Value::Number(snap.z_m)),
