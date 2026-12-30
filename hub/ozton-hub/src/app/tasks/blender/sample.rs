@@ -128,7 +128,7 @@ impl Export {
         snapshot: &mut Snapshot<'_>,
     ) -> Result<(), HubError> {
         let mut groups = std::collections::BTreeMap::<_, (Mat4, Vec<MeshDraw>)>::new();
-        let sample = robot.sample_recording(frame, self.cfg.clockwise_heading, true)?;
+        let sample = robot.sample_recording(frame)?;
         let flexible = capture_geometry(|| {
             let collect = |key, mesh: &crate::models::gpu::GpuMesh, transform, local| {
                 groups
@@ -137,7 +137,7 @@ impl Export {
                     .1
                     .push((Arc::clone(mesh.data()), local, None));
             };
-            robot.visit_recorded(Mat4::IDENTITY, frame, &sample, true, collect);
+            robot.visit_recorded(Mat4::IDENTITY, frame, sample.as_ref(), true, collect);
         });
         for (key, (pose, parts)) in groups {
             let name = match key {

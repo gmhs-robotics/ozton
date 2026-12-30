@@ -1,11 +1,9 @@
 use super::*;
 
 #[test]
-fn command_only_reuses_motor_physics_and_seeks_deterministically() {
+fn commands_and_pose_alone_are_not_joint_evidence() {
     let robot = drivetrain();
     let m = &robot.motors[0];
-    let id = m.joint_id.as_ref().unwrap();
-    let joint = robot.joints.iter().find(|j| &j.id == id).unwrap();
     let voltage = |t| {
         record(
             t,
@@ -41,14 +39,19 @@ fn command_only_reuses_motor_physics_and_seeks_deterministically() {
         pose(400),
     ]);
     let cache = Reconstruction::new(&robot).unwrap();
-    let at = |t| {
-        let frame = cache.sample(&log, t, false, true).unwrap().unwrap();
-        assert_eq!(frame.sources[id], Origin::Predicted);
-        frame.bodies[&joint.child_body].rotation_xyzw
-    };
-    let end = at(0.4);
-    assert_ne!(end, at(0.));
-    assert_eq!(end, at(0.4));
+    for policy in [
+        crate::resolution::Policy::Reconstructed,
+        crate::resolution::Policy::Predicted,
+    ] {
+        let query = Query {
+            session: Some(&log),
+            seconds: 0.4,
+            model: Some(&cache),
+            policy,
+            ..Default::default()
+        };
+        assert!(query.motion().is_err());
+    }
 }
 
 #[test]
@@ -84,11 +87,16 @@ fn motor_feedback_reconstructs_a_running_world_without_truth_packets() {
         }
     }
     let log = session(rows);
-    let result = Reconstruction::new(&robot)
-        .unwrap()
-        .sample(&log, 0.2, false, true)
-        .unwrap()
-        .unwrap();
+    let model = Reconstruction::new(&robot).unwrap();
+    let result = Query {
+        session: Some(&log),
+        seconds: 0.2,
+        model: Some(&model),
+        ..Default::default()
+    }
+    .motion()
+    .unwrap()
+    .value;
     let truth = world.body_poses();
     assert!(world.joints.iter().any(|j| j.position.abs() > 0.1));
     for motor in &robot.motors {

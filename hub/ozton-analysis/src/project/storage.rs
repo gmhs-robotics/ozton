@@ -21,14 +21,18 @@ pub fn manifest_for(path: &Path) -> PathBuf {
     }
 }
 
-/// Only IDE/display metadata is persisted when the robot model owns hardware.
+/// Omit derived geometry and preserve explicit standalone settings across model changes.
 pub fn metadata_value(p: &Project, path: &Path) -> Result<Value, crate::AnalysisError> {
     let mut value = serde_json::to_value(p)?;
     let root = path.parent().unwrap_or(Path::new("."));
     if ozton_robot_model::project_description_path(root).is_file() {
         if let Some(root_obj) = value.as_object_mut() {
-            for key in ["drive", "ports", "geometry_measured"] {
-                root_obj.remove(key);
+            root_obj.remove("geometry_measured");
+            if p.drive == Default::default() {
+                root_obj.remove("drive");
+            }
+            if p.ports.is_empty() {
+                root_obj.remove("ports");
             }
             if let Some(scene) = root_obj.get_mut("scene").and_then(Value::as_object_mut) {
                 for key in [
@@ -151,4 +155,77 @@ pub(super) fn write_metadata(root: &Path, project: &Project) -> std::io::Result<
     let value = metadata_value(project, &path).map_err(std::io::Error::other)?;
     super::starter::write_new(&path, &serde_json::to_vec_pretty(&value)?)?;
     Ok(warnings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::sdk;
+
+    #[test]
+    fn project_bindings_survive_attaching_and_refreshing_a_robot() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let path = root.join("ozton.json");
+        let mut metadata = serde_json::to_value(Project::new("Replay".into())).unwrap();
+        metadata["drive"]["left_motor_ports"] = json!([4]);
+        metadata["drive"]["wheel_per_motor_rev_by_port"] = json!({"4": 0.5});
+        metadata["ports"] = json!({"4": "Lift"});
+        metadata["cad"] = json!({
+            "path": "arm.glb",
+            "metres_per_unit": 0.001,
+            "translation_right_forward_up_m": [0., 0., 0.],
+            "rotation_xyzw": [0., 0., 0., 1.],
+            "joints": {"wrist": {
+                "motion": "rotation", "gltf_node": 1,
+                "axis_right_forward_up": [0., 1., 0.]
+            }}
+        });
+        metadata["simulation_replay_joints"] = json!({"rail": {
+            "motion": "translation", "onshape_occurrence": ["arm", "slide"],
+            "axis_right_forward_up": [0., 0., 1.], "position_at_rest": 0.25
+        }});
+        fs::write(&path, metadata.to_string()).unwrap();
+        let original = metadata_value(&load(root).unwrap(), &path).unwrap();
+        for source in ["robot.yaml", "cad"] {
+            if source == "robot.yaml" {
+                fs::write(
+                    root.join(source),
+                    "name: Rig
+geometry: {left: 6 in, right: 6 in, front: 6 in, rear: 6 in, tracking_origin: [0 m, 0 m, 0 m]}
+devices:
+  motor: {port: 4, kind: motor, gearset: green}",
+                )
+                .unwrap();
+            } else {
+                let bundle = ozton_robot_model::BUNDLE_DIR;
+                fs::create_dir(root.join("cad")).unwrap();
+                sdk::copy_bundle(
+                    &sdk::checkout()
+                        .join("examples/drivetrain-28002a")
+                        .join(bundle),
+                    &root.join(bundle),
+                )
+                .unwrap();
+            }
+            let saved = metadata_value(&load(root).unwrap(), &path).unwrap();
+            assert!(saved["scene"].get("robot_width_m").is_none());
+            fs::write(&path, saved.to_string()).unwrap();
+            let reopened = metadata_value(&load(root).unwrap(), &path).unwrap();
+            for key in ["drive", "ports", "cad", "simulation_replay_joints"] {
+                assert_eq!(reopened[key], original[key], "{source} {key}");
+            }
+            fs::write(
+                &path,
+                serde_json::to_vec(&Project::new("New".into())).unwrap(),
+            )
+            .unwrap();
+            let fresh = load(root).unwrap();
+            assert!(fresh.ports.is_empty());
+            let clean = metadata_value(&fresh, &path).unwrap();
+            assert!(clean.get("ports").is_none());
+            assert!(clean.get("drive").is_none());
+            fs::write(&path, saved.to_string()).unwrap();
+        }
+    }
 }

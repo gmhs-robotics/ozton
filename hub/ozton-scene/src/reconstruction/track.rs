@@ -16,9 +16,6 @@ pub(super) struct Point {
 pub(super) struct Track(Vec<Point>);
 
 impl Track {
-    pub fn clear(&mut self) {
-        self.0.clear();
-    }
     pub fn push(&mut self, point: Point) {
         if !point.position.is_finite() {
             return;
@@ -39,10 +36,6 @@ impl Track {
             });
         }
     }
-    pub fn at(&self, time: f64) -> Option<Point> {
-        self.sample(time, MAX_GAP_S)
-    }
-
     fn sample(&self, time: f64, max_gap: f64) -> Option<Point> {
         let end = self.0.partition_point(|p| p.time <= time);
         let mut p = *self.0.get(end.checked_sub(1)?)?;
@@ -67,14 +60,6 @@ impl Track {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Drive {
-    Voltage(f64),
-    Velocity(f64),
-    Position(f64, f64),
-    Brake,
-}
-
 #[derive(Default)]
 pub(super) struct Encoder {
     track: Track,
@@ -82,7 +67,6 @@ pub(super) struct Encoder {
     previous: Option<(f64, f64, f64, bool)>,
     angle: f64,
     segment: usize,
-    drives: Vec<(f64, Option<(Drive, bool)>)>,
 }
 
 impl Encoder {
@@ -101,7 +85,6 @@ impl Encoder {
     pub fn invalidate(&mut self, time: f64) {
         self.segment += 1;
         self.track.invalidate(time);
-        self.drives.push((time, None));
         self.previous = None;
     }
     pub fn mark(&mut self, row: &ozton_analysis::log::Row) {
@@ -112,16 +95,6 @@ impl Encoder {
             p.records[0] = Some(crate::resolution::Record::from_row(row));
         }
     }
-    pub fn command(&mut self, time: f64, drive: Drive, reversed: bool) {
-        self.drives.push((time, Some((drive, reversed))));
-    }
-
-    pub fn drive(&self, time: f64) -> Option<(Drive, bool)> {
-        let end = self.drives.partition_point(|d| d.0 <= time);
-        let &(at, drive) = self.drives.get(end.checked_sub(1)?)?;
-        drive.filter(|_| time - at <= self.max_gap())
-    }
-
     /// A run starts at the configured mechanical reference. Software taring
     /// changes the encoder origin but must never rotate a physical shaft.
     pub fn observe(

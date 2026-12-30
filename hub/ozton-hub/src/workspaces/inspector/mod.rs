@@ -205,6 +205,7 @@ struct Snapshot {
     tab_id: Option<u64>,
     title: String,
     t: f64,
+    policy: ozton_scene::resolution::Policy,
     session: Option<Arc<Session>>,
     score: Option<ozton_simulator::ScoreRecord>,
     is_live_sim: bool,
@@ -258,6 +259,7 @@ impl Render for TechInspectorWindow {
                 tab_id,
                 title,
                 t,
+                policy: tab.map(|tab| tab.replay.policy).unwrap_or_default(),
                 session,
                 score,
                 is_live_sim,
@@ -424,8 +426,7 @@ impl Render for TechInspectorWindow {
         // --- Active Tab Body ---
         let body: Div = match (&snap.session, &analysis) {
             (Some(session), _) if active_tab == InspectorTab::State => state::render_state_tab(
-                session,
-                snap.t,
+                ozton_scene::replay::Frame::at(session, snap.t).with_policy(snap.policy),
                 snap.score.as_ref(),
                 snap.sim_status.as_ref(),
                 snap.preview,

@@ -46,7 +46,6 @@ fn same(a: &Query<'_>, b: &Query<'_>) -> bool {
         && a.primary == b.primary
         && a.policy == b.policy
         && a.bounds == b.bounds
-        && a.clockwise == b.clockwise
         && a.session.map(std::ptr::from_ref) == b.session.map(std::ptr::from_ref)
         && a.latest.map(std::ptr::from_ref) == b.latest.map(std::ptr::from_ref)
         && a.model.map(std::ptr::from_ref) == b.model.map(std::ptr::from_ref)

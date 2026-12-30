@@ -122,20 +122,6 @@ impl Session {
         window.iter().map(|&i| &self.rows[i])
     }
 
-    /// The rows at the neighboring timestamps. Keep the last row at each
-    /// timestamp so interpolation and exact seeks agree on repeated times.
-    pub(crate) fn surrounding(&self, indices: &[usize], time: f64) -> (Option<&Row>, Option<&Row>) {
-        let (before, after) = self.split_at_time(indices, time);
-        let next = after.first().and_then(|&i| {
-            let (at_next_time, _) = self.split_at_time(after, self.rows[i].time?);
-            at_next_time.last()
-        });
-        (
-            before.last().map(|&i| &self.rows[i]),
-            next.map(|&i| &self.rows[i]),
-        )
-    }
-
     fn split_at_time<'a>(&self, indices: &'a [usize], time: f64) -> (&'a [usize], &'a [usize]) {
         let next = indices.partition_point(|&i| self.rows[i].time.is_some_and(|t| t <= time));
         indices.split_at(next)
