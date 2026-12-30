@@ -87,7 +87,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "session",
-        tool: tool!("Query telemetry and provenance on the shared timeline of an OZLOG session manifest.", false, true;
+        tool: tool!("Query telemetry and provenance on a shared timeline. Pass a mixed OZLOG .log file or a session manifest as manifest.", false, true;
             manifest: String,
             start_us: i64,
             end_us: i64,
@@ -95,7 +95,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "session-compare",
-        tool: tool!("Compare two pose streams using the clock mappings in a session manifest.", false, true;
+        tool: tool!("Compare two pose streams using clocks from a mixed OZLOG .log file or session manifest.", false, true;
             manifest: String,
             left_input: String,
             left_source: String,
@@ -106,7 +106,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "session-fuse",
-        tool: tool!("Fuse two aligned pose streams into a new derived OZLOG recording.", false, false;
+        tool: tool!("Fuse two aligned pose streams from a mixed OZLOG .log file or session manifest into a new OZLOG recording.", false, false;
             manifest: String,
             left_input: String,
             left_source: String,

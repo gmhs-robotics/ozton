@@ -177,14 +177,15 @@ fn run(
             }
             Batch::Follow(index, path, end) => {
                 let slot = *inputs.get(&index).ok_or("Unknown capture input")?;
-                if let std::collections::btree_map::Entry::Vacant(e) = readers.entry(index) {
-                    e.insert((
+                use std::collections::btree_map::Entry;
+                let (opened, reader, line) = match readers.entry(index) {
+                    Entry::Occupied(e) => e.into_mut(),
+                    Entry::Vacant(e) => e.insert((
                         path.clone(),
                         ozton_analysis::log::Follower::open(std::fs::File::open(&path)?)?,
                         0usize,
-                    ));
-                }
-                let (opened, reader, line) = readers.get_mut(&index).unwrap();
+                    )),
+                };
                 if *opened != path {
                     return Err("Capture input changed file during an epoch".into());
                 }

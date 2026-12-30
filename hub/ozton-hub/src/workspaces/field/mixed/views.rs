@@ -87,13 +87,17 @@ impl Workspace {
             let new = self.next_id;
             self.sessions.insert(new);
             self.sessions.join(old, new);
-            self.tab_mut(id).unwrap().input = new;
+            if let Some(view) = self.tab_mut(id) {
+                view.input = new;
+            }
         } else {
             let session = self.sessions.inputs[&old].session;
-            self.sessions.inputs.get_mut(&old).unwrap().clock = None;
+            if let Some(input) = self.sessions.inputs.get_mut(&old) {
+                input.clock = None;
+            }
             self.sessions.ensure_origin(session);
         }
-        let tab = self.tab_mut(id).unwrap();
+        let Some(tab) = self.tab_mut(id) else { return };
         tab.select_recording_session(index);
         tab.data = tab.telemetry().map(Data::Telemetry);
     }

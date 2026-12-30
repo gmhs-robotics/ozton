@@ -1,4 +1,8 @@
-use ozton_simulator::{PhysicsWorld,WirePiece,protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH, encode_display_rgb565},recording::SceneFrame};
+use ozton_simulator::{
+    PhysicsWorld, WirePiece,
+    protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH, encode_display_rgb565},
+    recording::SceneFrame,
+};
 
 use super::{SimWorld, ipc::IpcClient, stats};
 

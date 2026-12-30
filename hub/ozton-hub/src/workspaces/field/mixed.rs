@@ -2,6 +2,7 @@
 mod alignment;
 mod capture;
 mod inspector;
+mod options;
 mod reopen;
 #[cfg(test)]
 mod tests;
@@ -107,7 +108,9 @@ impl Workspace {
         {
             return false;
         }
-        let tab = self.tab_mut(id).unwrap();
+        let Some(tab) = self.tab_mut(id) else {
+            return false;
+        };
         tab.source = Source::Replay {
             run: Arc::new(Loaded::placeholder(path.to_owned())),
             index: 0,

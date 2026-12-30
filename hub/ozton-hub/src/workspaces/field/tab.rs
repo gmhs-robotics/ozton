@@ -66,28 +66,37 @@ impl Tab {
         matches!(&self.data, Some(Data::Telemetry(data)) if data.session.is_some())
     }
 
+    pub(crate) fn display_title(&self) -> String {
+        if let Source::Replay { run, index, .. } = &self.source {
+            if run.sessions.get(*index).is_none_or(|s| s.input.is_none()) {
+                return crate::workspaces::runs::recording_display_name(&run.path, None).0;
+            }
+        }
+        self.title()
+    }
+
     pub(crate) fn title(&self) -> String {
         match &self.source {
             Source::Shared { title, .. } => format!("{title} · View"),
             Source::Usb(live) => live
                 .port()
                 .map_or("USB".into(), |port| format!("USB · {port}")),
-            Source::Replay { run, index, .. }
-                if run.sessions.get(*index).is_some_and(|s| s.input.is_some()) =>
-            {
-                let input = run.sessions[*index].input.as_ref().unwrap();
-                format!(
-                    "{} · {}",
-                    input.references.get("title").unwrap_or(&input.id),
-                    input.epoch
-                )
+            Source::Replay { run, index, .. } => {
+                if let Some(input) = run.sessions.get(*index).and_then(|s| s.input.as_ref()) {
+                    let title = input.references.get("title").unwrap_or(&input.id);
+                    if input.epoch == 0 {
+                        title.clone()
+                    } else {
+                        format!("{title} · {}", input.epoch)
+                    }
+                } else {
+                    run.path
+                        .file_name()
+                        .unwrap_or(run.path.as_os_str())
+                        .to_string_lossy()
+                        .into_owned()
+                }
             }
-            Source::Replay { run, .. } => run
-                .path
-                .file_name()
-                .unwrap_or(run.path.as_os_str())
-                .to_string_lossy()
-                .into_owned(),
             Source::Simulation(sim) => format!("Simulation {} ({})", self.id, sim.route),
             Source::Camera(view) if !view.publisher.is_empty() => {
                 format!("Camera · {}", view.publisher)

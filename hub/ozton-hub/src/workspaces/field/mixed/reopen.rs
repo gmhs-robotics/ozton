@@ -30,11 +30,15 @@ impl Workspace {
                     index,
                     loader: None,
                 });
-                let tab = self.tab_mut(view).unwrap();
+                let Some(tab) = self.tab_mut(view) else {
+                    continue;
+                };
                 tab.data = tab.telemetry().map(super::Data::Telemetry);
                 tab.input
             };
-            let metadata = self.sessions.inputs.get_mut(&input).unwrap();
+            let Some(metadata) = self.sessions.inputs.get_mut(&input) else {
+                continue;
+            };
             metadata.session = session;
             metadata.entity = *entities.entry(&info.entity).or_insert(metadata.entity);
             // Attaching to another timeline still needs an explicit clock link.

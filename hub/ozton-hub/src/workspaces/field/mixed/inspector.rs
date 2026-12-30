@@ -1,6 +1,6 @@
 use super::{
     alignment::{in_range, micros, pose},
-    anchor, Source,
+    Source,
 };
 use crate::{shell::commands::Command, App, Form};
 
@@ -41,7 +41,8 @@ impl App {
                             && !field.sessions.excluded.contains(&t.input)
                     });
                     capture = ui.action(
-                        recording || root.is_some(),
+                        recording
+                            || root.is_some() && field.sessions.ready(&field.tabs, base.session),
                         recording,
                         if recording {
                             "Finish session recording"
@@ -82,7 +83,7 @@ impl App {
                 if let Some(t) = time {
                     ui.readout("Session time", format!("{:.3} s", t as f64 / 1e6));
                 } else {
-                    ui.weak("Select an aligned source to link this clock.");
+                    ui.weak("Independent clock. Align matching events in Source options.");
                 }
                 for other in field
                     .tabs
@@ -182,63 +183,8 @@ impl App {
                             ui.weak("Independent clock");
                         }
                         ui.menu("Source options", |ui| {
-                            if let Some(t) = time {
-                                if ui.action(
-                                    history.is_some() && primary.history().is_some(),
-                                    false,
-                                    "Align current cursors",
-                                ) {
-                                    field.sessions.inputs.get_mut(&key).unwrap().clock =
-                                        Some(anchor(micros(other.cursor()), t));
-                                }
-                            } else if let Some(t) =
-                                input.clock.and_then(|clock| other.session_time(clock))
-                            {
-                                if ui.action(
-                                    history.is_some() && primary.history().is_some(),
-                                    false,
-                                    "Align current cursors",
-                                ) {
-                                    field.sessions.inputs.get_mut(&selected).unwrap().clock =
-                                        Some(anchor(micros(primary.cursor()), t));
-                                }
-                            }
-                            if ui.action(
-                                time.is_some() && input.clock.is_some(),
-                                false,
-                                "Unlink clock",
-                            ) {
-                                field.sessions.inputs.get_mut(&key).unwrap().clock = None;
-                            }
-                            if ui.action(
-                                compatible && input.clock.is_some(),
-                                false,
-                                if primary.hidden.contains(&key) {
-                                    "Show overlay"
-                                } else {
-                                    "Hide overlay"
-                                },
-                            ) {
+                            if field.sessions.source_options(ui, primary, other) {
                                 toggle = Some(key);
-                            }
-                            if compatible && !primary.simulated() && !other.simulated() {
-                                let same = input.entity == base.entity;
-                                if ui.button(if same {
-                                    "Separate robot"
-                                } else {
-                                    "Same physical robot"
-                                }) {
-                                    field.sessions.inputs.get_mut(&key).unwrap().entity = if same {
-                                        field.sessions.next += 1;
-                                        field.sessions.next
-                                    } else {
-                                        base.entity
-                                    };
-                                }
-                            }
-                            if ui.button("Move to independent session") {
-                                field.sessions.remove(key);
-                                field.sessions.insert(key);
                             }
                         });
                     });
@@ -246,7 +192,8 @@ impl App {
             },
         );
         if let Some(key) = toggle {
-            let hidden = &mut field.tab_mut(id).unwrap().hidden;
+            let Some(tab) = field.tab_mut(id) else { return };
+            let hidden = &mut tab.hidden;
             if !hidden.remove(&key) {
                 hidden.insert(key);
             }

@@ -2,6 +2,34 @@ use super::*;
 use crate::workspaces::field::Telemetry;
 
 #[test]
+fn reopening_mixed_history_keeps_focus_and_restores_entity_and_clock() {
+    use ozton_analysis::recording::InputInfo;
+    let history = |name, offset| crate::log::Session {
+        input: Some(InputInfo::new(name, "robot", Some(anchor(0, offset)))),
+        ..Default::default()
+    };
+    let run = Arc::new(Loaded::from_partial(
+        "mixed.log".into(),
+        vec![history("usb", 0), history("phone", 50_000)],
+    ));
+    let mut field = Workspace::default();
+    let id = field.add(Source::Replay {
+        run: run.clone(),
+        index: 0,
+        loader: None,
+    });
+    field.reopen_inputs(id, run);
+    field.update_views(0.);
+    assert_eq!(field.active, Some(id));
+    assert_eq!(field.tabs.len(), 2);
+    let [first, second] = [0, 1].map(|i| field.sessions.inputs[&field.tabs[i].input]);
+    assert_eq!(first.session, second.session);
+    assert_eq!(first.entity, second.entity);
+    assert_eq!(first.clock.unwrap().first.session_us, 0);
+    assert_eq!(second.clock.unwrap().first.session_us, 50_000);
+}
+
+#[test]
 fn attach_is_explicit_and_does_not_stretch_or_extrapolate_history() {
     let mut sessions = Sessions::default();
     sessions.insert(1);
