@@ -5230,6 +5230,7 @@ version = "1.0.0"
 dependencies = [
  "dirs",
  "getrandom 0.4.4",
+ "gltf",
  "hex",
  "nalgebra",
  "ozton-log",
@@ -5293,11 +5294,11 @@ dependencies = [
  "enum-map",
  "fastrand",
  "flate2",
+ "futures-util",
  "getrandom 0.4.4",
  "gilrs",
  "glam 0.29.3",
  "gltf",
- "futures-util",
  "gpui",
  "gpui-base",
  "gpui-component",
@@ -5397,7 +5398,6 @@ dependencies = [
  "gltf",
  "hex",
  "onshape-api",
- "ozton-robot",
  "ozton-robot-model",
  "rapier3d-f64",
  "serde",
@@ -5424,7 +5424,6 @@ version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "thiserror 2.0.26",
 ]
 

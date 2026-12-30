@@ -41,47 +41,15 @@ impl Wizard {
     }
 }
 
-fn next_device_name(robot: &Robot, kind: DeviceKind) -> String {
-    let prefix = match kind {
-        DeviceKind::Motor => "motor",
-        DeviceKind::Rotation => "rotation",
-        DeviceKind::Inertial => "imu",
-        DeviceKind::Distance => "range",
-        DeviceKind::Radio => "radio",
-    };
-    (1..)
-        .map(|i| format!("{prefix}_{i}"))
-        .find(|name| !robot.devices.contains_key(name))
-        .unwrap_or_else(|| format!("{prefix}_new"))
-}
-
 fn default_label(kind: DeviceKind, port: u8) -> String {
     format!("{}{port}", device_title(kind))
-}
-
-fn slugify(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut prev_underscore = true;
-    for ch in input.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-            prev_underscore = false;
-        } else if !prev_underscore {
-            out.push('_');
-            prev_underscore = true;
-        }
-    }
-    while out.ends_with('_') {
-        out.pop();
-    }
-    out
 }
 
 pub(super) fn devices_ui(
     ui: &mut Form,
     r: &mut Robot,
     wizard: &mut Option<Wizard>,
-    reserved: Option<&BTreeSet<String>>,
+    reserved: &BTreeSet<String>,
 ) -> bool {
     if let Some(state) = wizard.take() {
         let (new, changed) = wizard_ui(ui, r, state, reserved);
@@ -94,7 +62,7 @@ pub(super) fn devices_ui(
     let mut devices: Vec<_> = r
         .devices
         .iter()
-        .filter(|(key, _)| !reserved.is_some_and(|ids| ids.contains(*key)))
+        .filter(|(key, _)| !reserved.contains(*key))
         .collect();
     devices.sort_by_key(|(_, d)| d.port);
     for (key, device) in devices {
@@ -115,7 +83,7 @@ fn wizard_ui(
     ui: &mut Form,
     r: &mut Robot,
     state: Wizard,
-    reserved: Option<&BTreeSet<String>>,
+    reserved: &BTreeSet<String>,
 ) -> (Option<Wizard>, bool) {
     let mut changed = false;
     let mut next = Some(state.clone());
@@ -280,21 +248,13 @@ fn wizard_ui(
                 device.port = port;
                 device.label = (!trimmed.is_empty()).then(|| trimmed.to_owned());
                 let key = editing_key.unwrap_or_else(|| {
-                    if let Some(reserved) = reserved {
-                        let mut number = 1;
-                        loop {
-                            let id = format!("surveyed:{number}");
-                            if !reserved.contains(&id) && !r.devices.contains_key(&id) {
-                                return id;
-                            }
-                            number += 1;
+                    let mut number = 1;
+                    loop {
+                        let id = format!("surveyed:{number}");
+                        if !reserved.contains(&id) && !r.devices.contains_key(&id) {
+                            return id;
                         }
-                    }
-                    let base = slugify(trimmed);
-                    if !base.is_empty() && !r.devices.contains_key(&base) {
-                        base
-                    } else {
-                        next_device_name(r, device.kind)
+                        number += 1;
                     }
                 });
                 if let Some(wiring) = &mut r.wiring {

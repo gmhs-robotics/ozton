@@ -19,7 +19,7 @@
     { "source": "/sdk-ios.html", "destination": "/docs/ios/", "permanent": true },
     { "source": "/sdk-sim.html", "destination": "/docs/simulator/", "permanent": true },
     { "source": "/sim-components.html", "destination": "/docs/sim-components/", "permanent": true },
-    { "source": "/sdk-description.html", "destination": "/docs/robot-yaml/", "permanent": true },
+    { "source": "/sdk-description.html", "destination": "/docs/rust-only/", "permanent": true },
     { "source": "/sdk-deploy.html", "destination": "/docs/deploy/", "permanent": true },
     { "source": "/calibration.html", "destination": "/docs/calibration/", "permanent": true },
     { "source": "/recording.html", "destination": "/docs/recording/", "permanent": true },

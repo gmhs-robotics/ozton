@@ -99,7 +99,7 @@ Use **Settings → Graphics** for antialiasing, shadows, reflections, full CAD, 
 
 Choose **Export → Render MP4 in Blender…** on a Field recording and save a new `.blend` file. Hub opens Blender and starts a 1080p60 H.264 movie beside the scene. It uses the full run and automatically cuts between whole-field, follow and scoring cameras. Install Blender 4.5 or later on the system path or set `OZTON_BLENDER` to the executable. The Cycles setup uses Persistent Data, Khronos PBR Neutral, adaptive sampling, denoising and the selected viewport light rig. Gym is the default. Enable your GPU in Blender’s **Preferences → System → Cycles Render Devices**. Hub benchmarks CPU and configured GPU rendering on reduced frames, selects the fastest tested combination of rendering and denoising devices, and caches the timings locally.
 
-In the **Robot** workspace, import an Onshape assembly URL into `cad/robot.ozcad/`, assign Smart Ports directly to recognized CAD components, and configure drivetrains, wiring, bands, strings, and manual AprilTag mounts in the contextual properties panel. Hub saves CAD wiring, geometry, and simulation settings in `cad/robot.ozcad/bundle.json`. Projects without CAD describe their hardware in `robot.yaml`.
+In the **Robot** workspace, import an Onshape assembly URL into `cad/robot.ozcad/`, assign Smart Ports directly to recognized CAD components, and configure drivetrains, wiring, bands, strings, and manual AprilTag mounts in the contextual properties panel. Hub saves CAD wiring, geometry, and simulation settings in `cad/robot.ozcad/bundle.json`.
 
 Use **AprilTag** to survey an optional flat tag36h11 on the robot. Enter the ID (200–255), black-square side, height above the field floor, center offset from the tracking origin, and orientation of the tag top. **Save project settings** records the tag and model configuration in `ozton.json`.
 
@@ -125,7 +125,7 @@ GPUI renders the native app and `wgpu` draws the 3D views. Field places sources 
 
 ## Rust project IDE and deployment
 
-Open a Rust application directory containing `Cargo.toml`. `ozton.json` stores Hub metadata, CAD references, and the tag survey. `robot.yaml` stores non-CAD hardware configuration. `Cargo.toml` owns the firmware package, binary, and V5 deployment metadata. Robot behavior stays in application Rust.
+Open a CAD project with `Cargo.toml` and `cad/robot.ozcad/`, or create a project with an empty CAD scene to start an import. `ozton.json` stores Hub metadata, CAD references, and the tag survey. Projects without CAD wire hardware in Rust and run outside Hub. `Cargo.toml` owns the firmware package, binary, and V5 deployment metadata. Robot behavior stays in application Rust.
 
 Open **Behaviors** to create simulated teammate profiles for autonomous and driver runs. Press **Shift+A** on the canvas to add nodes, drag between sockets to connect them, and right-click an input to disconnect it. Assign a profile to a route and save it to the project’s `behaviors.json`. **Field → Simulation** shows assignments, stress tests, and run events.
 

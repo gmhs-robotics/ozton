@@ -5,12 +5,7 @@ use ozton_robot::{
 
 use crate::Form;
 
-pub(super) fn show(
-    ui: &mut Form,
-    result: Result<Hardware<'_>, DescriptionError>,
-    cad: bool,
-    legacy: bool,
-) {
+pub(super) fn show(ui: &mut Form, result: Result<Hardware<'_>, DescriptionError>, legacy: bool) {
     let hardware = match result {
         Ok(hw) => hw,
         Err(error) => {
@@ -60,12 +55,7 @@ pub(super) fn show(
             if claim.owner == Owner::Radio {
                 ui.weak(format!("P{port} · Radio · diagnostics only"));
             } else if claim.owner == Owner::Field {
-                let old = if cad {
-                    format!("port_{port}")
-                } else {
-                    claim.id.to_owned()
-                };
-                field(ui, &old, &claim.path);
+                field(ui, &format!("port_{port}"), &claim.path);
                 let ty = kind(claim.device.kind);
                 if claim.device.mount.is_some() {
                     ui.weak(format!("P{port} · Mounted<{ty}>"));

@@ -30,7 +30,7 @@
 
 | Workspace / area | Owns |
 | --- | --- |
-| Root (`Cargo.toml`) — `crates/` | Shared host/firmware libraries: `ozton-math` (SI units, control math), `ozton-log` (`OZLOG v5` schema + bindings), `ozton-game` (portable perimeter, season traits, CAD-measured game pieces, GPS vision map), `ozton-rigid-body` (materials, contacts, colliders), `ozton-robot` (`robot.yaml` + CAD drivetrain extraction), `ozton-robot-model` (CAD bundle, hardware TOML catalog, compiled robot spec), `onshape-api` & `ozton-onshape-import`. |
+| Root (`Cargo.toml`) — `crates/` | Shared host/firmware libraries: `ozton-math` (SI units, control math), `ozton-log` (`OZLOG v5` schema + bindings), `ozton-game` (portable perimeter, season traits, CAD-measured game pieces, GPS vision map), `ozton-rigid-body` (materials, contacts, colliders), `ozton-robot` (CAD hardware and drivetrain extraction), `ozton-robot-model` (CAD bundle, hardware TOML catalog, compiled robot spec), `onshape-api` & `ozton-onshape-import`. |
 | Root (`Cargo.toml`) — `simulation/` | `ozton-simulator` (Rapier 3D physics, component simulation, behavior profiles, live session protocol) and `ozton-simulation-runner` (host firmware builds, headless runner, shared batch/job pool). |
 | Root (`Cargo.toml`) — `hub/` | `ozton-analysis` (`OZLOG` decode, recording, telemetry queries, firmware staging/verification), `ozton-v5` (V5 binary/transport), `ozton-workspace` (shared project/sim/capture/recording backend + IPC), `ozton-mcp` (Streamable HTTP MCP frontend), `ozton-scene` (headless field/CAD scene, finishes, replay), `ozton-graphics` (pacing/upscaling), `ozton-hub` (GPUI + `wgpu` desktop app, companion listener). |
 | Root (`Cargo.toml`) — `tools/xtask/` | Codegen and packaging (`bindings`, `themes`, `stage-sdk`). |
@@ -48,7 +48,7 @@
 
 ### Define hardware and physical data once
 * Keep robot-specific ports, dimensions, tuned gains, and match routines in robot application repos, never in Ozton library defaults.
-* CAD (`cad/robot.ozcad/`) is the primary hardware source; non-CAD projects use `robot.yaml`. Configure drivetrains in Ozton Hub (not macro attributes) and load via `#[ozton::main("cad/robot.ozcad")]` or manual wiring. Never duplicate CAD-derived geometry or sensor mounts into generated Rust config files or `ozton.json`.
+* Hub projects use CAD (`cad/robot.ozcad/`) for hardware. Configure drivetrains in Hub and load via `#[ozton::main("cad/robot.ozcad")]`. Projects without CAD wire hardware in Rust with `#[ozton::main]` and run outside Hub. Never duplicate CAD-derived geometry or sensor mounts into generated Rust config files or `ozton.json`.
 * Put static part, material, and contact data in build-time TOML catalogs (`crates/ozton-robot-model/catalog/`, `crates/ozton-rigid-body/catalog/`, `crates/ozton-game/catalog/`) keyed by stable string IDs rather than scattered constants or hardcoded enums.
 * Match real VEX catalog parts in CAD import; leave custom parts to user configuration instead of adding importer workarounds.
 

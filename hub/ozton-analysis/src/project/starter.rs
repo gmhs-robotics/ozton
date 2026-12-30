@@ -88,18 +88,6 @@ pub(super) fn create(
     })?)
 }
 
-pub(super) fn add_empty_cad_if_missing(root: &Path) -> io::Result<()> {
-    match root.join(ozton_robot_model::BUNDLE_DIR).symlink_metadata() {
-        Ok(_) => return Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
-    match write_new(&root.join(EMPTY_CAD_PATH), EMPTY_CAD) {
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        result => result,
-    }
-}
-
 pub(super) fn write_new(path: &Path, content: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()
