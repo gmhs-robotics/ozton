@@ -46,6 +46,10 @@ struct HubWorkspaceView: View {
 
     private var connectedOverview: some View {
         VStack(alignment: .leading, spacing: 24) {
+            if !store.mcpRequests.isEmpty || store.decisionNotice != nil {
+                MCPApprovals(store: store)
+            }
+
             VStack(alignment: .leading, spacing: 10) {
                 Text("CONNECTION")
                     .font(.caption.weight(.semibold))

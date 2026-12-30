@@ -95,7 +95,18 @@ struct HubSession: Identifiable, Hashable, Codable, Sendable {
     let kind: SessionKind
 }
 
-/// Response body of `GET /v1/status`.
+/// One pending connection on the paired desktop.
+struct MCPRequest: Identifiable, Hashable, Codable, Sendable {
+    let id: String
+    let client: String
+    let readOnly: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, client
+        case readOnly = "read_only"
+    }
+}
+
 /// Includes robot-mounted AprilTags configured in Ozton Hub so field scanning can
 /// automatically match the robot's pose against tags placed on the 3D robot model.
 struct HubStatus: Hashable, Codable, Sendable {
@@ -103,6 +114,7 @@ struct HubStatus: Hashable, Codable, Sendable {
     let sessions: [HubSession]
     let batches: [HubBatch]?
     let jobs: [SimulationJob]?
+    var mcpRequests: [MCPRequest]?
     let robotTag: ChassisTagMount?
     let robotTags: [ChassisTagMount]?
     var robotRevision: UInt64?
@@ -110,6 +122,7 @@ struct HubStatus: Hashable, Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case sessions, batches, jobs
+        case mcpRequests = "mcp_requests"
         case robotTag = "robot_tag"
         case robotTags = "robot_tags"
         case robotRevision = "robot_revision"

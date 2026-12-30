@@ -18,6 +18,7 @@ struct ContentView: View {
                     Tab("Hub", systemImage: "desktopcomputer") {
                         HubWorkspaceView(store: store)
                     }
+                    .badge(store.mcpRequests.count)
                     Tab("Settings", systemImage: "slider.horizontal.3") {
                         SettingsView(store: store)
                     }
@@ -32,6 +33,7 @@ struct ContentView: View {
                         .tabItem {
                             Label("Hub", systemImage: "desktopcomputer")
                         }
+                        .badge(store.mcpRequests.count)
                     SettingsView(store: store)
                         .tabItem {
                             Label("Settings", systemImage: "slider.horizontal.3")

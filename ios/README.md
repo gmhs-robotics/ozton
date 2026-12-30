@@ -48,6 +48,23 @@ open "ios/Ozton Hub.xcodeproj"
 
 In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the **Tools** tab. Use the simulator to inspect the interface. Live camera capture and intrinsics require a physical iPhone.
 
+## Approve a desktop MCP connection
+
+In desktop Hub, start a private HTTPS listener under **Devices → Tracking**.
+Enable **Settings → Agent & MCP → iPhone approvals** only if every device
+with that pairing is trusted to grant workspace access. New pairings start
+with approvals off. Use **Stop and forget** if a pairing was shared.
+
+Keep the paired app active and open **Hub**. The tab badge counts pending
+connections. Check the requested access and the self-reported client name.
+Choose **Deny** or confirm **Allow** within 60 seconds. The first answer
+from desktop or phone wins. Access lasts until that connection closes,
+including when projects change. Turning off iPhone approvals stops new
+phone decisions and leaves approved connections running.
+
+The phone must be able to reach the paired address. A Hub paired on
+Tailscale can work away from the local network. There are no push alerts.
+
 ## Simulator checks
 
 Run these commands from the repository root with Xcode and its Metal Toolchain component available.
