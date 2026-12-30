@@ -42,10 +42,9 @@ bool contourExtreme(texture2d<half, access::sample> image, Contour contour, uint
         float score = mode == 0 ? dot(relative, relative) : cross2(axis, relative);
         if (score > maximum) { maximum = score; hi = float2(p); }
         if (score < minimum) { minimum = score; lo = float2(p); }
-        int2 prior = p + contourNeighbors[(found + 7) & 7] - next;
-        for (int k = 0; k < 8; ++k) {
-            if (all(contourNeighbors[k] == prior)) { back = k; break; }
-        }
+        // The preceding neighbor lies in the same cardinal direction from
+        // next for each adjacent cardinal/diagonal pair in contourNeighbors.
+        back = ((found & ~1) + 6) & 7;
         p = next;
     }
     return false;
@@ -75,15 +74,17 @@ bool refineQuad(texture2d<half, access::sample> image, thread float2 p[4]) {
         for (int i = 1; i < 12; ++i) {
             float t = float(i) / 12;
             float2 q = p[j] + t * edge;
-            float best = 0.10f, offset = 0;
+            float weight = 0, moment = 0;
             for (int step = -4; step <= 6; ++step) {
                 float d = 0.5f * float(step);
                 if (!inImage(image, q + (d + 0.75f) * outward)) continue;
                 float g = lumaAt(image, q + (d + 0.75f) * outward)
                         - lumaAt(image, q + (d - 0.75f) * outward);
-                if (g > best) { best = g; offset = d; }
+                // The first maximum biases a motion-blurred plateau inward.
+                if (g > 0.10f) { weight += g; moment += d * g; }
             }
-            if (best <= 0.10f) continue;
+            if (weight == 0) continue;
+            float offset = moment / weight;
             count += 1;
             sx += t; sy += offset; sxx += t * t; sxy += t * offset;
         }
