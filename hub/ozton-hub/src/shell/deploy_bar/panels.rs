@@ -13,6 +13,7 @@ impl Hub {
             ("upload-options", "Build settings")
         };
         let owner = cx.entity().downgrade();
+        let focus_owner = owner.clone();
         Popover::new(id)
             .appearance(false)
             .anchor(Anchor::TopRight)
@@ -25,11 +26,11 @@ impl Hub {
                     .w(ui_px(21.))
                     .child(icon_sized("down", p.muted, 12.)),
             )
-            .on_open_change(cx.listener(|hub, open, _, _| {
+            .on_open_change(move |open, _, cx| {
                 if *open {
-                    hub.release_held_input();
+                    _ = focus_owner.update(cx, |hub, _| hub.release_held_input());
                 }
-            }))
+            })
             .content(move |_, window, cx| {
                 let popup = cx.entity();
                 let height = (window.viewport_size().height - px(130.)).max(px(100.));
@@ -56,38 +57,12 @@ impl Hub {
                                 .w(ui_px(376.))
                                 .child(
                                     div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
                                         .px_4()
                                         .py_2()
                                         .border_b_1()
                                         .border_color(p.border)
-                                        .child(
-                                            div()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child("Build settings"),
-                                        )
-                                        .child(
-                                            Button::Primary
-                                                .component_sized(
-                                                    "save-build-settings",
-                                                    ButtonSize::Sm,
-                                                    Action::Save.enabled(&hub.model),
-                                                    p,
-                                                )
-                                                .label("Save project")
-                                                .on_click(cx.listener(move |hub, _, w, cx| {
-                                                    hub.dispatch(
-                                                        Command::Action(Action::Save),
-                                                        w,
-                                                        cx,
-                                                    );
-                                                    if !hub.model.dirty {
-                                                        popup.update(cx, |s, cx| s.dismiss(w, cx));
-                                                    }
-                                                })),
-                                        ),
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child("Build settings"),
                                 )
                                 .child(
                                     div()
