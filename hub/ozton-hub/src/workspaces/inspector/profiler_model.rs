@@ -7,18 +7,20 @@ use crate::{
     scene, sim_events,
 };
 
-pub(crate) const TICK_BUDGET_MS: f64 = 10.0;
+pub(crate) const NOMINAL_INTERVAL_MS: f64 = 10.0;
 const CROSS_TRACK_FAULT_M: f64 = 0.050;
 const HEADING_FAULT_DEG: f64 = 10.0;
 const LOC_DIVERGENCE_M: f64 = 0.075;
 const LOC_JUMP_M: f64 = 0.100;
 const WHEEL_SLIP_FAULT_MPS: f64 = 0.35;
-const LOOP_OVERRUN_US: f64 = 15_000.0;
+const INTERVAL_WARNING_US: f64 = 15_000.0;
 const STALE_SENSOR_GAP_S: f64 = 1.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ProfileStageRow {
     pub(crate) stage: String,
+    pub(crate) windows: Option<usize>,
+    pub(crate) deadline: Option<(u64, u64)>,
     pub(crate) samples: u64,
     pub(crate) avg_ms: f64,
     pub(crate) p95_ms: f64,
@@ -107,6 +109,7 @@ pub(crate) fn percentile_sorted(sorted: &[f64], pct: f64) -> f64 {
 
 pub(crate) fn extract_profile_rows(s: &Session) -> Vec<ProfileStageRow> {
     struct StageAcc {
+        deadline: Option<(u64, u64)>,
         samples: u64,
         total_us: f64,
         p95_us: Vec<f64>,
@@ -125,20 +128,36 @@ pub(crate) fn extract_profile_rows(s: &Session) -> Vec<ProfileStageRow> {
                 if stage.is_empty() {
                     continue;
                 }
-                let count = row.unsigned("count").unwrap_or(1).max(1);
-                let mean_us = row.num("mean_us").unwrap_or(0.0);
-                let total_us = row.num("total_us").unwrap_or(mean_us * count as f64);
-                let max_us = row.num("max_us").unwrap_or(mean_us);
-                let p95_us = row.num("p95_upper_us").unwrap_or(max_us);
+                let Some(count) = row.unsigned("count").filter(|n| *n > 0) else {
+                    continue;
+                };
+                let Some(total_us) = row
+                    .num("total_us")
+                    .or_else(|| row.num("mean_us").map(|v| v * count as f64))
+                else {
+                    continue;
+                };
+                let (Some(max_us), Some(p95_us)) = (row.num("max_us"), row.num("p95_upper_us"))
+                else {
+                    continue;
+                };
+                let range = row
+                    .unsigned("budget_min_us")
+                    .zip(row.unsigned("budget_max_us"));
                 let over = row.unsigned("over_budget").unwrap_or(0);
 
                 let acc = stages.entry(stage.to_owned()).or_insert_with(|| StageAcc {
+                    deadline: range,
                     samples: 0,
                     total_us: 0.0,
                     p95_us: Vec::new(),
                     max_us: 0.0,
                     over_budget: 0,
                 });
+                acc.deadline = acc
+                    .deadline
+                    .zip(range)
+                    .map(|((lo, hi), (min, max))| (lo.min(min), hi.max(max)));
                 acc.samples = acc.samples.saturating_add(count);
                 acc.total_us += total_us;
                 acc.p95_us.push(p95_us);
@@ -147,7 +166,7 @@ pub(crate) fn extract_profile_rows(s: &Session) -> Vec<ProfileStageRow> {
             }
             "PATH_TICK" => {
                 if let Some(dt_us) = row.num("dt_us").filter(|v| v.is_finite() && *v > 0.0) {
-                    if dt_us > TICK_BUDGET_MS * 1000.0 {
+                    if dt_us > NOMINAL_INTERVAL_MS * 1000.0 {
                         path_over_budget += 1;
                     }
                     path_dt_ms.push(dt_us / 1000.0);
@@ -166,12 +185,14 @@ pub(crate) fn extract_profile_rows(s: &Session) -> Vec<ProfileStageRow> {
             let max_ms = acc.max_us / 1000.0;
             ProfileStageRow {
                 stage,
+                windows: Some(acc.p95_us.len()),
+                deadline: acc.deadline,
                 samples: acc.samples,
                 avg_ms,
                 p95_ms,
                 max_ms,
                 over_budget: acc.over_budget,
-                budget_pct: (p95_ms / TICK_BUDGET_MS) * 100.0,
+                budget_pct: (p95_ms / NOMINAL_INTERVAL_MS) * 100.0,
             }
         })
         .collect();
@@ -184,12 +205,14 @@ pub(crate) fn extract_profile_rows(s: &Session) -> Vec<ProfileStageRow> {
         let max_ms = *path_dt_ms.last().unwrap_or(&0.0);
         rows.push(ProfileStageRow {
             stage: "PATH_TICK.dt_us".into(),
+            windows: None,
+            deadline: None,
             samples: count,
             avg_ms,
             p95_ms,
             max_ms,
             over_budget: path_over_budget,
-            budget_pct: (p95_ms / TICK_BUDGET_MS) * 100.0,
+            budget_pct: (p95_ms / NOMINAL_INTERVAL_MS) * 100.0,
         });
     }
 
@@ -379,7 +402,6 @@ fn detect_path_faults(s: &Session, out: &mut Vec<AutonFault>) {
     let mut planned: BTreeMap<u64, f64> = BTreeMap::new();
     let mut ended: BTreeMap<u64, (f64, String, String)> = BTreeMap::new();
     let mut cross_eps: BTreeMap<u64, Episode> = BTreeMap::new();
-    let mut head_eps: BTreeMap<u64, Episode> = BTreeMap::new();
     let mut dt_ep: Option<Episode> = None;
 
     for row in &s.rows {
@@ -388,6 +410,30 @@ fn detect_path_faults(s: &Session, out: &mut Vec<AutonFault>) {
             "PATH_PLAN" => {
                 if let Some(id) = row.unsigned("path_id") {
                     planned.entry(id).or_insert(t);
+                }
+            }
+            "PATH_RESULT" => {
+                let Some(id) = row.unsigned("path_id") else {
+                    continue;
+                };
+                if row.flag("passed") == Some(false) {
+                    out.push(AutonFault {
+                        timestamp_s: t,
+                        end_s: None,
+                        severity: FaultSeverity::Error,
+                        kind: FaultKind::PathFailure,
+                        title: format!("Path #{id} outside position tolerance"),
+                        detail: "Firmware reported passed=false".into(),
+                        source_stream: row.identity(),
+                    });
+                }
+                if let Some(angle) = row
+                    .num("heading_error_rad")
+                    .map(|r| r.abs().to_degrees())
+                    .filter(|v| *v > HEADING_FAULT_DEG)
+                {
+                    out.push(AutonFault{timestamp_s:t,end_s:None,severity:FaultSeverity::Warning,kind:FaultKind::HighHeadingError,
+                        title:format!("Path #{id} final heading off by {angle:.1}°"),detail:format!("Final angle exceeds the Hub advisory of {HEADING_FAULT_DEG}°. Firmware grades position separately."),source_stream:row.identity()});
                 }
             }
             "PATH_END" => {
@@ -419,22 +465,8 @@ fn detect_path_faults(s: &Session, out: &mut Vec<AutonFault>) {
                         }
                     }
                 }
-                if let Some(h_deg) = row.num("heading_error_rad").map(|r| r.abs().to_degrees()) {
-                    if h_deg > HEADING_FAULT_DEG {
-                        match head_eps.get_mut(&id) {
-                            Some(ep) if t - ep.end_s <= 0.5 => ep.extend(t, h_deg),
-                            Some(ep) => {
-                                push_heading_fault(id, ep, out);
-                                *ep = Episode::new(t, h_deg);
-                            }
-                            None => {
-                                head_eps.insert(id, Episode::new(t, h_deg));
-                            }
-                        }
-                    }
-                }
                 if let Some(dt_us) = row.num("dt_us") {
-                    if dt_us > LOOP_OVERRUN_US {
+                    if dt_us > INTERVAL_WARNING_US {
                         let ms = dt_us / 1000.0;
                         match &mut dt_ep {
                             Some(ep) if t - ep.end_s <= 0.5 => ep.extend(t, ms),
@@ -453,9 +485,6 @@ fn detect_path_faults(s: &Session, out: &mut Vec<AutonFault>) {
 
     for (id, ep) in &cross_eps {
         push_cross_fault(*id, ep, out);
-    }
-    for (id, ep) in &head_eps {
-        push_heading_fault(*id, ep, out);
     }
     if let Some(ep) = &dt_ep {
         push_loop_dt_fault(ep, out);
@@ -514,26 +543,6 @@ fn push_cross_fault(path_id: u64, ep: &Episode, out: &mut Vec<AutonFault>) {
     });
 }
 
-fn push_heading_fault(path_id: u64, ep: &Episode, out: &mut Vec<AutonFault>) {
-    out.push(AutonFault {
-        timestamp_s: ep.start_s,
-        end_s: (ep.end_s > ep.start_s).then_some(ep.end_s),
-        severity: if ep.peak > 20.0 {
-            FaultSeverity::Error
-        } else {
-            FaultSeverity::Warning
-        },
-        kind: FaultKind::HighHeadingError,
-        title: format!("Path #{path_id} heading error {:.1}°", ep.peak),
-        detail: format!(
-            "Exceeded 10° threshold for {} ticks ({:.2}s)",
-            ep.count,
-            ep.end_s - ep.start_s
-        ),
-        source_stream: "PATH_TICK".into(),
-    });
-}
-
 fn push_loop_dt_fault(ep: &Episode, out: &mut Vec<AutonFault>) {
     out.push(AutonFault {
         timestamp_s: ep.start_s,
@@ -544,8 +553,11 @@ fn push_loop_dt_fault(ep: &Episode, out: &mut Vec<AutonFault>) {
             FaultSeverity::Warning
         },
         kind: FaultKind::LoopTimingOverrun,
-        title: format!("Control loop overrun ({:.1} ms peak dt)", ep.peak),
-        detail: format!("{} PATH_TICK samples exceeded 15.0 ms budget", ep.count),
+        title: format!("Long path interval ({:.1} ms peak dt)", ep.peak),
+        detail: format!(
+            "{} PATH_TICK samples exceeded the 15 ms warning threshold",
+            ep.count
+        ),
         source_stream: "PATH_TICK".into(),
     });
 }
@@ -800,19 +812,19 @@ fn detect_timing_faults(s: &Session, out: &mut Vec<AutonFault>) {
         }
         let Some(t) = row.time else { continue };
         let over = row.unsigned("over_budget").unwrap_or(0);
-        let max_ms = row.num("max_us").unwrap_or(0.0) / 1000.0;
-        if over > 0 || max_ms > 15.0 {
+        let max_ms = row.num("max_us").map(|v| v / 1000.);
+        if over > 0 {
             let stage = row.text("stage");
             out.push(AutonFault {
                 timestamp_s: t,
                 end_s: None,
-                severity: if max_ms > 20.0 {
+                severity: if max_ms.is_some_and(|v| v > 20.) {
                     FaultSeverity::Error
                 } else {
                     FaultSeverity::Warning
                 },
                 kind: FaultKind::LoopTimingOverrun,
-                title: format!("Stage {stage} budget overrun ({max_ms:.2} ms max)"),
+                title: format!("{stage} exceeded its recorded deadline"),
                 detail: format!("{over} over-budget samples reported in PROFILE window"),
                 source_stream: row.identity(),
             });

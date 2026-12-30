@@ -228,6 +228,7 @@ fn classify_severity(row: &Row) -> ConsoleSeverity {
     let level = row.text("level");
     if level.eq_ignore_ascii_case("ERROR")
         || row.kind == "TELEMETRY_GAP"
+        || (row.kind == "PATH_RESULT" && row.flag("passed") == Some(false))
         || (row.kind == "PATH_END" && row.text("state") != "complete")
         || row.value("read_ok") == Some(FieldValue::Bool(false))
         || row.num("over_temp") == Some(1.0)
@@ -247,13 +248,19 @@ fn classify_severity(row: &Row) -> ConsoleSeverity {
     }
 }
 
-fn summarize_row(row: &Row) -> String {
+pub(super) fn summarize_row(row: &Row) -> String {
+    let measurement = |key: &str, scale: f64, precision: usize, unit: &str| {
+        row.num(key).map_or_else(
+            || "—".to_owned(),
+            |v| format!("{:.*}{unit}", precision, v * scale),
+        )
+    };
     match row.kind.as_str() {
         "PATH_PLAN" => format!(
-            "path_id={} len={:.2}m dur={:.2}s guidance={}",
+            "path_id={} len={} dur={} guidance={}",
             row.display("path_id"),
-            row.num("length_m").unwrap_or(0.0),
-            row.num("duration_s").unwrap_or(0.0),
+            measurement("length_m", 1., 2, "m"),
+            measurement("duration_s", 1., 2, "s"),
             row.text("guidance")
         ),
         "PATH_END" => {
@@ -273,9 +280,9 @@ fn summarize_row(row: &Row) -> String {
             }
         }
         "PATH_RESULT" => format!(
-            "path_id={} err={:.1}mm passed={}",
+            "path_id={} err={} passed={}",
             row.display("path_id"),
-            row.num("error_m").unwrap_or(0.0) * 1000.0,
+            measurement("error_m", 1000., 1, "mm"),
             row.display("passed")
         ),
         "ROUTE_START" | "ROUTE_END" => {
@@ -302,31 +309,31 @@ fn summarize_row(row: &Row) -> String {
             }
         }
         "PROFILE" => format!(
-            "stage={} n={} avg={:.2}ms p95={:.2}ms max={:.2}ms over={}",
+            "stage={} n={} avg={} window_p95≤{} max={} over={}",
             row.text("stage"),
             row.display("count"),
-            row.num("mean_us").unwrap_or(0.0) / 1000.0,
-            row.num("p95_upper_us").unwrap_or(0.0) / 1000.0,
-            row.num("max_us").unwrap_or(0.0) / 1000.0,
+            measurement("mean_us", 0.001, 2, "ms"),
+            measurement("p95_upper_us", 0.001, 2, "ms"),
+            measurement("max_us", 0.001, 2, "ms"),
             row.display("over_budget")
         ),
         "LOCALIZATION_RANGE" => format!(
-            "idx={} {} dist={:.3}m res={:.1}mm {}",
+            "idx={} {} dist={} res={} {}",
             row.display("index"),
             row.text("status"),
-            row.num("distance_m").unwrap_or(0.0),
-            row.num("residual_m").unwrap_or(0.0) * 1000.0,
+            measurement("distance_m", 1., 3, "m"),
+            measurement("residual_m", 1000., 1, "mm"),
             row.text("reason")
         )
         .trim()
         .to_owned(),
         "MOTOR" => format!(
-            "P{} {} {:.0}rpm {:.1}A {:.0}°C",
+            "P{} {} {} {} {}",
             row.display("port"),
             row.text("name"),
-            row.num("rpm").unwrap_or(0.0),
-            row.num("current_a").unwrap_or(0.0),
-            row.num("temp_c").unwrap_or(0.0),
+            measurement("rpm", 1., 0, "rpm"),
+            measurement("current_a", 1., 1, "A"),
+            measurement("temp_c", 1., 0, "°C"),
         ),
         "DSR" => format!("status={}", row.text("status")),
         _ => analysis::event_title(row),

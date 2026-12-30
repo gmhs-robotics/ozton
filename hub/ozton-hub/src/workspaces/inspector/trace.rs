@@ -208,7 +208,7 @@ pub(super) fn render_trace_tab(
                     .child(
                         div()
                             .text_color(over_color)
-                            .child(format!("overruns {}", lt.overrun_ticks)),
+                            .child(format!("slow sim updates {}", lt.overrun_ticks)),
                     )
                     .child(
                         div()
@@ -601,30 +601,23 @@ fn render_detail_drawer(
         };
         kv.push(("Peak Cross-Track Err".into(), format!("{ct:.1} mm"), c));
     }
-    if let Some(hd) = m.peak_heading_err_deg {
-        let c = if hd > 20.0 {
-            p.red
-        } else if hd > 10.0 {
-            p.yellow
-        } else {
-            p.text
-        };
-        kv.push(("Peak Heading Err".into(), format!("{hd:.1}°"), c));
+    if let Some(hd) = m.peak_heading_remaining_deg {
+        kv.push(("Peak heading remaining".into(), format!("{hd:.1}°"), p.text));
     }
     if let Some(fe) = m.final_error_mm {
         kv.push(("Final Pos Err".into(), format!("{fe:.1} mm"), p.text));
     }
-    if m.path_id.is_some() {
-        let sat_col = if m.motor_sat_count > 0 {
-            p.yellow
-        } else {
-            p.dim
-        };
-        kv.push((
-            "Motor Saturations".into(),
-            m.motor_sat_count.to_string(),
-            sat_col,
-        ));
+    for (label, count) in [
+        "Request ≥ 11.8 V · samples",
+        "Current limited · samples",
+        "Over temp · samples",
+    ]
+    .into_iter()
+    .zip(m.motor_samples)
+    {
+        if let Some(n) = count {
+            kv.push((label.into(), n.to_string(), p.text));
+        }
     }
     if let Some(delta) = m.loc_error_delta_mm {
         let c = if delta.abs() > 40.0 { p.yellow } else { p.text };

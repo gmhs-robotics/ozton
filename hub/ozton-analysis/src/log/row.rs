@@ -158,6 +158,19 @@ impl Row {
         self.value(key)?.as_number()
     }
 
+    /// Preserve absent flags when comparing recordings from different firmware versions.
+    pub fn flag(&self, key: &str) -> Option<bool> {
+        match self.num(key) {
+            Some(1.0) => Some(true),
+            Some(0.0) => Some(false),
+            _ => match self.text(key) {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            },
+        }
+    }
+
     pub fn unsigned(&self, key: &str) -> Option<u64> {
         match self.value(key)? {
             FieldValue::Unsigned(value) => Some(value),

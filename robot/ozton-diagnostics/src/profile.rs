@@ -44,6 +44,8 @@ struct Stats {
     total: u64,
     max: u64,
     over_budget: u64,
+    budget_min: u64,
+    budget_max: u64,
     histogram: [u64; BOUNDS.len() + 1],
 }
 
@@ -54,6 +56,8 @@ impl Stats {
         total: 0,
         max: 0,
         over_budget: 0,
+        budget_min: u64::MAX,
+        budget_max: 0,
         histogram: [0; BOUNDS.len() + 1],
     };
 
@@ -61,6 +65,8 @@ impl Stats {
         self.count = self.count.saturating_add(1);
         self.total = self.total.saturating_add(micros);
         self.max = self.max.max(micros);
+        self.budget_min = self.budget_min.min(budget);
+        self.budget_max = self.budget_max.max(budget);
         self.over_budget += u64::from(micros > budget);
         self.histogram[BOUNDS.partition_point(|bound| *bound < micros)] += 1;
     }
@@ -154,13 +160,15 @@ pub fn flush_summary() {
             crate::log_row!(
                 Trace,
                 "PROFILE",
-                "stage={stage:?},count={},total_us={},mean_us={:.2},max_us={},p95_upper_us={},over_budget={}",
+                "stage={stage:?},count={},total_us={},mean_us={:.2},max_us={},p95_upper_us={},over_budget={},budget_min_us={},budget_max_us={}",
                 stats.count,
                 stats.total,
                 stats.total as f64 / stats.count as f64,
                 stats.max,
                 stats.p95_upper(),
-                stats.over_budget
+                stats.over_budget,
+                stats.budget_min,
+                stats.budget_max
             );
         }
     }

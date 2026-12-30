@@ -588,3 +588,6 @@ impl Hub {
         .detach();
     }
 }
+
+#[cfg(test)]
+mod evidence_tests;
