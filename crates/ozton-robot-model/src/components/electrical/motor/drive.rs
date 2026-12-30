@@ -25,6 +25,7 @@ impl MotorState {
         }
         // Dead / browned-out battery removes drive bus power completely, while motors still cool.
         if !battery_v.is_finite() || battery_v <= 0.1 {
+            self.velocity_setpoint_rpm = 0.;
             self.vel_integral = 0.0;
             self.latched_v_cmd = 0.0;
             self.applied_voltage_v = 0.0;
@@ -44,6 +45,7 @@ impl MotorState {
         };
         // Level 4 (>= 70°C): VEXos thermal shutdown cuts motor current to 0 until cooled.
         if thermal_enabled && thermal_scale <= 0.0 {
+            self.velocity_setpoint_rpm = 0.;
             self.vel_integral = 0.0;
             self.latched_v_cmd = 0.0;
             self.applied_voltage_v = 0.0;
@@ -65,6 +67,9 @@ impl MotorState {
 
         // Zero voltage in coast mode is an open-circuit unpowered output, not a shorted motor.
         let zero_voltage = self.mode == MotorControlMode::Voltage && self.target_voltage_mv == 0;
+        if self.mode != MotorControlMode::Velocity || self.target_velocity_rpm == 0 {
+            self.velocity_setpoint_rpm = 0.;
+        }
 
         if self.mode == MotorControlMode::Off
             || (self.mode == MotorControlMode::Velocity && self.target_velocity_rpm == 0)
@@ -102,7 +107,17 @@ impl MotorState {
                 | MotorControlMode::Position
                 | MotorControlMode::Profile => {
                     let target = if self.mode == MotorControlMode::Velocity {
-                        f64::from(self.target_velocity_rpm).clamp(-max_rpm, max_rpm)
+                        let request = f64::from(self.target_velocity_rpm).clamp(-max_rpm, max_rpm);
+                        if let Some(response) = self.profile.velocity_response_s {
+                            // Filter only the reference. The loaded shaft still responds to
+                            // electrical limits, inertia and contact forces in the solver.
+                            let gain = -(-V5_PID_PERIOD_S / response).exp_m1();
+                            self.velocity_setpoint_rpm +=
+                                gain * (request - self.velocity_setpoint_rpm);
+                            self.velocity_setpoint_rpm
+                        } else {
+                            request
+                        }
                     } else {
                         let cap = if self.mode == MotorControlMode::Profile {
                             f64::from(self.target_velocity_rpm).abs().min(max_rpm)
@@ -244,5 +259,36 @@ fn solver_receives_loss_once_and_reported_output_obeys_ratings() {
             motor.torque_nm * rpm * core::f64::consts::TAU / 60.
                 <= motor.gearset.max_power_w() + 1e-10
         );
+    }
+}
+
+#[test]
+fn velocity_response_filters_only_powered_velocity_commands() {
+    let mut motor = MotorState::new(MotorGearset::Blue);
+    let mut profile = MotorProfile::default();
+    let step = |motor: &mut MotorState, voltage: f64| {
+        motor.compute_loaded_torque_with_fidelity(0., voltage, V5_PID_PERIOD_S, 0.05, true, true)
+    };
+    motor.mode = MotorControlMode::Velocity;
+    motor.target_velocity_rpm = 100;
+    let mut nominal = motor.clone();
+    profile.velocity_response_s = Some(0.04);
+    assert!(profile.valid());
+    motor.configure(profile, &Default::default());
+    assert!(step(&mut motor, 12.) < step(&mut nominal, 12.));
+    for _ in 1..4 {
+        step(&mut motor, 12.);
+    }
+    assert!((motor.velocity_setpoint_rpm - 100. * (1. - (-1_f64).exp())).abs() < 1e-9);
+    motor.target_velocity_rpm = 0;
+    assert_eq!(step(&mut motor, 12.), 0.);
+    assert_eq!(motor.velocity_setpoint_rpm, 0.);
+    motor.target_velocity_rpm = -100;
+    assert!(step(&mut motor, 12.) < 0.);
+    assert_eq!(step(&mut motor, 0.), 0.);
+    assert_eq!(motor.velocity_setpoint_rpm, 0.);
+    for invalid in [0., -1., f64::NAN, f64::INFINITY] {
+        profile.velocity_response_s = Some(invalid);
+        assert!(!profile.valid());
     }
 }

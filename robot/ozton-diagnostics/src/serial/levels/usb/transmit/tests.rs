@@ -2,6 +2,21 @@ use super::*;
 use crate::transport::Receiver;
 
 #[test]
+fn preview_samples_pose_without_throttling_control_or_reporting_false_gaps() {
+    let mut queue = Queue::new();
+    let mut poses = 0;
+    for tick in 0..100 {
+        let now = Duration::from_millis(10 * tick);
+        assert!(queue.preview("COMPETITION_STATUS", true, now, 100));
+        assert!(!queue.preview("MOTOR", false, now, 100));
+        poses += usize::from(queue.preview("ROBOT_POSE", false, now, 100));
+    }
+    assert_eq!(poses, 10);
+    assert_eq!(queue.dropped, 0);
+    assert!(queue.preview("ROBOT_POSE", false, Duration::ZERO, 100));
+}
+
+#[test]
 fn partial_writes_finish_before_motion_and_diagnostics_cannot_block_it() {
     let mut q = Queue::new();
     let mut frame = Vec::new();

@@ -6,6 +6,23 @@ use std::{
     time::Duration,
 };
 
+/// Limit V5 USB to priority events and sampled poses while recording to SD.
+/// Pass `None` to restore the full stream. Host recordings are unaffected.
+pub fn set_usb_preview(interval: Option<Duration>) {
+    #[cfg(all(feature = "logging", target_os = "vexos"))]
+    USB_PREVIEW_MS.store(
+        interval.map_or(0, |value| {
+            value.as_millis().clamp(1, u32::MAX as u128) as u32
+        }),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    #[cfg(not(all(feature = "logging", target_os = "vexos")))]
+    let _ = interval;
+}
+
+#[cfg(all(feature = "logging", target_os = "vexos"))]
+static USB_PREVIEW_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 #[cfg(feature = "logging")]
 mod levels;
 mod macros;

@@ -101,7 +101,6 @@ pub async fn upload_program(
     opts.metadata.validate()?;
     let started = Instant::now();
     let max_attempts = opts.retries.saturating_add(1);
-    let mut force_cold = opts.cold;
 
     for attempt in 0..max_attempts {
         check_cancel(cancel.as_ref())?;
@@ -126,24 +125,19 @@ pub async fn upload_program(
             &info.system_port,
             bin_path,
             opts,
-            force_cold,
+            attempt > 0,
             started,
             cancel.as_ref(),
             &mut on_event,
         )
         .await;
+        drop(conn);
         match res {
             Ok(summary) => return Ok(summary),
             Err(err) if matches!(err, V5Error::Cancelled) => return Err(err),
             Err(err) if err.is_retryable() && attempt + 1 < max_attempts => {
-                // Retry the small differential patch on transient link hiccups first;
-                // only fall back to a full cold upload on a NACK or on the final attempt.
-                let is_last_retry = attempt + 2 >= max_attempts;
-                if matches!(opts.metadata.upload_strategy, UploadStrategy::Differential)
-                    && (matches!(err, V5Error::Nack(_)) || is_last_retry)
-                {
-                    force_cold = true;
-                }
+                // Recheck the Brain's base CRC on reconnect. A transport error alone
+                // says nothing about whether an existing base needs replacement.
                 on_event(UploadEvent {
                     stage: UploadStage::Connecting,
                     file_name: format!("slot_{}.bin", opts.metadata.slot),
@@ -168,7 +162,7 @@ async fn upload_once(
     port_name: &str,
     bin_path: &Path,
     opts: &UploadOptions,
-    force_cold: bool,
+    retrying: bool,
     started: Instant,
     cancel: Option<&CancellationToken>,
     on_event: &mut impl FnMut(UploadEvent),
@@ -180,7 +174,10 @@ async fn upload_once(
         total_bytes: 0,
         speed_bps: 0.0,
         eta_secs: 0.0,
-        note: None,
+        note: Some(format!(
+            "Upload via {:?} on {port_name}",
+            conn.connection_type()
+        )),
     });
     switch_to_download_channel_on(conn, Some(port_name), cancel).await?;
 
@@ -247,14 +244,15 @@ async fn upload_once(
                 note: None,
             });
 
-            let need_cold = force_cold
-                || match (
-                    &local_base,
-                    brain_file_metadata(conn, fixed_name(&base_name)?).await?,
-                ) {
-                    (Some((_, cached_crc)), Some(brain_meta)) => brain_meta.crc32 != *cached_crc,
-                    _ => true,
-                };
+            let remote = if opts.cold {
+                None
+            } else {
+                brain_file_metadata(conn, fixed_name(&base_name)?).await?
+            };
+            let need_cold = match (&local_base, &remote) {
+                (Some((_, cached_crc)), Some(meta)) => meta.crc32 != *cached_crc,
+                _ => true,
+            };
 
             let mut cached_cold: Option<Vec<u8>> = None;
             if !need_cold && let Some((base_raw, _)) = local_base {
@@ -304,11 +302,20 @@ async fn upload_once(
                     None if opts.metadata.compress => gzip_compress(&raw_bin)?,
                     None => raw_bin.clone(),
                 };
+                // If the base committed but its reply or the header was lost,
+                // only the linked executable needs another transfer.
+                let resume = retrying
+                    && remote.is_some_and(|meta| {
+                        meta.linked_vendor.is_none()
+                            && meta.load_address == USER_PROGRAM_LOAD_ADDR
+                            && meta.size as usize == uploaded_base.len()
+                            && meta.crc32 == VEX_CRC32.checksum(&uploaded_base)
+                    });
                 total_uploaded += replace_base(
                     conn,
                     &slot_bin,
                     &base_name,
-                    &uploaded_base,
+                    (!resume).then_some(uploaded_base.as_slice()),
                     opts.after.into(),
                     cancel,
                     on_event,
@@ -332,7 +339,7 @@ async fn replace_base(
     conn: &mut impl Connection<Error = SerialError>,
     slot_bin: &str,
     base_name: &str,
-    uploaded_base: &[u8],
+    uploaded_base: Option<&[u8]>,
     after: FileExitAction,
     cancel: Option<&CancellationToken>,
     on_event: &mut impl FnMut(UploadEvent),
@@ -348,30 +355,45 @@ async fn replace_base(
         return Err(V5Error::SlotStillPresent(slot_bin.to_owned()));
     }
 
-    on_event(UploadEvent {
-        stage: UploadStage::UploadingBase,
-        file_name: base_name.to_owned(),
-        bytes_sent: 0,
-        total_bytes: uploaded_base.len(),
-        speed_bps: 0.0,
-        eta_secs: 0.0,
-        note: Some(format!(
-            "Refreshing {base_name}. If interrupted, retry the upload before running this slot."
-        )),
-    });
-    let base_bytes = upload_file_chunked(
-        conn,
-        UploadStage::UploadingBase,
-        base_name,
-        "bin",
-        uploaded_base,
-        USER_PROGRAM_LOAD_ADDR,
-        None,
-        FileExitAction::DoNothing,
-        cancel,
-        on_event,
-    )
-    .await?;
+    let base_bytes = if let Some(uploaded_base) = uploaded_base {
+        on_event(UploadEvent {
+            stage: UploadStage::UploadingBase,
+            file_name: base_name.to_owned(),
+            bytes_sent: 0,
+            total_bytes: uploaded_base.len(),
+            speed_bps: 0.0,
+            eta_secs: 0.0,
+            note: Some(format!(
+                "Refreshing {base_name}. If interrupted, retry the upload before running this slot."
+            )),
+        });
+        upload_file_chunked(
+            conn,
+            UploadStage::UploadingBase,
+            base_name,
+            "bin",
+            uploaded_base,
+            USER_PROGRAM_LOAD_ADDR,
+            None,
+            FileExitAction::DoNothing,
+            cancel,
+            on_event,
+        )
+        .await?
+    } else {
+        on_event(UploadEvent {
+            stage: UploadStage::Finalizing,
+            file_name: base_name.to_owned(),
+            bytes_sent: 0,
+            total_bytes: 0,
+            speed_bps: 0.,
+            eta_secs: 0.,
+            note: Some(format!(
+                "Verified {base_name} on reconnect. Retrying the linked header."
+            )),
+        });
+        0
+    };
     let header_bytes = upload_file_chunked(
         conn,
         UploadStage::Finalizing,

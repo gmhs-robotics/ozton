@@ -1,6 +1,30 @@
 use super::RobotCadBundle;
 
 #[test]
+fn installed_damping_survives_save_without_editing_imported_mates() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
+    let mut bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();
+    let joint = &bundle.constraints.joints[0];
+    let (id, original) = (joint.id.clone(), joint.damping);
+    bundle
+        .overrides
+        .components
+        .joint_damping_nm_s_rad
+        .insert(id.clone(), 0.00003);
+    let saved = serde_json::to_vec(&bundle.overrides).unwrap();
+    bundle.overrides = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(bundle.compile().unwrap().joints[0].damping, 0.00003);
+    assert_eq!(bundle.constraints.joints[0].damping, original);
+    bundle
+        .overrides
+        .components
+        .joint_damping_nm_s_rad
+        .insert(id, -1.);
+    assert!(bundle.compile().is_err());
+}
+
+#[test]
 fn collision_override_removes_only_the_selected_shapes_and_round_trips() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/drivetrain-28002a/cad/robot.ozcad");

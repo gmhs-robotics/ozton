@@ -15,6 +15,26 @@ pub struct Firmware {
     pub features: Vec<String>,
 }
 
+pub(super) fn sdk_paths(manifest: &toml::Table) -> impl Iterator<Item = (&str, &str)> {
+    manifest
+        .get("dependencies")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flatten()
+        .filter_map(|(key, dep)| {
+            let package = dep
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(key);
+            if package != "ozton"
+                || dep.get("optional").and_then(toml::Value::as_bool) == Some(true)
+            {
+                return None;
+            }
+            Some((key.as_str(), dep.get("path")?.as_str()?))
+        })
+}
+
 pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
     let raw = fs::read_to_string(root.join("Cargo.toml"))?;
     let t: toml::Table = toml::from_str(&raw)?;
@@ -54,34 +74,20 @@ pub fn discover(root: &Path) -> Result<Firmware, crate::AnalysisError> {
         .collect();
     // Use the selected SDK's own feature list, including vendored and renamed
     // dependencies. Do not run Cargo or access the network to populate a menu.
-    if let Some(deps) = t.get("dependencies").and_then(toml::Value::as_table) {
-        for (key, dep) in deps {
-            if dep
-                .get("package")
-                .and_then(toml::Value::as_str)
-                .unwrap_or(key)
-                != "ozton"
-                || dep.get("optional").and_then(toml::Value::as_bool) == Some(true)
-            {
-                continue;
-            }
-            let Some(path) = dep.get("path").and_then(toml::Value::as_str) else {
-                continue;
-            };
-            let Some(sdk) = fs::read_to_string(root.join(path).join("Cargo.toml"))
-                .ok()
-                .and_then(|s| toml::from_str::<toml::Table>(&s).ok())
-            else {
-                continue;
-            };
-            if let Some(channels) = sdk.get("features").and_then(toml::Value::as_table) {
-                features.extend(
-                    channels
-                        .keys()
-                        .filter(|name| name.starts_with("log-"))
-                        .map(|name| format!("{key}/{name}")),
-                );
-            }
+    for (key, path) in sdk_paths(&t) {
+        let Some(sdk) = fs::read_to_string(root.join(path).join("Cargo.toml"))
+            .ok()
+            .and_then(|s| toml::from_str::<toml::Table>(&s).ok())
+        else {
+            continue;
+        };
+        if let Some(channels) = sdk.get("features").and_then(toml::Value::as_table) {
+            features.extend(
+                channels
+                    .keys()
+                    .filter(|name| name.starts_with("log-"))
+                    .map(|name| format!("{key}/{name}")),
+            );
         }
     }
     Ok(Firmware {

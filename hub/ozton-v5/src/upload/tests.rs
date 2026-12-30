@@ -17,6 +17,7 @@ struct Brain {
     new_base: bool,
     linked: bool,
     finalized: bool,
+    lose_start_ack: bool,
     cancel: CancellationToken,
     cancel_after_base: bool,
     ignore_erase: bool,
@@ -32,7 +33,7 @@ impl Brain {
             self,
             SLOT,
             BASE,
-            b"firmware",
+            Some(b"firmware"),
             FileExitAction::RunProgram,
             Some(&cancel),
             &mut |_| {},
@@ -120,6 +121,9 @@ impl Connection for Brain {
     }
 
     async fn recv<P: Decode + CheckHeader>(&mut self, _: Duration) -> Result<P, SerialError> {
+        if self.finalized && self.lose_start_ack {
+            return Err(SerialError::Timeout);
+        }
         Ok(P::decode(&mut self.reply.as_slice())?)
     }
 
@@ -204,4 +208,40 @@ async fn cancellation_after_base_transfer_leaves_no_patch_to_run() {
     assert!(brain.new_base);
     assert!(!brain.old_patch);
     assert!(!brain.finalized);
+}
+
+#[tokio::test]
+async fn missing_start_reply_is_never_replayed() {
+    let mut brain = Brain {
+        lose_start_ack: true,
+        ..Default::default()
+    };
+    let result = brain.upload().await;
+    assert!(matches!(result, Err(V5Error::StartUnconfirmed(_))));
+    assert!(brain.finalized);
+    assert_eq!(brain.commands, 9);
+    assert!(!result.is_err_and(|error| error.is_retryable()));
+}
+
+#[tokio::test]
+async fn verified_base_retry_replaces_only_the_linked_executable() -> V5Result<()> {
+    let mut brain = Brain {
+        new_base: true,
+        old_patch: true,
+        ..Default::default()
+    };
+    let bytes = replace_base(
+        &mut brain,
+        SLOT,
+        BASE,
+        None,
+        FileExitAction::RunProgram,
+        None,
+        &mut |_| {},
+    )
+    .await?;
+    assert_eq!(bytes, 4);
+    assert!(!brain.old_patch);
+    assert!(brain.linked && brain.finalized);
+    Ok(())
 }
