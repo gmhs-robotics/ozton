@@ -27,7 +27,16 @@ pub(super) struct Editor {
     draft: Option<(String, RubberBand)>,
 }
 
+#[cfg(test)]
+mod tests;
+
 impl super::SimConfigPanel {
+    pub(in crate::workspaces::robot) fn modified_band(&self) -> Option<&str> {
+        let (id, draft) = self.band_editor.draft.as_ref()?;
+        let saved = self.bundle()?.overrides.components.rubber_bands.get(id)?;
+        (saved != draft).then_some(id)
+    }
+
     pub(in crate::workspaces::robot) fn selected_band(&self, id: &str) -> Option<&RubberBand> {
         self.band_editor
             .draft
@@ -129,7 +138,11 @@ impl Editor {
                     bands.insert(id.clone(), band.clone());
                     changed = true;
                 }
-                if ui.button("Close") {
+                if ui.button(if bands.get(id) == Some(band) {
+                    "Close"
+                } else {
+                    "Cancel"
+                }) {
                     close = true;
                 }
                 if bands.contains_key(id) && ui.destructive("Delete") {

@@ -37,8 +37,8 @@ impl SimConfigPanel {
     pub(crate) fn import_enabled(&self, command: ImportCommand) -> bool {
         self.import_rx.is_none()
             && match command {
-                ImportCommand::Fetch => !self.dirty && !self.onshape_url.trim().is_empty(),
-                ImportCommand::Reload => true,
+                ImportCommand::Fetch => !self.has_changes() && !self.onshape_url.trim().is_empty(),
+                ImportCommand::Reload => !self.has_changes(),
             }
     }
 
@@ -58,13 +58,9 @@ impl SimConfigPanel {
                     Command::ImportModel(ImportCommand::Fetch),
                 );
                 ui.command_button(
-                    !busy,
+                    self.import_enabled(ImportCommand::Reload),
                     false,
-                    if self.dirty {
-                        "Discard model edits"
-                    } else {
-                        "Reload model"
-                    },
+                    "Reload model",
                     Command::ImportModel(ImportCommand::Reload),
                 );
             });

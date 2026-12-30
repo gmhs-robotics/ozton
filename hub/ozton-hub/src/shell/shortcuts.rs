@@ -344,6 +344,11 @@ impl Hub {
             {
                 m.sim_config.discard_motion();
                 if m.robot_ui.adding.is_none() {
+                    if m.require_finished_component() {
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
                     m.sim_config.close_route();
                 }
                 m.robot_ui.clear_selection();
