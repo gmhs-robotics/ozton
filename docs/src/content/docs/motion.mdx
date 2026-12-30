@@ -161,7 +161,7 @@ Keep configuration in the constant and put changing values in the action. Use `t
 
 | Previous pattern | Current pattern |
 | --- | --- |
-| Drivetrain constructor | `Drivetrain { model, tracking, localization }` |
+| Separate hardware and estimator variables | `Drivetrain::new(model, tracking, localization)` |
 | Separate localization startup and motor stop callbacks | `.with_drivetrain(\|r\| &mut r.drivetrain)` and mechanism-only hooks |
 | Manual driver loop and single-tick command | `ARCADE.drive(read).run(dt).await?` |
 | Assist on the driver configuration | `ARCADE.drive(read).with_assist(assist).run(dt).await?` |

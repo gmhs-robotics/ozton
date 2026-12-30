@@ -17,7 +17,7 @@ You can build and drive the sample robot without hardware. For your first bench 
 
 In Hub, choose **New project**, enter a robot name, leave **Include the 28002A drivetrain** selected, and choose an empty folder. The project includes a six-motor model, its CAD, and working driver and autonomous code. Open **Field → Set up simulation** (or **+ Source → Simulation** if a session is already open), choose **Practice**, and start driving. Stop the session to review the recording.
 
-To start with your own hardware, clear the drivetrain option. Both templates include `src/main.rs`, the V5 Cargo configuration, the pinned toolchain, and project metadata. The examples below show how to wire up your own drivetrain.
+To start with your own hardware, clear the drivetrain option. Both templates include `src/main.rs`, the V5 Cargo configuration, the pinned toolchain, and project metadata. With CAD, connect ports in **Robot → Wiring** and review **Robot → Drivetrain**. Leave **Auto** selected for a differential drive. Save the project, then use the [CAD setup](/docs/drivetrain/#use-a-cad-assembly) in your firmware. The minimal example below uses individual ports without CAD.
 
 Keep the entire folder together when sharing it, including `vendor/` and `Cargo.lock`.
 
@@ -101,11 +101,7 @@ async fn main(p: Peripherals) -> InitResult<Runtime<Robot>> {
         [Motor::new(p.port_2, Gearset::Green, Direction::Forward)],
     );
     let robot = Robot {
-        drivetrain: Drivetrain {
-            model,
-            tracking: (),
-            localization: (),
-        },
+        drivetrain: Drivetrain::new(model, (), ()),
         controller: p.primary_controller,
     };
     let ui = Ui::builder(p.display).build();

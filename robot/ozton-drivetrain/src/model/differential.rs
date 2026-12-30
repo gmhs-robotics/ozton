@@ -270,3 +270,10 @@ impl<G> WheelActuation for Differential<G> {
         result
     }
 }
+
+/// Physical envelope at the tracking origin for surveyed starts and clearance.
+pub fn chassis_footprint<T, L>(
+    drive: &crate::Drivetrain<Differential<Footprint>, T, L>,
+) -> Footprint {
+    drive.model.geometry
+}

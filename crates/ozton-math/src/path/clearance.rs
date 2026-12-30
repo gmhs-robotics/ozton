@@ -112,11 +112,20 @@ pub struct Footprint {
 impl Footprint {
     /// A footprint centered on the center of rotation, with width along X and length along Y.
     pub fn new(width: Length, height: Length) -> Option<Self> {
-        let size = DVec2::new(width.value, height.value);
-        (size.is_finite() && size.min_element() > 0.0).then_some(Self {
-            half_extents: size * 0.5,
-            center_offset: DVec2::ZERO,
-        })
+        Self::from_geometry_m([width.value, height.value], [0.; 2])
+    }
+
+    /// Chassis dimensions and center relative to the tracking origin, in metres.
+    /// Shared by host planning and the firmware hardware description.
+    pub fn from_geometry_m(size: [f64; 2], center: [f64; 2]) -> Option<Self> {
+        let size = DVec2::from_array(size);
+        let center_offset = DVec2::from_array(center);
+        (size.is_finite() && size.min_element() > 0.0 && center_offset.is_finite()).then_some(
+            Self {
+                half_extents: size * 0.5,
+                center_offset,
+            },
+        )
     }
 
     /// Distances from the center of rotation to the left, right, rear, and front edges.

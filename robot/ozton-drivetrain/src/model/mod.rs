@@ -14,7 +14,7 @@ mod differential;
 mod mecanum;
 
 #[cfg(feature = "vex")]
-pub use differential::Differential;
+pub use differential::{Differential, chassis_footprint};
 #[cfg(feature = "vex")]
 pub use mecanum::Mecanum;
 

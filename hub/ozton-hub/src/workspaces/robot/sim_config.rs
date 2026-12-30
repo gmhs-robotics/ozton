@@ -20,6 +20,7 @@ mod assignments;
 mod band_pattern;
 mod cables;
 mod device_bindings;
+mod drivetrain;
 mod imports;
 mod starting;
 pub(crate) use imports::ImportCommand;
@@ -37,6 +38,7 @@ pub struct SimConfigPanel {
     loaded_root: Option<PathBuf>,
     pub(super) revision: u64,
     geometry_revision: u64,
+    drivetrain: Option<drivetrain::Preview>,
     compiler: ozton_robot_model::spec::CadCompiler,
     bundle: Option<RobotCadBundle>,
     spec: Option<SimRobotSpec>,
@@ -339,17 +341,34 @@ impl SimConfigPanel {
         }
     }
 
-    /// Chassis & Drivetrain Origin section (CAD projects).
-    pub fn origins_ui(&mut self, ui: &mut Form, root: &Path) {
+    pub(super) fn selected_wheels(&self) -> Option<&std::collections::BTreeSet<Vec<String>>> {
+        self.drivetrain.as_ref()?.wheels(self.revision)
+    }
+
+    pub fn drivetrain_ui(
+        &mut self,
+        ui: &mut Form,
+        root: &Path,
+        profile: Option<&ozton_robot::calibration::Calibration>,
+    ) {
         self.ensure_loaded(root);
         let p = ui.p;
         if let Some(bundle) = &mut self.bundle {
-            if origins::show(ui, bundle, p) {
+            let mut changed =
+                drivetrain::Preview::show(&mut self.drivetrain, ui, bundle, self.revision, profile);
+            let wheels = self
+                .drivetrain
+                .as_ref()
+                .and_then(|d| d.wheels(self.revision));
+            changed |= origins::show(ui, bundle, p, wheels);
+            if changed {
                 self.dirty = true;
                 self.revision += 1;
                 let snapshot = bundle.clone();
                 self.recompile(&snapshot);
             }
+        } else {
+            ui.weak("Import a CAD assembly in Model to detect a differential drive. Without CAD, wire the motors in Rust.");
         }
     }
 

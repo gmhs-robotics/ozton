@@ -128,6 +128,18 @@ In **Field**, select a replay and open **Recording diagnostics** in the Inspecto
 
 When you open a recording, its Field tab appears immediately and the timeline grows as the file loads. Right-click the viewport or session tab and choose **Inspect Robot** to open the separate Trace, State, Console, and Profiler window.
 
+## Configure a drivetrain
+
+Assign Smart Ports and check motor direction in **Robot → Wiring**. Open **Robot → Drivetrain** to review the motor groups, wheel diameter, track width and wheel turns per motor turn. Hub currently detects differential drives only.
+
+- **Auto** is the default. Ozton follows the wired motors through joints and gear relations to ground wheels on the left and right. If it cannot resolve a complete drive, firmware exposes individual ports and the inspector explains why.
+- **Differential** requires detection to succeed. Choose it to get a build error if rewiring or a CAD update breaks the assembly.
+- **Manual** leaves all devices available to Rust and keeps the CAD mounts and footprint.
+
+Use **Choose drive wheels** to correct the selection or **Auto-detect wheels** to reset it. Check the motor attachments in **Wiring** if a side is missing. **Balance motor output** accounts for available motor capacity across both sides for every motion.
+
+**Tracking sources** includes the drive encoders, a mounted IMU, mounted distance sensors and rotation sensors coupled to passive wheels. Uncheck any optional sensor to use its port separately. Save the project and rebuild. The [firmware setup](/docs/drivetrain/#use-a-cad-assembly) uses the same `#[ozton::main("cad/robot.ozcad")]` attribute for every choice.
+
 ## Inspect an assembly
 
 Open **Robot → Model** to import an assembly. The **Feature tree** above the properties pane follows the exported assembly hierarchy. Select a part in the viewport to reveal it in the tree, or search for a name and select a result to inspect it below. The export includes assembly occurrences and imported constraints. Part Studio sketches and modeling history stay in Onshape.
@@ -166,7 +178,9 @@ The solver uses robust least squares and skips poorly constrained fits. A motor'
 
 ### Use the profile in firmware
 
-For projects using `#[ozton::main("robot.yaml")]` or an OzCAD description, the generated hardware type exposes the profile at compile time. Pass the measured defaults for your own drive into the helpers.
+A calibration profile stores optional measurements in `ozton.json`. Detected drives start with CAD geometry. When present, measured track width and wheel diameter replace the nominal values. The generated sources apply tracking wheel lever arms and distance noise, and `hw.velocity` uses the selected IMU’s gyro noise. Rebuild after saving. Host path generators can read the same geometry with `ozton_robot::ozcad::DifferentialHardware::read(project, bundle)`.
+
+For manual wiring with a CAD or YAML description, `Hardware::calibration()` exposes those measurements directly.
 
 ```rust
 let calibration = Hardware::calibration();

@@ -2,6 +2,7 @@
 
 pub mod calibration;
 pub mod ozcad;
+pub mod shafts;
 pub mod units;
 
 use std::{

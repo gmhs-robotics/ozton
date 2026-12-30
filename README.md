@@ -17,6 +17,18 @@
   Open-source Rust framework for VEX V5, native 3D desktop Hub, CAD-driven simulator, and iPhone companion.
 </p>
 
+In **Robot → Wiring**, assign the Smart Ports. **Robot → Drivetrain** detects a differential drive from the CAD assembly. Save the project and use `#[ozton::main("cad/robot.ozcad")]`. The [28002A example](examples/drivetrain-28002a/src/main.rs) starts its drive with these values.
+
+```rust
+let tracking = Tracking::new(hw.tracking).await?;
+let localization = LocalizationBuilder::new()
+    .with_velocity_estimator(hw.velocity)
+    .build(&tracking)?;
+let drivetrain = Drivetrain::new(hw.model, tracking, localization);
+```
+
+Without CAD, start with [first_robot.rs](examples/first_robot.rs).
+
 ```rust
 use std::time::Duration;
 
@@ -63,11 +75,7 @@ async fn main(p: Peripherals) -> InitResult<Runtime<Robot>> {
         [Motor::new(p.port_2, Gearset::Green, Direction::Forward)],
     );
     let robot = Robot {
-        drivetrain: Drivetrain {
-            model,
-            tracking: (),
-            localization: (),
-        },
+        drivetrain: Drivetrain::new(model, (), ()),
         controller: p.primary_controller,
     };
     let ui = Ui::builder(p.display).build();
@@ -87,7 +95,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 - **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion and route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
 - **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
-- **[Calibration](docs/src/content/docs/hub.mdx#calibrate-a-robot)** pairs simulator and physical OZLOG runs with optional iPhone robot-tag observations. Review the fitted models, save them with the project and rebuild firmware with `Hardware::calibration()`.
+- **[Calibration](docs/src/content/docs/hub.mdx#calibrate-a-robot)** pairs simulator and physical OZLOG runs with optional iPhone robot-tag observations. Review the fitted models, save them with the project and rebuild firmware. Detected drivetrains apply the saved measurements automatically.
 - **CAD-driven 3D simulator (`simulation/`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, [cable-driven lifts and rubber bands](docs/src/content/docs/sim-components.mdx#route-a-cable-through-a-cascading-lift), and battery sag.
 - **[Ozton for iPhone](docs/src/content/docs/ios.mdx)** scans VEX GPS strips and robot AprilTags offline. Pair with Hub to watch live 3D simulations, review MCP connections, control replays, cancel simulation jobs, print project tags and share live poses.
 - **One shared log format:** Firmware and Hub use CRC-checked `OZLOG v5` recordings for Brain SD, Controller USB, simulator, and iPhone pose data. Select additive `log-*` channels at build time. With none selected, Ozton compiles out the recorder.

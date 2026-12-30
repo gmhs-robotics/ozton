@@ -16,6 +16,11 @@ use super::{
 pub struct WheelGearing(f64);
 
 impl WheelGearing {
+    /// Wheel revolutions per motor output revolution, checked during drive setup.
+    pub const fn from_ratio(ratio: f64) -> Self {
+        Self(ratio)
+    }
+
     pub const fn new(driver_teeth: u16, driven_teeth: u16) -> Self {
         Self(driver_teeth as f64 / driven_teeth as f64)
     }

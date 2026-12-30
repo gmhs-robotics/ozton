@@ -44,11 +44,7 @@ async fn main(p: Peripherals) -> InitResult<Runtime<Robot>> {
         [Motor::new(p.port_2, Gearset::Green, Direction::Forward)],
     );
     let robot = Robot {
-        drivetrain: Drivetrain {
-            model,
-            tracking: (),
-            localization: (),
-        },
+        drivetrain: Drivetrain::new(model, (), ()),
         controller: p.primary_controller,
     };
     let ui = Ui::builder(p.display).build();

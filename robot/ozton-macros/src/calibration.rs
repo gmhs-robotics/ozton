@@ -1,13 +1,11 @@
 use std::path::Path;
 
-use ozton_robot::{DescriptionError, Robot, calibration::Calibration};
+use ozton_robot::calibration::Calibration;
 use proc_macro2::TokenStream;
 use quote::quote;
 
-pub(super) fn generate(root: &Path, robot: &Robot) -> Result<TokenStream, DescriptionError> {
+pub(super) fn generate(root: &Path, profile: &Calibration) -> TokenStream {
     let path = root.join("ozton.json");
-    let profile = Calibration::read(root)?.unwrap_or_default();
-    profile.check_hardware(robot)?;
     let dependency = path.is_file().then(|| {
         let path = path.to_string_lossy();
         quote! { const _: &[u8] = include_bytes!(#path); }
@@ -40,7 +38,7 @@ pub(super) fn generate(root: &Path, robot: &Robot) -> Result<TokenStream, Descri
         .wheel_lever_m
         .iter()
         .map(|(index, lever)| quote! { (#index,#lever) });
-    Ok(quote! {
+    quote! {
         #dependency
         ::ozton::calibration::Calibration {
             drive_diameter_m: #diameter,
@@ -50,5 +48,5 @@ pub(super) fn generate(root: &Path, robot: &Robot) -> Result<TokenStream, Descri
             gyro_sigma_rad_s: &[#(#gyros),*],
             wheel_lever_m: &[#(#levers),*],
         }
-    })
+    }
 }

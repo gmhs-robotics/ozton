@@ -17,7 +17,7 @@ pub use drivetrain::vex::MotorGroups;
 #[cfg(feature = "vex")]
 pub(crate) use model::actuation::normalized_voltage;
 #[cfg(feature = "vex")]
-pub use model::{Differential, Mecanum, actuation::WheelSpeedError};
+pub use model::{Differential, Mecanum, actuation::WheelSpeedError, chassis_footprint};
 #[cfg(feature = "vex")]
 pub use ozton_tracking::odometric::{DriveConfigError, SharedMotors, WheelGearing};
 

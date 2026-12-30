@@ -14,6 +14,7 @@ pub use crate::{
         BrakeMode, BrakeMotors, ChassisCommand, ChassisFault, Drive, DriveConfigError, DriveError,
         Drivetrain, Footprint, HasBraking, LateralDrive, MotorAddress, MotorGroups, SharedMotors,
         UnboundedMotion, WheelActuation, WheelCommand, WheelGearing, WheelSpeedError,
+        chassis_footprint,
         model::{Differential, Mecanum},
     },
     field::{Boundary, Field, FieldBoundary, MotionMap, Surface, SurfaceMap, Wall, pose_from_wall},
