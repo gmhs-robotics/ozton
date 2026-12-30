@@ -602,11 +602,11 @@ impl Hub {
         let target = self.hit_test_robot_viewport(Some(position));
         if self.model.robot_ui.adding == Some(Addition::Tags) {
             if let RobotHitTarget::CadPart {
-                part,
                 surface_hit: Some(hit),
+                ..
             } = target
             {
-                self.fit_apriltags(&part.occurrence, hit);
+                self.place_apriltag(hit);
             } else {
                 self.model.fail("Pick a flat chassis surface.");
             }

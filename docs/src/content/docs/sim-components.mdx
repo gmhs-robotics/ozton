@@ -108,7 +108,7 @@ The preview pauses at the target. **Pause** stops it earlier. **Keep pose** copi
 
 The simulator builds collision shapes at import and uses Rapier to find contacts between independently moving bodies. Composite wheels share a tread envelope. Rigidly joined parts share one body. Bearing holes and meshing gears can overlap at their assembled interfaces. The optional `configuration.components.mounting_fits` list holds pairs of occurrence paths for additional known proxy overlaps, such as bolts through perforations. Only intersecting shapes at the CAD reference pose qualify. A slider mate does not add a linear guide or a string.
 
-In **Tracking**, choose a print size and click **Choose surface**. Pick a flat, upward-facing chassis surface. Hub tries several grid alignments, leaves a one-cell border, checks for holes and overhead geometry, and assigns unused robot IDs. Print and mount the tags at their saved sizes, locations and orientations before scanning with iPhone. Several visible tags spread across the chassis give the camera more points to estimate the pose.
+In **Tracking**, [place each AprilTag](/docs/hub/#place-robot-apriltags) at its center on a fixed part of the chassis. Check the white border and the clearance around moving parts before mounting the print. Several visible tags spread across the chassis give the camera more points to estimate the pose.
 
 ## Add a rubber band to an odometry pod
 

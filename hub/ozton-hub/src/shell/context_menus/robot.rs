@@ -5,7 +5,7 @@ use gpui::{Pixels, Point};
 use super::{command, header, hit_test::RobotHitTarget, toggle_command, MenuItem};
 use crate::{
     app::keybindings::ShortcutAction,
-    models::robot::tags::DEFAULT_SIZE_M,
+    models::robot::tags::{at_point, DEFAULT_SIZE_M},
     shell::{
         commands::{CameraCommand, Command},
         Hub,
@@ -29,13 +29,13 @@ pub(super) fn build_robot_viewport_menu(
                     "Select & Edit Part",
                     Some("edit"),
                     None,
-                    Command::SelectCadPart(std::rc::Rc::new(part.clone())),
+                    Command::SelectCadPart(std::rc::Rc::new(part)),
                 ),
                 command(
-                    "Fit AprilTags to face",
+                    "Place AprilTag here",
                     Some("tag"),
                     None,
-                    Command::FitAprilTags(part.occurrence, surface_hit.unwrap_or_default()),
+                    Command::PlaceAprilTag(surface_hit.unwrap_or_default()),
                 )
                 .enabled(has_project && surface_hit.is_some()),
                 UiMenuItem::Separator,
@@ -138,11 +138,7 @@ impl Hub {
         }
     }
 
-    pub(crate) fn fit_apriltags(&mut self, path: &[String], point: glam::Vec3) {
-        self.place_apriltags(Some((path, point)));
-    }
-
-    pub(crate) fn place_apriltags(&mut self, face: Option<(&[String], glam::Vec3)>) {
+    pub(crate) fn place_apriltag(&mut self, point: glam::Vec3) {
         if self.model.deployment.busy()
             || self.model.sim_config.importing()
             || self.model.description.editing_device()
@@ -152,27 +148,17 @@ impl Hub {
         let Some(project) = &mut self.model.project else {
             return;
         };
-        let (Some(robot), Some(spec)) = (
-            self.model.preview_geometry.robot(),
-            self.model.sim_config.preview_spec(),
-        ) else {
-            self.model
-                .fail("Load a robot CAD model before placing AprilTags.");
-            return;
-        };
         let mut tags = project.all_robot_tags();
         let idx = tags.len();
         let size = self.model.robot_ui.tag_size_m.unwrap_or(DEFAULT_SIZE_M);
-        let count = self.model.robot_ui.tag_count.unwrap_or(1);
-        let added = match robot.fit_tags(spec, face, count, size, &tags) {
-            Ok(items) => items,
+        let tag = match at_point(point, size, &tags) {
+            Ok(tag) => tag,
             Err(e) => {
                 self.model.fail(e);
                 return;
             }
         };
-        let count = added.len();
-        tags.extend(added);
+        tags.push(tag);
         project.set_robot_tags(tags);
         self.model.dirty = true;
         self.model.robot_ui.clear_modes();
@@ -183,7 +169,6 @@ impl Hub {
         if let Some(view) = self.views.get_mut(&0) {
             view.dirty = true;
         }
-        let noun = if count == 1 { "AprilTag" } else { "AprilTags" };
-        self.model.succeed(format!("Placed {count} {noun}"));
+        self.model.succeed(format!("Placed AprilTag #{}", tag.id));
     }
 }

@@ -98,7 +98,7 @@ impl Addition {
             Self::Roller => "Roller",
             Self::String => "String",
             Self::Guide => "Linear guide",
-            Self::Tags => "AprilTag layout",
+            Self::Tags => "AprilTag",
         }
     }
     pub(crate) fn hint(self) -> &'static str {
@@ -107,7 +107,7 @@ impl Addition {
             Self::Roller => "Pick two sprockets on the same shaft",
             Self::Guide => "Pick lower stop, upper stop, then carriage",
             Self::String => "Select the endpoints and any spacers, then choose Draw string",
-            Self::Tags => "Pick an upward-facing chassis surface",
+            Self::Tags => "Pick the tag center on a fixed surface",
         }
     }
 }
@@ -169,7 +169,6 @@ pub(crate) struct RobotInteraction {
     pub redrawing: bool,
     pub context: super::focus::ContextStyle,
     pub(crate) drawing: Option<super::routing::Drawing>,
-    pub tag_count: Option<usize>,
     pub tag_size_m: Option<f64>,
     /// Transient inline notice shown in the viewport/sidebar (e.g. "Choose a connector on another body").
     pub notice: Option<(bool, String)>,

@@ -4,8 +4,7 @@ use ozton_robot_model::{OztonConnectorKind, RobotCadBundle};
 
 use super::state::{RobotInteraction, RobotSelection};
 use crate::{
-    models::robot::tags::{DEFAULT_SIZE_M, IDS, SIZES_M},
-    shell::commands::Command,
+    models::robot::tags::{DEFAULT_SIZE_M, SIZES_M},
     ui::form::units::{AngleUnit, LengthUnit},
     Form,
 };
@@ -35,7 +34,7 @@ pub(super) fn ui(
             ui.colored_label(status_col, status_label);
         });
         ui.weak(if tags.is_empty() {
-            "Fit tags to the model, then mount the printed tags in the same positions on your robot.".to_owned()
+            "Pick the center of a tag on the model, then enter its measured position.".to_owned()
         } else {
             format!(
                 "{} mounted tag{}. Save to share the layout with a paired iPhone.",
@@ -96,35 +95,21 @@ pub(super) fn ui(
 
     let active = interaction.adding == Some(super::Addition::Tags);
     ui.panel(|ui| {
-        ui.strong("Place AprilTags");
-        ui.row(|ui| {
-            ui.label("Tag count");
-            ui.number(
-                interaction.tag_count.get_or_insert(1),
-                Some(1..=IDS.count()),
-                "",
-            );
-        });
+        ui.strong("Add AprilTag");
         ui.quantity_unit(
             "Black square side",
             interaction.tag_size_m.get_or_insert(DEFAULT_SIZE_M),
             LengthUnit::In,
             Some(SIZES_M),
         );
-        ui.weak("Use flat top or outward-facing side surfaces on fixed parts. Rigid prints may overhang the mount.");
-        ui.command_button(
-            bundle.is_some(),
-            false,
-            "Place automatically",
-            Command::PlaceAprilTags,
-        );
+        ui.weak("Choose a fixed surface. Check clearance through the full range of motion.");
         if ui.action(
             true,
             active,
             if active {
-                "Cancel layout"
+                "Cancel placement"
             } else {
-                "Choose surface"
+                "Pick center"
             },
         ) {
             interaction.clear_modes();
