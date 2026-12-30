@@ -16,6 +16,19 @@ use crate::{
     sim::{LiveViewport, Sim},
 };
 
+pub(super) fn pose_label(evidence: &ozton_scene::resolution::Evidence) -> &'static str {
+    use ozton_scene::poses::Source as PoseSource;
+    if evidence.origin == ozton_scene::resolution::Origin::Predicted {
+        return "Prediction";
+    }
+    match evidence.channel {
+        ozton_scene::simulation::TRUTH_POSE_STREAM => "Simulation",
+        channel if channel == PoseSource::Camera.stream() => "Camera tracking",
+        channel if channel == PoseSource::Fusion.stream() => "Combined tracking",
+        _ => "Estimate",
+    }
+}
+
 pub(crate) enum Source {
     Shared {
         title: String,
@@ -350,12 +363,7 @@ impl Tab {
             .ok()
             .map(|sample| {
                 let p = sample.value;
-                let source = match sample.evidence.channel {
-                    ozton_scene::simulation::TRUTH_POSE_STREAM => "Simulation",
-                    "ROBOT_POSE [source=camera]" => "Camera tracking",
-                    "ROBOT_POSE [source=fusion]" => "Combined tracking",
-                    _ => "Estimate",
-                };
+                let source = pose_label(&sample.evidence);
                 ([p.x, p.y, p.h], source)
             })
             .or_else(|| {

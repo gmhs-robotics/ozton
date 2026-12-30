@@ -1,7 +1,4 @@
-use super::{
-    alignment::{in_range, micros, pose},
-    Source,
-};
+use super::{alignment::pose, Source};
 use crate::{shell::commands::Command, App, Form};
 
 impl App {
@@ -16,7 +13,7 @@ impl App {
         let time = base.clock.and_then(|c| primary.session_time(c));
         let observed = primary
             .history()
-            .and_then(|s| pose(&s, primary.cursor(), primary.replay.policy));
+            .and_then(|s| pose(&s, primary.cursor(), primary.replay.policy).ok());
         let count = field
             .sessions
             .inputs
@@ -145,40 +142,14 @@ impl App {
                             ui.weak("Different fields · overlay unavailable");
                         }
                         if let Some(clock) = input.clock {
-                            let offset =
-                                clock.first.session_us as f64 - clock.first.elapsed_us as f64;
-                            ui.readout("Clock offset", format!("{:+.3} s", offset / 1e6));
-                            let bound = clock.uncertainty_us(micros(other.cursor()));
-                            ui.readout(
-                                "Uncertainty",
-                                bound.map_or_else(
-                                    || "Unknown".to_string(),
-                                    |us| format!("±{us} µs"),
-                                ),
+                            super::evidence::inspect(
+                                ui,
+                                clock,
+                                time,
+                                other,
+                                primary,
+                                observed.as_ref().map(|(p, _)| *p),
                             );
-                            if let Some(t) = time {
-                                let sample = history.as_ref().and_then(|s| {
-                                    in_range(clock, t, s)
-                                        .and_then(|at| pose(s, at, primary.replay.policy))
-                                });
-                                if let Some((p, origin)) = sample.filter(|_| compatible) {
-                                    if let Some((q, _)) = observed {
-                                        let angle = p[2] - q[2];
-                                        ui.readout(
-                                            origin,
-                                            format!(
-                                                "Δ {:.3} m · {:.1}°",
-                                                (p[0] - q[0]).hypot(p[1] - q[1]),
-                                                angle.sin().atan2(angle.cos()).to_degrees()
-                                            ),
-                                        );
-                                    } else {
-                                        ui.weak(origin);
-                                    }
-                                } else {
-                                    ui.weak("No registered pose at this time");
-                                }
-                            }
                         } else {
                             ui.weak("Independent clock");
                         }

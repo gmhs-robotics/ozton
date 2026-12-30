@@ -9,7 +9,7 @@ use std::{
 
 use ozton_workspace::capture::{InputHandle, InputInfo, SessionOwner};
 
-use super::{Source, Tab, Workspace};
+use super::{Source, Workspace};
 use crate::HubError;
 
 struct Feed {
@@ -95,12 +95,6 @@ impl Workspace {
             self.finish_capture(session, None);
         }
         Ok(())
-    }
-
-    fn owner_view(&self, key: u64) -> Option<&Tab> {
-        self.tabs
-            .iter()
-            .find(|t| t.input == key && !matches!(t.source, Source::Shared { .. }))
     }
 
     fn checkpoint(&self, key: u64) -> Option<u64> {
