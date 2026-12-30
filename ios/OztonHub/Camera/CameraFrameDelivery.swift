@@ -218,17 +218,20 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
                 $0.orientation == config.orientation && $0.visionModeGeneration == config.visionModeGeneration
             }),
                   let frame else { return }
-            let summary = scannerDiagnostics.observe(
+            let summaries = scannerDiagnostics.observe(
+                mode: frame.calibrationID != nil ? .tripod : (frame.detectRobotTags ? .combined : .gps),
                 fieldFix: frame.analysis.pose != nil,
                 seesTag: frame.analysis.outlines.contains { $0.kind == .robotTag },
                 robotFix: frame.robotReference != nil,
                 delivery: timing,
-                frameGPUTimeMs: frame.metrics.gpuTimeMs
+                frameGPUTimeMs: frame.metrics.gpuTimeMs,
+                analysisMs: frame.metrics.totalTimeMs,
+                exposureAgeMs: frame.exposureUnixUs.map { Date().timeIntervalSince1970 * 1000 - Double($0) / 1000 }
             )
             active.withLock { current in
                 guard current?.generation == capture.generation else { return }
                 capture.onFrame(frame)
-                if let summary { capture.onSummary(summary) }
+                for summary in summaries { capture.onSummary(summary) }
             }
         }
     }

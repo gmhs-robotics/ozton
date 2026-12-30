@@ -7,6 +7,7 @@ struct CameraCaptureProfile: Equatable, Sendable {
     let height: Int32
     let fps: Double
     let pixelFormat: OSType
+    var requestedFPS: Int32? = nil
 
     var label: String { "\(width)×\(height) @ \(Int(fps.rounded())) fps" }
 }
@@ -20,6 +21,7 @@ struct CameraCaptureMode: Codable, Equatable, Hashable, Identifiable, Sendable {
     static let uhd4K120 = Self(width: 3840, height: 2160, fps: 120)
     static let uhd4K60 = Self(width: 3840, height: 2160, fps: 60)
     static let uhd4K30 = Self(width: 3840, height: 2160, fps: 30)
+    static let fhd1080p120 = Self(width: 1920, height: 1080, fps: 120)
     static let fhd1080p60 = Self(width: 1920, height: 1080, fps: 60)
     static let fhd1080p30 = Self(width: 1920, height: 1080, fps: 30)
     static let hd720p30 = Self(width: 1280, height: 720, fps: 30)
@@ -28,7 +30,7 @@ struct CameraCaptureMode: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Ordered highest-first with 4K 120 fps preferred when supported.
     static let preferredOrder: [Self] = [
         .uhd4K120, .uhd4K60, .uhd4K30,
-        .fhd1080p60, .fhd1080p30,
+        .fhd1080p120, .fhd1080p60, .fhd1080p30,
         .hd720p30, .vga480p30,
     ]
 

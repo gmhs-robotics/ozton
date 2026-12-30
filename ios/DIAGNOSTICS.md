@@ -4,9 +4,25 @@
 
 Once paired, the scanner sends lifecycle events and an aggregate of localization, capture, and analysis rates about every five seconds. On the Hub, these events appear in the companion journal. Each authenticated batch contains up to 16 events. The app holds up to 128 pending events for 15 minutes and removes them after the Hub acknowledges their batch. Temporary network and server failures trigger bounded retries. After an app restart, delivery resumes once the same Hub URL, token, and fingerprint have successfully paired again. The local spool contains an opaque pairing identifier and the event data. Events contain no images, credentials, or per-frame data. If an acknowledgment is lost after the Hub writes a batch, retrying can produce duplicate journal entries.
 
-For GPS, `field_fixes` counts frames with an accepted geometric pose. A fix loss marks the transition from a valid pose to a frame without one. Camera pose comes from the current exposure. When tag scanning is enabled, robot pose combines that camera pose with AprilTag corners from the same exposure.
+Each five-second window covers one mode (`gps`, `combined` or `tripod`). A mode change starts a new window. For GPS, `field_fixes` counts frames with a newly solved geometric pose. A locked tripod camera contributes zero GPS fixes. A fix loss marks the transition from a valid pose to a frame without one. Moving-camera tracking requires a GPS solve and AprilTag corners from the same exposure. Tripod tracking uses the locked camera pose with current intrinsics and current tag corners.
 
 Scanner summaries also report `gpu_mean_ms` for frames with Metal timings and `thermal_state` at the end of each window. Compare these with capture rate and analysis skips to diagnose sustained slowdowns. Camera system-pressure warnings appear as separate capture events.
+
+A second journal event reports rates before preview coalescing and upload. Compare these fields over the same scene, lighting and thermal state.
+
+| Field | Measurement |
+| --- | --- |
+| `requested_fps`, `target_fps`, `capture_fps` | Nominal rate of the selected mode, configured rate (including fractional rates), and latest one-second delivery rate from presentation timestamps |
+| `analyzed_fps` | Completed analyses per second, including misses |
+| `gps_fps`, `tag_fps` | Frames per second with a fresh GPS fix or at least one accepted tag ID, respectively |
+| `robot_fps` | Frames per second with a fitted mounted tag and valid exposure timestamp, before publisher admission |
+| `analysis_mean_ms`, `exposure_age_p95_ms` | Mean processor time and 95th percentile time from synchronized exposure to analysis completion, excluding frames without a usable timestamp from the percentile |
+
+For 120 fps the processing budget is 8.33 ms per frame. Check `analysis_skips`, `capture_drops` and valid references alongside latency. A successful camera lock alone says nothing about how often the robot was measured.
+
+## Repeating the synthetic benchmark
+
+Run `ScannerVisionTests/testScannerThroughput` in the Ozton Hub test scheme on a Metal-capable simulator. Each `scanner` log line gives the median and maximum processor time for 15 samples after a warm-up, using upright 3840×2160 full-range luma. The scenes include a clean strip and tag, short alternating distractors, and nine-pixel vertical motion blur. Each sample checks the expected strip and, where enabled, the mounted tag ID and exposure time. Simulator processing times exclude camera delivery, networking and sustained phone thermal load.
 
 ## Developer recording
 

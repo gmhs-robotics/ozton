@@ -61,10 +61,8 @@ kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
                            device const TagLandmark *tags [[buffer(1)]],
                            device const uint2 *cells [[buffer(2)]],
                            device LandmarkObservation *candidates [[buffer(3)]],
-                           uint2 tile [[thread_position_in_grid]],
-                           uint2 grid [[threads_per_grid]]) {
-    uint index = tile.y * grid.x + tile.x;
-    candidates[index].identity = 0;
+                           device atomic_uint &counter [[buffer(4)]],
+                           uint2 tile [[thread_position_in_grid]]) {
     float2 seed = float2(tile * uint2(12, 8) + uint2(6, 0));
     // Preserve the 1080p angular search extent at higher capture resolutions.
     int longEdge = int(max(luma.get_width(), luma.get_height()));
@@ -73,8 +71,16 @@ kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
         if (!inImage(luma, seed, 4)) continue;
         float inside = lumaAt(luma, seed);
         float outside = lumaAt(luma, seed - float2(0, 1));
-        if (outside - inside < 0.12f) continue;
         float threshold = 0.5f * (inside + outside);
+        if (outside - inside < 0.12f) {
+            // Motion spreads a border across several rows. Trace only the crossing
+            // of the wider transition, never every pixel along the ramp.
+            if (outside - inside < 0.04f || !inImage(luma, seed, 6)) continue;
+            float light = lumaAt(luma, seed - float2(0, 6));
+            float dark = lumaAt(luma, seed + float2(0, 5));
+            threshold = 0.5f * (light + dark);
+            if (light - dark < 0.30f || inside >= threshold || outside < threshold) continue;
+        }
         if (lumaAt(luma, seed + float2(0, 2)) > threshold) continue;
         Contour contour = {int2(seed), threshold, contourRadius};
         float2 vertices[4];
@@ -83,14 +89,18 @@ kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
         uint tag = 0, rotation = 0, quality = 0;
         if (!quadHomography(vertices, H) ||
             !readTag(luma, H, cells, tags, tagCount, tag, rotation, quality) ||
-            !refineQuad(luma, vertices) || !quadHomography(vertices, H) ||
-            !readTag(luma, H, cells, tags, tagCount, tag, rotation, quality)) continue;
+            !refineQuad(luma, vertices) || !quadHomography(vertices, H)) continue;
+        uint refinedTag = 0, refinedRotation = 0;
+        if (!readTag(luma, H, cells, tags, tagCount, refinedTag, refinedRotation, quality) ||
+            refinedTag != tag || refinedRotation != rotation) continue;
         LandmarkObservation match;
         for (uint k = 0; k < 4; ++k) {
             match.image[k] = vertices[(k + rotation) & 3];
             match.world[k] = 0;
         }
         match.identity = uint4(4, tag, tags[tag].identity.x, quality);
+        // Each tile emits at most once, so the full grid allocation also covers duplicates.
+        uint index = atomic_fetch_add_explicit(&counter, 1u, memory_order_relaxed);
         candidates[index] = match;
         return;
     }

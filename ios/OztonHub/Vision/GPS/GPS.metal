@@ -4,12 +4,13 @@ namespace {
 
 bool stripObservation(texture2d<half, access::sample> luma, float2 start, float2 direction,
                       device const StripLandmark *strips, uint count, device const uchar *code,
-                      thread LandmarkObservation &observation, thread bool &sawAmbiguous, thread bool &decoded) {
+                      device const uint *words, thread LandmarkObservation &observation,
+                      thread bool &sawAmbiguous, thread bool &decoded) {
     Run runs[maxRuns];
     uint runCount = extractRuns(luma, start, direction, runs);
     if (runCount < 12) return false;
     StripMatch match;
-    if (!matchRuns(runs, runCount, strips, count, code, match, sawAmbiguous)) return false;
+    if (!matchRuns(runs, runCount, strips, count, words, match, sawAmbiguous)) return false;
 
     decoded = true;
     StripLandmark strip = strips[match.strip];
@@ -154,35 +155,35 @@ kernel void gpsDecode(texture2d<half, access::sample> luma [[texture(0)]],
                       device const ActiveGPSTile *activeTiles [[buffer(3)]],
                       device GPSCounters &counters [[buffer(4)]],
                       device LandmarkObservation *observations [[buffer(5)]],
-                      uint index [[thread_position_in_grid]]) {
+                      device const uint *words [[buffer(6)]],
+                      uint index [[threadgroup_position_in_grid]],
+                      uint lane [[thread_index_in_threadgroup]]) {
     uint activeCount = min(atomic_load_explicit(&counters.activeTiles, memory_order_relaxed), kMaxActiveGPSTiles);
     if (index >= activeCount) return;
 
     ActiveGPSTile seed = activeTiles[index];
-    LandmarkObservation best;
-    best.identity = 0;
-    bool sawAmbiguous = false;
-    bool decoded = false;
-    // Nearby directions can leave a foreshortened strip before reaching enough columns.
     const float angles[] = {0.0f, -0.01f, 0.01f, -0.02f, 0.02f, -0.04f, 0.04f, -0.08f, 0.08f};
-    for (int sign = 0; sign < 2; ++sign) {
-        float2 baseDir = sign == 0 ? seed.tangent : -seed.tangent;
-        for (float angle : angles) {
-            LandmarkObservation match;
-            if (stripObservation(luma, seed.origin, rotate2(baseDir, angle),
-                                 strips, frame.counts.z, code, match, sawAmbiguous, decoded)
-                && match.identity.w > best.identity.w) {
-                best = match;
-            }
-        }
+    float2 direction = rotate2(lane < 9 ? seed.tangent : -seed.tangent, angles[lane % 9]);
+    LandmarkObservation match;
+    bool sawAmbiguous = false, decoded = false;
+    bool valid = stripObservation(luma, seed.origin, direction, strips, frame.counts.z,
+                                  code, words, match, sawAmbiguous, decoded);
+
+    // Preserve one vote per tile and the original sign/angle tie break.
+    threadgroup uint2 scores[18];
+    scores[lane] = uint2(valid ? match.identity.w : 0, uint(decoded) | (uint(sawAmbiguous) << 1));
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint winner = 0, flags = 0;
+    for (uint i = 0; i < 18; ++i) {
+        flags |= scores[i].y;
+        if (scores[i].x > scores[winner].x) winner = i;
     }
-    if (decoded) atomic_fetch_add_explicit(&counters.decoded, 1u, memory_order_relaxed);
-    if (best.identity.x) {
+    if (lane != winner) return;
+    if (flags & 1) atomic_fetch_add_explicit(&counters.decoded, 1u, memory_order_relaxed);
+    if (valid) {
         uint slot = atomic_fetch_add_explicit(&counters.observations, 1u, memory_order_relaxed);
-        if (slot < kMaxGPSObservations) {
-            observations[slot] = best;
-        }
-    } else if (sawAmbiguous) {
+        if (slot < kMaxGPSObservations) observations[slot] = match;
+    } else if (flags & 2) {
         atomic_fetch_add_explicit(&counters.ambiguous, 1u, memory_order_relaxed);
     }
 }
