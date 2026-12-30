@@ -28,7 +28,7 @@ Compare the first and last minute of `tag_fps`, `robot_fps`, `exposure_age_p95_m
 
 ## Repeating the synthetic benchmark
 
-Run `ScannerVisionTests/testScannerThroughput` in the Ozton Hub test scheme on a Metal-capable simulator. Each `scanner` log line gives the median and maximum processor time for 15 samples after a warm-up, using upright 3840×2160 full-range luma. The scenes include a clean strip and tag, short alternating distractors, and nine-pixel vertical motion blur. Each sample checks the expected strip and, where enabled, the mounted tag ID and exposure time. Simulator processing times exclude camera delivery, networking and sustained phone thermal load.
+Run `ScannerVisionTests/testScannerThroughput` in the Ozton Hub test scheme on a Metal-capable simulator. Each `scanner` log line gives the median and maximum processor time for 15 samples after a warm-up, using upright full-range luma at 3840×2160 and at 1920×1080. The smaller image averages each 2×2 block before timing begins. The scenes include a clean strip and tag, short alternating distractors, and nine-pixel vertical motion blur. Each sample checks the expected strip and, where enabled, the mounted tag ID and exposure time. Simulator processing times exclude camera delivery, networking and sustained phone thermal load.
 
 ## Developer recording
 

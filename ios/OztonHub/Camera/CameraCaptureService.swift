@@ -30,7 +30,7 @@ final class CameraCaptureService: @unchecked Sendable {
     private var activePreference: CameraCapturePreference = .automatic // sessionQueue
     private var cadenceIssue: CameraCaptureIssue? // sessionQueue
     private var nominalDuration: CMTime = .invalid // sessionQueue
-    private var recovery: DispatchWorkItem? // sessionQueue
+    private var recovery: (duration: CMTime, work: DispatchWorkItem)? // sessionQueue
     private var pressureLevel: AVCaptureDevice.SystemPressureState.Level = .nominal // sessionQueue
     private var activeCondition: CameraCaptureIssue? // sessionQueue
     private var notifications: [NSObjectProtocol] = []
@@ -142,7 +142,7 @@ final class CameraCaptureService: @unchecked Sendable {
     private func stopOnSessionQueue() {
         delivery.setVisionMode(.gps)
         delivery.end()
-        recovery?.cancel()
+        recovery?.work.cancel()
         recovery = nil
         handlers.withLock { $0 = nil }
         cadenceIssue = nil
@@ -187,7 +187,7 @@ final class CameraCaptureService: @unchecked Sendable {
 
         delivery.setVisionMode(.gps)
         delivery.end()
-        recovery?.cancel()
+        recovery?.work.cancel()
         recovery = nil
         if session.isRunning { session.stopRunning() }
 
@@ -256,9 +256,7 @@ final class CameraCaptureService: @unchecked Sendable {
         sessionQueue.async { [weak self] in self?.refreshRate() }
     }
 
-    private func refreshRate(allowRecovery: Bool = false) {
-        recovery?.cancel()
-        recovery = nil
+    private func refreshRate(recoveringTo approved: CMTime? = nil) {
         guard let device, var profile = delivery.activeProfile,
               let requested = profile.requestedFPS, let handler = handlers.withLock({ $0?.event }) else { return }
         pressureLevel = device.systemPressureState.level
@@ -273,11 +271,14 @@ final class CameraCaptureService: @unchecked Sendable {
             ranges: device.activeFormat.videoSupportedFrameRateRanges.map { $0.minFrameDuration...$0.maxFrameDuration }
         )
         let current = device.activeVideoMinFrameDuration
+        if duration < current && approved == nil && recovery?.duration == duration { return }
+        recovery?.work.cancel()
+        recovery = nil
         guard duration != current else { return }
-        // Drop immediately, but require sustained headroom before raising the sensor rate.
-        if duration < current && !allowRecovery {
-            let work = DispatchWorkItem { [weak self] in self?.refreshRate(allowRecovery: true) }
-            recovery = work
+        // Repeated pressure notifications must neither shorten nor extend the recovery window.
+        if duration < current && approved != duration {
+            let work = DispatchWorkItem { [weak self] in self?.refreshRate(recoveringTo: duration) }
+            recovery = (duration, work)
             sessionQueue.asyncAfter(deadline: .now() + 20, execute: work)
             return
         }
@@ -292,7 +293,12 @@ final class CameraCaptureService: @unchecked Sendable {
                 device.activeVideoMinFrameDuration = duration
                 device.activeVideoMaxFrameDuration = duration
             }
-            profile.fps = 1 / device.activeVideoMinFrameDuration.seconds
+            let seconds = device.activeVideoMinFrameDuration.seconds
+            guard seconds.isFinite, seconds > 0 else {
+                logger.error("Camera reported an invalid frame duration")
+                return
+            }
+            profile.fps = 1 / seconds
         } catch {
             logger.error("Cannot adjust camera frame rate: \(error.localizedDescription, privacy: .public)")
             return

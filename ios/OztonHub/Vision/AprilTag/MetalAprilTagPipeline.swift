@@ -7,6 +7,11 @@ struct MetalTagLandmark {
     var identity: SIMD4<UInt32>
 }
 
+private struct MetalTagObservation {
+    var image: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
+    var identity: SIMD4<UInt32>
+}
+
 /// Independent Metal AprilTag (`tag36h11` IDs 200–255) detection pipeline.
 /// Constructed lazily only when tag detection is explicitly enabled so standby GPS scanning
 /// incurs zero tag shader compilation, buffer allocation, or GPU dispatch.
@@ -100,7 +105,7 @@ final class MetalAprilTagPipeline {
             throw command.error ?? MetalVisionContext.Failure.command
         }
 
-        let selectedPtr = work.selected.contents().bindMemory(to: MetalObservation.self, capacity: tagCount)
+        let selectedPtr = work.selected.contents().bindMemory(to: MetalTagObservation.self, capacity: tagCount)
         var outlines: [FieldOutline] = []
         for i in 0..<tagCount {
             let obs = selectedPtr[i]
@@ -123,11 +128,11 @@ final class MetalAprilTagPipeline {
             return existing
         }
         guard let candidates = context.device.makeBuffer(
-                  length: candidateCount * MemoryLayout<MetalObservation>.stride,
+                  length: candidateCount * MemoryLayout<MetalTagObservation>.stride,
                   options: .storageModePrivate
               ),
               let selected = context.device.makeBuffer(
-                  length: tagCount * MemoryLayout<MetalObservation>.stride,
+                  length: tagCount * MemoryLayout<MetalTagObservation>.stride,
                   options: .storageModeShared
               )
         else { throw MetalVisionContext.Failure.resource }

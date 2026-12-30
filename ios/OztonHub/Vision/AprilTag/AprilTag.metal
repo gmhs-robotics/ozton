@@ -58,7 +58,7 @@ kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
                            constant uint &tagCount [[buffer(0)]],
                            device const TagLandmark *tags [[buffer(1)]],
                            device const uint2 *cells [[buffer(2)]],
-                           device LandmarkObservation *candidates [[buffer(3)]],
+                           device TagObservation *candidates [[buffer(3)]],
                            device atomic_uint &counter [[buffer(4)]],
                            uint2 tile [[thread_position_in_grid]]) {
     float2 seed = float2(tile * uint2(12, 8) + uint2(6, 0));
@@ -92,10 +92,9 @@ kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
         uint refinedTag = 0, refinedRotation = 0;
         if (!readTag(luma, H, cells, tags, tagCount, refinedTag, refinedRotation, quality) ||
             refinedTag != tag || refinedRotation != rotation) continue;
-        LandmarkObservation match;
+        TagObservation match;
         for (uint k = 0; k < 4; ++k) {
             match.image[k] = vertices[(k + rotation) & 3];
-            match.world[k] = 0;
         }
         match.identity = uint4(4, tag, tags[tag].identity.x, quality);
         // Each tile emits at most once, so the full grid allocation also covers duplicates.
