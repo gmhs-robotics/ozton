@@ -177,8 +177,9 @@ final class CompanionStoreTripodTests: XCTestCase {
 
     func testCalibrationConvergesLocksAutoStartsLiveStreamAndPreservesTagPreference() async throws {
         let motion = MockCameraMotionMonitor()
+        let uploads = OSAllocatedUnfairLock<[Data]>(initialState: [])
         let store = CompanionStore(
-            client: makeClient(),
+            client: makeClient(uploadedPoses: uploads),
             motionMonitor: motion,
             calibrator: TripodGPSCalibrator(minSamples: 3, minSpanSeconds: 0.2),
             defaults: makeDefaults()
@@ -241,6 +242,19 @@ final class CompanionStoreTripodTests: XCTestCase {
         store.processIncomingCameraFrame(lockedFrame)
         XCTAssertEqual(store.liveFrame?.id, 51)
         XCTAssertEqual(store.publisher.stats.lastPoseSequence, 1)
+
+        // Exercise the production batch timer, OZLOG encoder and POST to the stub Hub.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while store.publisher.stats.uploadedPoses == 0 && store.publisher.stats.failedPoses == 0
+                && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(store.publisher.stats.uploadedPoses, 1, store.publisher.lastErrorMessage ?? "No upload")
+        let bodies = uploads.withLock { $0 }
+        XCTAssertEqual(bodies.count, 1)
+        let body = try XCTUnwrap(bodies.first)
+        XCTAssertTrue(body.starts(with: OZLOG.header))
+        XCTAssertNotNil(body.range(of: Data(robotRef.lockID.utf8)))
 
         // Moving the tripod invalidates the lock, stops publishing, and clears stale state.
         motion.emit(yawDeg: 3.5)

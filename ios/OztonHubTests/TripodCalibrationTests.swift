@@ -104,6 +104,40 @@ final class TripodCalibrationTests: XCTestCase {
         XCTAssertEqual(simd_dot(result.pose.forwardVector, result.pose.upVector), 0.0, accuracy: 1e-9)
     }
 
+    func testUprightTagsRecoverSameChassisPoseFromBothSidesAndRear() throws {
+        // A level camera views a vertical print head-on from 2.5 m away.
+        // Use independent, known field offsets for the two sides and rear.
+        let k = makeIntrinsics()
+        let distance = 2.5
+        let mounts: [(Double, Double, Double, Double, Double)] = [
+            (-0.10, -0.08, -.pi / 2, -distance, 0),
+            (0.10, -0.08, .pi / 2, distance, 0),
+            (0.05, -0.20, 0, 0, -distance)
+        ]
+        for (right, forward, yaw, dx, dy) in mounts {
+            let mount = ChassisTagMount(
+                id: 204, sizeM: 0.0635, heightM: 0.4, rightM: right, forwardM: forward,
+                topYawRad: yaw, sideMount: true
+            )
+            let camera = makePose(x: right + dx, y: forward + dy, z: 1.15, headingRad: yaw)
+            let half = mount.sizeM / 2
+            func corner(_ x: Double, _ up: Double) -> CGPoint {
+                let u = k.cx + k.fx * x / distance
+                let v = k.cy + k.fy * (camera.zM - mount.heightM - up) / distance
+                return CGPoint(x: (u + 0.5) / Double(k.width), y: (v + 0.5) / Double(k.height))
+            }
+            let tag = FieldOutline(kind: .robotTag, id: mount.id, corners: [
+                corner(-half, half), corner(half, half), corner(half, -half), corner(-half, -half)
+            ])
+            let result = try XCTUnwrap(RobotPoseComposer.fitBest(
+                cameraPose: camera, tagOutlines: [tag], intrinsics: k, mounts: [mount]
+            ))
+            XCTAssertEqual(result.xM, 0, accuracy: 1e-6)
+            XCTAssertEqual(result.yM, 0, accuracy: 1e-6)
+            XCTAssertEqual(result.headingRad, 0, accuracy: 1e-6)
+        }
+    }
+
     func testRespectsMinimumSpanAndSampleIntervalAtHighFrameRate() {
         var calibrator = TripodGPSCalibrator()
         let startUs: Int64 = 1_700_000_000_000_000
