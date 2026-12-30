@@ -6,14 +6,6 @@ use ozton_math::path::PathSample;
 
 use super::*;
 
-// The host unit-test binary has no SDK. Zero denotes enabled driver mode.
-// SAFETY: This is the sole definition of the SDK's u32 status getter in this binary.
-#[cfg(not(target_os = "vexos"))]
-#[unsafe(export_name = "vexCompetitionStatus")]
-extern "C" fn competition_status() -> u32 {
-    0
-}
-
 type Robot = Drivetrain<Fake, (), Fake>;
 
 impl MotionGeometry for Fake {

@@ -23,6 +23,9 @@ ozton-math = { workspace = true }
 ozton-tracking = { workspace = true, features = ["vex"] }
 vexide = { workspace = true }
 
+[dev-dependencies]
+vexide = { workspace = true, features = ["startup", "default-sdk"] }
+
 [features]
 logging = ["ozton-diagnostics/logging"]
 
