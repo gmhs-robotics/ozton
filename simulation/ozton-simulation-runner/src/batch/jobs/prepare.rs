@@ -7,6 +7,7 @@ static BUILD: Mutex<()> = Mutex::new(());
 pub(super) struct Binary {
     _dir: tempfile::TempDir,
     pub path: PathBuf,
+    pub features: crate::HostFeatures,
 }
 
 pub(super) fn build(root: &Path, cancel: &CancellationToken) -> Result<Binary, RunError> {
@@ -20,7 +21,7 @@ pub(super) fn build(root: &Path, cancel: &CancellationToken) -> Result<Binary, R
             Err(_) => return Err(RunError::Sim("Simulation builder unavailable".into())),
         }
     };
-    let binary = crate::build_host_sim_binary_streaming(root, Some(cancel.clone()), |_| {})?;
+    let (binary, features) = crate::build_host_with_features(root, Some(cancel.clone()), |_| {})?;
     let dir = tempfile::Builder::new()
         .prefix("job-")
         .tempdir_in(root.join(".ozton/sim-target"))?;
@@ -34,6 +35,7 @@ pub(super) fn build(root: &Path, cancel: &CancellationToken) -> Result<Binary, R
     Ok(Binary {
         _dir: dir,
         path: pinned,
+        features,
     })
 }
 

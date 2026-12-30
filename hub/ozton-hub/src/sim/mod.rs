@@ -121,7 +121,7 @@ impl SimSpeed {
 
 enum SimBuildMessage {
     Line(String),
-    Done(Result<PathBuf, crate::HubError>),
+    Done(Result<(PathBuf, Option<ozton_simulation_runner::HostFeatures>), crate::HubError>),
 }
 
 struct SimBuild {
@@ -140,6 +140,7 @@ pub struct Sim {
     pub speed: SimSpeed,
     pub seed: u64,
     build: Option<SimBuild>,
+    host_features: Option<ozton_simulation_runner::HostFeatures>,
     child: Option<Child>,
     worker: Option<std::fs::File>,
     exit_error: Option<String>,
@@ -175,6 +176,7 @@ impl Default for Sim {
             speed: SimSpeed::Realtime,
             seed: 0x2800_2A00_CAFE_BABE,
             build: None,
+            host_features: None,
             child: None,
             worker: None,
             exit_error: None,
@@ -420,7 +422,7 @@ impl Sim {
             progress: BuildProgress::default(),
         });
         if let Some(binary) = demo {
-            let _ = tx.send(SimBuildMessage::Done(Ok(binary)));
+            let _ = tx.send(SimBuildMessage::Done(Ok((binary, None))));
             return;
         }
         thread::spawn(move || {
@@ -429,7 +431,7 @@ impl Sim {
                 "build",
                 format!("start simulation build project={}", project_root.display()),
             );
-            let res = ozton_simulation_runner::build_host_sim_binary_streaming(
+            let res = ozton_simulation_runner::build_host_with_features(
                 &project_root,
                 Some(cancel_worker),
                 |line| {
@@ -437,14 +439,17 @@ impl Sim {
                     let _ = tx.send(SimBuildMessage::Line(line.to_owned()));
                 },
             );
-            if let Ok(bin) = &res {
+            if let Ok((bin, _)) = &res {
                 crate::app::journal::event(
                     "INFO",
                     "build",
                     format!("completed simulation binary {}", bin.display()),
                 );
             }
-            let _ = tx.send(SimBuildMessage::Done(res.map_err(Into::into)));
+            let _ = tx.send(SimBuildMessage::Done(
+                res.map(|(path, features)| (path, Some(features)))
+                    .map_err(Into::into),
+            ));
         });
     }
 
@@ -488,7 +493,8 @@ impl Sim {
             return Some(match result {
                 // A queued success can arrive after the user pressed Cancel.
                 Ok(_) if cancelled => Err("Operation cancelled".into()),
-                Ok(bin) => {
+                Ok((bin, features)) => {
+                    self.host_features = features;
                     if let Some(root) = root {
                         match self.spawn_binary(root, &bin, draft) {
                             Ok(()) => Ok("Simulation started"),

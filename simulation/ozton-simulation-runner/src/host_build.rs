@@ -16,12 +16,27 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, RunError> {
     build_host_sim_binary_streaming(project_root, None, |_| {})
 }
 
+/// Features Cargo actually resolved for the simulation target.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct HostFeatures {
+    pub project: Vec<String>,
+    pub ozton: Option<Vec<String>>,
+}
+
 /// Stream Cargo diagnostics and progress while building the host simulation binary.
 pub fn build_host_sim_binary_streaming(
     project_root: &Path,
     cancel: Option<CancellationToken>,
     mut on_line: impl FnMut(&str),
 ) -> Result<PathBuf, RunError> {
+    build_host_with_features(project_root, cancel, &mut on_line).map(|(path, _)| path)
+}
+
+pub fn build_host_with_features(
+    project_root: &Path,
+    cancel: Option<CancellationToken>,
+    mut on_line: impl FnMut(&str),
+) -> Result<(PathBuf, HostFeatures), RunError> {
     let root = project_root.canonicalize()?;
     let manifest_path = root.join("Cargo.toml").canonicalize()?;
     let manifest: toml::Table = fs::read_to_string(&manifest_path)?
@@ -103,6 +118,10 @@ pub fn build_host_sim_binary_streaming(
         cmd.args(["--features", "logging"]);
     }
 
+    let mut features = HostFeatures {
+        project: Vec::new(),
+        ozton: None,
+    };
     let mut executables = Vec::new();
     let mut stderr_tail = VecDeque::new();
     let ok = ozton_analysis::deploy::run_streaming(cmd, cancel.as_ref(), |is_err, line| {
@@ -114,6 +133,11 @@ pub fn build_host_sim_binary_streaming(
                         built.package_id,
                         if built.fresh { "cached" } else { "built" }
                     ));
+                    if built.target.name == "ozton" && built.target.kind.contains(&TargetKind::Lib)
+                    {
+                        features.ozton =
+                            Some(built.features.iter().map(ToString::to_string).collect());
+                    }
                     if built.target.kind.contains(&TargetKind::Bin)
                         && built
                             .manifest_path
@@ -124,6 +148,7 @@ pub fn build_host_sim_binary_streaming(
                             == Some(&manifest_path)
                         && let Some(executable) = built.executable
                     {
+                        features.project = built.features.iter().map(ToString::to_string).collect();
                         executables.push(executable.into_std_path_buf());
                     }
                 }
@@ -165,7 +190,11 @@ pub fn build_host_sim_binary_streaming(
             "Set package.default-run in Cargo.toml to select the robot binary".into(),
         ));
     }
-    Ok(binary)
+    on_line(&format!(
+        "Host features (Cargo defaults enabled): {}",
+        serde_json::to_string(&features)?
+    ));
+    Ok((binary, features))
 }
 
 mod toolchain;

@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 pub use batch::{
     SingleRolloutRequest, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
 };
-pub use host_build::{build_host_sim_binary, build_host_sim_binary_streaming, check_toolchain};
+pub use host_build::{
+    HostFeatures, build_host_sim_binary, build_host_sim_binary_streaming, build_host_with_features,
+    check_toolchain,
+};
 pub use ozton_analysis::recording;
 use ozton_simulator::{PhysicsParams, ScoreRecord};
 use serde::{Deserialize, Serialize};
@@ -52,6 +55,20 @@ pub struct RolloutEvent {
     pub message: String,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RangeMetrics {
+    pub raw_reads: usize,
+    pub raw_in_range: usize,
+    pub accepted: usize,
+    pub rejected: usize,
+    pub inactive: usize,
+    pub other: usize,
+    pub max_accepted_residual_mm: Option<f64>,
+    pub projected_hits: usize,
+    pub out_of_field: usize,
+    pub reset_statuses: std::collections::BTreeMap<String, usize>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RolloutOutcome {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -82,7 +99,9 @@ pub struct RolloutOutcome {
     #[serde(default)]
     pub dsr_out_of_field: usize,
     #[serde(default)]
-    pub dsr_max_residual_mm: f64,
+    pub dsr_max_residual_mm: Option<f64>,
+    #[serde(default)]
+    pub ranges: Option<RangeMetrics>,
     #[serde(default)]
     pub final_pose: Option<[f64; 3]>,
     #[serde(default)]
@@ -96,6 +115,8 @@ pub struct RolloutOutcome {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BatchReport {
+    #[serde(default)]
+    pub host_features: Option<HostFeatures>,
     #[serde(default)]
     pub success_rate: Option<f64>,
     pub total_runs: usize,

@@ -96,11 +96,8 @@ pub fn run_with_options(
     });
     plan.kind = "single";
     plan.single_log = Some(capture_path.clone());
-    let outcome = plan
-        .wait(None)?
-        .outcomes
-        .pop()
-        .ok_or("No simulation result")?;
+    let mut report = plan.wait(None)?;
+    let outcome = report.outcomes.pop().ok_or("No simulation result")?;
 
     let summary = crate::log::read(&capture_path)
         .ok()
@@ -115,11 +112,13 @@ pub fn run_with_options(
         })
     });
 
+    let ranges = outcome.ranges.as_ref().ok_or("Range metrics unavailable")?;
     let round1 = |v: f64| (v * 10.0).round() / 10.0;
     let round2 = |v: f64| (v * 100.0).round() / 100.0;
 
     Ok(json!({
         "robot": spec.name,
+        "host_features":report.host_features,
         "field_id": field_id,
         "route": route,
         "seed": outcome.seed,
@@ -142,10 +141,15 @@ pub fn run_with_options(
             "max_slip_mps": round2(outcome.max_slip_mps),
             "collision_time_s": round2(outcome.collision_time_s),
             "yaw_reversals": outcome.yaw_reversals,
+            "raw_distance":{"reads":ranges.raw_reads,"in_range":ranges.raw_in_range},
+            "localization_range":{"accepted":ranges.accepted,"rejected":ranges.rejected,"inactive":ranges.inactive,"other":ranges.other,
+                "max_accepted_residual_mm":ranges.max_accepted_residual_mm.map(round1),
+                "projected_hits":ranges.projected_hits,"out_of_field":(ranges.projected_hits>0).then_some(ranges.out_of_field)},
+            "stationary_resets":{"observed":ranges.reset_statuses.values().sum::<usize>(),"statuses":ranges.reset_statuses},
             "dsr_samples": outcome.dsr_samples,
             "dsr_accepted": outcome.dsr_accepted,
             "dsr_out_of_field": outcome.dsr_out_of_field,
-            "dsr_max_residual_mm": round1(outcome.dsr_max_residual_mm),
+            "dsr_max_residual_mm": outcome.dsr_max_residual_mm.map(round1),
         },
         "events": outcome.events,
         "summary": summary,
