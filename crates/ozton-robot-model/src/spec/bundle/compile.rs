@@ -50,6 +50,15 @@ impl RobotCadBundle {
             }
         }
         crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)?;
+        // Keep the original bodies, mass and mechanical bindings. Skip disabled
+        // shapes before mesh refinement and Rapier construction.
+        let disabled = &self.overrides.disabled_collisions;
+        if !disabled.is_empty() {
+            for body in &mut spec.bodies {
+                body.colliders
+                    .retain(|c| c.occurrence.is_empty() || !disabled.contains(&c.occurrence));
+            }
+        }
         let mut runs = Vec::new();
         if let Some(cad) = &spec.cad
             && let Ok(doc) = gltf::Gltf::open(self.meshes_path())
@@ -62,7 +71,8 @@ impl RobotCadBundle {
                 bytes,
                 &self.constraints.motors,
             );
-            runs = crate::components::mechanical::chain::Run::detect(&spec, &parts, bytes);
+            runs =
+                crate::components::mechanical::chain::Run::detect(&spec, &parts, bytes, disabled);
         }
         // Explicitly disabled mates and custom ratios take precedence over
         // a geometric match. Keep those original colliders and constraints.
@@ -88,4 +98,33 @@ impl RobotCadBundle {
         spec.validate()?;
         Ok(spec)
     }
+}
+
+#[test]
+fn collision_override_removes_only_the_selected_shapes_and_round_trips() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
+    let mut bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();
+    let path = vec!["assembly".to_owned(), "A/B".to_owned()];
+    let sibling = vec!["assembly/A".to_owned(), "B".to_owned()];
+    let body = &mut bundle.constraints.bodies[0];
+    for (index, occurrence) in [path.clone(), path.clone(), sibling]
+        .into_iter()
+        .enumerate()
+    {
+        body.colliders[index].occurrence = occurrence;
+    }
+    let original = bundle.compile().unwrap();
+    let mut expected = original.clone();
+    let shapes = &mut expected.bodies[0].colliders;
+    let count = shapes.len();
+    shapes.retain(|c| c.occurrence != path);
+    assert_eq!(shapes.len(), count - 2);
+
+    bundle.overrides.disabled_collisions.insert(path.clone());
+    let saved = serde_json::to_string(&bundle.overrides).unwrap();
+    bundle.overrides = serde_json::from_str(&saved).unwrap();
+    assert_eq!(bundle.compile().unwrap(), expected);
+    bundle.overrides.disabled_collisions.remove(&path);
+    assert_eq!(bundle.compile().unwrap(), original);
 }

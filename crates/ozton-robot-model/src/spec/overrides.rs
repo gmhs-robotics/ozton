@@ -96,6 +96,9 @@ pub struct CadOverrides {
     pub components: crate::components::ComponentProfiles,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contact_materials: Vec<CadContactOverride>,
+    /// Exact occurrence paths excluded from physical contact, retaining mass and visuals.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub disabled_collisions: BTreeSet<Vec<String>>,
     /// CAD occurrences explicitly identified as custom parts in the Robot inspector.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub custom_parts: BTreeSet<Vec<String>>,
@@ -150,6 +153,7 @@ impl Default for CadOverrides {
         Self {
             components: Default::default(),
             contact_materials: Vec::new(),
+            disabled_collisions: BTreeSet::new(),
             custom_parts: BTreeSet::new(),
             part_assignments: Vec::new(),
             drive_wheels: None,

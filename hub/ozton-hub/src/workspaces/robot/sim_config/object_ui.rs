@@ -1,4 +1,6 @@
 //! Contextual properties for the selected robot object.
+mod collisions;
+
 use super::{assignments, cad_device_for_occurrence, device_bindings, materials, SimConfigPanel};
 use crate::{
     workspaces::robot::{object, RobotInteraction, RobotSection, RobotSelection},
@@ -15,6 +17,7 @@ impl SimConfigPanel {
         if let Some((ok, message)) = &interaction.notice {
             ui.colored_label(if *ok { ui.p.green } else { ui.p.yellow }, message);
         }
+        let contacts_changed = properties && collisions::show(ui, bundle, interaction.selected());
         let edited = match selection {
             RobotSelection::Multiple(items) => {
                 ui.heading(format!("{} selected", items.len()));
@@ -189,7 +192,7 @@ impl SimConfigPanel {
             }
             _ => false,
         };
-        if edited {
+        if edited || contacts_changed {
             self.dirty = true;
             self.revision += 1;
             let snapshot = bundle.clone();

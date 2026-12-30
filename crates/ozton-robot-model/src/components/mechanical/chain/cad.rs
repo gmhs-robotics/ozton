@@ -11,6 +11,7 @@ use crate::{
 pub struct Run {
     pub occurrence: Vec<String>,
     pub carrier: String,
+    pub collisions: bool,
     pub material: crate::ContactMaterial,
     pub local: Mat4,
     pub joints: [usize; 2],
@@ -57,7 +58,12 @@ fn rollers(mesh: gltf::Mesh<'_>, bytes: &[u8]) -> Option<Route> {
 }
 
 impl Run {
-    pub(crate) fn detect(spec: &SimRobotSpec, parts: &[Part<'_>], bytes: &[u8]) -> Vec<Self> {
+    pub(crate) fn detect(
+        spec: &SimRobotSpec,
+        parts: &[Part<'_>],
+        bytes: &[u8],
+        disabled: &std::collections::BTreeSet<Vec<String>>,
+    ) -> Vec<Self> {
         let mut loops = vec![];
         let mut wheels = vec![];
         for part in parts {
@@ -133,6 +139,7 @@ impl Run {
                     .map(|c| c.contact_material())
                     .unwrap_or(crate::engineering::surfaces::CHASSIS);
                 Some(Self {
+                    collisions: !disabled.contains(&occurrence),
                     material,
                     occurrence,
                     carrier: id.into(),
