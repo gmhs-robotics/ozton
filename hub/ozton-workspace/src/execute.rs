@@ -25,24 +25,23 @@ pub fn execute(
     }
     let mut input = (tool.decode)(request.arguments)?;
     // Serialize project mutations across concurrent HTTP sessions, including
-    // read-modify-write operations.
-    // Simulation jobs own their worker leases and isolated outputs. Route discovery
-    // and job controls must never hold the workspace writer lock.
-    let _writer =
-        if tool.read_only || matches!(name, "sim_job_submit" | "sim_job_cancel" | "sim_routes") {
-            None
-        } else {
-            let dir = crate::instance::runtime_dir();
-            std::fs::create_dir_all(&dir)?;
-            let file = std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(dir.join("workspace-writer.lock"))?;
-            file.lock()?;
-            Some(file)
-        };
+    // read-modify-write operations and single-run project SD card mounts.
+    // Isolated simulation workers own their leases and outputs, so a synchronous
+    // batch wait must never hold the writer lock needed to submit or cancel another job.
+    let _writer = if !acquires_writer_lock(name, tool.read_only) {
+        None
+    } else {
+        let dir = crate::instance::runtime_dir();
+        std::fs::create_dir_all(&dir)?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("workspace-writer.lock"))?;
+        file.lock()?;
+        Some(file)
+    };
     let mut summary = serde_json::json!({"running":false});
     if let Some(snapshot) = snapshot {
         summary = serde_json::to_value(&snapshot.summary)?;
@@ -78,6 +77,14 @@ pub fn execute(
         }
     }
     operations::dispatch(&command, &input)
+}
+
+fn acquires_writer_lock(name: &str, read_only: bool) -> bool {
+    !read_only
+        && !matches!(
+            name,
+            "sim_job_submit" | "sim_job_cancel" | "sim_batch" | "sim_routes"
+        )
 }
 
 /// Borrow named values from the validated request, including nested JSON.
@@ -169,12 +176,14 @@ mod tests {
                 .unwrap_err()
                 .to_string()
         };
-        for name in ["sim_job_submit", "sim_routes", "sim_job_cancel"] {
+        for name in [
+            "sim_job_submit",
+            "sim_routes",
+            "sim_job_cancel",
+            "sim_run",
+            "sim_batch",
+        ] {
             assert_eq!(rejected(name), "This session is read-only");
-        }
-        for name in ["sim_run", "sim_batch"] {
-            assert_eq!(rejected(name), "Unknown operation");
-            assert!(!tools().any(|(candidate, _)| candidate == name));
         }
         assert!(execute(request("sim_job_status", json!({})), None, true).is_ok());
         assert_eq!(rejected("decode"), "Unknown operation");
@@ -183,6 +192,21 @@ mod tests {
             rejected("robot_import_onshape"),
             rejected("sim_import_onshape")
         );
+    }
+
+    #[test]
+    fn writer_lock_serializes_project_sd_runs_but_not_isolated_jobs() {
+        assert!(acquires_writer_lock("sim_run", false));
+        assert!(acquires_writer_lock("behaviors_save", false));
+        for name in [
+            "sim_job_submit",
+            "sim_job_cancel",
+            "sim_batch",
+            "sim_routes",
+        ] {
+            assert!(!acquires_writer_lock(name, false), "{name} should not lock");
+        }
+        assert!(!acquires_writer_lock("sim_job_status", true));
     }
 
     #[test]

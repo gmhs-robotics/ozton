@@ -1,13 +1,13 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ozton_simulation_runner::{
     batch::{
         jobs::{self, Logs, Plan, Route},
         MAX_SEEDS,
     },
-    BatchRolloutConfig,
+    BatchReport, BatchRolloutConfig, RolloutOutcome,
 };
-use ozton_simulator::SimRng;
+use ozton_simulator::{FieldRegistry, SimRng, SimRobotSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -33,7 +33,37 @@ pub struct Binding {
     field: Option<String>,
 }
 
-fn build_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError> {
+fn default_route_for_spec(spec: &SimRobotSpec) -> String {
+    if spec.start_poses.contains_key("default") {
+        return "default".into();
+    }
+    if let Some(first) = spec.start_poses.keys().next() {
+        return first.clone();
+    }
+    "default".into()
+}
+
+fn resolve_sync_target(
+    root: &Path,
+    input: &Value,
+) -> Result<(SimRobotSpec, String, String), WorkspaceError> {
+    let spec = SimRobotSpec::discover(root)?;
+    let route = input
+        .arg::<Option<String>>("route")?
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| default_route_for_spec(&spec));
+    let field = input["field"].as_str().or(Some("auto"));
+    let game = ozton_simulator::games::ProjectGame::read(root)?;
+    let start = spec
+        .start_poses
+        .get(&route)
+        .and_then(|pose| pose.field_id.as_deref());
+    let field_id = game.resolve(&route, field, start)?.id.to_owned();
+    FieldRegistry::resolve(&field_id)?;
+    Ok((spec, route, field_id))
+}
+
+fn build_submit_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError> {
     let kind = input["kind"].as_str().unwrap_or("batch");
     let kind = match kind {
         "single" => "single",
@@ -165,8 +195,197 @@ fn build_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError> {
     Ok(plan)
 }
 
+fn build_single_plan(
+    root: &Path,
+    input: &Value,
+    capture_path: PathBuf,
+) -> Result<(SimRobotSpec, Plan), WorkspaceError> {
+    let duration_s = input.arg::<Option<f64>>("duration_s")?.unwrap_or(25.0);
+    ozton_simulation_runner::batch::rollout_duration(duration_s)?;
+    let mode = Options::parse(input["mode"].as_str())?.mode;
+    let raw_seed = input.arg::<Option<u64>>("seed")?.unwrap_or_default();
+    let seed = if raw_seed == 0 {
+        SimRng::DEFAULT_SEED
+    } else {
+        raw_seed
+    };
+    let (spec, route, field_id) = resolve_sync_target(root, input)?;
+
+    let mut plan = Plan::batch(BatchRolloutConfig {
+        project_root: root.into(),
+        field_id,
+        route,
+        seeds: vec![seed],
+        duration_s,
+        pose_jitter_m: 0.,
+        heading_jitter_rad: 0.,
+        workers: 1,
+        mode,
+        timing: None,
+    });
+    plan.kind = "single";
+    plan.single_log = Some(capture_path);
+    Ok((spec, plan))
+}
+
+fn build_batch_plan(
+    root: &Path,
+    input: &Value,
+) -> Result<(SimRobotSpec, [f64; 2], Plan), WorkspaceError> {
+    let duration_s = input.arg::<Option<f64>>("duration_s")?.unwrap_or(25.0);
+    let mode = Options::parse(input["mode"].as_str())?.mode;
+    let jitter_mm = input.arg::<Option<f64>>("jitter_mm")?.unwrap_or_default();
+    let heading_deg = input
+        .arg::<Option<f64>>("heading_jitter_deg")?
+        .unwrap_or_default();
+    let workers = input.arg::<Option<usize>>("workers")?.unwrap_or_default();
+    let (spec, route, field_id) = resolve_sync_target(root, input)?;
+
+    if ![jitter_mm, heading_deg]
+        .into_iter()
+        .all(|v| v.is_finite() && v >= 0.)
+    {
+        return Err("position and heading jitter must be finite and nonnegative".into());
+    }
+    let count = input
+        .arg::<Option<usize>>("count")?
+        .unwrap_or(8)
+        .clamp(1, MAX_SEEDS);
+    let mut rng = SimRng::new(SimRng::DEFAULT_SEED);
+    let seeds: Vec<u64> = (0..count).map(|_| rng.next_u64()).collect();
+
+    let plan = Plan::batch(BatchRolloutConfig {
+        mode,
+        timing: None,
+        project_root: root.to_path_buf(),
+        field_id,
+        route,
+        duration_s,
+        seeds,
+        pose_jitter_m: (jitter_mm * 0.001).max(0.0),
+        heading_jitter_rad: heading_deg.to_radians(),
+        workers,
+    });
+    Ok((spec, [jitter_mm, heading_deg], plan))
+}
+
+fn format_single_response(
+    robot: &str,
+    field_id: &str,
+    route: &str,
+    report: &BatchReport,
+    outcome: &RolloutOutcome,
+    summary: Value,
+) -> Result<Value, WorkspaceError> {
+    let final_pose = outcome.final_pose.map(|[x_m, y_m, heading_deg]| {
+        json!({
+            "x_m": (x_m * 1000.0).round() / 1000.0,
+            "y_m": (y_m * 1000.0).round() / 1000.0,
+            "heading_deg": (heading_deg * 10.0).round() / 10.0,
+        })
+    });
+
+    let ranges = outcome.ranges.as_ref().ok_or("Range metrics unavailable")?;
+    let round1 = |v: f64| (v * 10.0).round() / 10.0;
+    let round2 = |v: f64| (v * 100.0).round() / 100.0;
+
+    Ok(json!({
+        "robot": robot,
+        "host_features": report.host_features,
+        "inputs": report.inputs,
+        "field_id": field_id,
+        "route": route,
+        "seed": outcome.seed,
+        "completed": outcome.completed,
+        "success": outcome.success,
+        "behavior": outcome.behavior,
+        "failed_criteria": outcome.failed_criteria,
+        "route_completion_observed": outcome.completed_event.is_some(),
+        "completed_event": outcome.completed_event,
+        "stop_reason": outcome.stop_reason,
+        "duration_s": outcome.duration_s,
+        "execution_s": outcome.execution_s,
+        "log_path": outcome.log_path,
+        "final_true_pose": final_pose,
+        "score": outcome.score,
+        "metrics": {
+            "max_loc_error_mm": outcome.max_loc_error_mm.map(round1),
+            "mean_loc_error_mm": outcome.mean_loc_error_mm.map(round1),
+            "max_heading_error_deg": outcome.max_heading_error_deg.map(round2),
+            "max_step_jump_mm": round1(outcome.max_step_jump_mm),
+            "max_slip_mps": round2(outcome.max_slip_mps),
+            "collision_time_s": round2(outcome.collision_time_s),
+            "yaw_reversals": outcome.yaw_reversals,
+            "raw_distance": {"reads": ranges.raw_reads, "in_range": ranges.raw_in_range},
+            "localization_range": {
+                "accepted": ranges.accepted,
+                "rejected": ranges.rejected,
+                "inactive": ranges.inactive,
+                "other": ranges.other,
+                "max_accepted_residual_mm": ranges.max_accepted_residual_mm.map(round1),
+                "projected_hits": ranges.projected_hits,
+                "out_of_field": (ranges.projected_hits > 0).then_some(ranges.out_of_field),
+            },
+            "stationary_resets": {
+                "observed": ranges.reset_statuses.values().sum::<usize>(),
+                "statuses": ranges.reset_statuses,
+            },
+            "dsr_samples": outcome.dsr_samples,
+            "dsr_accepted": outcome.dsr_accepted,
+            "dsr_out_of_field": outcome.dsr_out_of_field,
+            "dsr_max_residual_mm": outcome.dsr_max_residual_mm.map(round1),
+        },
+        "events": outcome.events,
+        "summary": summary,
+    }))
+}
+
+fn format_batch_response(
+    robot: &str,
+    field_id: &str,
+    route: &str,
+    [jitter_mm, heading_deg]: [f64; 2],
+    report: BatchReport,
+) -> Value {
+    json!({
+        "robot": robot,
+        "field_id": field_id,
+        "route": route,
+        "pose_jitter_mm": jitter_mm,
+        "heading_jitter_deg": heading_deg,
+        "report": report,
+    })
+}
+
 pub fn submit(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
-    Ok(build_plan(root, input)?.submit()?)
+    Ok(build_submit_plan(root, input)?.submit()?)
+}
+
+pub fn run_sync(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
+    let runs_dir = root.join("runs");
+    let capture_path = runs_dir.join(crate::capture_name("sim"));
+    let (spec, plan) = build_single_plan(root, input, capture_path.clone())?;
+    let field_id = plan.cfg.field_id.clone();
+    let route = plan.cfg.route.clone();
+    std::fs::create_dir_all(&runs_dir)
+        .map_err(|e| format!("Could not create runs directory: {e}"))?;
+    let mut report = plan.wait(None)?;
+    let outcome = report.outcomes.pop().ok_or("No simulation result")?;
+    let summary = crate::log::read(&capture_path)
+        .ok()
+        .and_then(|s| s.last().map(crate::analysis::summary))
+        .unwrap_or_else(|| json!({}));
+    format_single_response(&spec.name, &field_id, &route, &report, &outcome, summary)
+}
+
+pub fn batch_sync(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
+    let (spec, jitter, plan) = build_batch_plan(root, input)?;
+    let field_id = plan.cfg.field_id.clone();
+    let route = plan.cfg.route.clone();
+    let report = plan.wait(None)?;
+    Ok(format_batch_response(
+        &spec.name, &field_id, &route, jitter, report,
+    ))
 }
 
 pub fn query(cmd: &str, id: Option<&str>) -> Result<Value, WorkspaceError> {
@@ -182,11 +401,19 @@ pub fn query(cmd: &str, id: Option<&str>) -> Result<Value, WorkspaceError> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use ozton_simulation_runner::{RangeMetrics, RolloutEvent};
+
     use super::*;
+
+    fn example_project() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a")
+    }
 
     #[test]
     fn single_and_batch_plans_route_through_shared_job_builder() {
-        let single = build_plan(
+        let single = build_submit_plan(
             Path::new("/tmp/project"),
             &json!({
                 "kind": "single",
@@ -202,9 +429,10 @@ mod tests {
         assert_eq!(single.routes.len(), 1);
         assert_eq!(single.routes[0].label, "Right Quals");
         assert!(single.routes[0].binding.is_some());
+        assert!(single.single_log.is_none());
         assert!(matches!(single.logs, Logs::All));
 
-        let batch = build_plan(
+        let batch = build_submit_plan(
             Path::new("/tmp/project"),
             &json!({
                 "kind": "batch",
@@ -222,13 +450,154 @@ mod tests {
         assert_eq!(batch.cfg.workers, 2);
         assert_eq!(batch.cfg.mode.as_deref(), Some("coding_skills"));
         assert!((batch.cfg.pose_jitter_m - 0.0125).abs() < 1e-12);
+        assert!(batch.single_log.is_none());
         assert!(matches!(batch.logs, Logs::Failures));
 
-        assert!(build_plan(
+        assert!(build_submit_plan(
             Path::new("/tmp/project"),
             &json!({"kind": "single", "count": 2})
         )
         .is_err());
-        assert!(build_plan(Path::new("/tmp/project"), &json!({"jitter_mm": -1.0})).is_err());
+        assert!(build_submit_plan(Path::new("/tmp/project"), &json!({"jitter_mm": -1.0})).is_err());
+    }
+
+    #[test]
+    fn sync_plans_preserve_defaults_and_storage_isolation() {
+        let project = example_project();
+        let capture = project.join("runs/sim-test.log");
+        let (spec, single) = build_single_plan(&project, &json!({}), capture.clone()).unwrap();
+        assert!(!spec.name.is_empty());
+        assert_eq!(single.kind, "single");
+        assert_eq!(single.cfg.route, "default");
+        assert_eq!(single.cfg.field_id, "override_match");
+        assert_eq!(single.cfg.duration_s, 25.0);
+        assert_eq!(single.cfg.seeds, vec![SimRng::DEFAULT_SEED]);
+        assert_eq!(single.cfg.workers, 1);
+        assert_eq!(single.cfg.mode, None);
+        assert_eq!(single.single_log.as_deref(), Some(capture.as_path()));
+        assert!(single.routes[0].binding.is_none());
+
+        let (_, explicit_seed) =
+            build_single_plan(&project, &json!({"seed": 99, "mode": "match"}), capture).unwrap();
+        assert_eq!(explicit_seed.cfg.seeds, vec![99]);
+        assert_eq!(explicit_seed.cfg.mode.as_deref(), Some("match"));
+
+        let (_, jitter, batch) = build_batch_plan(
+            &project,
+            &json!({"count": 0, "jitter_mm": 15.0, "heading_jitter_deg": 3.0, "workers": 2}),
+        )
+        .unwrap();
+        assert_eq!(jitter, [15.0, 3.0]);
+        assert_eq!(batch.kind, "batch");
+        assert_eq!(batch.cfg.route, "default");
+        assert_eq!(batch.cfg.field_id, "override_match");
+        assert_eq!(batch.cfg.seeds.len(), 1);
+        assert_eq!(batch.cfg.workers, 2);
+        assert!((batch.cfg.pose_jitter_m - 0.015).abs() < 1e-12);
+        assert!(batch.single_log.is_none());
+        assert!(matches!(batch.logs, Logs::Assigned));
+        assert!(batch.routes[0].binding.is_none());
+
+        let (_, _, default_batch) = build_batch_plan(&project, &json!({})).unwrap();
+        let mut expected_rng = SimRng::new(SimRng::DEFAULT_SEED);
+        let expected_seeds: Vec<u64> = (0..8).map(|_| expected_rng.next_u64()).collect();
+        assert_eq!(default_batch.cfg.seeds, expected_seeds);
+
+        assert!(build_batch_plan(&project, &json!({"jitter_mm": -0.5})).is_err());
+    }
+
+    #[test]
+    fn sync_responses_preserve_script_json_fields_and_rounding() {
+        let mut reset_statuses = BTreeMap::new();
+        reset_statuses.insert("ok".into(), 2);
+        let outcome = RolloutOutcome {
+            behavior: None,
+            success: Some(true),
+            failed_criteria: vec![],
+            seed: 42,
+            completed: true,
+            duration_s: 10.5,
+            execution_s: Some(9.25),
+            max_loc_error_mm: Some(12.34),
+            mean_loc_error_mm: Some(4.56),
+            max_heading_error_deg: Some(1.236),
+            max_step_jump_mm: 2.34,
+            max_slip_mps: 0.456,
+            yaw_reversals: 1,
+            collision_time_s: 0.126,
+            dsr_samples: 5,
+            dsr_accepted: 4,
+            dsr_out_of_field: 1,
+            dsr_max_residual_mm: Some(8.76),
+            ranges: Some(RangeMetrics {
+                raw_reads: 10,
+                raw_in_range: 8,
+                accepted: 6,
+                rejected: 1,
+                inactive: 1,
+                other: 0,
+                max_accepted_residual_mm: Some(3.46),
+                projected_hits: 7,
+                out_of_field: 1,
+                reset_statuses,
+            }),
+            final_pose: Some([1.2346, -0.5674, 89.96]),
+            completed_event: Some("done".into()),
+            events: vec![RolloutEvent {
+                t_s: Some(1.0),
+                source: "route".into(),
+                message: "done".into(),
+            }],
+            score: None,
+            log_path: Some(PathBuf::from("/tmp/runs/sim-1.log")),
+            stop_reason: None,
+        };
+        let report = BatchReport {
+            inputs: json!({"mode": "auton"}),
+            host_features: None,
+            success_rate: Some(1.0),
+            total_runs: 1,
+            completed_runs: 1,
+            completion_rate: 1.0,
+            mean_duration_s: 10.5,
+            mean_score: 0.0,
+            outcomes: vec![outcome.clone()],
+        };
+
+        let single = format_single_response(
+            "28002A",
+            "override_match",
+            "default",
+            &report,
+            &outcome,
+            json!({"rows": 12}),
+        )
+        .unwrap();
+        assert_eq!(single["robot"], "28002A");
+        assert_eq!(single["field_id"], "override_match");
+        assert_eq!(single["route"], "default");
+        assert_eq!(single["seed"], 42);
+        assert_eq!(single["route_completion_observed"], true);
+        assert_eq!(single["inputs"], json!({"mode": "auton"}));
+        assert_eq!(single["summary"], json!({"rows": 12}));
+        assert_eq!(
+            single["final_true_pose"],
+            json!({"x_m": 1.235, "y_m": -0.567, "heading_deg": 90.0})
+        );
+        assert_eq!(single["metrics"]["max_loc_error_mm"], 12.3);
+        assert_eq!(single["metrics"]["max_heading_error_deg"], 1.24);
+        assert_eq!(single["metrics"]["localization_range"]["out_of_field"], 1);
+        assert_eq!(single["metrics"]["stationary_resets"]["observed"], 2);
+        assert_eq!(single["metrics"]["dsr_max_residual_mm"], 8.8);
+
+        let batch =
+            format_batch_response("28002A", "override_match", "default", [10.0, 2.5], report);
+        assert_eq!(batch["robot"], "28002A");
+        assert_eq!(batch["field_id"], "override_match");
+        assert_eq!(batch["route"], "default");
+        assert_eq!(batch["pose_jitter_mm"], 10.0);
+        assert_eq!(batch["heading_jitter_deg"], 2.5);
+        assert_eq!(batch["report"]["total_runs"], 1);
+        assert_eq!(batch["report"]["outcomes"][0]["seed"], 42);
     }
 }

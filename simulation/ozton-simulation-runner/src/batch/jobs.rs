@@ -28,6 +28,11 @@ pub use plan::{Choice, Logs, Plan, Route, validate_parameters};
 
 impl Plan {
     pub fn submit(self) -> Result<Value, RunError> {
+        if self.single_log.is_some() {
+            return Err(RunError::Sim(
+                "Asynchronous jobs must use isolated storage".into(),
+            ));
+        }
         self.validate()?;
         let job = Job::register(&self)?;
         let response = json!({"job_id":job.id,"total_runs":self.total(),"state":"queued"});

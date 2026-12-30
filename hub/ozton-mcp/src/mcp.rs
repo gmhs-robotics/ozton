@@ -167,7 +167,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tool_definitions_expose_shared_sim_jobs_without_legacy_sim_run_or_batch() {
+    fn tool_definitions_expose_shared_sim_tools_and_enforce_read_only() {
         let names = |settings| {
             definitions(settings)
                 .into_iter()
@@ -181,11 +181,10 @@ mod tests {
             "sim_job_submit",
             "sim_job_status",
             "sim_job_cancel",
+            "sim_run",
+            "sim_batch",
         ] {
             assert!(writable.iter().any(|name| name == expected));
-        }
-        for removed in ["sim_run", "sim_batch"] {
-            assert!(!writable.iter().any(|name| name == removed));
         }
 
         let read_only = names(Settings {
@@ -193,7 +192,13 @@ mod tests {
             ..Settings::default()
         });
         assert!(read_only.iter().any(|name| name == "sim_job_status"));
-        for write_only in ["sim_routes", "sim_job_submit", "sim_job_cancel"] {
+        for write_only in [
+            "sim_routes",
+            "sim_job_submit",
+            "sim_job_cancel",
+            "sim_run",
+            "sim_batch",
+        ] {
             assert!(!read_only.iter().any(|name| name == write_only));
         }
     }

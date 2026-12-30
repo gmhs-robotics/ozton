@@ -62,7 +62,12 @@ impl Backend {
 fn uses_shared_scheduler(name: &str) -> bool {
     matches!(
         name,
-        "sim_routes" | "sim_job_submit" | "sim_job_status" | "sim_job_cancel"
+        "sim_routes"
+            | "sim_job_submit"
+            | "sim_job_status"
+            | "sim_job_cancel"
+            | "sim_run"
+            | "sim_batch"
     )
 }
 
@@ -71,16 +76,18 @@ mod tests {
     use super::uses_shared_scheduler;
 
     #[test]
-    fn standalone_hub_forwarding_covers_only_shared_sim_job_tools() {
+    fn standalone_hub_forwarding_covers_shared_sim_tools() {
         for name in [
             "sim_routes",
             "sim_job_submit",
             "sim_job_status",
             "sim_job_cancel",
+            "sim_run",
+            "sim_batch",
         ] {
             assert!(uses_shared_scheduler(name), "{name} should route to Hub");
         }
-        for name in ["sim_run", "sim_batch", "sim_fields", "workspace_state"] {
+        for name in ["sim_fields", "workspace_state", "project_info"] {
             assert!(!uses_shared_scheduler(name), "{name} should not route");
         }
     }
