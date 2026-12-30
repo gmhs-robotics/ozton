@@ -95,26 +95,11 @@ pub(super) fn structural_colliders(
         };
         let dims = bounds.size();
         let axis = if matches!(p.component, Component::Gear(..)) || kind == Some("Sprocket") {
-            [1, 2].into_iter().fold(0, |best, i| {
-                if dims[i].total_cmp(&dims[best]).is_lt() {
-                    i
-                } else {
-                    best
-                }
-            })
+            (0..3)
+                .min_by(|&i, &j| dims[i].total_cmp(&dims[j]))
+                .unwrap_or(0)
         } else {
-            let best_planes = planes(0);
-            [1, 2]
-                .into_iter()
-                .fold((0, best_planes), |(best, best_count), i| {
-                    let count = planes(i);
-                    if count >= best_count {
-                        (i, count)
-                    } else {
-                        (best, best_count)
-                    }
-                })
-                .0
+            (0..3).max_by_key(|&i| planes(i)).unwrap_or(0)
         };
         let mut direction = [0.; 3];
         direction[axis] = 1.;
