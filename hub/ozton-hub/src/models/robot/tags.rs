@@ -1,4 +1,5 @@
 //! Manual placement from a picked point in the Robot viewport.
+mod paper;
 use glam::Vec3;
 use ozton_analysis::project::RobotTag;
 

@@ -98,12 +98,13 @@ impl Cache {
         recording: Option<(usize, &log::Session)>,
         feedback: &mut Feedback,
     ) {
+        let tags = project.map(Project::all_robot_tags).unwrap_or_default();
         let scene = project.map(|p| &p.scene);
         let simulation_joints = project
             .filter(|p| spec.is_some() && !p.simulation_replay_joints.is_empty())
             .map(|p| &p.simulation_replay_joints);
         let key = format!(
-            "{root:?}|{camera}|{:?}|{scene:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
+            "{root:?}|{camera}|{tags:?}|{:?}|{scene:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
             project.map(|p| p.game.id()),
             spec.is_some(),
             recording.map(|(index, session)| (index, std::ptr::from_ref(session))),
@@ -141,11 +142,12 @@ impl Cache {
             .and_then(|s| s.cad.as_ref())
             .map(|cad| root.join(&cad.glb_path));
         let robot_key = format!(
-            "{root:?}|{spec_revision}|{sim_path:?}|{simulation_joints:?}|{}|{}",
+            "{root:?}|{spec_revision}|{sim_path:?}|{tags:?}|{simulation_joints:?}|{}|{}",
             cfg.robot_center_right_m, cfg.robot_center_forward_m,
         );
         geometry.robot = self.robots.get(robot_key, || match (spec, sim_path) {
             (Some(spec), Some(path)) => Some(RobotLoad {
+                tags,
                 spec: Box::new(spec.clone()),
                 previous: geometry.robot.as_deref().and_then(RobotAsset::reuse_source),
                 path,

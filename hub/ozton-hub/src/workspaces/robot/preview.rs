@@ -19,11 +19,7 @@ pub(crate) struct ProjectedTag {
     pub(crate) index: usize,
     pub(crate) id: u32,
     pub(crate) outer: [emath::Pos2; 4],
-    pub(crate) black: [emath::Pos2; 4],
-    pub(crate) white_cells: Vec<[emath::Pos2; 4]>,
     pub(crate) center: emath::Pos2,
-    pub(crate) top_tip: emath::Pos2,
-    pub(crate) selected: bool,
 }
 
 pub(crate) fn project_point(
@@ -140,13 +136,12 @@ impl App {
         pins
     }
 
-    /// Projected robot-mounted AprilTag fiducial tiles with TOP orientation arrows.
+    /// Hit regions for selecting printed mounts in the editor.
     pub(crate) fn projected_tags(&self, matrix: Mat4, rect: emath::Rect) -> Vec<ProjectedTag> {
         let Some(project) = &self.project else {
             return vec![];
         };
         let tags = project.all_robot_tags();
-        let active = self.robot_ui.selection.as_ref();
         let mut out = Vec::new();
         for (index, tag) in tags.into_iter().enumerate() {
             if tag.validate().is_err() {
@@ -154,9 +149,6 @@ impl App {
             }
             let (right, top) = tag.axes();
             let field = &ozton_scene::field_map::field_map().apriltag;
-            let code = ozton_scene::field_map::ROBOT_TAG_CODES
-                [(tag.id - u32::from(field.robot_id_range[0])) as usize];
-            let half = tag.size_m as f32 * 0.5;
             let pitch = tag.size_m as f32 / f32::from(field.width_at_border);
             let center_3d = scene::ground(
                 tag.right_m as f32,
@@ -171,9 +163,6 @@ impl App {
             let Some(center) = proj(center_3d) else {
                 continue;
             };
-            let Some(top_tip) = proj(center_3d + top_dir * (half * 1.45)) else {
-                continue;
-            };
             let point_at = |x, y| proj(center_3d + right_dir * x - top_dir * y);
             let square = |x, y, width| {
                 Some([
@@ -184,10 +173,7 @@ impl App {
                 ])
             };
             let print_half = pitch * f32::from(field.total_width) * 0.5;
-            let (Some(outer), Some(black)) = (
-                square(-print_half, -print_half, 2. * print_half),
-                square(-half, -half, 2. * half),
-            ) else {
+            let Some(outer) = square(-print_half, -print_half, 2. * print_half) else {
                 continue;
             };
             // Screen coordinates point down. Front-facing prints wind clockwise.
@@ -195,28 +181,11 @@ impl App {
             if (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) <= 0. {
                 continue;
             }
-            let white_cells = field
-                .bit_cells
-                .iter()
-                .enumerate()
-                .filter(|(bit, _)| code & (1 << (field.bit_cells.len() - 1 - bit)) != 0)
-                .filter_map(|(_, &[x, y])| {
-                    square(
-                        f32::from(x) * pitch - half,
-                        f32::from(y) * pitch - half,
-                        pitch,
-                    )
-                })
-                .collect();
             out.push(ProjectedTag {
                 index,
                 id: tag.id,
                 outer,
-                black,
-                white_cells,
                 center,
-                top_tip,
-                selected: active == Some(&super::RobotSelection::AprilTag(index)),
             });
         }
         out

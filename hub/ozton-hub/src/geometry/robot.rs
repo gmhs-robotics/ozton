@@ -14,6 +14,7 @@ use ozton_simulator::SimRobotSpec;
 use crate::{app::feedback::Feedback, models::RobotModel};
 
 pub(super) struct RobotLoad {
+    pub tags: Vec<ozton_analysis::project::RobotTag>,
     pub spec: Box<SimRobotSpec>,
     pub previous: Option<Arc<RobotModel>>,
     pub path: PathBuf,
@@ -22,12 +23,14 @@ pub(super) struct RobotLoad {
 
 impl RobotLoad {
     fn run(self) -> Result<RobotModel, crate::HubError> {
-        RobotModel::load_reusing(
+        let mut model = RobotModel::load_reusing(
             &self.spec,
             &self.path,
             self.joints.as_ref(),
             self.previous.as_deref(),
-        )
+        )?;
+        model.mount_tags(&self.tags);
+        Ok(model)
     }
 }
 

@@ -67,7 +67,6 @@ impl Hub {
         if selecting_points {
             super::preview::separate_pins(&mut connectors, rect, &mut overlay.lines);
         }
-        let show_tag_direction = self.model.robot_ui.section == RobotSection::AprilTags;
         let connecting_from = self.model.robot_ui.connecting_from();
         let connecting_body = connecting_from.and_then(|from| {
             connectors
@@ -97,20 +96,6 @@ impl Hub {
                     pointer.map(|pt| (*from_pt, pt, p.accent))
                 }
             });
-        let tag_polys: Vec<_> = tags
-            .iter()
-            .map(|t| {
-                (
-                    t.outer,
-                    t.black,
-                    t.white_cells.clone(),
-                    t.center,
-                    t.top_tip,
-                    t.selected,
-                )
-            })
-            .collect();
-
         scene = scene.child(
             canvas(
                 |_, _, _| {},
@@ -127,44 +112,6 @@ impl Hub {
                             w.paint_path(path, line_color);
                         }
                     }
-                    // Paint the same code and quiet zone as the companion's print sheet.
-                    for (outer, black, white_cells, center, top_tip, selected) in &tag_polys {
-                        let fill_quad = |pts: &[emath::Pos2; 4], col: Rgba, w: &mut Window| {
-                            let mut pb = PathBuilder::fill();
-                            pb.move_to(pos(pts[0]));
-                            for pt in &pts[1..] {
-                                pb.line_to(pos(*pt));
-                            }
-                            pb.close();
-                            if let Ok(path) = pb.build() {
-                                w.paint_path(path, col);
-                            }
-                        };
-                        fill_quad(outer, rgb(0xFFFFFF), w);
-                        fill_quad(black, rgb(0x000000), w);
-                        for cell in white_cells {
-                            fill_quad(cell, rgb(0xFFFFFF), w);
-                        }
-
-                        let mut border = PathBuilder::stroke(px(if *selected { 2. } else { 1. }));
-                        border.move_to(pos(outer[0]));
-                        for pt in &outer[1..] {
-                            border.line_to(pos(*pt));
-                        }
-                        border.close();
-                        if let Ok(path) = border.build() {
-                            w.paint_path(path, if *selected { p.accent } else { p.yellow });
-                        }
-                        if show_tag_direction && *selected {
-                            let mut arrow = PathBuilder::stroke(px(2.4));
-                            arrow.move_to(pos(*center));
-                            arrow.line_to(pos(*top_tip));
-                            if let Ok(path) = arrow.build() {
-                                w.paint_path(path, p.accent);
-                            }
-                        }
-                    }
-
                     for ring in &outlines {
                         let Some((first, rest)) = ring.split_first() else {
                             continue;

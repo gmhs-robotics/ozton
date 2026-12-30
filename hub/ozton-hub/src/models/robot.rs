@@ -47,6 +47,7 @@ pub struct PickedPart {
 
 pub struct RobotModel {
     assembly: Assembly,
+    paper: Option<GpuMesh>,
     root: Mat4,
     rebase: Mat4,
     bounds: (Vec3, Vec3),
@@ -232,6 +233,7 @@ impl RobotModel {
             .map(|instance| assembly.meshes[instance.mesh].as_ref().unwrap().triangles)
             .sum();
         let model = Self {
+            paper: None,
             label_kinds: assembly
                 .instances
                 .iter()
@@ -305,6 +307,9 @@ impl RobotModel {
         if let Some(poses) = appearance.motion {
             self.draw_sim(world, Some(poses));
             return;
+        }
+        if let Some(paper) = &self.paper {
+            paper.draw(world);
         }
         let rest_to_view = world * self.root;
         let highlight = Color::new(0.26, 0.78, 1.0, 0.72);
@@ -482,6 +487,9 @@ impl RobotModel {
             self.visit_sim(world, None, Mat4::IDENTITY, None, rigid);
             return;
         }
+        if let Some(paper) = &self.paper {
+            rigid(RigidGroup::Rest, paper, world, Mat4::IDENTITY);
+        }
         for (i, instance) in self.assembly.instances.iter().enumerate() {
             rigid(
                 RigidGroup::Occurrence(i),
@@ -522,6 +530,9 @@ impl RobotModel {
         tint: Option<Color>,
         mut rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
     ) {
+        if let Some(paper) = &self.paper {
+            rigid(RigidGroup::Rest, paper, chassis_in_view, Mat4::IDENTITY);
+        }
         let body_to_view = world_to_view * z_up_to_view();
         for (i, instance) in self.assembly.instances.iter().enumerate() {
             let part = self.assembly.meshes[instance.mesh].as_ref().unwrap();
