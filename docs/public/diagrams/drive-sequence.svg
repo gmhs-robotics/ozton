@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 362" role="img" aria-labelledby="title desc">
+  <title id="title">Drivetrain Test · commanded inputs</title>
+  <desc id="desc">The program drives forward, reverses, turns each way and drives forward again. Holds and pauses total 5.65 seconds.</desc>
+  <rect width="680" height="362" rx="14" fill="#16181d"/>
+  <g font-family="system-ui,sans-serif" font-size="19" fill="#ececee">
+    <text x="31" y="39" font-weight="600">Drivetrain Test</text>
+    <text x="638" y="39" fill="#b7bac4" text-anchor="end">5.65 s</text>
+    <path stroke="#39404c" d="M70 67V303M170 67V303M270 67V303M370 67V303M470 67V303M570 67V303M635 67V303"/>
+    <path stroke="#778090" d="M70 134H635M70 248H635"/>
+    <g font-family="monospace" fill="#b7bac4" text-anchor="middle" font-size="17">
+      <text x="70" y="329">0</text><text x="170" y="329">1 s</text><text x="270" y="329">2 s</text>
+      <text x="370" y="329">3 s</text><text x="470" y="329">4 s</text><text x="570" y="329">5 s</text>
+    </g>
+    <g fill="#f5c518">
+      <text x="35" y="139" text-anchor="middle">0</text>
+      <path opacity=".19" d="M70 134V85H190V134ZM215 134V176H305V134ZM545 134V95.5H635V134Z"/>
+      <path stroke="#f5c518" stroke-width="3" fill="none" d="M70 134V85H190V134H215V176H305V134H545V95.5H635V134"/>
+      <text x="130" y="116" text-anchor="middle">+0.70</text>
+      <text x="260" y="162" text-anchor="middle">−0.60</text>
+      <text x="590" y="122" text-anchor="middle">+0.55</text>
+      <text x="342" y="118">Forward</text>
+    </g>
+    <g fill="#53cce9">
+      <text x="35" y="253" text-anchor="middle">0</text>
+      <path opacity=".19" d="M330 248V293.5H415V248ZM440 248V202.5H525V248Z"/>
+      <path stroke="#53cce9" stroke-width="3" fill="none" d="M70 248H330V293.5H415V248H440V202.5H525V248H635"/>
+      <text x="372" y="278" text-anchor="middle">−0.65</text>
+      <text x="482" y="232" text-anchor="middle">+0.65</text>
+      <text x="92" y="232">Turn</text>
+    </g>
+  </g>
+</svg>

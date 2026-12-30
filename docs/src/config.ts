@@ -1,6 +1,6 @@
 export const SITE = {
   name: "Ozton",
-  tagline: "The definitive robotics platform for VEX V5.",
+  tagline: "Rust firmware, simulation and replay for VEX V5.",
   url: "https://ozton.eli.best",
   repo: "https://github.com/gmhs-robotics/ozton",
   editBase: "https://github.com/gmhs-robotics/ozton/edit/main/docs/src/content/docs",
@@ -57,8 +57,8 @@ export const SIDEBAR: SidebarGroup[] = [
     title: "Tools and apps",
     items: [
       { label: "Ozton Hub (desktop)", slug: "hub", href: "/docs/hub/" },
-      { label: "3D simulator & Onshape", slug: "simulator", href: "/docs/simulator/" },
-      { label: "Simulation components", slug: "sim-components", href: "/docs/sim-components/" },
+      { label: "Drive the simulator", slug: "simulator", href: "/docs/simulator/" },
+      { label: "Onshape and components", slug: "sim-components", href: "/docs/sim-components/" },
       { label: "Ozton for iPhone", slug: "ios", href: "/docs/ios/" },
       { label: "Robot config (robot.yaml)", slug: "robot-yaml", href: "/docs/robot-yaml/" },
       { label: "Building and uploading", slug: "deploy", href: "/docs/deploy/" },
@@ -67,7 +67,9 @@ export const SIDEBAR: SidebarGroup[] = [
   {
     title: "Testing and replay",
     items: [
+      { label: "Behavior tests and MCP", slug: "testing", href: "/docs/testing/" },
       { label: "Recording and replay", slug: "recording", href: "/docs/recording/" },
+      { label: "Calibration", slug: "calibration", href: "/docs/calibration/" },
     ],
   },
   {

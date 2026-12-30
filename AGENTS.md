@@ -37,7 +37,7 @@
 | `robot/Cargo.toml` | VEX V5 (`vexide`) firmware crates pulled together by `ozton`: `ozton-drivetrain`, `ozton-tracking`, `ozton-localization`, `ozton-motion`, `ozton-runtime`, `ozton-ui`, `ozton-diagnostics`, `ozton-macros`. |
 | `simulation/vex-sdk-mock/` | Standalone Cargo patch translating V5 SDK calls into host simulator actions and sensors. |
 | `ios/Ozton Hub.xcodeproj` | SwiftUI + Metal iPhone companion (GPS/AprilTag vision, 60 Hz Metal live rendering, remote monitoring/approvals). |
-| `docs/` | Astro docs scaffold and brand SVGs (`docs/public/assets/`). |
+| `docs/` | Astro documentation site and brand SVGs (`docs/public/assets/`). |
 
 ## Core invariants
 

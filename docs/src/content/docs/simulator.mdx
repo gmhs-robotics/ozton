@@ -1,0 +1,51 @@
+---
+title: "Drive the 3D simulator"
+description: "Run a six-motor drivetrain, change one autonomous command and check its effect in a recording."
+---
+
+import Figure from "../../components/Figure.astro";
+
+## Start a practice session
+
+1. [Launch Hub](/docs/hub/). Choose **New project…**, name the project and keep **Include the 28002A drivetrain** selected. Choose an empty folder.
+2. In **Robot**, look at the imported assembly. The project already has a CAD model, port assignments and a Rust program.
+3. Open **Field → Add source → Simulation**. Choose **Practice** and **Driver**, then **Start practice**. The first build compiles the robot program for your computer.
+4. Use a gamepad or expand **On-screen primary controller**. Push the left stick forward, release it, then move the right stick sideways. You should see straight travel followed by a pivot.
+5. Choose **Stop & review**. In **Telemetry & Motion**, find a wheel speed and compare it with the start of the turn.
+
+<Figure src="/images/28002a-top.webp" alt="Top view of the 28002A drivetrain with mirrored drive assemblies on the left and right." caption="28002A from above. Compare the two sides when diagnosing a turn." />
+
+If controls do nothing, check that the mode is **Driver**. In **Devices**, check the primary controller assignment and select **On-screen controls** if another device has taken the slot.
+
+## Run the programmed sequence
+
+Add a simulation source again. Choose **Practice → Auton**. Use **Refresh routines** to build and read the callbacks, choose **Drivetrain Test** under **Routine** and keep the original placement. Start practice and let the sequence finish before reviewing.
+
+<Figure src="/diagrams/drive-sequence.svg" alt="Forward 1200 ms, reverse 900 ms, two opposite turns of 850 ms each, then forward 900 ms." caption="Inputs requested by the Rust routine. Narrow gaps are Wait stages." />
+
+| Stage | Forward | Turn | Hold | Wait after |
+| --- | --- | --- | --- | --- |
+| Drive | 0.70 | 0 | 1,200 ms | 250 ms |
+| Reverse | −0.60 | 0 | 900 ms | 250 ms |
+| Pivot | 0 | −0.65 | 850 ms | 250 ms |
+| Pivot back | 0 | 0.65 | 850 ms | 200 ms |
+| Finish | 0.55 | 0 | 900 ms | 0 ms |
+
+The durations total 5.65 seconds including waits. Wheel speed can lag behind input and the robot can coast. Compare the command boundaries with measured motion in the replay.
+
+## Make a change you can see
+
+In `src/main.rs`, find `drivetrain_test`. Replace the first tuple `(0.70, 0., 1200, 250)` with `(0.70, 0., 600, 250)`. Save the file. Start a new practice run with the same placement and route.
+
+The reverse command should start about 600 ms earlier relative to route activation. Compare both runs at the first reversal. Do not expect exactly half the travel distance because acceleration, contact and braking take time.
+
+## Control the experiment
+
+- **Practice** allows manual mode changes and resets. **Match** and **Skills** use a timed field switch. Check the autonomous and driver durations before starting.
+- **Simulation Settings** controls fidelity, speed and the simulated SD card. Use the same settings for a comparison. The project’s `sd/` folder persists between runs.
+- **Simulation build** shows resolved host features. A simulation can have telemetry even when your V5 build has logging disabled.
+- **Reset robot** and **Reset field** address different parts of the scene. Start a fresh session for a repeatable baseline.
+
+For a first pass, use **Realtime**. Compare **Measured speed** with 1× if practice feels slow. **Performance** is useful for screening large batches. For fast mechanisms and tight clearances, retest with **High** or **Ultra** before drawing conclusions. Physics quality is fixed once a timed run begins.
+
+Next, [import your own assembly](/docs/sim-components/) or [run the same route across several starting positions](/docs/testing/).

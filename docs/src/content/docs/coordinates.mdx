@@ -1,0 +1,42 @@
+---
+title: "Coordinates and units"
+description: "Read a pose, survey a sensor and check the sign of a turn before tuning a controller."
+---
+
+import Figure from "../../components/Figure.astro";
+
+## Look down on the field
+
+In the standard field frame, the origin is at the centre. Positive X points right, positive Y points forward and positive Z points up. Heading zero looks along **+Y**. Positive heading turns left as seen from above.
+
+<Figure src="/diagrams/coordinates.svg" alt="Top view with forward along positive Y, right along positive X, and a positive quarter turn toward negative X." caption="The gold arrow shows heading zero. A left quarter turn points along −X." />
+
+| Heading | Direction of forward travel | After moving 0.5 m from the origin |
+| --- | --- | --- |
+| 0° | +Y | (0, 0.5) |
+| +90° | −X | (−0.5, 0) |
+| −90° | +X | (0.5, 0) |
+| 180° | −Y | (0, −0.5) |
+
+For heading θ in radians, the forward unit vector is `(−sin θ, cos θ)`. Use `direction`, `bearing` and `wrap_heading` from the prelude for angle calculations. Crossing from +179° to −179° takes a 2° left turn along the shortest arc.
+
+## Enter measurements once
+
+```rust
+use ozton::prelude::*;
+
+let start = position_xyh!(1.2 m, 0 m, 0 deg);
+let target = position_xy!(120 cm, 450 mm);
+let (offset, yaw) = position_xyzh!(60 mm, 140 mm, 90 mm, 0 deg);
+let quarter_turn = qty!(90 deg);
+```
+
+`position_xy!` returns a vector in metres. `position_xyh!` creates a planar `Pose`. `position_xyzh!` pairs a three-dimensional offset with an angle, useful for a sensor mount. Plain `DVec2::new` coordinates in motion code are already in metres.
+
+## Survey a sensor
+
+The robot frame travels with the chassis. Looking forward from the robot, the example sensor sits 60 mm right, 140 mm forward and 90 mm above the origin. Its zero yaw points straight ahead. At a chassis heading of +90°, its beam points toward field −X.
+
+If you use [robot.yaml](/docs/robot-yaml/), measure the sensor and the tracking origin from the same datum. The generated mount subtracts the tracking origin. Subtracting it by hand as well shifts every predicted hit.
+
+For glTF viewers the same point uses `(right, up, −forward)`. Keep robot measurements in the Ozton frame and convert only at the viewer boundary.

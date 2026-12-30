@@ -1,3 +1,4 @@
+import example from "../../examples/first_robot.rs?raw";
 import { getCollection, type CollectionEntry } from "astro:content";
 import type { RootContent } from "mdast";
 import remarkGfm from "remark-gfm";
@@ -45,6 +46,8 @@ function blocks(node: Extract<RootContent, { type: "mdxJsxFlowElement" }>): Root
   switch (node.name) {
     case "details":
       return node.children;
+    case "FirstRobot":
+      return [{ type: "code", lang: "rust", value: example.trimEnd() }];
     case "IntroCards":
       return [{
         type: "list",

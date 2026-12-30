@@ -6,7 +6,7 @@ export const introCards = [
   },
   {
     title: "Try the 3D simulator",
-    description: "No robot handy? Drive the included 28002A drivetrain CAD model on your computer.",
+    description: "Drive the 28002A starter, change its first manoeuvre and replay the result.",
     href: "/docs/simulator/",
   },
   {
@@ -15,8 +15,8 @@ export const introCards = [
     href: "/docs/hub/",
   },
   {
-    title: "Explore the codebase",
-    description: "Understand how robot/, hub/, ios/, and docs/ fit together in the monorepo.",
+    title: "Find your project files",
+    description: "See which settings belong in CAD, YAML, Cargo and the Hub project.",
     href: "/docs/architecture/",
   },
 ];

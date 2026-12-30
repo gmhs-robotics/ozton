@@ -20,11 +20,12 @@
 In **Robot → Wiring**, assign the Smart Ports. **Robot → Drivetrain** detects a differential drive from the CAD assembly. Save the project and use `#[ozton::main("cad/robot.ozcad")]`. The [28002A example](examples/drivetrain-28002a/src/main.rs) starts its drive with these values.
 
 ```rust
-let tracking = Tracking::new(hw.tracking).await?;
+let drive = hw.drivetrain;
+let tracking = Tracking::new(drive.tracking).await?;
 let localization = LocalizationBuilder::new()
-    .with_velocity_estimator(hw.velocity)
+    .with_velocity_estimator(drive.velocity)
     .build(&tracking)?;
-let drivetrain = Drivetrain::new(hw.model, tracking, localization);
+let drivetrain = Drivetrain::new(drive.model, tracking, localization);
 ```
 
 Without CAD, start with [first_robot.rs](examples/first_robot.rs).
@@ -113,32 +114,15 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | [`hub/ozton-analysis/`](hub/ozton-analysis/), [`crates/ozton-robot/`](crates/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
 | [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
 | [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
-| [`docs/`](docs/) | Public documentation website scaffold (Astro) and brand assets |
+| [`docs/`](docs/) | Public documentation website (Astro) and brand assets |
 
-## Try the simulator
+## Getting started
 
-Compare routes in one build through Hub MCP and watch active simulation jobs on the paired iPhone.
+1. Install the [desktop build prerequisites](CONTRIBUTING.md#development-setup), then run `cargo run --locked -p ozton-hub` from this checkout. On NixOS, enter `nix develop` first.
+2. Follow the [driving quickstart](examples/drivetrain-28002a/README.md) to run the six-motor starter in simulation and review the recording.
+3. For a two-motor robot, choose **New project…**, clear **Include the 28002A drivetrain** and choose an empty folder. Use [first_robot.rs](examples/first_robot.rs) as `src/main.rs` and stage a build in **Firmware**.
 
-Download Ozton Hub, clone the matching release tag and drive the six-motor 28002A drivetrain with a gamepad or on-screen controls. The desktop download includes the demo executable. See the [driving quickstart](examples/drivetrain-28002a/README.md).
-
-## Getting Started
-
-1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [examples/first_robot.rs](examples/first_robot.rs). Agents can use the [Markdown index](https://ozton.eli.best/llms.txt) to fetch individual guides.
-2. **Try the desktop Hub & simulator:** Download Ozton Hub from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On NixOS, use the Ozton flake module to install Hub with V5 and iPhone USB support. To launch Hub directly on Linux, run
-   ```sh
-   nix run github:gmhs-robotics/ozton
-   ```
-   To develop from a checkout, run `cargo run -p ozton-hub` from the repository root. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with a V5 Controller, gamepad, or on-screen controls.
-3. **Create a robot:** In Hub, choose **New**, enter a name, and select an empty folder. Hub writes a Cargo project with the pinned toolchain and `ozton` as its single dependency. Edit `src/main.rs` and use **Firmware → Build** to stage it. For an existing firmware project, add the Ozton dependency using a released tag:
-   ```toml
-   [dependencies]
-   ozton = { git = "https://github.com/gmhs-robotics/ozton", tag = "v1.0.0" }
-   ```
-   In a local checkout before the first release, use `OZTON_FIRMWARE_PATH="$PWD/robot/ozton" cargo run -p ozton-hub` to scaffold against your checkout.
-4. **Build the docs locally:**
-   ```sh
-   cd docs && bun install && bun run dev
-   ```
+Read the [guides](https://ozton.eli.best/docs/) or [Markdown index](https://ozton.eli.best/llms.txt). To build the docs locally, run `cd docs && bun install --frozen-lockfile && bun run dev`.
 
 New to Rust on VEX? Start with the first few chapters of [The Rust Book](https://doc.rust-lang.org/book/) and [vexide’s documentation](https://vexide.dev/docs/).
 

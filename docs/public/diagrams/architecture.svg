@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 350" role="img" aria-labelledby="title desc">
+  <title id="title">Telemetry in Ozton Hub</title>
+  <desc id="desc">The V5 Brain, simulator and iPhone supply timestamped observations. Hub uses OZLOG v5 for both live inputs and saved recordings in Field.</desc>
+  <rect width="660" height="350" rx="14" fill="#16181d"/>
+  <g stroke="#687384" stroke-width="2" fill="none">
+    <path d="M115 100V127H545V100M330 100V153M330 213V239M184 265V239H476V265"/>
+    <path d="M323 144l7 7 7-7M177 256l7 7 7-7M469 256l7 7 7-7"/>
+  </g>
+  <g fill="#232832" stroke="#495260">
+    <rect x="22" y="24" width="186" height="76" rx="8"/>
+    <rect x="237" y="24" width="186" height="76" rx="8"/>
+    <rect x="452" y="24" width="186" height="76" rx="8"/>
+    <rect x="215" y="153" width="230" height="60" rx="8" fill="#332e1c" stroke="#f5c518"/>
+    <rect x="59" y="265" width="250" height="58" rx="8"/>
+    <rect x="351" y="265" width="250" height="58" rx="8"/>
+  </g>
+  <g font-family="system-ui,sans-serif" fill="#ececee" font-weight="600" text-anchor="middle" font-size="21">
+    <text x="115" y="55">V5 Brain</text><text x="330" y="55">Simulator</text><text x="545" y="55">iPhone</text>
+    <g font-size="17" font-weight="400" fill="#b7bac4">
+      <text x="115" y="81">USB or SD</text><text x="330" y="81">Body states</text><text x="545" y="81">Camera poses</text>
+    </g>
+    <text x="330" y="191" fill="#f5c518" font-family="monospace" font-size="24">OZLOG v5</text>
+    <text x="184" y="302">Live session</text><text x="476" y="302">Recorded run</text>
+  </g>
+</svg>
