@@ -112,7 +112,7 @@ struct SettingsView: View {
 
     private var captureLabel: String {
         switch store.capturePreference {
-        case .highestSupported: "Auto"
+        case .automatic: "Auto"
         case .explicit(let mode): mode.label
         }
     }
@@ -125,7 +125,7 @@ extension CompanionStore {
         selectedAppearance = .dark
         selectedAccent = .gold
         selectedUnits = .inches
-        capturePreference = .highestSupported
+        capturePreference = .automatic
         showFieldBoundary = true
         showTelemetryHUD = false
         detectRobotTags = false

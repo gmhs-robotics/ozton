@@ -31,24 +31,22 @@ bool readTag(texture2d<half, access::sample> image, float3x3 H, device const uin
     }
     if (black < 30 || white < 28) return false;
 
+    // The tag36h11 cell order advances by nine bits per clockwise quarter turn.
+    uint2 code = 0;
+    for (uint i = 0; i < 36; ++i) {
+        uint bit = lumaAt(image, warpQuad(H, (float2(cells[i]) + 0.5f) / 8)) > threshold;
+        code.y = (code.y << 1) | (code.x >> 31);
+        code.x = (code.x << 1) | bit;
+    }
     uint best = 37, runnerUp = 37;
     for (uint r = 0; r < 4; ++r) {
-        uint2 code = 0;
-        for (uint i = 0; i < 36; ++i) {
-            uint2 xy = cells[i];
-            if (r == 1) xy = uint2(7 - xy.y, xy.x);
-            if (r == 2) xy = 7 - xy;
-            if (r == 3) xy = uint2(xy.y, 7 - xy.x);
-            uint bit = lumaAt(image, warpQuad(H, (float2(xy) + 0.5f) / 8)) > threshold;
-            code.y = (code.y << 1) | (code.x >> 31);
-            code.x = (code.x << 1) | bit;
-        }
         for (uint j = 0; j < count; ++j) {
             uint2 x = code ^ tags[j].identity.yz;
             uint errors = popcount(x.x) + popcount(x.y);
             if (errors < best) { runnerUp = best; best = errors; id = j; rotation = r; }
             else runnerUp = min(runnerUp, errors);
         }
+        code = uint2((code.x << 9) | (code.y << 5) | (code.x >> 27), (code.x >> 23) & 15u);
     }
     quality = uint(clamp(contrast, 0.0f, 1.0f) * 1000) + (2 - min(best, 2u)) * 1001;
     return best <= 2 && runnerUp >= best + 3;
@@ -60,17 +58,18 @@ kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
                            constant uint &tagCount [[buffer(0)]],
                            device const TagLandmark *tags [[buffer(1)]],
                            device const uint2 *cells [[buffer(2)]],
-                           device LandmarkObservation *candidates [[buffer(3)]],
+                           device TagObservation *candidates [[buffer(3)]],
                            device atomic_uint &counter [[buffer(4)]],
                            uint2 tile [[thread_position_in_grid]]) {
     float2 seed = float2(tile * uint2(12, 8) + uint2(6, 0));
     // Preserve the 1080p angular search extent at higher capture resolutions.
     int longEdge = int(max(luma.get_width(), luma.get_height()));
     int contourRadius = max(280, 280 * longEdge / 1920);
+    float inside = lumaAt(luma, seed - float2(0, 1));
     for (uint j = 0; j < 8; ++j, seed.y += 1) {
+        float outside = inside;
+        inside = lumaAt(luma, seed);
         if (!inImage(luma, seed, 4)) continue;
-        float inside = lumaAt(luma, seed);
-        float outside = lumaAt(luma, seed - float2(0, 1));
         float threshold = 0.5f * (inside + outside);
         if (outside - inside < 0.12f) {
             // Motion spreads a border across several rows. Trace only the crossing
@@ -93,10 +92,9 @@ kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
         uint refinedTag = 0, refinedRotation = 0;
         if (!readTag(luma, H, cells, tags, tagCount, refinedTag, refinedRotation, quality) ||
             refinedTag != tag || refinedRotation != rotation) continue;
-        LandmarkObservation match;
+        TagObservation match;
         for (uint k = 0; k < 4; ++k) {
             match.image[k] = vertices[(k + rotation) & 3];
-            match.world[k] = 0;
         }
         match.identity = uint4(4, tag, tags[tag].identity.x, quality);
         // Each tile emits at most once, so the full grid allocation also covers duplicates.

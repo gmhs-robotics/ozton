@@ -14,14 +14,34 @@ struct Contour {
     int maxRadius;
 };
 
+struct ContourTurns {
+    short2 points[32];
+    uint count;
+};
+
 // Moore tracing follows the exterior black-border component. Close on the original directed
 // edge, since touching components can revisit the seed before finishing their boundary.
 bool contourExtreme(texture2d<half, access::sample> image, Contour contour, uint mode,
-                    float2 origin, float2 axis, thread float2 &lo, thread float2 &hi) {
+                    float2 origin, float2 axis, thread float2 &lo, thread float2 &hi,
+                    thread ContourTurns &turns) {
     int2 p = contour.seed;
     int2 first = p;
     int back = 2;
     float minimum = INFINITY, maximum = -INFINITY;
+    // Squared distance and signed area reach their maxima at run endpoints.
+    // Keep the seed first for ties. Noisy contours can exceed the cache and
+    // still get the full unmodified trace for each subsequent extremum.
+    if (turns.count > 0 && turns.count <= 32) {
+        for (uint i = 0; i < turns.count; ++i) {
+            float2 point = float2(turns.points[i]);
+            float2 relative = point - origin;
+            float score = mode == 0 ? dot(relative, relative) : cross2(axis, relative);
+            if (score > maximum) { maximum = score; hi = point; }
+            if (score < minimum) { minimum = score; lo = point; }
+        }
+        return true;
+    }
+    int previousDirection = -1;
     for (int step = 0; step < max(2048, contour.maxRadius * 8); ++step) {
         int found = -1;
         int2 next = p;
@@ -38,6 +58,11 @@ bool contourExtreme(texture2d<half, access::sample> image, Contour contour, uint
         if (found < 0 || any(abs(next - contour.seed) > contour.maxRadius)) return false;
         if (step == 0) first = next;
         else if (all(p == contour.seed) && all(next == first)) return step >= 36;
+        if (found != previousDirection && turns.count <= 32) {
+            if (turns.count < 32) turns.points[turns.count] = short2(p);
+            ++turns.count;
+        }
+        previousDirection = found;
         float2 relative = float2(p) - origin;
         float score = mode == 0 ? dot(relative, relative) : cross2(axis, relative);
         if (score > maximum) { maximum = score; hi = float2(p); }
@@ -52,9 +77,11 @@ bool contourExtreme(texture2d<half, access::sample> image, Contour contour, uint
 
 bool quadFromContour(texture2d<half, access::sample> image, Contour contour, thread float2 p[4]) {
     float2 ignored;
-    if (!contourExtreme(image, contour, 0, float2(contour.seed), 0, ignored, p[0]) ||
-        !contourExtreme(image, contour, 0, p[0], 0, ignored, p[2]) ||
-        !contourExtreme(image, contour, 1, p[0], p[2] - p[0], p[1], p[3])) return false;
+    ContourTurns turns;
+    turns.count = 0;
+    if (!contourExtreme(image, contour, 0, float2(contour.seed), 0, ignored, p[0], turns) ||
+        !contourExtreme(image, contour, 0, p[0], 0, ignored, p[2], turns) ||
+        !contourExtreme(image, contour, 1, p[0], p[2] - p[0], p[1], p[3], turns)) return false;
     for (uint j = 0; j < 4; ++j) {
         float2 side = p[(j + 1) & 3] - p[j];
         float2 next = p[(j + 2) & 3] - p[(j + 1) & 3];

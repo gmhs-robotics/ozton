@@ -292,7 +292,7 @@ struct FieldScannerView: View {
 
     private func captureModeLabel(profile: CameraCaptureProfile) -> String {
         switch store.capturePreference {
-        case .highestSupported: "Capture \(profile.label) · Auto"
+        case .automatic: "Capture \(profile.label) · Auto"
         case .explicit: "Capture \(profile.label) · Fixed"
         }
     }
