@@ -3,6 +3,7 @@ use super::{
 };
 
 /// A validated record with its original, transport-independent frame.
+#[derive(Clone, Debug)]
 pub struct Packet {
     bytes: Vec<u8>,
 }

@@ -15,7 +15,7 @@ const INITIAL_SNAPSHOT_ROWS: usize = 512;
 const INITIAL_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(40);
 const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(250);
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct RecordingIntegrity {
     pub rejected_frame_candidates: usize,
     pub discarded_bytes: u64,

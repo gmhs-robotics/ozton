@@ -9,11 +9,13 @@ mod convert;
 mod export;
 mod incremental;
 mod index;
+mod mixed;
 mod reader;
 mod row;
 mod unindex;
 mod writer;
 
+pub(crate) use blocks::has_recording_header;
 pub use blocks::RecordingReader;
 pub use builder::SessionBuilder;
 pub use convert::convert;
@@ -25,6 +27,8 @@ pub use writer::RecordingFile;
 
 #[derive(Default, Clone)]
 pub struct Session {
+    /// Present only for a producer epoch restored from a mixed recording.
+    pub input: Option<crate::recording::InputInfo>,
     pub rows: Vec<Row>,
     /// Declared provenance per recording-local stream. Conflicting declarations resolve to unknown.
     pub stream_sources: BTreeMap<wire::StreamId, Option<wire::Source>>,

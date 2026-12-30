@@ -10,6 +10,10 @@ use zstd::{
 pub(super) const BLOCK: usize = 256 * 1024;
 const MAGIC: [u8; 4] = 0xfd2fb528u32.to_le_bytes();
 
+pub(crate) fn has_recording_header(prefix: &[u8]) -> bool {
+    prefix.starts_with(b"OZLOG") || prefix.starts_with(&MAGIC)
+}
+
 pub(super) struct Encoder {
     codec: Compressor<'static>,
     output: Vec<u8>,

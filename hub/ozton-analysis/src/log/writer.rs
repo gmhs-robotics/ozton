@@ -151,3 +151,28 @@ impl Output {
         Ok(())
     }
 }
+
+#[test]
+fn failed_partial_write_keeps_the_published_prefix_retryable() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("write.log");
+    let mut frame = Vec::new();
+    wire::Source::PhysicalHardware
+        .encode(&mut frame, 0)
+        .unwrap();
+    let mut file = RecordingFile::create(&path, &frame).unwrap();
+    let committed = file.committed_bytes();
+    let error = file
+        .output
+        .commit(frame.len(), |output| {
+            output.write_all(&frame[..frame.len() / 2])?;
+            Err(io::ErrorKind::StorageFull.into())
+        })
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), committed);
+    file.append_now(&frame).unwrap();
+    let session = super::read(&path).unwrap().remove(0);
+    assert_eq!(session.rows.len(), 2);
+    assert!(!session.recording_integrity.unwrap().is_damaged());
+}

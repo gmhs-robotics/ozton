@@ -13,6 +13,7 @@ mod encode;
 mod field;
 mod joint;
 pub mod mcl;
+pub mod mixed;
 #[rustfmt::skip]
 #[allow(warnings, clippy::all, clippy::undocumented_unsafe_blocks, clippy::unwrap_used)]
 mod ozlog_generated;

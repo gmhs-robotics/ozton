@@ -62,11 +62,20 @@ impl IncrementalSession {
         if self.pending.is_empty() {
             return;
         }
-        let target_offset =
-            super::clock::infer_tracking_offset(self.session.rows.iter().chain(&self.pending));
+        let target_offset = if self
+            .pending
+            .iter()
+            .any(|row| matches!(row.kind.as_str(), "STREAM_CONTEXT" | "TRACKING_UPDATE"))
+        {
+            super::clock::infer_tracking_offset(self.session.rows.iter().chain(&self.pending))
+        } else {
+            self.applied_offset
+        };
         if opt_bits(target_offset) != opt_bits(self.applied_offset) {
             self.applied_offset = target_offset;
-            self.reset_index();
+            if !self.session.rows.is_empty() {
+                self.reset_index();
+            }
         }
         let offset = self.applied_offset;
         let mut has_untimed = false;

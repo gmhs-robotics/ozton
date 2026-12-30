@@ -9,7 +9,14 @@ use ozton_simulator::{
     ScoreRecord, TruthSnapshot, WireJoint,
 };
 
+mod association;
+pub(crate) use association::Associations;
 mod clock;
+mod encode;
+mod input;
+mod mixed;
+pub use input::{InputInfo, MixedInput};
+pub use mixed::{save_mixed, MixedWriter};
 mod power;
 mod scene;
 pub use scene::{SceneEncoder, SceneFrame};
@@ -119,3 +126,6 @@ fn encode_joints_frame(
 fn encode_score_frame(out: &mut Vec<u8>, time_us: u64, score: &ScoreRecord) -> std::io::Result<()> {
     encode_chunked_frame(out, FIELD_SCORE, time_us, &serde_json::to_vec(score)?)
 }
+
+#[cfg(test)]
+mod tests;

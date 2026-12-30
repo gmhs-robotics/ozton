@@ -9,6 +9,7 @@ use super::{incremental::IncrementalSession, RecordingIntegrity, Session};
 pub struct SessionBuilder {
     decoder: Decoder,
     input: IncrementalSession,
+    mixed: Option<super::mixed::Mixed>,
 }
 
 impl SessionBuilder {
@@ -23,7 +24,17 @@ impl SessionBuilder {
 
     /// Supply a packet that a transport has already validated.
     pub fn push_packet(&mut self, packet: &Packet) -> io::Result<()> {
-        self.input.push_packet(packet);
+        if let Some(mixed) = &mut self.mixed {
+            return mixed.push(packet);
+        }
+        if self.input.row_count() == 0
+            && packet.stream_id() == 0
+            && packet.kind() == ozton_log::mixed::SESSION
+        {
+            self.mixed = Some(super::mixed::Mixed::start(packet)?);
+        } else {
+            self.input.push_packet(packet);
+        }
         Ok(())
     }
 
@@ -35,7 +46,9 @@ impl SessionBuilder {
     }
 
     pub fn row_count(&self) -> usize {
-        self.input.row_count()
+        self.mixed
+            .as_ref()
+            .map_or_else(|| self.input.row_count(), |mixed| mixed.rows)
     }
 
     fn integrity(&self) -> RecordingIntegrity {
@@ -54,7 +67,10 @@ impl SessionBuilder {
     pub(super) fn snapshot_with_discarded(&mut self, discarded: u64) -> Vec<Session> {
         let mut integrity = self.integrity();
         integrity.discarded_bytes += discarded;
-        vec![self.input.snapshot(integrity)]
+        match &mut self.mixed {
+            Some(mixed) => mixed.snapshot(integrity),
+            None => vec![self.input.snapshot(integrity)],
+        }
     }
 
     pub fn finish(self) -> io::Result<Vec<Session>> {
@@ -71,6 +87,9 @@ impl SessionBuilder {
         let mut integrity = self.integrity();
         integrity.discarded_bytes += discarded;
         integrity.trailing_bytes = self.decoder.trailing_bytes() + trailing;
-        Ok(vec![self.input.finish(integrity)])
+        match self.mixed {
+            Some(mixed) => mixed.finish(integrity),
+            None => Ok(vec![self.input.finish(integrity)]),
+        }
     }
 }

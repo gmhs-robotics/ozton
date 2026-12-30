@@ -48,6 +48,7 @@ pub struct Row {
     pub stream_id: wire::StreamId,
     pub timestamp_us: Option<u64>,
     pub time: Option<f64>,
+    pub(crate) original: Option<std::sync::Arc<Packet>>,
     fields: std::sync::Arc<[(Box<str>, StoredValue)]>,
 }
 
@@ -68,6 +69,15 @@ impl Row {
     pub fn from_packet(packet: &Packet, ordinal: usize) -> Self {
         let timestamp_us = packet.micros();
         let time = timestamp_us.map(|t| t as f64 / 1000.0);
+        // Remapping zero adds a scalar and can change FlatBuffers alignment.
+        let near_limit = packet.stream_id() == 0
+            && packet.bytes().len() > wire::MAX_FRAME_LEN - 2 * size_of::<wire::StreamId>();
+        let mut preserve = near_limit
+            || matches!(packet.kind(), "CAMERA_POSE" | wire::mixed::ORIGINAL)
+            || packet
+                .record()
+                .payload_as_robot_pose()
+                .is_some_and(|pose| pose.observation().is_some() || timestamp_us.is_none());
         let mut fields: Vec<_> = packet
             .fields()
             .map(|(key, value)| {
@@ -76,7 +86,10 @@ impl Row {
                         "STREAM_CONTEXT",
                         "clock",
                         FieldValue::Text("simulation_elapsed_microseconds"),
-                    ) => FieldValue::Text(wire::ELAPSED_CLOCK),
+                    ) => {
+                        preserve = true;
+                        FieldValue::Text(wire::ELAPSED_CLOCK)
+                    }
                     _ => value,
                 };
                 (Box::<str>::from(key), value.into())
@@ -86,16 +99,20 @@ impl Row {
         // When a field is repeated, keep its last value, as in the JSON export.
         fields.reverse();
         fields.sort_by(|a, b| a.0.cmp(&b.0));
+        let count = fields.len();
         fields.dedup_by(|a, b| a.0 == b.0);
+        let kind = match packet.kind() {
+            "SIM_PIECES" => wire::observation::FIELD_OBJECTS,
+            "SIM_BODIES" => wire::observation::BODY_POSES,
+            "SIM_SCORE" => wire::observation::FIELD_SCORE,
+            "SIM_DISPLAY" => wire::observation::DISPLAY_FRAME,
+            kind => kind,
+        };
+        // Retain a frame only where the indexed values cannot reproduce it.
+        preserve |= fields.len() != count || kind != packet.kind();
         Self {
-            kind: match packet.kind() {
-                "SIM_PIECES" => wire::observation::FIELD_OBJECTS,
-                "SIM_BODIES" => wire::observation::BODY_POSES,
-                "SIM_SCORE" => wire::observation::FIELD_SCORE,
-                "SIM_DISPLAY" => wire::observation::DISPLAY_FRAME,
-                kind => kind,
-            }
-            .into(),
+            kind: kind.into(),
+            original: preserve.then(|| std::sync::Arc::new(packet.clone())),
             line: ordinal,
             stream_id: packet.stream_id(),
             time,
