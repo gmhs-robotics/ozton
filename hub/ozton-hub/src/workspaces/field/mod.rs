@@ -337,6 +337,7 @@ impl Workspace {
         self.tabs.push(Tab {
             id,
             input: id,
+            entity: id,
             overlays: Vec::new(),
             hidden: Default::default(),
             source,

@@ -601,7 +601,7 @@ impl Hub {
                                         ));
                                 }
                                 if let Some((matrix, score)) =
-                                    tab.replay.render_data(rect, tab.id, data, &tab.geometry)
+                                    tab.replay.render_data(rect, tab.entity, data, &tab.geometry)
                                 {
                                     pane.pending_matrix = Some(matrix);
                                     if tab.replay.show_gizmos {

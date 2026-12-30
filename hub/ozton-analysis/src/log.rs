@@ -7,6 +7,8 @@ mod builder;
 mod clock;
 mod convert;
 mod export;
+mod follower;
+pub use follower::Follower;
 mod incremental;
 mod index;
 mod mixed;

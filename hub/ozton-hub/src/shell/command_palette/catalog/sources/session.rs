@@ -45,12 +45,18 @@ pub(in crate::shell::command_palette::catalog) fn session(
         }
         Source::Replay { run, .. } => {
             let mut items = replay(tab);
-            items.extend(run.sessions.iter().enumerate().map(|(index, _)| {
-                action(
-                    format!("Open recording session {}", index + 1),
-                    Command::SelectRecordingSession(id, index),
-                )
-            }));
+            items.extend(
+                run.sessions
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.input.is_none())
+                    .map(|(index, _)| {
+                        action(
+                            format!("Open recording session {}", index + 1),
+                            Command::SelectRecordingSession(id, index),
+                        )
+                    }),
+            );
             (Group::Recordings, items)
         }
         Source::Usb(live) => {

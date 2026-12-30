@@ -72,6 +72,16 @@ impl Tab {
             Source::Usb(live) => live
                 .port()
                 .map_or("USB".into(), |port| format!("USB · {port}")),
+            Source::Replay { run, index, .. }
+                if run.sessions.get(*index).is_some_and(|s| s.input.is_some()) =>
+            {
+                let input = run.sessions[*index].input.as_ref().unwrap();
+                format!(
+                    "{} · {}",
+                    input.references.get("title").unwrap_or(&input.id),
+                    input.epoch
+                )
+            }
             Source::Replay { run, .. } => run
                 .path
                 .file_name()
@@ -90,6 +100,7 @@ impl Tab {
 pub(crate) struct Tab {
     pub id: u64,
     pub(super) input: u64,
+    pub(super) entity: u64,
     pub(super) overlays: Vec<(String, [f64; 3])>,
     pub(super) hidden: std::collections::HashSet<u64>,
     pub source: Source,
@@ -174,7 +185,7 @@ impl Telemetry {
 
 impl Tab {
     pub(crate) fn overlay_poses(&self) -> &[(String, [f64; 3])] {
-        &[]
+        &self.overlays
     }
 
     pub fn default_view(&self) -> Option<SceneView> {
@@ -295,7 +306,7 @@ impl Tab {
                         .map(|p| [p.x_m, p.y_m, p.heading_rad])
                 };
                 return Some(companion::FieldSnapshot {
-                    entity: self.id,
+                    entity: self.entity,
                     policy: self.replay.policy,
                     clockwise: self.geometry.cfg.clockwise_heading,
                     layout: self.replay.field_layout(None),
@@ -317,7 +328,7 @@ impl Tab {
             .then(|| data.sample_viewport(&self.replay))
             .flatten();
         let query = ozton_scene::resolution::Query {
-            entity: self.id,
+            entity: self.entity,
             session,
             latest: live.as_deref(),
             seconds,
@@ -345,7 +356,7 @@ impl Tab {
             });
         let (pose, source) = sample.unzip();
         Some(companion::FieldSnapshot {
-            entity: self.id,
+            entity: self.entity,
             policy: self.replay.policy,
             clockwise: self.geometry.cfg.clockwise_heading,
             layout: self.replay.field_layout(data.layout),

@@ -38,6 +38,10 @@ impl Recording {
         Ok(Self { path, file, view })
     }
 
+    pub(super) fn native_bytes(&self) -> Option<u64> {
+        Some(self.view.lock().ok()?.native_bytes)
+    }
+
     pub(super) fn session(&self) -> Option<Arc<ozton_analysis::log::Session>> {
         Some(Arc::clone(&self.view.lock().ok()?.session))
     }

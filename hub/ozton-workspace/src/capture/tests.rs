@@ -93,3 +93,54 @@ fn producer_gap_fails_both_submission_and_stop() {
     assert!(owner.stop().is_err());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn published_offsets_follow_compressed_inputs_without_preview_or_duplicate_rows() {
+    let root = project();
+    let source = root.join("sim.log");
+    let mut producer = log::RecordingFile::compact(&source, &[]).unwrap();
+    let mut owner = SessionOwner::new(&root).unwrap();
+    let handle = owner
+        .attach(
+            InputInfo::new("sim", "reference", Some(ClockMap::identity())),
+            Arc::default(),
+        )
+        .unwrap();
+    let path = owner
+        .start(std::slice::from_ref(&handle), NonZeroUsize::new(8).unwrap())
+        .unwrap();
+    let mut encoder = SceneEncoder::default();
+    let mut offset = log::RecordingFile::create(&root.join("header.log"), &[])
+        .unwrap()
+        .committed_bytes();
+    for time_us in [20, 40, 60] {
+        let frame = SceneFrame::Truth(TruthSnapshot {
+            time_us,
+            ..Default::default()
+        });
+        let bytes = encoder.encode(&frame).unwrap();
+        producer.append_now(bytes).unwrap();
+        offset += bytes.len() as u64;
+        if time_us == 20 {
+            owner.follow(&handle, &source, Some(offset)).unwrap();
+            owner.checkpoint().unwrap().recv().unwrap();
+            let prefix = log::read(&path).unwrap();
+            assert_eq!(
+                prefix[0].rows.len(),
+                log::read(&source).unwrap()[0].rows.len()
+            );
+        }
+    }
+    producer.sync().unwrap();
+    owner.follow(&handle, &source, None).unwrap();
+    owner.stop().unwrap();
+    let times = |p: &Path| {
+        log::read(p).unwrap()[0]
+            .rows
+            .iter()
+            .map(|r| (r.kind.clone(), r.timestamp_us))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(times(&path), times(&source));
+    std::fs::remove_dir_all(root).unwrap();
+}

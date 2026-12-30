@@ -23,6 +23,7 @@ pub(crate) use simulation::SimulationRecording;
 #[derive(Clone, Default)]
 pub struct View {
     pub rows: u64,
+    pub native_bytes: u64,
     pub bytes: u64,
     pub session: Arc<crate::log::Session>,
     pub report: Arc<serde_json::Value>,

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use ozton_analysis::{log::Session, synchronized::ClockMap};
-use ozton_scene::{poses, replay::Frame, simulation::TRUTH_POSE_STREAM};
+use ozton_scene::resolution::{Policy, Query};
 
 use super::{Data, Source, Tab, Workspace};
 
@@ -9,12 +9,31 @@ pub(super) fn micros(t: f64) -> i64 {
     (t * 1e6).round() as i64
 }
 
-pub(super) fn in_range(clock: ClockMap, time: i64, duration: f64) -> Option<f64> {
-    let t = clock.elapsed_us(time);
+pub(super) fn in_range(clock: ClockMap, time: i64, history: &Session) -> Option<f64> {
+    let duration = history.duration;
+    let t = match history
+        .input
+        .as_ref()
+        .filter(|info| info.clock == Some(clock))
+    {
+        Some(info) => info.elapsed_us(time)?,
+        None => clock.elapsed_us(time),
+    };
     (t >= 0. && t <= micros(duration) as f64).then_some((t / 1e6).min(duration))
 }
 
 impl Tab {
+    pub(super) fn session_time(&self, clock: ClockMap) -> Option<i64> {
+        let t = micros(self.cursor());
+        let active = self
+            .history()
+            .as_ref()
+            .and_then(|s| s.input.as_ref())
+            .filter(|info| info.clock == Some(clock))
+            .and_then(|info| info.clock_at(t));
+        active.unwrap_or(clock).session_us(t)
+    }
+
     pub(super) fn history(&self) -> Option<Arc<Session>> {
         match self.data.as_ref()? {
             Data::Telemetry(t) => t.session.clone(),
@@ -45,34 +64,17 @@ impl Tab {
     }
 }
 
-pub(super) fn pose(session: &Session, t: f64) -> Option<([f64; 3], &'static str)> {
-    let frame = Frame::at(session, t);
-    let fresh = |key: &str| {
-        session
-            .latest(key, t)
-            .and_then(|r| r.time)
-            .is_some_and(|at| t - at <= poses::MAX_AGE_S)
-    };
-    if fresh(TRUTH_POSE_STREAM) {
-        let p = frame.truth()?.pose;
-        return Some(([p.x, p.y, p.heading].map(f64::from), "Simulation"));
+pub(super) fn pose(session: &Session, t: f64, policy: Policy) -> Option<([f64; 3], &'static str)> {
+    let sample = Query {
+        session: Some(session),
+        seconds: t,
+        policy,
+        ..Default::default()
     }
-    for (source, label) in [
-        (poses::Source::Camera, "Camera"),
-        (poses::Source::Fusion, "Fused"),
-    ] {
-        if let Some(p) = source.at(session, t) {
-            return Some(([p.x, p.y, p.h].map(f64::from), label));
-        }
-    }
-    if !["ROBOT_POSE [source=robot]", "MOTION_STEP", "PATH_TICK"]
-        .into_iter()
-        .any(fresh)
-    {
-        return None;
-    }
-    let p = poses::registered_estimate(session, t)?;
-    Some(([p.x, p.y, p.h].map(f64::from), "Estimate"))
+    .primary_pose()
+    .ok()?;
+    let p = sample.value;
+    Some(([p.x, p.y, p.h].map(f64::from), sample.evidence.channel))
 }
 
 impl Workspace {
@@ -106,6 +108,9 @@ impl Workspace {
 
     pub(super) fn update_overlays(&mut self) {
         let inputs = &self.sessions.inputs;
+        for tab in &mut self.tabs {
+            tab.entity = inputs[&tab.input].entity;
+        }
         let visible = self.visible();
         for index in 0..self.tabs.len() {
             let primary = &self.tabs[index];
@@ -113,9 +118,7 @@ impl Workspace {
                 continue;
             }
             let base = inputs[&primary.input];
-            let time = base
-                .clock
-                .and_then(|c| c.session_us(micros(primary.cursor())));
+            let time = base.clock.and_then(|c| primary.session_time(c));
             let mut overlays = Vec::new();
             if let Some(time) = time {
                 for (&id, input) in inputs {
@@ -138,13 +141,10 @@ impl Workspace {
                     let Some(history) = other.history() else {
                         continue;
                     };
-                    let Some(t) = input
-                        .clock
-                        .and_then(|c| in_range(c, time, history.duration))
-                    else {
+                    let Some(t) = input.clock.and_then(|c| in_range(c, time, &history)) else {
                         continue;
                     };
-                    if let Some((pose, label)) = pose(&history, t) {
+                    if let Some((pose, label)) = pose(&history, t, primary.replay.policy) {
                         overlays.push((format!("{label} · {id}"), pose));
                     }
                 }

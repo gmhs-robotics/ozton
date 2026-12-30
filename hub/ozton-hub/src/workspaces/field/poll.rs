@@ -29,6 +29,7 @@ impl Workspace {
         }
         self.restore_pairing();
         let mut completed = Vec::new();
+        let mut mixed = Vec::new();
         let mut failed_replays = Vec::new();
         let mut expired_cameras = Vec::new();
         let mut ports = self.occupied_ports(0);
@@ -117,6 +118,9 @@ impl Workspace {
                                     }
                                 }
                                 if complete {
+                                    if run.sessions.first().is_some_and(|s| s.input.is_some()) {
+                                        mixed.push((tab.id, run.clone()));
+                                    }
                                     if stream.autoplay && duration > 0.0 {
                                         tab.replay.play(duration);
                                     }
@@ -182,6 +186,9 @@ impl Workspace {
                 }
             }
         }
+        for (id, run) in mixed {
+            self.reopen_inputs(id, run);
+        }
         self.update_views(dt);
         for id in expired_cameras {
             self.close(id);
@@ -207,6 +214,7 @@ impl Workspace {
                 Err(error) => notices.push(Err(error)),
             }
         }
+        self.poll_captures(&mut notices);
         notices
     }
 
