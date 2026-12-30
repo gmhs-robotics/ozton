@@ -93,16 +93,16 @@ pub(super) fn structural_colliders(
                 })
                 .count()
         };
+        let dims = bounds.size();
         let axis = if matches!(p.component, Component::Gear(..)) || kind == Some("Sprocket") {
             (0..3)
-                .min_by(|&i, &j| bounds.size()[i].total_cmp(&bounds.size()[j]))
-                .unwrap()
+                .min_by(|&i, &j| dims[i].total_cmp(&dims[j]))
+                .unwrap_or(0)
         } else {
-            (0..3).max_by_key(|&i| planes(i)).unwrap()
+            (0..3).max_by_key(|&i| planes(i)).unwrap_or(0)
         };
         let mut direction = [0.; 3];
         direction[axis] = 1.;
-        let dims = bounds.size();
         let radius_m = 0.25 * (dims[(axis + 1) % 3] + dims[(axis + 2) % 3]);
         if radius_m > 0. && dims[axis] > 0. {
             return vec![ColliderSpec {

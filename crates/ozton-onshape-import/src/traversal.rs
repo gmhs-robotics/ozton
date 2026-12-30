@@ -317,10 +317,13 @@ impl<'a> Walker<'a> {
                     && matches_definition(i, &p.document_id, &p.element_id, &p.configuration)
             })
             .unwrap_or(i);
-        let raw_name = [&i.name, &info.name, &i.id]
-            .into_iter()
-            .find(|n| !n.is_empty())
-            .unwrap();
+        let raw_name = if !i.name.is_empty() {
+            &i.name
+        } else if !info.name.is_empty() {
+            &info.name
+        } else {
+            &i.id
+        };
         let name = clean_display_name(raw_name);
         let path_label = if labels.is_empty() {
             name.clone()

@@ -92,10 +92,7 @@ impl Sprocket {
 
     /// The side is in the part's local frame, independent of the current rotor pose.
     pub fn guides(&self, path: &[String], body: &str, positive: bool) -> [CadConnector; 2] {
-        let owner = format!(
-            "sprocket:{}",
-            serde_json::to_string(path).expect("string path")
-        );
+        let owner = format!("sprocket:{}", serde_json::Value::from(path));
         let side = if positive { 1. } else { -1. };
         let center = add(self.center, scale(self.axis, side * self.half_width));
         ["A", "B"].map(|end| CadConnector {
