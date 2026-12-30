@@ -187,7 +187,8 @@ final class CameraCaptureService: @unchecked Sendable {
         for mode in allowedModes {
             let matching = CameraCaptureFormat.candidates(matching: mode, in: formats)
             for candidate in matching {
-                if let profile = try candidate.apply(to: device, session: session, output: videoOutput) {
+                if var profile = try candidate.apply(to: device, session: session, output: videoOutput) {
+                    profile.requestedFPS = mode.fps
                     beginDelivery(profile: profile, preference: preference, reconfigured: reconfigured)
                     return
                 }

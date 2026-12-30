@@ -4,7 +4,8 @@
 
 namespace {
 
-constant uint maxRuns = 40;
+// A match contains at most 32 bits and every run consumes at least one.
+constant uint maxRuns = 32;
 
 float differential(texture2d<half, access::sample> luma, float2 p, float2 offset) {
     return lumaAt(luma, p + offset) - lumaAt(luma, p - offset);
@@ -23,12 +24,16 @@ uint extractRuns(texture2d<half, access::sample> luma, float2 start, float2 dire
     float2 offset = normal * 2.0f;
     float last = differential(luma, start, offset);
     float lastCrossing = 0, peak = 0;
-    uint count = 0;
+    uint count = 0, lastSignal = 0;
     bool crossed = false;
     for (uint step = 1; step <= 960 && count < maxRuns; ++step) {
         float2 p = start + float(step) * direction;
         if (!inImage(luma, p, 3)) break;
         float contrast = differential(luma, p, offset);
+        // Stop following a seed once its row separation disappears. A strip
+        // beyond a gap can still seed its own search from either direction.
+        if (abs(contrast) >= kGPSNoiseFloor) lastSignal = step;
+        if (step - lastSignal >= 12) break;
         if ((contrast > 0) != (last > 0)) {
             float crossing = float(step - 1) - last / (contrast - last);
             float width = crossing - lastCrossing;
@@ -57,13 +62,13 @@ struct StripMatch {
 };
 
 bool matchRuns(thread const Run *runs, uint count, device const StripLandmark *strips,
-               uint stripCount, device const uchar *code, thread StripMatch &match,
+               uint stripCount, device const uint *words, thread StripMatch &match,
                thread bool &sawAmbiguous) {
     // Manchester runs span one or two columns. Fit candidate initial pitches and track
     // the measured pitch locally so mild projective narrowing is not decoded as bits.
     float shortest = INFINITY;
     for (uint i = 0; i < min(count, 8u); ++i) shortest = min(shortest, runs[i].end - runs[i].begin);
-    uint bestQuality = 0;
+    uint bestQuality = 0, previousBits = 0, previousPattern = 0;
     for (uint scaleIndex = 0; scaleIndex < 3; ++scaleIndex) {
         float initialScale = 0.9f + 0.11f * float(scaleIndex);
         float pitch = shortest * initialScale;
@@ -77,17 +82,16 @@ bool matchRuns(thread const Run *runs, uint count, device const StripLandmark *s
             for (uint i = 0; i < columns; ++i) pattern |= uint(runs[r].darkTop) << (bitCount++);
             lastRun = r;
         }
-        if (bitCount < kGPSMinCodeBits) continue;
+        if (bitCount < kGPSMinCodeBits || (bitCount == previousBits && pattern == previousPattern)) continue;
+        previousBits = bitCount;
+        previousPattern = pattern;
+        uint mask = 0xffffffffu >> (32 - bitCount);
         uint best = bitCount, next = bitCount, strip = 0, column = 0;
         for (uint s = 0; s < stripCount; ++s) {
             uint phase = strips[s].identity.y;
             uint columns = strips[s].identity.z;
-            uint candidate = 0;
-            for (uint k = 0; k < bitCount - 1; ++k) candidate |= uint(code[(phase + k) % 510]) << k;
-            candidate <<= 1;
             for (uint c = 0; c + bitCount <= columns; ++c) {
-                candidate = (candidate >> 1) | (uint(code[(phase + c + bitCount - 1) % 510]) << (bitCount - 1));
-                uint errors = popcount(candidate ^ pattern);
+                uint errors = popcount((words[(phase + c) % 510] ^ pattern) & mask);
                 if (errors < best) { next = best; best = errors; strip = s; column = c; }
                 else next = min(next, errors);
             }
