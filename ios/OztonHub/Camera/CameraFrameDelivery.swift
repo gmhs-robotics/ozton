@@ -40,6 +40,8 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
         var collectDiagnostics = false
         var robotTagMounts: [ChassisTagMount] = []
         var robotTagSessionID: UUID?
+        var visionMode: FieldVisionMode = .gps
+        var visionModeGeneration: UInt64 = 0
     }
 
     private let runtimeConfig = OSAllocatedUnfairLock(initialState: RuntimeConfig())
@@ -98,6 +100,15 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
         runtimeConfig.withLock {
             $0.robotTagMounts = mounts
             $0.robotTagSessionID = sessionID
+        }
+    }
+
+    func setVisionMode(_ mode: FieldVisionMode) {
+        runtimeConfig.withLock {
+            if $0.visionMode != mode {
+                $0.visionMode = mode
+                $0.visionModeGeneration &+= 1
+            }
         }
     }
 
@@ -194,14 +205,18 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
         analysisQueue.async { [self] in
             defer { analysisSlot.signal() }
             guard active.withLock({ $0?.generation }) == capture.generation else { return }
+            let detectRobotTags = config.visionMode.calibrationID != nil ? true : config.detectRobotTags
             let frame = processor.process(
                 frameBuffer.value, orientation: orientation, intrinsics: intrinsics,
-                detectRobotTags: config.detectRobotTags,
+                detectRobotTags: detectRobotTags,
                 capturedAt: wallNow, collectDiagnostics: config.collectDiagnostics,
                 robotTagMounts: config.robotTagMounts, robotTagSessionID: config.robotTagSessionID,
-                exposureUnixUs: timestamp, delivery: timing
+                exposureUnixUs: timestamp, delivery: timing,
+                visionMode: config.visionMode
             )
-            guard runtimeConfig.withLock({ $0.orientation }) == config.orientation,
+            guard runtimeConfig.withLock({
+                $0.orientation == config.orientation && $0.visionModeGeneration == config.visionModeGeneration
+            }),
                   let frame else { return }
             let summary = scannerDiagnostics.observe(
                 fieldFix: frame.analysis.pose != nil,

@@ -109,8 +109,14 @@ struct FieldScannerView: View {
 
     private func summaryColumn(now: Date, snapshot: ScannerOverlayState.Snapshot?) -> some View {
         let seesStrip = snapshot?.outlines.contains { $0.kind == .gps } ?? false
-        let pose = snapshot?.pose
-        let isStale = store.liveFrame?.analysis.pose != nil && !store.isCurrentPoseFresh(now: now)
+        let pose: GpsPoseEstimate? = switch store.tripodState {
+        case .locked(let lock): lock.pose
+        case .invalidated: nil
+        case .idle, .calibrating: snapshot?.pose
+        }
+        let isStale = !store.isTripodTrackingLocked
+            && store.liveFrame?.analysis.pose != nil
+            && !store.isCurrentPoseFresh(now: now)
 
         return VStack(alignment: .leading, spacing: 14) {
             // Headline state per v2.1 §07
@@ -118,15 +124,17 @@ struct FieldScannerView: View {
                 .font(.title2.weight(.bold))
                 .foregroundStyle(palette.text)
 
+            actionButtons(now: now)
+
             // Key readings (Heading + X/Y in chosen units, or "—" with Accessible "Unavailable")
             VStack(spacing: 8) {
                 readingRow(
-                    label: "Heading",
+                    label: "Camera heading",
                     value: pose.map { String(format: "%.1f°", $0.headingRad * 180.0 / .pi) } ?? "—",
                     unavailable: pose == nil
                 )
                 readingRow(
-                    label: "Position",
+                    label: "Camera position",
                     value: pose.map {
                         "\(store.selectedUnits.formatLength(meters: $0.xM)), \(store.selectedUnits.formatLength(meters: $0.yM))"
                     } ?? "—",
@@ -138,6 +146,12 @@ struct FieldScannerView: View {
             Text(guidanceMessage(pose: pose, seesStrip: seesStrip, isStale: isStale))
                 .font(.body)
                 .foregroundStyle(palette.muted)
+
+            TripodCalibrationCard(
+                state: store.tripodState,
+                units: store.selectedUnits,
+                motionAvailable: store.isCameraMotionAvailable
+            )
 
             RobotTagReferenceView(store: store, now: now)
                 .padding(10)
@@ -173,37 +187,104 @@ struct FieldScannerView: View {
                 .foregroundStyle(palette.dim)
             }
 
-            // Bottom action group per v2.1 Plate 2 & §07
+        }
+    }
+
+    @ViewBuilder
+    private func actionButtons(now: Date) -> some View {
+        switch store.tripodState {
+        case .calibrating:
+            Button("Cancel") {
+                store.cancelTripodCalibration()
+            }
+            .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+
+        case .locked:
             if !store.isConnected {
-                Button("Connect to Hub") {
-                    store.isHubSheetPresented = true
+                VStack(spacing: 8) {
+                    Button("Re-scan") {
+                        Task { await store.startTripodCalibration() }
+                    }
+                    .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
+                    Button("Connect to Hub") {
+                        store.isHubSheetPresented = true
+                    }
+                    .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
                 }
-                .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
             } else {
                 HStack(spacing: 8) {
-                    Button(store.publisher.isPublishing ? "Stop sharing" : "Share live pose") {
-                        if store.publisher.isPublishing {
-                            store.stopStreamingToHub()
-                        } else {
-                            Task { await store.startCameraPublishing() }
-                        }
+                    Button("Re-scan") {
+                        Task { await store.startTripodCalibration() }
                     }
                     .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
 
-                    Button {
-                        Task { await store.sendCurrentPose() }
-                    } label: {
-                        if store.sendPoseState == .sending {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text("Sending…")
-                            }
-                        } else {
-                            Text("Send pose")
+                    if store.publisher.isPublishing {
+                        Button("Stop sharing") {
+                            store.stopStreamingToHub()
                         }
+                        .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+                    } else {
+                        Button("Share live pose") {
+                            Task { await store.startCameraPublishing() }
+                        }
+                        .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
                     }
-                    .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
-                    .disabled(!store.canSendPose(now: now))
+                }
+            }
+
+        case .invalidated:
+            VStack(spacing: 8) {
+                Button("Re-scan & Lock GPS") {
+                    Task { await store.startTripodCalibration() }
+                }
+                .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
+                if !store.isConnected {
+                    Button("Connect to Hub") {
+                        store.isHubSheetPresented = true
+                    }
+                    .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+                }
+            }
+
+        case .idle:
+            VStack(spacing: 8) {
+                Button("Scan & Lock GPS") {
+                    Task { await store.startTripodCalibration() }
+                }
+                .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
+                .disabled(!store.isPreviewing)
+
+                if !store.isConnected {
+                    Button("Connect to Hub") {
+                        store.isHubSheetPresented = true
+                    }
+                    .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+                } else {
+                    HStack(spacing: 8) {
+                        Button(store.publisher.isPublishing ? "Stop sharing" : "Share live pose") {
+                            if store.publisher.isPublishing {
+                                store.stopStreamingToHub()
+                            } else {
+                                Task { await store.startCameraPublishing() }
+                            }
+                        }
+                        .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+
+                        Button {
+                            Task { await store.sendCurrentPose() }
+                        } label: {
+                            if store.sendPoseState == .sending {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text("Sending…")
+                                }
+                            } else {
+                                Text("Send pose")
+                            }
+                        }
+                        .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+                        .disabled(!store.canSendPose(now: now))
+                    }
                 }
             }
         }
@@ -237,6 +318,16 @@ struct FieldScannerView: View {
     }
 
     private func stateHeadline(pose: GpsPoseEstimate?, isStale: Bool, now: Date) -> String {
+        switch store.tripodState {
+        case .calibrating:
+            return "Calibrating GPS"
+        case .locked:
+            return "GPS locked · Tracking tags"
+        case .invalidated:
+            return "Calibration invalidated"
+        case .idle:
+            break
+        }
         if let pose {
             let wallLabel = pose.stripIDs.count == 1 ? "1 wall" : "\(pose.stripIDs.count) walls"
             return "Field located (\(wallLabel))"
@@ -262,6 +353,22 @@ struct FieldScannerView: View {
     }
 
     private func guidanceMessage(pose: GpsPoseEstimate?, seesStrip: Bool, isStale: Bool) -> String {
+        switch store.tripodState {
+        case .calibrating:
+            return "Keep the phone steady on the tripod facing the VEX GPS wall strips."
+        case .locked:
+            if store.isConnected && store.publisher.isPublishing {
+                return "Sharing with Hub. Re-scan if you move the phone."
+            }
+            if store.isConnected {
+                return "GPS off. Tracking robot AprilTags with the locked pose."
+            }
+            return "GPS off. Tracking robot AprilTags locally. Connect to Hub to stream."
+        case .invalidated(let reason):
+            return reason.message
+        case .idle:
+            break
+        }
         if let pose {
             let quality = String(format: "%.2f px RMSE", pose.reprojectionRMSEPx)
             if !store.isConnected {

@@ -76,6 +76,9 @@ final class CameraCaptureService: @unchecked Sendable {
     func setRobotTagMounts(_ mounts: [ChassisTagMount], sessionID: UUID?) {
         delivery.setRobotTagMounts(mounts, sessionID: sessionID)
     }
+    func setVisionMode(_ mode: FieldVisionMode) {
+        delivery.setVisionMode(mode)
+    }
 
     /// Deliberately updates the desired capture mode. If a scan is actively running,
     /// the session is reconfigured cleanly rather than changing dimensions mid-stream.
@@ -134,6 +137,7 @@ final class CameraCaptureService: @unchecked Sendable {
     }
 
     private func stopOnSessionQueue() {
+        delivery.setVisionMode(.gps)
         delivery.end()
         handlers.withLock { $0 = nil }
         cadenceIssue = nil
@@ -176,6 +180,7 @@ final class CameraCaptureService: @unchecked Sendable {
         guard let device else { throw CaptureError.unavailable("Camera is unavailable.") }
         let allowedModes = try preference.orderedModes(from: availableModes)
 
+        delivery.setVisionMode(.gps)
         delivery.end()
         if session.isRunning { session.stopRunning() }
 

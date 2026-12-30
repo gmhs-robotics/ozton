@@ -98,18 +98,91 @@ final class MetalFieldVision {
         detectRobotTags: Bool = false,
         collectDiagnostics: Bool = false,
         robotTagMount: ChassisTagMount? = nil,
-        robotTagMounts: [ChassisTagMount] = []
+        robotTagMounts: [ChassisTagMount] = [],
+        visionMode: FieldVisionMode = .gps
     ) -> FieldAnalysis {
         lastGPUTime = nil
         lastCommandTime = nil
         do {
-            guard let quarterTurns = Self.quarterTurns(for: orientation), let gpsPipeline else { return .unavailable }
+            guard let quarterTurns = Self.quarterTurns(for: orientation) else { return .unavailable }
             let (source, retained, lumaFormat) = try context.sourceTexture(from: buffer)
             defer { withExtendedLifetime(retained) {} }
 
             let (luma, converted) = try context.prepareLuma(
                 source: source, quarterTurns: quarterTurns, lumaFormat: lumaFormat
             )
+
+            let effectiveMounts: [ChassisTagMount] = if !robotTagMounts.isEmpty {
+                robotTagMounts
+            } else if let mount = robotTagMount {
+                [mount]
+            } else {
+                []
+            }
+
+            if case .lockedTagTracking(_, let lockedPose, let expectedMap, let lockedOrientation, let lockedIntrinsics) = visionMode {
+                let calibration = intrinsics.flatMap { k in
+                    k.isValid && k.width == luma.width && k.height == luma.height ? k : nil
+                }
+                guard orientation == lockedOrientation,
+                      lockedPose.fieldMap == expectedMap,
+                      let k = calibration,
+                      LockedCameraCalibration.intrinsicsMatch(locked: lockedIntrinsics, current: k)
+                else {
+                    return FieldAnalysis(
+                        outlines: [],
+                        pose: nil,
+                        status: .noCalibration,
+                        diagnosticReason: .missingIntrinsics
+                    )
+                }
+
+                // Locked tripod mode skips the GPS pipeline and runs luma conversion + AprilTag directly.
+                let tagResult = try loadedAprilTagPipeline().detect(
+                    luma: luma,
+                    source: source,
+                    needsLumaConversion: converted,
+                    quarterTurns: quarterTurns,
+                    lumaFormat: lumaFormat
+                )
+                lastGPUTime = tagResult.gpuTime
+                lastCommandTime = tagResult.commandTime
+                reportedAprilTagFailure = false
+
+                let frameLockedPose = GpsPoseEstimate(
+                    xM: lockedPose.xM,
+                    yM: lockedPose.yM,
+                    zM: lockedPose.zM,
+                    headingRad: lockedPose.headingRad,
+                    reprojectionRMSEPx: lockedPose.reprojectionRMSEPx,
+                    inlierRatio: lockedPose.inlierRatio,
+                    pointCount: lockedPose.pointCount,
+                    stripIDs: lockedPose.stripIDs,
+                    intrinsicsSource: k.source,
+                    forwardVector: lockedPose.forwardVector,
+                    upVector: lockedPose.upVector,
+                    intrinsics: k,
+                    fieldMap: expectedMap
+                )
+                let robotFit: RobotTagFit? = !effectiveMounts.isEmpty
+                    ? RobotPoseComposer.fitBest(
+                        cameraPose: frameLockedPose,
+                        tagOutlines: tagResult.outlines,
+                        intrinsics: k,
+                        mounts: effectiveMounts
+                    )
+                    : nil
+                return FieldAnalysis(
+                    outlines: tagResult.outlines,
+                    pose: frameLockedPose,
+                    status: .localized,
+                    diagnosticReason: .none,
+                    diagnostics: nil,
+                    robotFit: robotFit
+                )
+            }
+
+            guard let gpsPipeline else { return .unavailable }
 
             let gpsResult = try gpsPipeline.analyze(
                 source: source,
@@ -144,14 +217,6 @@ final class MetalFieldVision {
 
             lastGPUTime = totalGPU
             lastCommandTime = totalCmd
-
-            let effectiveMounts: [ChassisTagMount] = if !robotTagMounts.isEmpty {
-                robotTagMounts
-            } else if let mount = robotTagMount {
-                [mount]
-            } else {
-                []
-            }
 
             // Compose robot pose strictly *after* independent GPS and AprilTag detection complete
             // on the same exposure. Never feeds back into camera pose localization.

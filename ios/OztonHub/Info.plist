@@ -27,6 +27,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to Ozton Hub on your local network, including over USB tethering.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Ozton checks whether the phone has rotated since the field scan so it can stop sharing an outdated camera pose.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Ozton uses the camera to scan pairing QR codes and track field position from VEX GPS wall strips. Images stay on this device. You can share the calculated pose with Ozton Hub.</string>
 	<key>UILaunchScreen</key>
