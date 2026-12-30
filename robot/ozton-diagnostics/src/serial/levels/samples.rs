@@ -26,7 +26,7 @@ pub fn robot_pose(frame: Frame, pose: ozton_log::RobotPose, registered: bool, tr
             )
             .is_ok()
     {
-        publish(&packet, false);
+        publish(&packet, "ROBOT_POSE", false);
     }
 }
 
@@ -40,6 +40,6 @@ pub fn joint_position(time: Duration, joint: ozton_log::JointPosition<'_>) {
     if let Ok(mut packet) = FRAME.try_lock()
         && joint.encode(&mut packet, time).is_ok()
     {
-        publish(&packet, false);
+        publish(&packet, "JOINT_POSITION", false);
     }
 }

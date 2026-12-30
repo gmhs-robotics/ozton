@@ -21,8 +21,8 @@ use vex_v5_serial::{
     Connection,
 };
 
-use crate::replay::capture::Recording;
 pub(crate) use crate::replay::capture::View;
+use crate::replay::capture::{Preview, Recording};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(300);
@@ -49,7 +49,8 @@ impl LinkRetry {
         std::mem::take(&mut self.consecutive)
     }
 }
-const VIEW_INTERVAL: Duration = Duration::from_millis(350);
+const SCENE_INTERVAL: Duration = Duration::from_millis(16);
+const HISTORY_INTERVAL: Duration = Duration::from_millis(350);
 
 #[derive(Clone, Copy)]
 pub(super) struct Sample {
@@ -147,7 +148,8 @@ impl Stream {
                     }
                     let mut buffer = [0u8; 4096];
                     let mut last_sync = Instant::now();
-                    let mut last_view = Instant::now();
+                    let mut last_history = Instant::now();
+                    let mut last_scene = Instant::now();
                     let mut last_diagnostic = Instant::now();
                     let mut raw_bytes = 0u64;
                     let mut timeouts = 0u64;
@@ -285,13 +287,20 @@ impl Stream {
                             last_diagnostic = Instant::now();
                             interval_bytes = 0;
                         }
-                        if last_view.elapsed() >= VIEW_INTERVAL {
-                            recording.file.publish()?;
-                            last_view = Instant::now();
+                        let sync = last_sync.elapsed() >= Duration::from_secs(1);
+                        let checkpoint = sync || last_history.elapsed() >= HISTORY_INTERVAL;
+                        if checkpoint || last_scene.elapsed() >= SCENE_INTERVAL {
+                            recording.preview.publish();
+                            last_scene = Instant::now();
                         }
-                        if last_sync.elapsed() >= Duration::from_secs(1) {
-                            recording.file.sync()?;
-                            last_sync = Instant::now();
+                        if checkpoint {
+                            if sync {
+                                recording.file.sync()?;
+                                last_sync = Instant::now();
+                            } else {
+                                recording.file.publish()?;
+                            }
+                            last_history = Instant::now();
                         }
                         if !direct || data.is_empty() {
                             let until = Instant::now() + backoff;
@@ -358,6 +367,7 @@ type RawReply = Cdc2ReplyPacket<USER_CDC, USER_READ, RawPayload>;
 struct Capture {
     receiver: Receiver,
     file: Recording,
+    preview: Preview,
     rows: u64,
 }
 impl Capture {
@@ -366,6 +376,7 @@ impl Capture {
         wire::Source::PhysicalHardware.encode(&mut metadata, 0)?;
         Ok(Self {
             receiver: Receiver::default(),
+            preview: Preview::new(view.clone(), &metadata),
             file: Recording::open(path, view, "usb", &metadata)?,
             rows: 0,
         })
@@ -385,6 +396,7 @@ impl Capture {
             if result.is_ok() {
                 result = file.append(packet.bytes());
                 if result.is_ok() {
+                    self.preview.push_usb(&packet);
                     *rows += 1;
                 }
             }
@@ -404,6 +416,7 @@ impl Capture {
                 [("corrupt_frames", Value::Unsigned(lost))],
             )?;
             self.file.append(&gap)?;
+            self.preview.append(&gap);
             self.rows += 1;
         }
         Ok(latest)
@@ -438,4 +451,37 @@ fn pose(frame: &Packet) -> Option<Sample> {
         trusted,
         received: Instant::now(),
     })
+}
+
+#[test]
+fn usb_motion_reaches_the_view_before_a_disk_checkpoint() {
+    let temp = tempfile::tempdir().unwrap();
+    let view = Arc::new(Mutex::new(Arc::new(View::default())));
+    let mut capture = Capture::open(&temp.path().join("test.log"), view.clone()).unwrap();
+    let mut frame = Vec::new();
+    let mut bytes = Vec::new();
+    for ms in [20, 40] {
+        wire::encode(
+            &mut frame,
+            "SHAFTS",
+            Some(Duration::from_millis(ms)),
+            [("seq", Value::Unsigned(ms / 20))],
+        )
+        .unwrap();
+        ozton_diagnostics::transport::wrap(&frame, &mut bytes);
+        for chunk in bytes.chunks(7) {
+            capture.push(chunk).unwrap();
+        }
+    }
+    capture.preview.publish();
+    let snapshot = view.lock().unwrap().clone();
+    assert_eq!(snapshot.rows, 0);
+    let scene = snapshot
+        .live_scene
+        .as_ref()
+        .expect("motion still waits for history");
+    assert_eq!(scene.streams["SHAFTS"].len(), 2);
+    assert_eq!(scene.duration, 0.020);
+    capture.file.finish().unwrap();
+    assert_eq!(view.lock().unwrap().session.streams["SHAFTS"].len(), 2);
 }

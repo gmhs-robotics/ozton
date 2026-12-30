@@ -6,6 +6,7 @@ impl Replay {
         &self,
         rect: emath::Rect,
         s: &Session,
+        history: Option<&Session>,
         cfg: &scene::Config,
         assets: Option<&models::Assets>,
         robot_model: Option<&models::RobotModel>,
@@ -21,6 +22,7 @@ impl Replay {
         }
         scene::draw(
             s,
+            history,
             cfg,
             scene::Trail::new(self.t, self.gizmos.full_trail, self.gizmos.future),
             self.gizmos(),

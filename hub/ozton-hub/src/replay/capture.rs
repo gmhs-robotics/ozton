@@ -17,6 +17,7 @@ mod reader;
 mod simulation;
 mod window;
 
+pub(crate) use preview::Preview;
 pub(crate) use simulation::SimulationRecording;
 
 #[derive(Clone, Default)]

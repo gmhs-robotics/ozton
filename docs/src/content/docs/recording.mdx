@@ -70,11 +70,13 @@ Corrected and shadow snapshots show weights before resampling. A rejected correc
 
 Open any file in Hub via **Field → + Source → Replay recording…**. Agents can call `inspect` and `channels` through [MCP](/docs/hub/#connect-an-agent) with an explicit log path or the active Hub recording.
 
-## Live capture over Controller USB
+## Live capture over USB
 
-1. Pair the V5 Controller with the Brain and plug it into your computer.
+Hub displays validated motion samples as they arrive. The timeline and inspectors update separately as Hub writes the recording. On a busy USB link, the Brain sends events and robot motion (pose, shafts and measured joints) ahead of detailed traces. A `TELEMETRY_GAP` summarizes discarded rows. To capture more detail, enable fewer channels or record to a Brain SD card. The card has its own queue.
+
+1. Connect the Brain directly to your computer, or pair the V5 Controller with the Brain and connect the Controller.
 2. Start logging-enabled firmware.
-3. In Hub, go to **Field → + Source → USB robot**, pick the Controller, and click **Connect**.
+3. In Hub, go to **Field → + Source → USB robot**, pick the connected device, and click **Connect**.
 4. Click **Stop & review** before uploading new firmware so the uploader can use the USB port.
 
 > [!TIP]

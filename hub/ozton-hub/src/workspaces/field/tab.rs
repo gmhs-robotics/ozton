@@ -175,10 +175,12 @@ impl Tab {
     pub fn telemetry(&self) -> Option<Telemetry> {
         match &self.source {
             Source::Usb(live) => {
-                let view = live.view().filter(|view| view.rows != 0);
+                let view = live.view();
+                let history = view.as_ref().filter(|v| v.rows != 0);
                 Some(Telemetry {
-                    session: view.as_ref().map(|v| Arc::clone(&v.session)),
-                    report: view.map(|v| Arc::clone(&v.report)),
+                    session: history.map(|v| Arc::clone(&v.session)),
+                    report: history.map(|v| Arc::clone(&v.report)),
+                    live_scene: view.and_then(|v| v.live_scene.clone()),
                     streaming: live.active(),
                     fallback_pose: live.pose(),
                     ..Default::default()

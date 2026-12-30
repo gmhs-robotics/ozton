@@ -9,8 +9,6 @@ use ozton_math::{
     localization::observation::{ObservationLayout, ObservationLayoutSource},
     uom::si::f64::{Angle, Length},
 };
-#[cfg(feature = "vex")]
-use vexide::time::LowResolutionTime;
 
 #[cfg(feature = "vex")]
 use crate::inertial::{InertialSensorTracking, Orientation};
@@ -21,11 +19,6 @@ use crate::{
     ReadTilt, TrackingSystem,
     range::{MAX_RANGES, RangeSensorConfig},
 };
-
-#[cfg(feature = "vex")]
-fn stamp(time: LowResolutionTime) -> Duration {
-    time.duration_since(LowResolutionTime::EPOCH)
-}
 
 /// A wheel-travel source in meters. A missing observation returns `None`.
 pub trait WheelSource {
@@ -217,7 +210,9 @@ impl<S: TrackingSources> Tracking<S> {
         observations: &'a mut Vec<Observation>,
     ) -> SensorSample<'a> {
         self.sample_at_into(
-            stamp(LowResolutionTime::now()),
+            // Device packet clocks identify new readings. Timestamp the capture
+            // on the same high-resolution clock as shafts and control events.
+            vexide::time::user_uptime(),
             occluded_ranges,
             observations,
         )

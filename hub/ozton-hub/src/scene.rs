@@ -171,8 +171,10 @@ fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
 mod gizmos;
 pub(crate) use gizmos::Gizmos;
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw(
     s: &Session,
+    history: Option<&Session>,
     cfg: &Config,
     trail: Trail,
     gizmos: Gizmos,
@@ -182,6 +184,7 @@ pub(crate) fn draw(
 ) {
     draw_inner(
         s,
+        history.unwrap_or(s),
         cfg,
         trail,
         gizmos,
@@ -227,6 +230,7 @@ fn range_mount_for_index<'a>(
 #[allow(clippy::too_many_arguments)]
 fn draw_inner(
     s: &Session,
+    history: &Session,
     cfg: &Config,
     trail: Trail,
     gizmos: Gizmos,
@@ -286,7 +290,7 @@ fn draw_inner(
         } else {
             k
         };
-        trail.draw_registered(s, stream, i, reg, next_registration);
+        trail.draw_registered(history, s, stream, i, reg, next_registration);
         if i != 0 && gizmos.outline {
             if let Some(p) = field_latest(s, k, t, reg)
                 .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
@@ -297,10 +301,10 @@ fn draw_inner(
         }
     }
     if gizmos.reference {
-        intent::draw(s, t, reg);
+        intent::draw(history, t, reg);
         // Draw the firmware's reference, not a fit to the measured trace.
-        if let Some(id) = s.active_path_id(t) {
-            let samples = s.path_samples(id);
+        if let Some(id) = history.active_path_id(t) {
+            let samples = history.path_samples(id);
             let pts: Vec<Vec3> = samples
                 .into_iter()
                 .filter(|r| r.line > reg.line && r.line < next_registration)
@@ -381,7 +385,7 @@ fn draw_inner(
                         &owned
                     }
                 };
-                let Some(m) = range_mount_for_index(s, cfg, k.as_str(), t, reg) else {
+                let Some(m) = range_mount_for_index(history, cfg, k.as_str(), t, reg) else {
                     continue;
                 };
                 let Some(r) = field_latest(s, stream, t, reg) else {

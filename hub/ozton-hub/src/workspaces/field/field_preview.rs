@@ -176,7 +176,16 @@ impl FieldPreview {
                         truth.colliding,
                     );
                 } else {
-                    scene::draw(session, cfg, trail, gizmos, Some(assets), robot, layout);
+                    scene::draw(
+                        session,
+                        data.session.as_deref(),
+                        cfg,
+                        trail,
+                        gizmos,
+                        Some(assets),
+                        robot,
+                        layout,
+                    );
                 }
             },
         );

@@ -70,7 +70,7 @@ impl Replay {
         if let Some(session) = session
             .filter(|_| frame.and_then(|frame| frame.estimate()).is_some() || !data.streaming)
         {
-            self.render(rect, session, cfg, assets, robot);
+            self.render(rect, session, data.session.as_deref(), cfg, assets, robot);
             return None;
         }
         self.render_live(
