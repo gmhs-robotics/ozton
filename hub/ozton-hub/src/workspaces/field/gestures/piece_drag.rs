@@ -5,7 +5,7 @@ use super::{Hub, Source};
 
 impl Hub {
     pub(super) fn begin_piece_drag(&mut self, id: u64, position: Point<Pixels>) -> bool {
-        if self.live_override_details(id).is_none() {
+        if self.live_field_sim(id).is_none() {
             return false;
         }
         let Some(pane) = self.views.get_mut(&id) else {

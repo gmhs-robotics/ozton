@@ -108,7 +108,7 @@ pub(crate) fn overlay(
             loader_id.is_some_and(|lid| pane.sim_hover == Some(FieldPickTarget::Loader(lid)));
         let key = control.id;
         let tip = if loader_id.is_some() {
-            "Click for loader controls · Shift+Click to toggle lift · Ctrl+Drag a pin or cup to move it".to_owned()
+            "Click for loader controls · Shift+Click to toggle lift · Ctrl+Drag any movable body".to_owned()
         } else {
             control.hint.clone()
         };
