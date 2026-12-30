@@ -48,3 +48,37 @@ impl DifferentialFeedback {
         }
     }
 }
+
+#[test]
+fn settling_must_stay_inside_the_requested_pose_tolerance() {
+    use ozton_math::qty;
+
+    let mut controller = DifferentialFeedback::new(DriveTuning::new());
+    let options = DriveOptions::differential(qty!(0.33 m), qty!(0.5 m/s));
+    let target = DifferentialTarget::DriveToPose {
+        target: Pose::new(DVec2::ZERO, qty!(0 rad)),
+        reverse: false,
+        maximum_speed: options.maximum_wheel_speed,
+    };
+    let mut ready = |position| {
+        let feedback = Feedback {
+            time: Duration::ZERO,
+            pose: Pose::new(position, qty!(0 rad)),
+            tilt: None,
+            forward_travel: Length::ZERO,
+            forward_velocity: Velocity::ZERO,
+            lateral_velocity: Velocity::ZERO,
+            angular_velocity: AngularVelocity::ZERO,
+            ranges: [None; ozton_math::localization::observation::MAX_RANGES],
+            reset_accepted: false,
+        };
+        controller
+            .desired(target, feedback, Duration::from_millis(10), options)
+            .1
+    };
+    assert!(ready(-DVec2::Y * 0.024));
+    assert!(!ready(-DVec2::Y * 0.032));
+    assert!(ready(-DVec2::Y * 0.020));
+    assert!(!ready(DVec2::X * (options.position_tolerance.value * 1.05)));
+    assert!(controller.pose_recentering);
+}

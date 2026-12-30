@@ -206,6 +206,13 @@ fn preserve_configuration(
     ov.components
         .start_joints_rad
         .retain(|id, _| same_assembly && joint_ids.contains(id.as_str()));
+    ov.components.joint_damping_nm_s_rad.retain(|id, _| {
+        let keep = same_assembly && joint_ids.contains(id.as_str());
+        if !keep {
+            warnings.push(format!("Removed damping for missing CAD joint '{id}'"));
+        }
+        keep
+    });
     ov.components
         .start_free_bodies
         .retain(|id, _| same_assembly && body_ids.contains(id.as_str()));
@@ -382,6 +389,25 @@ fn preserve_configuration(
         }
         Attachment::Unmodeled => true,
     });
+    // A port number can be reused on the next import. Move measurements
+    // only with the original device, including manually surveyed devices.
+    let mut keep_profile = |id: &String| {
+        let keep = bundle.hardware.components.contains_key(id)
+            || (same_assembly
+                && constraints.component_kind(id).is_some()
+                && constraints.component_kind(id) == previous.constraints.component_kind(id));
+        if !keep {
+            warnings.push(format!(
+                "Removed simulation profile for missing or changed component '{id}'"
+            ));
+        }
+        keep
+    };
+    ov.components.smart_ports.retain(|id, _| keep_profile(id));
+    ov.components.motors.retain(|id, _| keep_profile(id));
+    ov.components.imus.retain(|id, _| keep_profile(id));
+    ov.components.rotations.retain(|id, _| keep_profile(id));
+    ov.components.distances.retain(|id, _| keep_profile(id));
     let mut groups = std::mem::take(&mut bundle.groups);
     for (id, group) in &mut groups {
         group.members.retain(|member| {
@@ -412,6 +438,21 @@ fn product_assignments_follow_only_the_same_assembly_and_occurrence() {
         .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
     let mut previous = RobotCadBundle::load_from_dir(&dir, None).unwrap();
     let mut imported = previous.clone();
+    let motor = previous.constraints.motors.first().unwrap().id.clone();
+    previous
+        .overrides
+        .components
+        .smart_ports
+        .entry(motor.clone())
+        .or_default()
+        .jitter_ms = 7;
+    previous
+        .overrides
+        .components
+        .motors
+        .entry(motor.clone())
+        .or_default()
+        .velocity_response_s = Some(0.04);
     let known = previous
         .constraints
         .bodies
@@ -429,6 +470,14 @@ fn product_assignments_follow_only_the_same_assembly_and_occurrence() {
         .to_vec();
     let mut warnings = Vec::new();
     preserve_configuration(&mut imported, &previous, &mut warnings);
+    assert_eq!(
+        imported.overrides.components.smart_ports[&motor].jitter_ms,
+        7
+    );
+    assert_eq!(
+        imported.overrides.components.motors[&motor].velocity_response_s,
+        Some(0.04)
+    );
     assert_eq!(imported.overrides.part_assignments.len(), 1);
     assert_eq!(
         imported.overrides.enabled_collisions,
@@ -437,6 +486,14 @@ fn product_assignments_follow_only_the_same_assembly_and_occurrence() {
     assert_eq!(imported.overrides.part_assignments[0].occurrence, known);
     imported.manifest.onshape.element_id.push_str("-other");
     preserve_configuration(&mut imported, &previous, &mut warnings);
+    assert!(
+        !imported
+            .overrides
+            .components
+            .smart_ports
+            .contains_key(&motor)
+    );
+    assert!(!imported.overrides.components.motors.contains_key(&motor));
     assert!(imported.overrides.part_assignments.is_empty());
     assert!(imported.overrides.enabled_collisions.is_empty());
 }

@@ -15,6 +15,9 @@ pub struct ComponentProfiles {
     pub mounting_fits: Vec<[Vec<String>; 2]>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub start_joints_rad: BTreeMap<String, f64>,
+    /// Installed viscous damping by CAD revolute mate, in N·m·s/rad.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub joint_damping_nm_s_rad: BTreeMap<String, f64>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub start_slides_m: BTreeMap<String, f64>,
     /// Gravity-settled root links without a guide or hinge, in the chassis frame.
@@ -61,6 +64,11 @@ impl ComponentProfiles {
 
     pub(crate) fn validate(&self, robot: &SimRobotSpec) -> Result<(), crate::ModelError> {
         robot.starting_poses()?;
+        for (id, damping) in &self.joint_damping_nm_s_rad {
+            if !damping.is_finite() || *damping < 0. || !robot.joints.iter().any(|j| j.id == *id) {
+                return Err(format!("invalid damping or unknown joint {id}").into());
+            }
+        }
         for (id, cable) in &self.cables {
             cable
                 .validate(robot)

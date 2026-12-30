@@ -36,6 +36,7 @@ mod rubber_bands;
 #[derive(Default)]
 pub struct SimConfigPanel {
     loaded_root: Option<PathBuf>,
+    timing_device: String,
     pub(super) revision: u64,
     geometry_revision: u64,
     drivetrain: Option<drivetrain::Preview>,
@@ -428,7 +429,12 @@ impl SimConfigPanel {
                     self.compiler.skipped_fasteners().len()
                 ));
             }
-            let edited = physics_ui::show(ui, bundle, self.spec.as_ref().map(|s| s.physics));
+            let edited = physics_ui::show(
+                ui,
+                bundle,
+                self.spec.as_ref().map(|s| s.physics),
+                &mut self.timing_device,
+            );
             if edited || contacts_changed {
                 self.dirty = true;
                 self.revision += 1;

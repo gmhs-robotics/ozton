@@ -31,7 +31,13 @@ impl RobotCadBundle {
                     },
                     parent_anchor_m,
                     child_anchor_m: j.child_anchor_m,
-                    damping: j.damping,
+                    damping: self
+                        .overrides
+                        .components
+                        .joint_damping_nm_s_rad
+                        .get(&j.id)
+                        .copied()
+                        .unwrap_or(j.damping),
                     stiffness: 0.0,
                     home_position: 0.0,
                 }

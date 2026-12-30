@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 pub use cad::Cad;
 pub use cad_joints::{CadJoint, CadJointMotion};
 pub use description::apply_description;
-pub use recordings::{import, runs};
+pub use recordings::{import, list_runs, runs};
 pub use scene::{Config, Mount, Obstacle};
 pub use sdk::installed_sdk;
 use serde::{Deserialize, Serialize};
