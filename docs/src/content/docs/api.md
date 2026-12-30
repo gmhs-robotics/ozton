@@ -19,7 +19,7 @@ Open `target/doc/ozton/index.html`. Use the Rustdoc search field to find a metho
 | Task | Entry points | Guide |
 | --- | --- | --- |
 | Initialize a program | `#[ozton::main]`, `InitResult`, `Runtime` | [First robot](/docs/getting-started/) |
-| Use a named hardware model | `Hardware` and generated fields from a path argument | [YAML](/docs/robot-yaml/) or [CAD](/docs/sim-components/) |
+| Use a named hardware model | `Hardware` and generated fields from a path argument | [CAD](/docs/sim-components/) |
 | Convert measurements | `qty!`, `position_xy!`, `position_xyh!`, `position_xyzh!` | [Coordinates](/docs/coordinates/) |
 | Map driver controls | `Drivetrain`, `Differential`, `Mecanum`, `Arcade`, `Tank` | [Drivetrains](/docs/drivetrain/) |
 | Read sensors and estimate pose | `Tracking`, `Mounted`, `LocalizationBuilder` | [Localization](/docs/localization/) |

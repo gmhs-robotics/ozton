@@ -3,13 +3,13 @@ use super::{Command, Tool};
 pub(super) const COMMANDS: &[Command] = &[
     Command {
         name: "description-read",
-        tool: tool!("Read validated YAML robot description, dimensions, devices, and sensor mounts.", false, true;
+        tool: tool!("Read CAD-derived robot dimensions, devices, and sensor mounts.", false, true;
             directory: Option<String>,
         ),
     },
     Command {
         name: "project-info",
-        tool: tool!("Inspect a Rust application and optional Ozton project metadata.", false, true;
+        tool: tool!("Inspect a CAD project, its firmware package, and optional Ozton metadata.", false, true;
             directory: Option<String>,
         ),
     },
@@ -60,7 +60,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "init",
-        tool: tool!("Scaffold a robot project in an empty folder or add metadata to an existing Cargo package. Set template to drivetrain for a working sample robot, or omit for a blank project.", false, false;
+        tool: tool!("Scaffold a CAD project in an empty folder or add metadata to an existing CAD project. Set template to drivetrain for a working sample robot, or omit to start with an empty CAD scene.", false, false;
             directory: String,
             name: String,
             template: Option<String>,

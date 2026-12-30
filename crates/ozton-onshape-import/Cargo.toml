@@ -11,7 +11,6 @@ glam.workspace = true
 rapier3d-f64 = { version = "0.36", features = ["enhanced-determinism", "serde-serialize"] }
 onshape-api = { path = "../../crates/onshape-api" }
 ozton-robot-model = { path = "../ozton-robot-model" }
-ozton-robot = { path = "../ozton-robot" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

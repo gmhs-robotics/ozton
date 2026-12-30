@@ -2,25 +2,55 @@ use super::*;
 use crate::{Robot, ozcad::FirmwareHardware};
 
 fn valid() -> Robot {
-    Robot::parse(
+    serde_json::from_str::<Robot>(
         r#"
-name: Nested
-geometry:
-  left: 1 m
-  right: 1 m
-  front: 1 m
-  rear: 1 m
-  tracking_origin: [0, 0, 0]
-devices:
-  left: {port: 1, kind: motor, gearset: blue}
-  right: {port: 2, kind: motor, gearset: exp}
-wiring:
-  groups:
-    a: {name: scoring}
-    b: {name: lift, group: a}
-  devices:
-    left: {name: motor, group: b}
-    right: {name: motor, group: a}
+{
+  "name": "Nested",
+  "geometry": {
+    "left": "1 m",
+    "right": "1 m",
+    "front": "1 m",
+    "rear": "1 m",
+    "tracking_origin": [
+      0,
+      0,
+      0
+    ]
+  },
+  "devices": {
+    "left": {
+      "port": 1,
+      "kind": "motor",
+      "gearset": "blue"
+    },
+    "right": {
+      "port": 2,
+      "kind": "motor",
+      "gearset": "exp"
+    }
+  },
+  "wiring": {
+    "groups": {
+      "a": {
+        "name": "scoring"
+      },
+      "b": {
+        "name": "lift",
+        "group": "a"
+      }
+    },
+    "devices": {
+      "left": {
+        "name": "motor",
+        "group": "b"
+      },
+      "right": {
+        "name": "motor",
+        "group": "a"
+      }
+    }
+  }
+}
 "#,
     )
     .unwrap()
@@ -100,10 +130,9 @@ fn drive_conflict_does_not_trigger_auto_fallback() {
 }
 
 #[test]
-fn legacy_yaml_and_suggestions_preserve_names() {
+fn ungrouped_wiring_and_suggestions_preserve_names() {
     let mut robot = valid();
     robot.wiring = None;
-    let mut robot = Robot::parse(&robot.to_yaml().unwrap()).unwrap();
     assert_eq!(robot.hardware(None).unwrap().ports[&1].path, "left");
     let mut wiring = Wiring::default();
     let motor = robot.devices.get_mut("left").unwrap();

@@ -8,28 +8,77 @@ use ozton_robot_model::RobotCadBundle;
 mod v5;
 
 const ROBOT: &str = r#"
-name: Wiring fixture
-geometry:
-  left: 1 m
-  right: 1 m
-  rear: 1 m
-  front: 1 m
-  tracking_origin: [0, 0, 0]
-devices:
-  motor-id: { port: 9, kind: motor, gearset: blue }
-  sensor-id:
-    port: 8
-    kind: rotation
-    mount: { right: 0, forward: 0, up: 1 cm, yaw: 0 }
-  radio: { port: 21, kind: radio }
-wiring:
-  groups:
-    score: { name: scoring }
-    raise: { name: lift, group: score }
-  devices:
-    motor-id: { name: motor, group: raise }
-    sensor-id: { name: sensor, group: raise }
+{
+  "name": "Wiring fixture",
+  "geometry": {
+    "left": "1 m",
+    "right": "1 m",
+    "rear": "1 m",
+    "front": "1 m",
+    "tracking_origin": [
+      0,
+      0,
+      0
+    ]
+  },
+  "devices": {
+    "motor-id": {
+      "port": 9,
+      "kind": "motor",
+      "gearset": "blue"
+    },
+    "sensor-id": {
+      "port": 8,
+      "kind": "rotation",
+      "mount": {
+        "right": 0,
+        "forward": 0,
+        "up": "1 cm",
+        "yaw": 0
+      }
+    },
+    "radio": {
+      "port": 21,
+      "kind": "radio"
+    }
+  },
+  "wiring": {
+    "groups": {
+      "score": {
+        "name": "scoring"
+      },
+      "raise": {
+        "name": "lift",
+        "group": "score"
+      }
+    },
+    "devices": {
+      "motor-id": {
+        "name": "motor",
+        "group": "raise"
+      },
+      "sensor-id": {
+        "name": "sensor",
+        "group": "raise"
+      }
+    }
+  }
+}
 "#;
+
+fn nested_wiring_bundle() -> RobotCadBundle {
+    let robot: Robot = serde_json::from_str(ROBOT).unwrap();
+    let mut bundle = example();
+    bundle.hardware = Default::default();
+    bundle
+        .update_description(&Robot {
+            geometry: bundle.description().geometry,
+            ..robot.clone()
+        })
+        .unwrap();
+    bundle.hardware.wiring = robot.wiring;
+    bundle
+}
 
 fn example() -> RobotCadBundle {
     RobotCadBundle::load_from_dir(
@@ -90,23 +139,10 @@ fn group_paths_survive_explicit_replacement_and_rewiring() {
 }
 
 #[test]
-fn equivalent_cad_and_yaml_have_identical_ownership() {
-    let robot = Robot::parse(ROBOT).unwrap();
-    let mut bundle = example();
-    bundle.hardware = Default::default();
-    bundle
-        .import_legacy_hardware(robot.clone(), Default::default())
-        .unwrap();
+fn cad_ownership_survives_bundle_round_trip() {
+    let mut bundle = nested_wiring_bundle();
     let preview = bundle.firmware_hardware(Default::default()).unwrap();
     let layout = preview.hardware().unwrap();
-    let yaml = robot.hardware(None).unwrap();
-    assert_eq!(layout.groups, yaml.groups);
-    for (port, claim) in &layout.ports {
-        let source = &yaml.ports[port];
-        assert_eq!(claim.path, source.path);
-        assert_eq!(claim.device.kind, source.device.kind);
-        assert_eq!(claim.device.mount, source.device.mount);
-    }
     assert_eq!(layout.ports[&9].path, "scoring.lift.motor");
     assert_eq!(layout.groups["scoring.lift"], "ScoringLift");
     assert_eq!(layout.available().count(), 18);

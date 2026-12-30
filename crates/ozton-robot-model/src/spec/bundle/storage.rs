@@ -63,7 +63,7 @@ impl RobotCadBundle {
                     bundle_dir: bundle_dir.to_owned(),
                 }
             }
-            1 => Self::migrate_v1(bundle_dir, project_root, serde_json::from_slice(&bytes)?)?,
+            1 => Self::migrate_v1(bundle_dir, serde_json::from_slice(&bytes)?)?,
             version => {
                 return Err(SpecError::Validation(format!(
                     "unsupported bundle schema_version {version}; expected {BUNDLE_SCHEMA_VERSION}"
@@ -149,25 +149,12 @@ impl RobotCadBundle {
     }
 }
 
-/// Canonical on-disk description path. YAML remains available for projects without CAD.
+/// Canonical CAD description path for a Hub project.
 pub fn project_description_path(root: &Path) -> PathBuf {
-    let model = RobotCadBundle::bundle_dir_for_project(root).join(BUNDLE_MANIFEST_FILE);
-    if model.exists() {
-        model
-    } else {
-        ozton_robot::source_path(root)
-    }
+    RobotCadBundle::bundle_dir_for_project(root).join(BUNDLE_MANIFEST_FILE)
 }
 
 pub fn load_project_description(root: &Path) -> Result<Robot, SpecError> {
-    let path = project_description_path(root);
-    if path
-        .file_name()
-        .is_some_and(|name| name == BUNDLE_MANIFEST_FILE)
-    {
-        let directory = RobotCadBundle::bundle_dir_for_project(root);
-        Ok(RobotCadBundle::load_from_dir(&directory, Some(root))?.description())
-    } else {
-        Ok(Robot::read(&path)?)
-    }
+    let directory = RobotCadBundle::bundle_dir_for_project(root);
+    Ok(RobotCadBundle::load_from_dir(&directory, Some(root))?.description())
 }

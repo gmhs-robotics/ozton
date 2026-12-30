@@ -26,7 +26,7 @@ impl<S: ReadPosition> MountedWheel<TrackingWheel<S>> {
         Self::from_rotary(sensor, diameter, gearing, bearing, position)
     }
 
-    /// Construct from a `Mounted<S>` produced by `#[ozton::main("robot.yaml")]`.
+    /// Construct from a `Mounted<S>` produced by `#[ozton::main("cad/robot.ozcad")]`.
     pub fn mounted(mounted: crate::Mounted<S>, diameter: Length, gearing: Option<f64>) -> Self {
         Self::at_mount(mounted.device, diameter, gearing, mounted.mount)
     }

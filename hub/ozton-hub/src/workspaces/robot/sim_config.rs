@@ -110,33 +110,11 @@ impl SimConfigPanel {
             loaded_root: Some(root.to_owned()),
             ..Self::default()
         };
-        let directory = RobotCadBundle::bundle_dir_for_project(root);
-        match directory.symlink_metadata() {
-            Ok(_) => {
-                let bundle = RobotCadBundle::load_from_dir(&directory, Some(root))?;
-                panel.set_bundle(bundle);
-                if let Some(error) = &panel.compile_error {
-                    return Err(error.clone().into());
-                }
+        if let Some(bundle) = crate::project::load_cad(root)? {
+            panel.set_bundle(bundle);
+            if let Some(error) = &panel.compile_error {
+                return Err(error.clone().into());
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let path = root.join(crate::project::EMPTY_CAD_PATH);
-                let cad = gltf::Gltf::open(&path).map_err(|error| {
-                    format!(
-                        "Project CAD is required. Add cad/robot.ozcad or a template empty scene at {} ({error})",
-                        path.display()
-                    )
-                })?;
-                if cad
-                    .default_scene()
-                    .is_none_or(|scene| scene.nodes().next().is_some())
-                {
-                    return Err(
-                        format!("{} must contain an empty default scene", path.display()).into(),
-                    );
-                }
-            }
-            Err(error) => return Err(error.into()),
         }
         Ok(panel)
     }
@@ -369,7 +347,7 @@ impl SimConfigPanel {
                 self.recompile(&snapshot);
             }
         } else {
-            ui.weak("Import a CAD assembly in Model to detect a differential drive. Without CAD, wire the motors in Rust.");
+            ui.weak("Import a CAD assembly in Model to detect a differential drive.");
         }
     }
 
