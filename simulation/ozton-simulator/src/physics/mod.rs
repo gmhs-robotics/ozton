@@ -346,6 +346,14 @@ impl PhysicsWorld {
     ) -> Result<(), crate::SpecError> {
         self.validate_placement(&self.engine, (x_m, y_m, heading_rad))?;
         self.finish_step();
+        if self.engine.grab.as_ref().is_some_and(|grab| {
+            self.robot_physics
+                .links
+                .values()
+                .any(|body| *body == grab.body)
+        }) {
+            self.drag_piece(crate::protocol::PieceDrag::End);
+        }
         for band in self.robot_physics.rubber_bands.values() {
             self.engine.sim.remove_soft_body(band.handle());
         }
