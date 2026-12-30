@@ -43,6 +43,7 @@ impl TraceLane {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SpanStatus {
     Ok,
+    Ungraded,
     Running,
     Warning,
     Failed,
@@ -52,6 +53,7 @@ impl SpanStatus {
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Ok => "ok",
+            Self::Ungraded => "ungraded",
             Self::Running => "running",
             Self::Warning => "warning",
             Self::Failed => "failed",
@@ -68,9 +70,9 @@ pub(crate) struct TraceMetrics {
     pub(crate) planned_peak_speed_mps: Option<f64>,
     pub(crate) actual_peak_speed_mps: Option<f64>,
     pub(crate) peak_cross_track_mm: Option<f64>,
-    pub(crate) peak_heading_err_deg: Option<f64>,
+    pub(crate) peak_heading_remaining_deg: Option<f64>,
     pub(crate) final_error_mm: Option<f64>,
-    pub(crate) motor_sat_count: usize,
+    pub(crate) motor_samples: [Option<usize>; 3],
     pub(crate) loc_error_delta_mm: Option<f64>,
     pub(crate) details: Vec<(String, String)>,
 }
@@ -404,7 +406,9 @@ fn classify_outcome(text: &str) -> SpanStatus {
     }
 }
 
+#[derive(Default)]
 struct PathAccumulator {
+    passed: Option<bool>,
     start_s: f64,
     end_s: Option<f64>,
     last_tick_s: f64,
@@ -413,9 +417,9 @@ struct PathAccumulator {
     planned_length_m: Option<f64>,
     planned_duration_s: Option<f64>,
     final_progress_m: Option<f64>,
-    actual_peak_speed_mps: f64,
-    peak_cross_track_mm: f64,
-    peak_heading_err_deg: f64,
+    actual_peak_speed_mps: Option<f64>,
+    peak_cross_track_mm: Option<f64>,
+    peak_heading_remaining_deg: Option<f64>,
     final_error_mm: Option<f64>,
     tick_count: usize,
     end_state: Option<String>,
@@ -436,18 +440,7 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
                     start_s: t,
                     end_s: None,
                     last_tick_s: t,
-                    guidance: None,
-                    reverse: false,
-                    planned_length_m: None,
-                    planned_duration_s: None,
-                    final_progress_m: None,
-                    actual_peak_speed_mps: 0.0,
-                    peak_cross_track_mm: 0.0,
-                    peak_heading_err_deg: 0.0,
-                    final_error_mm: None,
-                    tick_count: 0,
-                    end_state: None,
-                    end_reason: None,
+                    ..Default::default()
                 });
                 entry.start_s = entry.start_s.min(t);
                 entry.planned_length_m = row.num("length_m");
@@ -467,18 +460,7 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
                     start_s: t,
                     end_s: None,
                     last_tick_s: t,
-                    guidance: None,
-                    reverse: false,
-                    planned_length_m: None,
-                    planned_duration_s: None,
-                    final_progress_m: None,
-                    actual_peak_speed_mps: 0.0,
-                    peak_cross_track_mm: 0.0,
-                    peak_heading_err_deg: 0.0,
-                    final_error_mm: None,
-                    tick_count: 0,
-                    end_state: None,
-                    end_reason: None,
+                    ..Default::default()
                 });
                 entry.last_tick_s = entry.last_tick_s.max(t);
                 entry.tick_count += 1;
@@ -486,14 +468,24 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
                     entry.final_progress_m = Some(p);
                 }
                 if let Some(v) = row.num("forward_mps") {
-                    entry.actual_peak_speed_mps = entry.actual_peak_speed_mps.max(v.abs());
+                    entry.actual_peak_speed_mps =
+                        Some(entry.actual_peak_speed_mps.unwrap_or_default().max(v.abs()));
                 }
                 if let Some(c) = row.num("cross_m") {
-                    entry.peak_cross_track_mm = entry.peak_cross_track_mm.max(c.abs() * 1000.0);
+                    entry.peak_cross_track_mm = Some(
+                        entry
+                            .peak_cross_track_mm
+                            .unwrap_or_default()
+                            .max(c.abs() * 1000.),
+                    );
                 }
                 if let Some(h) = row.num("heading_error_rad") {
-                    entry.peak_heading_err_deg =
-                        entry.peak_heading_err_deg.max(h.abs().to_degrees());
+                    entry.peak_heading_remaining_deg = Some(
+                        entry
+                            .peak_heading_remaining_deg
+                            .unwrap_or_default()
+                            .max(h.abs().to_degrees()),
+                    );
                 }
                 if let Some(e) = row.num("error_m") {
                     entry.final_error_mm = Some(e.abs() * 1000.0);
@@ -507,18 +499,7 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
                     start_s: t,
                     end_s: Some(t),
                     last_tick_s: t,
-                    guidance: None,
-                    reverse: false,
-                    planned_length_m: None,
-                    planned_duration_s: None,
-                    final_progress_m: None,
-                    actual_peak_speed_mps: 0.0,
-                    peak_cross_track_mm: 0.0,
-                    peak_heading_err_deg: 0.0,
-                    final_error_mm: None,
-                    tick_count: 0,
-                    end_state: None,
-                    end_reason: None,
+                    ..Default::default()
                 });
                 entry.end_s = Some(t);
                 let st = row.text("state");
@@ -534,13 +515,23 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
                 let Some(id) = row.unsigned("path_id") else {
                     continue;
                 };
-                if let Some(entry) = paths.get_mut(&id) {
+                {
+                    let entry = paths.entry(id).or_insert_with(|| PathAccumulator {
+                        start_s: t,
+                        last_tick_s: t,
+                        ..Default::default()
+                    });
+                    entry.passed = row.flag("passed");
                     if let Some(e) = row.num("error_m") {
                         entry.final_error_mm = Some(e.abs() * 1000.0);
                     }
                     if let Some(h) = row.num("heading_error_rad") {
-                        entry.peak_heading_err_deg =
-                            entry.peak_heading_err_deg.max(h.abs().to_degrees());
+                        entry.peak_heading_remaining_deg = Some(
+                            entry
+                                .peak_heading_remaining_deg
+                                .unwrap_or_default()
+                                .max(h.abs().to_degrees()),
+                        );
                     }
                 }
             }
@@ -560,17 +551,24 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
             .iter()
             .filter_map(|r| r.num("speed_mps").map(f64::abs))
             .reduce(f64::max);
-        let motor_sat = count_motor_saturations(s, acc.start_s, end_s);
+        let motor_samples = count_motor_samples(s, acc.start_s, end_s);
         let loc_delta = loc_error_delta_mm(s, acc.start_s, end_s);
 
         let (status, outcome) = match acc.end_state.as_deref() {
             Some("complete") => {
-                let status = if acc.peak_cross_track_mm > 50.0 || acc.peak_heading_err_deg > 10.0 {
+                let (grade, label) = match acc.passed {
+                    Some(false) => (SpanStatus::Failed, "outside position tolerance"),
+                    Some(true) => (SpanStatus::Ok, "position passed"),
+                    None => (SpanStatus::Ungraded, "position ungraded"),
+                };
+                let status = if grade != SpanStatus::Failed
+                    && acc.peak_cross_track_mm.is_some_and(|v| v > 50.)
+                {
                     SpanStatus::Warning
                 } else {
-                    SpanStatus::Ok
+                    grade
                 };
-                (status, Some("complete".into()))
+                (status, Some(format!("complete · {label}")))
             }
             Some(state) => {
                 let msg = match &acc.end_reason {
@@ -610,11 +608,11 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
                 final_progress_m: acc.final_progress_m,
                 planned_duration_s: acc.planned_duration_s,
                 planned_peak_speed_mps: planned_peak,
-                actual_peak_speed_mps: (acc.tick_count > 0).then_some(acc.actual_peak_speed_mps),
-                peak_cross_track_mm: (acc.tick_count > 0).then_some(acc.peak_cross_track_mm),
-                peak_heading_err_deg: (acc.tick_count > 0).then_some(acc.peak_heading_err_deg),
+                actual_peak_speed_mps: acc.actual_peak_speed_mps,
+                peak_cross_track_mm: acc.peak_cross_track_mm,
+                peak_heading_remaining_deg: acc.peak_heading_remaining_deg,
                 final_error_mm: acc.final_error_mm,
-                motor_sat_count: motor_sat,
+                motor_samples,
                 loc_error_delta_mm: loc_delta,
                 details,
             },
@@ -623,8 +621,8 @@ fn extract_path_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> u
     count
 }
 
-fn count_motor_saturations(s: &Session, start_s: f64, end_s: f64) -> usize {
-    let mut count = 0usize;
+fn count_motor_samples(s: &Session, start_s: f64, end_s: f64) -> [Option<usize>; 3] {
+    let mut count = [None; 3];
     for (stream, indices) in &s.streams {
         if !stream.starts_with("MOTOR") {
             continue;
@@ -636,13 +634,18 @@ fn count_motor_saturations(s: &Session, start_s: f64, end_s: f64) -> usize {
             if t > end_s {
                 break;
             }
-            let limited = row.num("current_limited") == Some(1.0)
-                || row.value("current_limited") == Some(FieldValue::Bool(true));
-            let hot = row.num("over_temp") == Some(1.0)
-                || row.value("over_temp") == Some(FieldValue::Bool(true));
-            let rail_v = row.num("request_v").is_some_and(|v| v.abs() >= 11.8);
-            if limited || hot || rail_v {
-                count += 1;
+            if row.kind != "MOTOR" {
+                continue;
+            }
+            let flags = [
+                row.num("request_v").map(|v| v.abs() >= 11.8),
+                row.flag("current_limited"),
+                row.flag("over_temp"),
+            ];
+            for (total, flag) in count.iter_mut().zip(flags) {
+                if let Some(set) = flag {
+                    *total.get_or_insert(0) += usize::from(set);
+                }
             }
         }
     }

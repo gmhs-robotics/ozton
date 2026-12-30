@@ -244,7 +244,7 @@ pub(super) fn render_profiler_tab(
                 })
                 .when_some(live_trace, |el, lt| {
                     el.child(metric_inline(
-                        "Live Overruns",
+                        "Slow sim updates",
                         lt.overrun_ticks.to_string(),
                         if lt.overrun_ticks > 0 { p.red } else { p.green },
                         p,
@@ -262,7 +262,7 @@ pub(super) fn render_profiler_tab(
             .border_color(p.border)
             .text_size(ui_px(11.))
             .text_color(p.dim)
-            .child("No PROFILE or PATH_TICK.dt_us timing samples recorded in this session.")
+            .child("No complete PROFILE summaries or path intervals available.")
             .into_any_element()
     } else {
         let rows: Vec<AnyElement> = visible_stages
@@ -299,7 +299,10 @@ pub(super) fn render_profiler_tab(
                             .pr_2()
                             .text_color(p.text)
                             .truncate()
-                            .child(r.stage.clone()),
+                            .child(match r.windows {
+                                Some(n) => format!("{} · {n} windows", r.stage),
+                                None => "Path intervals".to_owned(),
+                            }),
                     )
                     .child(
                         div()
@@ -317,7 +320,11 @@ pub(super) fn render_profiler_tab(
                         div()
                             .w(ui_px(68.))
                             .text_color(if r.budget_pct > 70.0 { bar_col } else { p.text })
-                            .child(format!("{:.2}", r.p95_ms)),
+                            .child(format!(
+                                "{:.2}{}",
+                                r.p95_ms,
+                                if r.windows.is_some() { "*" } else { "" }
+                            )),
                     )
                     .child(
                         div()
@@ -325,6 +332,16 @@ pub(super) fn render_profiler_tab(
                             .text_color(max_col)
                             .child(format!("{:.2}", r.max_ms)),
                     )
+                    .child(div().w(ui_px(118.)).text_color(p.muted).child(
+                        match (r.windows, r.deadline) {
+                            (None, _) => format!("{} > 10 ms", r.over_budget),
+                            (_, Some((lo, hi))) if lo == hi => {
+                                format!("{} > {:.2} ms", r.over_budget, lo as f64 / 1000.)
+                            }
+                            (_, Some(_)) => format!("{} · varies", r.over_budget),
+                            _ => format!("{} · unknown", r.over_budget),
+                        },
+                    ))
                     .child(
                         div()
                             .w(ui_px(142.))
@@ -378,9 +395,11 @@ pub(super) fn render_profiler_tab(
                     .child(div().w(ui_px(68.)).child("AVG (ms)"))
                     .child(div().w(ui_px(68.)).child("P95 (ms)"))
                     .child(div().w(ui_px(68.)).child("MAX (ms)"))
-                    .child(div().w(ui_px(142.)).child("% OF 10ms BUDGET")),
+                    .child(div().w(ui_px(118.)).child("OVER / LIMIT"))
+                    .child(div().w(ui_px(142.)).child("% OF NOMINAL 10 ms")),
             )
             .children(rows)
+            .child(div().px_2p5().py_1().text_color(p.muted).text_size(ui_px(11.)).child("* P95 of window P95 upper bounds, weighted equally. Stage limits come from firmware. Path intervals use raw samples, a 10 ms reference and a 15 ms warning threshold."))
             .into_any_element()
     };
 

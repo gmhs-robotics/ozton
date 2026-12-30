@@ -207,9 +207,6 @@ impl DescriptionEditor {
         if changed {
             self.dirty = true;
         }
-        if !self.message.is_empty() {
-            ui.colored_label(ui.p.red, self.message.clone());
-        }
         if let Some(err) = self.validation_error() {
             ui.colored_label(ui.p.red, err);
         }
@@ -248,6 +245,9 @@ impl DescriptionEditor {
             } else {
                 self.dirty = true
             }
+        }
+        if !self.message.is_empty() {
+            ui.colored_label(ui.p.red, &self.message);
         }
         if let Some(err) = self.validation_error() {
             ui.colored_label(ui.p.red, err);
