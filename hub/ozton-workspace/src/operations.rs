@@ -76,42 +76,6 @@ pub(crate) fn dispatch(cmd: &str, input: &Value) -> Result<Value, crate::Workspa
         }
         "sim-job-submit" => crate::sim::jobs::submit(directory()?, input)?,
         "sim-routes" => json!(ozton_simulation_runner::batch::jobs::routes(directory()?)?),
-        "sim-run" | "sim-batch" => {
-            let root = directory()?;
-            let route = input
-                .arg::<Option<String>>("route")?
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| crate::sim::default_route_for_project(root));
-            let field = input["field"].as_str().or(Some("auto"));
-            let duration = input.arg::<Option<f64>>("duration_s")?.unwrap_or(25.0);
-            let options = crate::sim::Options::parse(input["mode"].as_str())?;
-            if cmd == "sim-run" {
-                crate::sim::run_with_options(
-                    root,
-                    &route,
-                    field,
-                    duration,
-                    input.arg::<Option<u64>>("seed")?.unwrap_or_default(),
-                    options,
-                )?
-            } else {
-                crate::sim::batch(
-                    root,
-                    &route,
-                    field,
-                    input.arg::<Option<usize>>("count")?.unwrap_or(8),
-                    duration,
-                    [
-                        input.arg::<Option<f64>>("jitter_mm")?.unwrap_or_default(),
-                        input
-                            .arg::<Option<f64>>("heading_jitter_deg")?
-                            .unwrap_or_default(),
-                    ],
-                    input.arg::<Option<usize>>("workers")?.unwrap_or_default(),
-                    options,
-                )?
-            }
-        }
         "robot-import-onshape" => crate::onshape::import_onshape(input.arg("url")?, directory()?)?,
         "sim-fields" => crate::sim::fields(),
         "init" => {

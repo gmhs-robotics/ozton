@@ -33,7 +33,7 @@ pub struct Binding {
     field: Option<String>,
 }
 
-pub fn submit(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
+fn build_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError> {
     let kind = input["kind"].as_str().unwrap_or("batch");
     let kind = match kind {
         "single" => "single",
@@ -162,7 +162,11 @@ pub fn submit(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
             Logs::Failures
         });
     plan.physics_overrides = input.arg("physics_params")?;
-    Ok(plan.submit()?)
+    Ok(plan)
+}
+
+pub fn submit(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
+    Ok(build_plan(root, input)?.submit()?)
 }
 
 pub fn query(cmd: &str, id: Option<&str>) -> Result<Value, WorkspaceError> {
@@ -173,5 +177,58 @@ pub fn query(cmd: &str, id: Option<&str>) -> Result<Value, WorkspaceError> {
         }
         (_, Some(id)) => jobs::cancel(id).ok_or_else(|| "Unknown simulation job".into()),
         _ => Err("Missing job_id".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_and_batch_plans_route_through_shared_job_builder() {
+        let single = build_plan(
+            Path::new("/tmp/project"),
+            &json!({
+                "kind": "single",
+                "route": "Right Quals",
+                "seed": 42,
+                "duration_s": 15.0,
+                "mode": "auton"
+            }),
+        )
+        .unwrap();
+        assert_eq!(single.kind, "single");
+        assert_eq!(single.cfg.seeds, vec![42]);
+        assert_eq!(single.routes.len(), 1);
+        assert_eq!(single.routes[0].label, "Right Quals");
+        assert!(single.routes[0].binding.is_some());
+        assert!(matches!(single.logs, Logs::All));
+
+        let batch = build_plan(
+            Path::new("/tmp/project"),
+            &json!({
+                "kind": "batch",
+                "count": 4,
+                "seed": 100,
+                "jitter_mm": 12.5,
+                "heading_jitter_deg": 2.0,
+                "workers": 2,
+                "mode": "coding_skills"
+            }),
+        )
+        .unwrap();
+        assert_eq!(batch.kind, "batch");
+        assert_eq!(batch.cfg.seeds, vec![100, 101, 102, 103]);
+        assert_eq!(batch.cfg.workers, 2);
+        assert_eq!(batch.cfg.mode.as_deref(), Some("coding_skills"));
+        assert!((batch.cfg.pose_jitter_m - 0.0125).abs() < 1e-12);
+        assert!(matches!(batch.logs, Logs::Failures));
+
+        assert!(build_plan(
+            Path::new("/tmp/project"),
+            &json!({"kind": "single", "count": 2})
+        )
+        .is_err());
+        assert!(build_plan(Path::new("/tmp/project"), &json!({"jitter_mm": -1.0})).is_err());
     }
 }

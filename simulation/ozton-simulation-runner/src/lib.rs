@@ -4,9 +4,7 @@ pub mod batch;
 mod host_build;
 use std::path::{Path, PathBuf};
 
-pub use batch::{
-    SingleRolloutRequest, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
-};
+pub use batch::{SingleRolloutRequest, pose_jitter_for_seed, run_single_rollout};
 pub use host_build::{
     HostFeatures, build_host_sim_binary, build_host_sim_binary_streaming, build_host_with_features,
     check_toolchain,

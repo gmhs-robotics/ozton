@@ -26,26 +26,23 @@ pub fn execute(
     let mut input = (tool.decode)(request.arguments)?;
     // Serialize project mutations across concurrent HTTP sessions, including
     // read-modify-write operations.
-    // Simulation jobs own their worker leases and isolated outputs. A synchronous
-    // wait must never hold the writer lock needed to submit or cancel another job.
-    let _writer = if tool.read_only
-        || matches!(
-            name,
-            "sim_job_submit" | "sim_job_cancel" | "sim_batch" | "sim_routes"
-        ) {
-        None
-    } else {
-        let dir = crate::instance::runtime_dir();
-        std::fs::create_dir_all(&dir)?;
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(dir.join("workspace-writer.lock"))?;
-        file.lock()?;
-        Some(file)
-    };
+    // Simulation jobs own their worker leases and isolated outputs. Route discovery
+    // and job controls must never hold the workspace writer lock.
+    let _writer =
+        if tool.read_only || matches!(name, "sim_job_submit" | "sim_job_cancel" | "sim_routes") {
+            None
+        } else {
+            let dir = crate::instance::runtime_dir();
+            std::fs::create_dir_all(&dir)?;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(dir.join("workspace-writer.lock"))?;
+            file.lock()?;
+            Some(file)
+        };
     let mut summary = serde_json::json!({"running":false});
     if let Some(snapshot) = snapshot {
         summary = serde_json::to_value(&snapshot.summary)?;
@@ -174,6 +171,10 @@ mod tests {
         };
         for name in ["sim_job_submit", "sim_routes", "sim_job_cancel"] {
             assert_eq!(rejected(name), "This session is read-only");
+        }
+        for name in ["sim_run", "sim_batch"] {
+            assert_eq!(rejected(name), "Unknown operation");
+            assert!(!tools().any(|(candidate, _)| candidate == name));
         }
         assert!(execute(request("sim_job_status", json!({})), None, true).is_ok());
         assert_eq!(rejected("decode"), "Unknown operation");

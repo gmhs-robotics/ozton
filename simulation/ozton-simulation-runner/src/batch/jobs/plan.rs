@@ -34,7 +34,6 @@ pub struct Plan {
     pub logs: Logs,
     pub label: String,
     pub kind: &'static str,
-    pub single_log: Option<PathBuf>,
     pub draft: Option<(SimFidelity, Start)>,
 }
 impl Plan {
@@ -55,7 +54,6 @@ impl Plan {
             logs: Logs::Assigned,
             label,
             kind: "batch",
-            single_log: None,
             draft: None,
         }
     }
