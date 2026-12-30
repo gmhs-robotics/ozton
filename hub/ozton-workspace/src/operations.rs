@@ -15,7 +15,14 @@ fn sessions(path: &str) -> Result<Vec<log::Session>, crate::WorkspaceError> {
 pub(crate) fn inspect(path: &str) -> Result<Value, crate::WorkspaceError> {
     let summaries = sessions(path)?
         .iter()
-        .map(analysis::summary)
+        .map(|session| {
+            let mut summary = analysis::summary(session);
+            if let Some(info) = &session.input {
+                summary["input"] = json!(info);
+                summary["input"]["streams"] = json!(info.streams);
+            }
+            summary
+        })
         .collect::<Vec<_>>();
     Ok(json!({"schema_version":1,"command":"inspect","result":{"path":path,"sessions":summaries}}))
 }

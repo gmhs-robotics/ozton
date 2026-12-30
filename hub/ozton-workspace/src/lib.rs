@@ -2,6 +2,7 @@
 mod error;
 pub use error::WorkspaceError;
 
+pub mod capture;
 pub mod instance;
 pub mod onshape;
 mod session;
