@@ -9,6 +9,7 @@ pub(super) struct Point {
     pub position: f64,
     pub origin: Origin,
     pub segment: usize,
+    pub records: [Option<crate::resolution::Record>; 2],
 }
 
 #[derive(Default)]
@@ -28,6 +29,16 @@ impl Track {
         self.0.push(point);
     }
 
+    pub fn invalidate(&mut self, time: f64) {
+        if let Some(p) = self.0.last().copied() {
+            self.push(Point {
+                time,
+                origin: Origin::Unknown,
+                records: [None; 2],
+                ..p
+            });
+        }
+    }
     pub fn at(&self, time: f64) -> Option<Point> {
         self.sample(time, MAX_GAP_S)
     }
@@ -38,9 +49,18 @@ impl Track {
         if time - p.time > max_gap {
             p.origin = Origin::Unknown;
         } else if let Some(next) = self.0.get(end)
+            && next.origin != Origin::Unknown
+            && p.origin != Origin::Unknown
             && next.segment == p.segment
+            && p.records[0]
+                .zip(next.records[0])
+                .is_none_or(|(a, b)| a.stream == b.stream)
             && next.time - p.time <= max_gap
         {
+            if time > p.time {
+                p.records[1] = next.records[0];
+                p.origin = p.origin.min(next.origin);
+            }
             p.position += (next.position - p.position) * ((time - p.time) / (next.time - p.time));
         }
         Some(p)
@@ -62,7 +82,7 @@ pub(super) struct Encoder {
     previous: Option<(f64, f64, f64, bool)>,
     angle: f64,
     segment: usize,
-    drives: Vec<(f64, Drive, bool)>,
+    drives: Vec<(f64, Option<(Drive, bool)>)>,
 }
 
 impl Encoder {
@@ -78,14 +98,28 @@ impl Encoder {
     pub fn at(&self, time: f64) -> Option<Point> {
         self.track.sample(time, self.max_gap())
     }
+    pub fn invalidate(&mut self, time: f64) {
+        self.segment += 1;
+        self.track.invalidate(time);
+        self.drives.push((time, None));
+        self.previous = None;
+    }
+    pub fn mark(&mut self, row: &ozton_analysis::log::Row) {
+        if let Some(p) = self.track.0.last_mut()
+            && Some(p.time) == row.time
+            && p.records[0].is_none()
+        {
+            p.records[0] = Some(crate::resolution::Record::from_row(row));
+        }
+    }
     pub fn command(&mut self, time: f64, drive: Drive, reversed: bool) {
-        self.drives.push((time, drive, reversed));
+        self.drives.push((time, Some((drive, reversed))));
     }
 
     pub fn drive(&self, time: f64) -> Option<(Drive, bool)> {
         let end = self.drives.partition_point(|d| d.0 <= time);
-        let &(at, drive, reversed) = self.drives.get(end.checked_sub(1)?)?;
-        (time - at <= self.max_gap()).then_some((drive, reversed))
+        let &(at, drive) = self.drives.get(end.checked_sub(1)?)?;
+        drive.filter(|_| time - at <= self.max_gap())
     }
 
     /// A run starts at the configured mechanical reference. Software taring
@@ -131,6 +165,7 @@ impl Encoder {
             position: self.angle,
             origin,
             segment: self.segment,
+            records: [None; 2],
         });
     }
 }

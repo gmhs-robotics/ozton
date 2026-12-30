@@ -26,4 +26,6 @@ pub mod reconstruction;
 #[cfg(feature = "rendering")]
 pub mod replay;
 #[cfg(feature = "rendering")]
+pub mod resolution;
+#[cfg(feature = "rendering")]
 pub mod simulation;

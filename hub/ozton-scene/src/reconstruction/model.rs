@@ -136,6 +136,7 @@ impl Model {
         input: &Inputs,
         time: f64,
         prediction: Option<&ComponentProfiles>,
+        allow_prediction: bool,
     ) -> Result<super::Frame, String> {
         let mut coords = prediction.cloned().unwrap_or_else(|| ComponentProfiles {
             start_joints_rad: self.robot.components.start_joints_rad.clone(),
@@ -144,6 +145,7 @@ impl Model {
             ..Default::default()
         });
         let mut sources = BTreeMap::new();
+        let mut records = vec![];
         let state = self.state(input, time);
         let fallback = if prediction.is_some() {
             Origin::Predicted
@@ -153,8 +155,10 @@ impl Model {
         for (joint, point) in self.robot.joints.iter().zip(state.axes) {
             let mut origin = fallback;
             if let Some(p) = point
-                && (p.origin != Origin::Unknown || prediction.is_none())
+                && (p.origin >= Origin::Derived
+                    || allow_prediction && (p.origin != Origin::Unknown || prediction.is_none()))
             {
+                records.extend(p.records.into_iter().flatten());
                 origin = p.origin;
                 coords.start_joints_rad.insert(joint.id.clone(), p.position);
             }
@@ -163,12 +167,14 @@ impl Model {
         for (id, track) in &input.slides {
             let mut origin = fallback;
             if let Some(p) = track.at(time)
-                && (p.origin != Origin::Unknown || prediction.is_none())
+                && (p.origin >= Origin::Derived
+                    || allow_prediction && (p.origin != Origin::Unknown || prediction.is_none()))
             {
                 let [lo, hi] = self.robot.slide_limits(id).map_err(|e| e.to_string())?;
                 coords
                     .start_slides_m
                     .insert(id.clone(), p.position.clamp(lo, hi));
+                records.extend(p.records.into_iter().flatten());
                 origin = p.origin;
             }
             sources.insert(id.clone(), origin);
@@ -189,7 +195,10 @@ impl Model {
                 )
             })
             .collect();
+        records.sort_unstable_by_key(|r| r.line);
+        records.dedup();
         Ok(super::Frame {
+            records,
             bodies,
             sources,
             issue: None,

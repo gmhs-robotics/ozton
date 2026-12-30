@@ -119,6 +119,7 @@ impl Wheels {
                 position: axle.angle,
                 origin: Origin::Predicted,
                 segment: self.segment,
+                records: [None; 2],
             });
         }
     }

@@ -13,6 +13,18 @@ impl std::ops::Deref for Layout {
     }
 }
 impl Layout {
+    /// Resolve the game-owned fixture coordinates once for all renderers.
+    pub fn fixture_transforms(
+        &self,
+        parts: &[Moving],
+        score: Option<&ozton_simulator::ScoreRecord>,
+    ) -> Vec<glam::Mat4> {
+        if parts.is_empty() {
+            return Vec::new();
+        }
+        self.transforms(parts, score.filter(|s| s.game_id == self.0.id()))
+    }
+
     pub fn finish(
         &self,
         original: &str,

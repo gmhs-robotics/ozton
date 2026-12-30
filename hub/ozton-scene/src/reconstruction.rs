@@ -6,6 +6,7 @@ pub use live::LivePose;
 mod model;
 mod port;
 mod prediction;
+mod run;
 #[cfg(test)]
 mod tests;
 mod track;
@@ -19,7 +20,7 @@ use std::{
 use input::Inputs;
 pub use input::relevant;
 use model::Model;
-use ozton_analysis::log::{PacketKey, Row, Session};
+use ozton_analysis::log::{PacketKey, Session};
 use ozton_robot_model::SimRobotSpec;
 use ozton_simulator::protocol::BodyPose;
 use prediction::Prediction;
@@ -36,6 +37,7 @@ pub struct Frame {
     pub bodies: BTreeMap<String, BodyPose>,
     pub sources: BTreeMap<String, Origin>,
     pub issue: Option<String>,
+    pub records: Vec<crate::resolution::Record>,
 }
 
 pub struct Reconstruction {
@@ -48,6 +50,7 @@ struct Run {
     last: PacketKey,
     last_time: Option<f64>,
     count: usize,
+    rows: usize,
     clockwise: bool,
     inputs: Arc<Mutex<Inputs>>,
     prediction: Option<Prediction>,
@@ -93,6 +96,27 @@ impl Reconstruction {
         clockwise: bool,
         wait: bool,
     ) -> Result<Option<Frame>, String> {
+        self.sample_inner(session, time, clockwise, Some(wait))
+    }
+
+    /// Resolve recorded axes and known CAD relationships. The legacy physics
+    /// worker has no calibrated error envelope and cannot supply evidence.
+    pub fn kinematics(
+        &self,
+        session: &Session,
+        time: f64,
+        clockwise: bool,
+    ) -> Result<Option<Frame>, String> {
+        self.sample_inner(session, time, clockwise, None)
+    }
+
+    fn sample_inner(
+        &self,
+        session: &Session,
+        time: f64,
+        clockwise: bool,
+        prediction_mode: Option<bool>,
+    ) -> Result<Option<Frame>, String> {
         let Some(first) = session.rows.first() else {
             return Ok(None);
         };
@@ -108,11 +132,12 @@ impl Reconstruction {
                 runs.last_mut().unwrap()
             }
         };
-        let at = run.update(&self.model, session, first)?;
+        let at = run.update(&self.model, session, first, prediction_mode.is_some())?;
         if !at {
             return Ok(None);
         }
-        let worker = run.prediction.clone();
+        let worker = prediction_mode.and_then(|_| run.prediction.clone());
+        let wait = prediction_mode.unwrap_or(false);
         let inputs = run.inputs.clone();
         drop(runs);
         let mut issue = None;
@@ -128,66 +153,16 @@ impl Reconstruction {
             }
         };
         let inputs = inputs.lock().map_err(|e| e.to_string())?;
-        let mut frame = self.model.resolve(&inputs, time, prediction.as_deref())?;
+        let mut frame = self.model.resolve(
+            &inputs,
+            time,
+            prediction.as_deref(),
+            prediction_mode.is_some(),
+        )?;
+        if prediction_mode.is_none() && frame.records.is_empty() {
+            return Ok(None);
+        }
         frame.issue = issue;
         Ok(Some(frame))
-    }
-}
-
-impl Run {
-    fn new(model: &Model, session: &Session, first: &Row, clockwise: bool) -> Self {
-        Self {
-            first: first.packet_key(),
-            last: first.packet_key(),
-            last_time: first.time,
-            count: 0,
-            clockwise,
-            inputs: Arc::new(Mutex::new(Inputs::new(&model.robot, session))),
-            prediction: None,
-        }
-    }
-
-    fn update(
-        &mut self,
-        model: &Arc<Model>,
-        session: &Session,
-        first: &Row,
-    ) -> Result<bool, String> {
-        let rows = &session.rows;
-        let mut offset = self.count;
-        if offset != 0
-            && !rows
-                .get(offset - 1)
-                .is_some_and(|r| self.last.matches(r) && r.time == self.last_time)
-        {
-            // Live windows eventually discard old rows. Retain integrated turns
-            // only if the previous boundary still exists on the same clock.
-            if let Some(i) = rows
-                .iter()
-                .rposition(|r| self.last.matches(r) && r.time == self.last_time)
-            {
-                offset = i + 1;
-            } else {
-                *self = Self::new(model, session, first, self.clockwise);
-                offset = 0;
-            }
-        }
-        let mut input = self.inputs.lock().map_err(|e| e.to_string())?;
-        for row in &rows[offset..] {
-            if relevant(&row.kind) {
-                input.append(&model.robot, row, self.clockwise);
-            }
-        }
-        let last = rows.last().unwrap();
-        self.last = last.packet_key();
-        self.last_time = last.time;
-        self.count = rows.len();
-        if self.prediction.is_none()
-            && let Some(start) = input.start
-            && (model.passive || input.needs_drive)
-        {
-            self.prediction = Some(Prediction::new(model.clone(), self.inputs.clone(), start)?);
-        }
-        Ok(input.start.is_some() || input.wheels.at(session.duration).next().is_some())
     }
 }

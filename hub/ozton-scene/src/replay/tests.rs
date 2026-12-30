@@ -4,6 +4,7 @@ use ozton_analysis::log::Row;
 use ozton_log::{PoseMethod, RobotPose, Value};
 
 use super::*;
+mod simulation_parity;
 
 fn recording(rows: &[Vec<u8>]) -> Session {
     let mut decoder = ozton_log::Decoder::default();
@@ -44,4 +45,143 @@ fn relative_motion_uses_the_chassis_at_the_body_timestamp() {
     assert_eq!(cursor.truth().unwrap().pose.x, 1.5);
     assert_eq!(cursor.robot_relative().unwrap().0.x, 1.);
     assert!(cursor.pieces().is_none());
+}
+
+use crate::resolution::{
+    Cache, Missing, Origin, Policy, PredictionBounds, Primary, Query, Revisions,
+};
+
+fn register(ms: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    ozton_log::encode(
+        &mut bytes,
+        "LOCALIZATION_REGISTER",
+        Some(Duration::from_millis(ms)),
+        [
+            ("start_x_m", Value::Number(3.)),
+            ("start_y_m", Value::Number(0.)),
+            ("start_heading_rad", Value::Number(0.)),
+        ],
+    )
+    .unwrap();
+    bytes
+}
+
+#[test]
+fn firmware_retains_its_label_and_does_not_cross_registration() {
+    let s = recording(&[
+        register(0),
+        pose(10, PoseMethod::Estimated, 1., &[]),
+        pose(110, PoseMethod::Estimated, 2., &[]),
+        register(140),
+        pose(150, PoseMethod::Estimated, 9., &[]),
+    ]);
+    let q = Frame::at(&s, 0.06).query();
+    let mut cache = Cache::default();
+    let a = cache.resolve(q).primary.as_ref().unwrap();
+    assert_eq!(a.value.x, 1.5);
+    assert_eq!(a.evidence.origin, Origin::Interpolated);
+    assert_eq!(a.evidence.channel, "ROBOT_POSE [source=robot]");
+    assert_eq!(a.evidence.records.len(), 3);
+    let b = cache
+        .resolve(Query {
+            policy: Policy::Observed,
+            ..q
+        })
+        .primary
+        .as_ref()
+        .unwrap();
+    assert_eq!(b.value.x, 1.);
+    assert_eq!(b.evidence.origin, Origin::Recorded);
+    assert!((b.evidence.age_s - 0.05).abs() < 1e-12);
+    let at = |seconds| Query { seconds, ..q }.resolve();
+    assert_eq!(at(0.13).primary.unwrap().value.x, 2.);
+    assert_eq!(at(0.14).primary.unwrap_err(), Missing::Discontinuity);
+    assert_eq!(at(0.14).reference.unwrap().value.x, 3.);
+    assert_eq!(at(0.15).primary.unwrap().value.x, 9.);
+    assert_eq!(at(0.06).primary.unwrap().value.x, 1.5);
+}
+
+#[test]
+fn camera_locks_field_identity_and_cad_are_independent() {
+    let map = &crate::field_map::field_map().identity;
+    let camera = |ms, x, lock, revision| {
+        pose(
+            ms,
+            PoseMethod::Observed,
+            x,
+            &[
+                ("field_map_id", Value::Text(&map.id)),
+                ("field_map_revision", Value::Unsigned(revision)),
+                ("lock_id", Value::Text(lock)),
+            ],
+        )
+    };
+    let rev = u64::from(map.revision);
+    let s = recording(&[
+        camera(0, 0., "a", rev),
+        camera(50, 1., "b", rev),
+        camera(100, 2., "b", rev + 1),
+    ]);
+    let q = Query {
+        entity: 17,
+        primary: Primary::Camera,
+        revisions: Revisions {
+            recorded_model: Some(8),
+            model: Some(9),
+            ..Default::default()
+        },
+        ..Frame::at(&s, 0.025).query()
+    };
+    let scene = q.resolve();
+    assert_eq!(scene.entity, 17);
+    assert_eq!(scene.primary.unwrap().value.x, 0.);
+    assert!(matches!(scene.motion, Err(Missing::IncompatibleModel)));
+    assert_eq!(
+        Query { seconds: 0.1, ..q }.estimate().unwrap_err(),
+        Missing::IncompatibleField
+    );
+    assert!(matches!(
+        Query { seconds: 1., ..q }.estimate(),
+        Err(Missing::Stale { .. })
+    ));
+}
+
+#[test]
+fn prediction_requires_a_validated_horizon_and_reports_error_growth() {
+    let observed = |ms, x| {
+        let mut p = RobotPose::new(PoseMethod::Fused, [x, 0., 0.]);
+        p.uncertainty = ozton_log::PoseUncertainty {
+            x_std_m: Some(0.01),
+            y_std_m: Some(0.01),
+            heading_std_rad: Some(0.02),
+        };
+        let mut bytes = vec![];
+        p.encode(&mut bytes, Duration::from_millis(ms), []).unwrap();
+        bytes
+    };
+    let s = recording(&[observed(0, 0.), observed(100, 1.)]);
+    let q = Frame::at(&s, 0.125).with_policy(Policy::Predicted).query();
+    assert_eq!(
+        q.resolve().prediction.unwrap_err(),
+        Missing::NoPredictionBounds
+    );
+    let q = Query {
+        bounds: Some(PredictionBounds {
+            horizon_s: 0.05,
+            error_rates: [0.1; 3],
+        }),
+        ..q
+    };
+    let p = q.resolve().primary.unwrap();
+    assert_eq!(p.evidence.origin, Origin::Predicted);
+    assert_eq!(p.value.x, 1.25);
+    assert!((p.evidence.uncertainty.x_std_m.unwrap() - 0.0175).abs() < 1e-9);
+    assert_eq!(
+        Query { seconds: 0.16, ..q }
+            .resolve()
+            .prediction
+            .unwrap_err(),
+        Missing::OutsideHorizon
+    );
 }
