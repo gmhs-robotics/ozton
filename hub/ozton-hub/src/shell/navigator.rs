@@ -8,7 +8,6 @@ use crate::{
     app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
     ui::{self as controls, shortcut_hint},
-    workspaces::runs as runs_ui,
 };
 
 pub(crate) fn button(
@@ -36,10 +35,7 @@ fn source_label(
     show_tooltip: bool,
 ) -> Stateful<Div> {
     let filename = tab.title();
-    let title = match &tab.source {
-        Source::Replay { run, .. } => runs_ui::recording_display_name(&run.path, None).0,
-        _ => filename.clone(),
-    };
+    let title = tab.display_title();
     div()
         .id(("source-label", tab.id))
         .min_w_0()

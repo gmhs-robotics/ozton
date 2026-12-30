@@ -24,7 +24,7 @@ impl App {
                 self.run_comparison_ui(ui);
             } else {
                 ui.panel(|ui| {
-                    ui.weak("Open a recording or start a simulation from Sources.");
+                    ui.weak("Choose Live to connect sources or Recorded to open a log.");
                 });
             }
             return;
@@ -33,8 +33,8 @@ impl App {
         ui.scope((id, inspector_tab), |ui| match inspector_tab {
             // 0: Control & Pose
             0 => {
-                self.session_controls(ui, id);
                 self.source_controls(ui, id);
+                self.session_controls(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
                     if !matches!(tab.source, Source::Simulation(_)) {
                         tab.summary_inspector(ui);

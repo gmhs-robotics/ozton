@@ -12,7 +12,6 @@ use crate::{
         icons::{icon, icon_sized},
         tooltip, Button, ButtonSize,
     },
-    workspaces::{field::Source, runs as runs_ui},
 };
 
 #[derive(Default)]
@@ -74,10 +73,7 @@ impl Hub {
             let active = Some(id) == selected;
             let focused = detached || Some(id) == field.active;
             let filename = tab.title();
-            let title = match &tab.source {
-                Source::Replay { run, .. } => runs_ui::recording_display_name(&run.path, None).0,
-                _ => filename.clone(),
-            };
+            let title = tab.display_title();
             let close = Button::Quiet
                 .component_sized(("close", id), ButtonSize::IconSm, true, p)
                 .accessibility_label("Close source")

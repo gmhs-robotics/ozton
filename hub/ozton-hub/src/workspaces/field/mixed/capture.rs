@@ -119,15 +119,14 @@ impl Workspace {
         let (tx, rx) = mpsc::channel();
         self.sessions.finishing.push(rx);
         std::thread::spawn(move || {
-            let result =
-                capture
-                    .owner
-                    .stop()
-                    .map_err(|e| e.to_string())
-                    .and_then(|_| match failure {
-                        Some(message) => Err(message),
-                        None => Ok(capture.path),
-                    });
+            let result = capture
+                .owner
+                .stop()
+                .map_err(|e| e.to_string())
+                .and(match failure {
+                    Some(message) => Err(message),
+                    None => Ok(capture.path),
+                });
             let _ = tx.send(result);
         });
     }
@@ -138,7 +137,9 @@ impl Workspace {
     ) {
         let ids: Vec<_> = self.sessions.captures.keys().copied().collect();
         for id in ids {
-            let mut capture = self.sessions.captures.remove(&id).unwrap();
+            let Some(mut capture) = self.sessions.captures.remove(&id) else {
+                continue;
+            };
             let mut failure = None;
             capture.feeds.retain(|key, feed| {
                 let Some(tab) = self.owner_view(*key) else {
