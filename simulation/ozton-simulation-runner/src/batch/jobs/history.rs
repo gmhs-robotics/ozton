@@ -130,7 +130,11 @@ pub fn status(id: &str, root: Option<&Path>) -> Option<Value> {
 }
 
 pub fn cancel(id: &str) -> Option<Value> {
-    let job = find(id, None)?;
+    cancel_scoped(id, None)
+}
+
+pub fn cancel_scoped(id: &str, root: Option<&Path>) -> Option<Value> {
+    let job = find(id, root)?;
     {
         let mut d = job.data.lock().unwrap();
         if matches!(d.state, "queued" | "running") {

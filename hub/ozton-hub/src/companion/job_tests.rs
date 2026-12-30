@@ -108,6 +108,22 @@ fn approved_job_streams_to_its_project() {
                     image::load_from_memory(&bytes[offset..]).unwrap().width(),
                     robot::SIZE
                 );
+                if images == 0 {
+                    let mut feed = stream::tests::client()
+                        .post(format!("{}/v1/live/{revision}", phone.url()))
+                        .header("Authorization", format!("Bearer {}", phone.token))
+                        .header("Content-Type", "application/json")
+                        .send(body.to_string())
+                        .unwrap();
+                    let mut reader = feed.body_mut().as_reader();
+                    let (first, _) = stream::tests::read_packet(&mut reader);
+                    let (second, jpeg) = stream::tests::read_packet(&mut reader);
+                    assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), 512);
+                    assert!(
+                        second["frame"]["seconds"].as_f64().unwrap()
+                            > first["frame"]["seconds"].as_f64().unwrap()
+                    );
+                }
                 images += 1;
             }
         }

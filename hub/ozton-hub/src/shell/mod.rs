@@ -3,6 +3,7 @@
 mod agents;
 pub(crate) mod command_palette;
 pub(crate) mod commands;
+mod companion;
 pub(crate) mod context_menus;
 mod controller;
 pub(crate) mod deploy_bar;
@@ -250,6 +251,7 @@ impl Render for Hub {
             self.open_settings(section, window, cx);
         }
         self.poll_agents(window, cx);
+        self.poll_phone(window, cx);
         let m = &mut self.model;
         m.poll(dt);
         m.sync_ipc();
@@ -261,6 +263,9 @@ impl Render for Hub {
             self.begin_addition(crate::workspaces::robot::Addition::String);
         }
         let m = &mut self.model;
+        if m.field.companion_sync_status().1 && m.project.is_some() {
+            m.prepare_preview();
+        }
         m.field.publish(
             &m.preview_geometry,
             &mut self.scenes,

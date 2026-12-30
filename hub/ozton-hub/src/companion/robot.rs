@@ -4,15 +4,12 @@ use std::sync::{
     Arc,
 };
 
-use axum::{
-    extract::{Path, State},
-    http::{header, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::http::StatusCode;
 use serde::Deserialize;
 
-use super::http::Connection;
+mod inspection;
+pub(super) use inspection::render;
+
 use crate::{
     geometry::Geometry,
     models,
@@ -65,21 +62,22 @@ impl RobotView {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub(super) struct ViewRequest {
     yaw: f32,
     pitch: f32,
     zoom: f32,
-    pose: Option<[f32; 3]>,
+    pub(super) pose: Option<[f32; 3]>,
     #[serde(default)]
     follow: bool,
-    pick: Option<[f32; 2]>,
-    job: Option<String>,
-    worker: Option<usize>,
+    pub(super) pick: Option<[f32; 2]>,
+    pub(super) session: Option<u64>,
+    pub(super) job: Option<String>,
+    pub(super) worker: Option<usize>,
 }
 
 impl ViewRequest {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         self.job.is_some() == self.worker.is_some()
             && (self.job.is_none() || self.pick.is_none())
             && self.yaw.is_finite()
@@ -93,20 +91,30 @@ impl ViewRequest {
                 .is_none_or(|point| self.pose.is_none() && point.iter().all(|x| x.abs() <= 1.))
     }
 
-    fn render(
+    pub(super) fn render(
         mut self,
         view: RobotView,
         live: Option<Arc<ozton_simulator::protocol::LiveScene>>,
-    ) -> Result<Response, StatusCode> {
+        recording: Option<(&crate::log::Session, f64)>,
+        size: u32,
+    ) -> Result<Rendered, StatusCode> {
+        let frame = recording.map(|(s, t)| ozton_scene::replay::Frame::at(s, t));
         if let Some(scene) = &live {
             let t = scene.truth;
             self.pose = Some([t.x_m as f32, t.y_m as f32, t.heading_rad as f32]);
         }
         let (min, max) = view.model.bounds();
-        let transform = self.pose.map_or(glam::Mat4::IDENTITY, |[x, y, h]| {
-            scene::Pose { x, y, h }.transform(false)
+        let truth = live
+            .as_ref()
+            .map(|s| scene::TruthPose3D::from(s.truth))
+            .or_else(|| frame?.truth().map(|t| t.pose));
+        let transform = truth.map(|p| p.world_transform()).unwrap_or_else(|| {
+            self.pose.map_or(glam::Mat4::IDENTITY, |[x, y, h]| {
+                scene::Pose { x, y, h }.transform(false)
+            })
         });
-        let (target, radius) = if self.pose.is_some() && !self.follow {
+        let field_view = self.session.is_some() || self.pose.is_some();
+        let (target, radius) = if field_view && (!self.follow || self.pose.is_none()) {
             (
                 glam::Vec3::ZERO,
                 crate::field_map::field_map().gps.inner_wall_m as f32 * std::f32::consts::SQRT_2,
@@ -128,15 +136,22 @@ impl ViewRequest {
             ..Default::default()
         };
         render3d::set_camera(&camera, view.effects);
-        view.model
-            .draw_sim(transform, live.as_ref().map(|s| &s.bodies));
+        if let Some(frame) = frame {
+            view.model.draw_recorded(transform, frame, false);
+        } else if self.session.is_none() || self.pose.is_some() {
+            view.model
+                .draw_sim(transform, live.as_ref().map(|s| &s.bodies));
+        }
         if let Some(point) = self.pick {
             let hit = Remote::pick(SIZE, point.into()).map(|v| [v.x, -v.z, v.y]);
-            return Ok(Json(hit).into_response());
+            return Ok(Rendered::Hit(hit));
         }
-        if let Some(field) = view.field.filter(|_| self.pose.is_some()) {
+        if let Some(field) = view.field.filter(|_| field_view) {
             if let Some(scene) = live.filter(|s| !s.pieces.is_empty()) {
                 field.draw_field_dynamic(&crate::sim_events::pieces_from_wire(&scene.pieces));
+                field.draw_moving(None);
+            } else if let Some(pieces) = frame.and_then(|f| f.pieces()) {
+                field.draw_field_dynamic(&pieces);
                 field.draw_moving(None);
             } else {
                 field.draw_field(scene::FieldLayout::Empty);
@@ -145,9 +160,7 @@ impl ViewRequest {
             render3d::draw_robot_grid();
         }
         let projection = (camera.matrix() * transform).to_cols_array();
-        let matrix =
-            serde_json::to_string(&projection).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let jpeg = view.renderer.jpeg(SIZE).map_err(|error| {
+        let jpeg = view.renderer.jpeg(size).map_err(|error| {
             crate::app::journal::event(
                 "WARN",
                 "companion",
@@ -155,62 +168,14 @@ impl ViewRequest {
             );
             StatusCode::SERVICE_UNAVAILABLE
         })?;
-        Ok((
-            [
-                (header::CONTENT_TYPE, "image/jpeg"),
-                (header::CACHE_CONTROL, "no-store"),
-                (
-                    axum::http::HeaderName::from_static("x-ozton-projection"),
-                    matrix.as_str(),
-                ),
-            ],
-            jpeg,
-        )
-            .into_response())
+        Ok(Rendered::Frame { projection, jpeg })
     }
 }
 
-pub(super) async fn render(
-    State(state): State<Connection>,
-    Path(revision): Path<u64>,
-    Json(request): Json<ViewRequest>,
-) -> Result<Response, StatusCode> {
-    if !request.valid() {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let permit = tokio::time::timeout(
-        std::time::Duration::from_millis(500),
-        state.renders.acquire_owned(),
-    )
-    .await
-    .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let (view, dir) = {
-        let data = state.data.lock().unwrap();
-        (
-            data.robot
-                .clone()
-                .filter(|v| v.revision == revision)
-                .ok_or(StatusCode::NOT_FOUND)?,
-            data.runs_dir.clone(),
-        )
-    };
-    let live = if let (Some(id), Some(index)) = (&request.job, request.worker) {
-        let root = dir
-            .as_deref()
-            .and_then(std::path::Path::parent)
-            .ok_or(StatusCode::NOT_FOUND)?;
-        Some(
-            ozton_simulation_runner::batch::jobs::watch(root, id, index)
-                .ok_or(StatusCode::NOT_FOUND)?,
-        )
-    } else {
-        None
-    };
-    tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        request.render(view, live)
-    })
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+pub(super) enum Rendered {
+    Frame {
+        projection: [f32; 16],
+        jpeg: Vec<u8>,
+    },
+    Hit(Option<[f32; 3]>),
 }

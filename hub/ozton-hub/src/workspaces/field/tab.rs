@@ -254,8 +254,30 @@ impl Source {
 
 impl Tab {
     pub(super) fn companion_frame(&self, sample_live: bool) -> Option<companion::FieldSnapshot> {
-        let Data::Telemetry(data) = self.data.as_ref()? else {
-            return None;
+        let data = match (self.data.as_ref()?, &self.source) {
+            (Data::Telemetry(data), _) => data,
+            (Data::Camera(camera), Source::Camera(view)) => {
+                let pose = if view.is_combined() {
+                    view.fused_pose
+                        .as_ref()
+                        .map(|p| [p.x_m, p.y_m, p.heading_rad])
+                } else {
+                    camera
+                        .current_reference()
+                        .map(|p| [p.x_m, p.y_m, p.heading_rad])
+                };
+                return Some(companion::FieldSnapshot {
+                    seconds: self.replay.t,
+                    duration: 0.,
+                    pose,
+                    source: Some(if view.is_combined() {
+                        "Combined tracking"
+                    } else {
+                        "Camera tracking"
+                    }),
+                });
+            }
+            _ => return None,
         };
         let session = data.scene_session(self.replay.follow_live);
         let seconds = self.replay.t;

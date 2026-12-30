@@ -18,7 +18,7 @@ mod worker;
 pub use budget::{capacity, try_worker};
 pub use catalog::routes;
 use history::Job;
-pub use history::{cancel, list, status, watch};
+pub use history::{cancel, cancel_scoped, list, status, watch};
 pub use plan::{Choice, Logs, Plan, Route};
 
 impl Plan {

@@ -18,6 +18,8 @@ pub(super) struct Pairing {
     pub token: String,
     #[serde(default)]
     pub mcp_approvals: bool,
+    #[serde(default)]
+    pub controls: bool,
     certificate: Vec<u8>,
     private_key: Vec<u8>,
 }
@@ -43,12 +45,12 @@ pub(crate) fn saved_address() -> Result<Option<SocketAddr>, HubError> {
 }
 
 impl Pairing {
-    pub(super) fn set_approvals(token: &str, enabled: bool) -> Result<(), HubError> {
+    pub(super) fn update(token: &str, apply: impl FnOnce(&mut Self)) -> Result<(), HubError> {
         let path = location()?;
         let mut pairing = Self::load(&path)?
             .filter(|saved| saved.token == token)
             .ok_or("Pairing changed. Reconnect the iPhone listener.")?;
-        pairing.mcp_approvals = enabled;
+        apply(&mut pairing);
         pairing.save_at(&path)
     }
 
@@ -96,6 +98,7 @@ impl Pairing {
             address,
             token: hex::encode(random),
             mcp_approvals: false,
+            controls: false,
             certificate,
             private_key,
         })
@@ -132,6 +135,8 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     let address = "192.168.2.1:8710".parse().unwrap();
     let mut first = Pairing::generate(address).unwrap();
     assert!(!first.mcp_approvals);
+    assert!(!first.controls);
+    first.controls = true;
     first.mcp_approvals = true;
     first.save_at(&path).unwrap();
     #[cfg(unix)]
@@ -141,7 +146,7 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     }
     let (saved, fresh) = Pairing::open_at(address, &path).unwrap();
     assert!(!fresh);
-    assert!(saved.mcp_approvals);
+    assert!(saved.mcp_approvals && saved.controls);
     assert_eq!(saved.address, address);
     assert!(first.token == saved.token);
     assert_eq!(

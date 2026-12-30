@@ -443,6 +443,19 @@ impl Workspace {
                 title: tab.title(),
                 kind: tab.source.kind(),
                 frame: tab.companion_frame(sample_live),
+                playing: tab.replay.is_playing(),
+                viewport: match &tab.data {
+                    Some(Data::Telemetry(data)) if data.streaming && tab.replay.follow_live => {
+                        data.viewport.clone()
+                    }
+                    _ => None,
+                },
+                recording: match &tab.data {
+                    Some(Data::Telemetry(data)) if data.simulator && !data.streaming => {
+                        data.session.clone()
+                    }
+                    _ => None,
+                },
             })
             .collect()
     }

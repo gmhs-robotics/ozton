@@ -47,11 +47,10 @@ impl Listener {
         if self.certificate_fingerprint.is_none() {
             return Err("Connect a private HTTPS listener first".into());
         }
-        Pairing::set_approvals(&self.token, enabled)?;
-        self.data
-            .lock()
-            .expect("companion data lock poisoned")
-            .approvals = enabled.then(Requests::default);
+        Pairing::update(&self.token, |p| p.mcp_approvals = enabled)?;
+        let mut data = self.data.lock().expect("companion data lock poisoned");
+        data.approvals = enabled.then(Requests::default);
+        data.agents.clear();
         Ok(())
     }
 
@@ -60,6 +59,8 @@ impl Listener {
         if let Ok(mut data) = self.data.try_lock() {
             if let Some(requests) = &mut data.approvals {
                 requests.sync(agents);
+                data.agents.clear();
+                data.agents.extend_from_slice(agents);
             }
         }
     }

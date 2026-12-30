@@ -21,7 +21,7 @@ Open **Settings → Appearance** to preview Ozton and Catppuccin. Choose **Syste
 
 ## Inspect the robot in 3D
 
-Pair with a current Hub and open the project’s **Robot** workspace. On iPhone, choose **Tools → Robot & AprilTags**. When **Hub robot** appears, drag to orbit or pinch to zoom. Choose **View** for a top, front, right or perspective view. Expand the image for full-screen inspection.
+Pair with a current Hub that has a project open. The companion requests its 3D model automatically. On iPhone, choose **Tools → Robot & AprilTags**. When **Hub robot** appears, drag to orbit or pinch to zoom. Choose **View** for a top, front, right or perspective view. Expand the image for full-screen inspection.
 
 Hub renders each view using the desktop materials, lighting and shaders. The phone receives images and keeps a small in-memory cache of recent angles. Changing the assembly or graphics settings clears the cache, as does disconnecting. No robot CAD is bundled or downloaded. Turning the model and picking a surface require a live connection. If the Hub has no 3D support, you can still enter mount measurements and read session coordinates.
 
@@ -29,17 +29,20 @@ Turn on **Measure** and tap two surfaces to see their straight-line distance and
 
 ## Watch a session
 
-1. On the desktop, open a simulation, replay, or USB session in **Field**.
-2. On iPhone, open **Tools → Watch sessions** and tap the session title.
-3. Follow the robot in 3D using the desktop chassis pose. Turn on **Follow robot** for a close-up, or expand the view to full screen. The 3D model keeps its joints in the rest position. Below it, check X and Y in your selected units, heading in degrees, and the session time. For a replay, pause or seek on the desktop to inspect the same instant on the phone.
+Open **Hub → Watch sessions** or **Tools → Watch sessions** and choose a simulation, replay, USB session or camera tracking session. Drag to orbit, pinch to zoom or expand the view to full screen. Turn on **Follow robot** for a close-up. Live simulations show moving game pieces and articulated robot parts. Replays use the motion available in the recording. Camera sessions show tracked robot positions when available.
 
-**Waiting for a pose** means the session is available but has no position at the current time. Camera sessions appear in the list with their source type. Open those in desktop **Field**. The phone has no playback or robot controls.
+To use the app away from home, pair with the Hub’s Tailscale address while both devices are connected to your private network. Keep Hub running with the project open. The app receives updates in the foreground. A slower connection can reduce the frame rate.
+
+**Settings → Agent & MCP** on the desktop has two independent permissions for the current HTTPS pairing. Both start off. Every device with the pairing receives the permissions you enable.
+
+- **iPhone approvals** shows pending MCP requests and connected agents on the Hub tab. Check the requested access before allowing a connection.
+- **iPhone playback and jobs** lets you play, pause, seek and step through open recordings. These actions move the shared replay cursor. You can also cancel a simulation job after confirming its name. Physical robot control stays local.
 
 ## Watch simulation jobs
 
 Open **Tools → Simulation jobs** or tap **Simulation jobs** on the Hub tab. Choose an active job, then choose a running route and seed under **Watch**. Hub renders the selected worker’s moving robot and game pieces on demand. Use **Follow robot** for a close view. When the seed ends, the viewer follows another active worker. Fast trials can finish between refreshes.
 
-Check the leaderboard and failure reasons, then open a finished run for its verdict, duration, behavior counts and final position. A run can finish without a pass or fail verdict. Older Hub versions show batch results only. Submit and cancel jobs on the host.
+Check the leaderboard and failure reasons, then open a finished run for its verdict, duration, behavior counts and final position. A run can finish without a pass or fail verdict. Older Hub versions show batch results only. Agents can submit new jobs through MCP.
 
 ## Set up a robot AprilTag
 

@@ -22,6 +22,10 @@ Endpoints are read-only with respect to robot hardware.
 | Method and route | Body | Success |
 | --- | --- | --- |
 | `GET /v1/status` | Empty | 200 with status JSON |
+| `GET /v1/events` | Empty | Status stream |
+| `POST /v1/live/{revision}` | Camera and source, up to 2 KiB | Frame stream |
+| `POST /v1/feedback` | Stream ID, sequence and camera, up to 2 KiB | 204 |
+| `POST /v1/control` | Replay or cancellation command, up to 512 bytes | 204 |
 | `POST /v1/robot/{revision}` | JSON camera, optional pick, up to 2 KiB | 200 with JPEG or JSON hit |
 | `GET /v1/jobs` | Empty | 200 with active and recent job reports |
 | `GET /v1/jobs/{id}` | Empty | 200 with one job report |
@@ -44,6 +48,16 @@ received. Each page lists runs in finish order. A null `success` means the
 run has no pass/fail verdict. Results belong to the open project and are held
 in memory. A missing batch, out-of-range offset, or unavailable session
 snapshot returns 404.
+
+## Streaming
+
+When status includes `streaming: true`, use one foreground event stream and open a frame stream while viewing a source. Both return `application/vnd.ozton.stream`. Each packet starts with two unsigned 32-bit big-endian lengths for the UTF-8 JSON and JPEG, followed by those bytes in order. HTTP chunk boundaries are independent of packet boundaries. Event packets carry full status and no JPEG. Idle connections receive a heartbeat roughly once a second. Reconnect through status after a disconnect.
+
+Use the robot camera parameters below with either a numeric `session` or a `job` and `worker` pair. Omit `pick`. Frame metadata includes `projection`, `frame` (session snapshot), `stream` (opaque ID) and `sequence`. Consume only the newest complete frame. Acknowledge it with `{"stream":"…","sequence":1,"view":{"session":3,"yaw":0.65,"pitch":0.65,"zoom":1}}`. Use the same source and current camera. Acknowledgments are cumulative. Three outstanding images suspend rendering until feedback arrives. The stream closes on sustained backpressure or loss of the source. A 40 ms render interval limits the maximum frame rate. Network, GPU and simulator throughput determine actual delivery.
+
+## Remote controls
+
+Status includes `controls` and a `playing` flag per session. A private HTTPS pairing must opt in to playback and job controls separately from MCP approvals. Send an `action` of `play` or `pause` with `session`, `seek` with `session` and `seconds`, or `step` with `session` and boolean `forward`. Only open recordings accept these commands. Use `cancel` with `job` to request cancellation within the listener’s project. Acknowledgment means the command was accepted. Wait for terminal job status before assuming workers exited. A disabled permission returns 403, a missing job returns 404 and rejected or expired playback commands return 409. Never automatically retry a control request.
 
 ## Simulation jobs
 

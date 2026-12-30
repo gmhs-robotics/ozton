@@ -1,6 +1,7 @@
 //! Opt-in private connection used by the field companion.
 mod approvals;
 mod cameras;
+mod controls;
 pub(crate) mod fusion;
 mod http;
 mod identity;
@@ -10,6 +11,8 @@ mod pose_wire;
 mod poses;
 mod recording;
 mod robot;
+mod stream;
+pub(crate) use controls::Control;
 pub(crate) use robot::RobotView;
 mod reference;
 mod tls;
@@ -156,9 +159,14 @@ pub(crate) struct SessionStatus {
     pub kind: &'static str,
     #[serde(skip)]
     pub frame: Option<FieldSnapshot>,
+    #[serde(skip)]
+    pub viewport: Option<Arc<crate::sim::LiveViewport>>,
+    #[serde(skip)]
+    pub recording: Option<Arc<crate::log::Session>>,
+    pub playing: bool,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Serialize, PartialEq)]
 pub(crate) struct FieldSnapshot {
     pub seconds: f64,
     pub duration: f64,
@@ -169,6 +177,9 @@ pub(crate) struct FieldSnapshot {
 #[derive(Default)]
 struct Data {
     approvals: Option<approvals::Requests>,
+    controls: bool,
+    commands: std::collections::VecDeque<controls::Pending>,
+    agents: Vec<ozton_workspace::instance::Agent>,
     cameras: BTreeMap<String, cameras::CameraSlot>,
     sessions: Vec<SessionStatus>,
     runs_dir: Option<PathBuf>,
@@ -224,6 +235,7 @@ impl Listener {
         };
         let (stop, stopped) = oneshot::channel();
         let data = Arc::new(Mutex::new(Data {
+            controls: direct && pairing.controls,
             approvals: (direct && pairing.mcp_approvals).then(Default::default),
             runs_dir,
             ..Data::default()

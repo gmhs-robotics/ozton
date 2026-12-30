@@ -29,6 +29,7 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(3);
 pub(super) struct Connection {
     authorization: Arc<str>,
     pub(super) data: Arc<Mutex<Data>>,
+    pub(super) viewers: super::stream::Viewers,
     pub(super) renders: Arc<Semaphore>,
     pub(super) uploads: Arc<Semaphore>,
 }
@@ -37,11 +38,22 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
     let state = Connection {
         authorization: format!("Bearer {token}").into(),
         data,
+        viewers: Default::default(),
         renders: Arc::new(Semaphore::new(1)),
         uploads: Arc::new(Semaphore::new(4)),
     };
     Router::new()
         .route("/v1/status", get(status))
+        .route(
+            "/v1/feedback",
+            post(super::stream::feedback).layer(axum::extract::DefaultBodyLimit::max(2048)),
+        )
+        .route("/v1/events", get(super::stream::events))
+        .route("/v1/control", post(super::controls::submit))
+        .route(
+            "/v1/live/{revision}",
+            post(super::stream::live).layer(axum::extract::DefaultBodyLimit::max(2048)),
+        )
         .route("/v1/mcp/decision", post(super::approvals::decide))
         .route("/v1/jobs", get(job_list))
         .route("/v1/jobs/{id}", get(job))
@@ -74,18 +86,33 @@ async fn authenticate(
 }
 
 async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
+    Json(snapshot(&state))
+}
+
+pub(super) fn snapshot(state: &Connection) -> serde_json::Value {
     let mut data = state.data.lock().expect("companion data lock poisoned");
     data.last_status_poll = Some(Instant::now());
     let mut payload = serde_json::json!({
         "schema_version": 1,
+        "streaming": true,
+        "controls": data.controls,
         "field_map": crate::field_map::field_map().identity,
         "sessions": data.sessions,
-        "jobs": data.runs_dir.as_deref().and_then(std::path::Path::parent).map(|root|jobs::list(Some(root),false)).unwrap_or_default(),
-        "batches": data.runs_dir.as_deref().and_then(std::path::Path::parent).map(progress::summaries).unwrap_or_default(),
         "robot_tag": data.robot_tag
     });
     if let Some(requests) = &data.approvals {
         payload["mcp_requests"] = requests.status();
+        payload["agents"] = data
+            .agents
+            .iter()
+            .filter(|a| !a.pending())
+            .map(|a| {
+                serde_json::json!({
+                    "id":a.id, "client":a.name, "working":a.working(), "read_only":a.read_only
+                })
+            })
+            .collect::<Vec<_>>()
+            .into();
     }
     if let Some(robot) = &data.robot {
         payload["robot_revision"] = robot.revision.into();
@@ -93,7 +120,15 @@ async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
     if !data.robot_tags.is_empty() {
         payload["robot_tags"] = serde_json::json!(data.robot_tags);
     }
-    Json(payload)
+    let runs = data.runs_dir.clone();
+    drop(data);
+    let root = runs.as_deref().and_then(std::path::Path::parent);
+    payload["jobs"] = root
+        .map(|dir| jobs::list(Some(dir), false))
+        .unwrap_or_default()
+        .into();
+    payload["batches"] = serde_json::json!(root.map(progress::summaries).unwrap_or_default());
+    payload
 }
 
 async fn job_list(State(state): State<Connection>) -> Json<Vec<serde_json::Value>> {
