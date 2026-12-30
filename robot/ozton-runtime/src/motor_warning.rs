@@ -74,6 +74,7 @@ pub struct MotorWarning {
     current_limit: f64,
     last_sample: Option<Instant>,
     high_current_since: Option<Instant>,
+    current_clear_since: Option<Instant>,
     last_alert: Option<(Severity, Instant)>,
     warned_temp: Severity,
 }
@@ -87,6 +88,7 @@ impl MotorWarning {
             current_limit: HIGH_CURRENT_AMPS,
             last_sample: None,
             high_current_since: None,
+            current_clear_since: None,
             last_alert: None,
             warned_temp: Severity::Nominal,
         }
@@ -134,7 +136,21 @@ impl MotorWarning {
         };
 
         let sev = temp_sev.max(current_sev);
+        // The current-limit flag can cycle as the motor controller regulates
+        // load. Rearm the rumble only after sustained measured recovery.
+        if self.high_current_since.is_none() && health.current_a.is_some_and(f64::is_finite) {
+            self.current_clear_since.get_or_insert(now);
+        } else {
+            self.current_clear_since = None;
+        }
         if sev == Severity::Nominal {
+            if matches!(self.last_alert, Some((Severity::Current, _)))
+                && self
+                    .current_clear_since
+                    .is_none_or(|since| now.saturating_duration_since(since) < CURRENT_HOLD)
+            {
+                return None;
+            }
             self.last_alert = None;
             return None;
         }
@@ -160,16 +176,27 @@ impl MotorWarning {
         }
         self.last_sample = Some(now);
         let health = read();
-        if let Some(sev) = self.evaluate(now, health) {
-            let pattern = sev.rumble();
-            let _ = controller.try_rumble(pattern);
-            let _ = self.name;
+        let current_edge = health.over_current && self.high_current_since.is_none();
+        let alert = self.evaluate(now, health);
+        if let Some(sev) = alert {
+            let _ = controller.try_rumble(sev.rumble());
+        }
+        // Keep the hardware fault evidence even during rumble recovery.
+        if let Some(sev) = alert.or(current_edge.then_some(Severity::Current)) {
+            let _ = (self.name, sev);
             crate::log_event!(
                 Warn,
                 "motor_warning",
-                "{} motor health warning ({sev:?})",
-                self.name
+                "{} motor health warning ({sev:?}) current_a={:?} over_current={} temperature_c={:?} over_temperature={}",
+                self.name,
+                health.current_a,
+                health.over_current,
+                health.temperature_c,
+                health.over_temperature
             );
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
