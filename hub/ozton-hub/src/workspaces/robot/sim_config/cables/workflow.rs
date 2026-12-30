@@ -10,6 +10,7 @@ impl Editor {
     }
 
     pub(super) fn open(&mut self, id: &str, line: &Cable) {
+        self.repair_spec = None;
         self.query.clear();
         self.draft = Some(Draft::Cable(id.to_owned(), line.clone()));
     }

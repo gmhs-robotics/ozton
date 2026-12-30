@@ -384,6 +384,11 @@ impl Hub {
                 let Some(root) = self.model.root().map(ToOwned::to_owned) else {
                     return false;
                 };
+                if matches!(action, crate::workspaces::robot::ImportCommand::Reload) {
+                    self.model.robot_ui.tree = Default::default();
+                    self.model.robot_ui.clear_modes();
+                    self.model.robot_ui.clear_selection();
+                }
                 self.model
                     .sim_config
                     .dispatch_import(action, &root, &mut self.model.feedback);

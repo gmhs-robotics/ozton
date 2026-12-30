@@ -9,6 +9,9 @@ impl Hub {
         self.open_context_menu(window.mouse_position(), add_items(), window, cx);
     }
     pub(crate) fn begin_addition(&mut self, kind: Addition) {
+        if self.model.require_finished_component() {
+            return;
+        }
         self.model.field.inspector_open = Some(true);
         if kind == Addition::Roller && self.selected_sprockets().is_some() {
             self.add_roller();

@@ -57,7 +57,7 @@ pub struct SimConfigPanel {
 
 impl SimConfigPanel {
     pub fn has_changes(&self) -> bool {
-        self.dirty
+        self.dirty || self.route_modified() || self.modified_band().is_some()
     }
 
     pub(crate) fn preview_spec(&self) -> Option<&SimRobotSpec> {

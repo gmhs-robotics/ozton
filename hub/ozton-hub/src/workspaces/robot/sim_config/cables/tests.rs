@@ -55,7 +55,9 @@ fn replacing_and_cancelling_do_not_duplicate_or_mutate_saved_strings() {
     };
     for apply in [false, true] {
         panel.edit_string("Lift");
+        assert!(!panel.has_changes());
         panel.finish_string(new.clone(), true).unwrap();
+        assert!(panel.has_changes());
         assert_eq!(panel.draft_string().unwrap().0, "Lift");
         assert_eq!(
             panel.bundle().unwrap().overrides.components.cables["Lift"],
@@ -70,6 +72,7 @@ fn replacing_and_cancelling_do_not_duplicate_or_mutate_saved_strings() {
                 .commit(panel.bundle.as_mut().unwrap(), false);
         } else {
             panel.close_route();
+            assert!(!panel.has_changes());
         }
     }
     let spec = panel.bundle().unwrap().compile().unwrap();

@@ -124,11 +124,11 @@ impl Hub {
             app.fail("Finish the device edit before changing selection.");
             return;
         }
-        if app.sim_config.route_modified() || app.robot_ui.adding.is_some() {
-            if app.robot_ui.adding.is_none() {
-                app.robot_ui.set_section(RobotSection::Parts);
-            }
-            app.fail("Apply or cancel the component edit first.");
+        if app.require_finished_component() {
+            return;
+        }
+        if app.robot_ui.adding.is_some() {
+            app.fail("Finish or cancel the component first.");
             return;
         }
         app.sim_config.close_route();

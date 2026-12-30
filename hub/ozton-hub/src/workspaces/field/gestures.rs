@@ -569,6 +569,9 @@ impl Hub {
             return;
         }
 
+        if self.model.require_finished_component() {
+            return;
+        }
         use crate::{
             shell::context_menus::hit_test::RobotHitTarget, workspaces::robot::RobotSelection,
         };
@@ -667,6 +670,9 @@ impl Hub {
         selection: crate::workspaces::robot::RobotSelection,
     ) {
         use crate::workspaces::robot::{RobotSection, RobotSelection};
+        if self.model.require_finished_component() {
+            return;
+        }
         let unknown = matches!(&selection, RobotSelection::CadPart(part)
             if part.kind(self.model.sim_config.bundle()) == "Unidentified");
         let interaction = &mut self.model.robot_ui;

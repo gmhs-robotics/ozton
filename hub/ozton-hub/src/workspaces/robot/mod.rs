@@ -3,6 +3,7 @@ use std::path::Path;
 
 use crate::{project, App, Form};
 
+mod component_edit;
 pub(crate) mod description;
 pub(crate) mod editor;
 pub(crate) mod focus;
@@ -109,6 +110,9 @@ impl App {
     }
 
     pub(crate) fn save_robot_changes(&mut self) {
+        if self.require_finished_component() {
+            return;
+        }
         if self.sim_config.previewing_joint() {
             self.fail("Keep or discard the joint preview before saving.");
             return;
@@ -158,6 +162,7 @@ impl App {
                     }
                     self.preview_geometry = Default::default();
                     self.sim_config.reload(&root);
+                    self.robot_ui.tree = Default::default();
                     saved_any = true;
                 }
                 Err(error) => {
