@@ -32,8 +32,6 @@ struct RobotViewport: View {
     let tags: [ChassisTagMount]
     let points: [SIMD3<Float>]
     let pick: ((RobotViewRequest) -> Void)?
-    @State private var orbitStart: RobotCamera?
-    @State private var zoomStart: Float?
 
     var body: some View {
         GeometryReader { proxy in
@@ -43,8 +41,7 @@ struct RobotViewport: View {
                     RobotOverlay(frame: frame, tags: tags, points: points, accent: palette.accent)
                 }
                 .contentShape(Rectangle())
-                .gesture(orbit)
-                .simultaneousGesture(magnify)
+                .modifier(CameraGestures(camera: $camera))
                 .onTapGesture { point in
                     guard let pick, proxy.size.width > 0, proxy.size.height > 0 else { return }
                     var request = frame.view
@@ -55,6 +52,17 @@ struct RobotViewport: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityLabel("3D robot, \(tags.count) mounted tags")
+    }
+
+}
+
+struct CameraGestures: ViewModifier {
+    @Binding var camera: RobotCamera
+    @State private var orbitStart: RobotCamera?
+    @State private var zoomStart: Float?
+
+    func body(content: Content) -> some View {
+        content.gesture(orbit).simultaneousGesture(magnify)
     }
 
     private var orbit: some Gesture {

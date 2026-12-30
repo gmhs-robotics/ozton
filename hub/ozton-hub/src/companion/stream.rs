@@ -1,9 +1,8 @@
 //! A pull-driven HTTP body keeps one render in flight and skips missed ticks.
-//! Each packet starts with two big-endian u32 lengths, then JSON and optional JPEG.
+//! Each packet starts with two big-endian u32 lengths, then JSON and an optional binary payload.
 use std::{
-    collections::HashMap,
     convert::Infallible,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -17,6 +16,7 @@ use axum::{
 use futures_util::stream::{self, Stream};
 use tokio::time::{interval, Interval, MissedTickBehavior};
 
+mod motion;
 mod sample;
 use sample::sample;
 
@@ -72,54 +72,9 @@ pub(super) async fn events(State(state): State<Connection>) -> Response {
     ))
 }
 
-// Limit the number of frames the network can buffer, including in the TCP send
-// queue. Cumulative acknowledgments allow the phone to discard stale images.
-const FEEDBACK_TIMEOUT: Duration = Duration::from_secs(3);
-const MAX_OUTSTANDING: u64 = 3;
-
-pub(super) type Viewers = Arc<Mutex<HashMap<String, Weak<Mutex<Viewer>>>>>;
-
-pub(super) struct Viewer {
-    view: ViewRequest,
-    sent: u64,
-    displayed: u64,
-}
-
-#[derive(serde::Deserialize)]
-pub(super) struct Feedback {
-    stream: String,
-    sequence: u64,
-    view: ViewRequest,
-}
-
-pub(super) async fn feedback(
-    State(state): State<Connection>,
-    Json(input): Json<Feedback>,
-) -> Result<StatusCode, StatusCode> {
-    let viewer = state
-        .viewers
-        .lock()
-        .unwrap()
-        .get(&input.stream)
-        .and_then(Weak::upgrade)
-        .ok_or(StatusCode::NOT_FOUND)?;
-    let mut active = viewer.lock().unwrap();
-    let v = input.view;
-    if !v.valid()
-        || v.pick.is_some()
-        || v.job != active.view.job
-        || v.worker != active.view.worker
-        || v.session != active.view.session
-        || input.sequence > active.sent
-    {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    if input.sequence >= active.displayed {
-        active.displayed = input.sequence;
-        active.view = v;
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
+mod feedback;
+use feedback::Viewer;
+pub(super) use feedback::{feedback, Viewers};
 
 pub(super) async fn live(
     State(state): State<Connection>,
@@ -129,6 +84,10 @@ pub(super) async fn live(
     if !view.valid() || view.pick.is_some() || view.job.is_some() == view.session.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let local = view.motion;
+    if local && !state.data.lock().unwrap().motion {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let stream_id = hex::encode(nonce);
@@ -136,30 +95,46 @@ pub(super) async fn live(
         view,
         sent: 0,
         displayed: 0,
+        installing: 0,
     }));
     {
         let mut viewers = state.viewers.lock().unwrap();
         viewers.retain(|_, v| v.strong_count() > 0);
         viewers.insert(stream_id.clone(), Arc::downgrade(&viewer));
     }
-    let initial = (state, viewer, stream_id, clock(VIEW_INTERVAL), None);
+    let period = if local {
+        Duration::from_secs_f64(1. / 60.)
+    } else {
+        VIEW_INTERVAL
+    };
+    let initial = (
+        state,
+        viewer,
+        stream_id,
+        clock(period),
+        None,
+        motion::Layout::default(),
+    );
     Ok(response(stream::unfold(
         initial,
-        move |(state, viewer, stream_id, mut timer, previous)| async move {
+        move |(state, viewer, stream_id, mut timer, previous, mut layout)| async move {
             let start = tokio::time::Instant::now();
             loop {
                 timer.tick().await;
+                if local && !state.data.lock().ok()?.motion {
+                    return None;
+                }
                 let view = {
                     let active = viewer.lock().unwrap();
-                    if active.sent - active.displayed >= MAX_OUTSTANDING {
-                        if start.elapsed() >= FEEDBACK_TIMEOUT {
+                    if let Some(timeout) = active.blocked() {
+                        if start.elapsed() >= timeout {
                             return None;
                         }
                         continue;
                     }
                     active.view.clone()
                 };
-                let permit = state.renders.clone().acquire_owned().await.ok()?;
+
                 let Some(sample) = sample(&state, revision, &view) else {
                     // A worker may still be responding to its first scene request.
                     if start.elapsed() >= HEARTBEAT {
@@ -183,15 +158,29 @@ pub(super) async fn live(
                 let id = stream_id.clone();
                 let mut camera = view.clone();
                 camera.pose = frame.pose;
-                let bytes = tokio::task::spawn_blocking(move || {
+                // A GPU readback for another viewer must not stall pose updates.
+                let slots = if local { &state.motion } else { &state.renders };
+                let permit = slots.clone().acquire_owned().await.ok()?;
+                let (bytes, next, install) = tokio::task::spawn_blocking(move || {
                     let _permit = permit;
-                    sample.encode(camera, sequence, id)
+                    let (bytes, install) = if local {
+                        motion::encode(sample, &id, sequence, &mut layout)?
+                    } else {
+                        (sample.encode(camera, sequence, id)?, false)
+                    };
+                    Some((bytes, layout, install))
                 })
                 .await
                 .ok()??;
+                if local && !state.data.lock().ok()?.motion {
+                    return None;
+                }
+                if install {
+                    viewer.lock().ok()?.installing = sequence;
+                }
                 return Some((
                     Ok(bytes),
-                    (state, viewer, stream_id, timer, Some((frame, view))),
+                    (state, viewer, stream_id, timer, Some((frame, view)), next),
                 ));
             }
         },
@@ -200,3 +189,6 @@ pub(super) async fn live(
 
 #[cfg(test)]
 pub(super) mod tests;
+
+#[cfg(test)]
+mod motion_tests;

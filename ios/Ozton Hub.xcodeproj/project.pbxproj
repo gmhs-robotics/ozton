@@ -77,6 +77,10 @@
 		B80000000000000000000041 /* RobotTagSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000041 /* RobotTagSetupView.swift */; };
 		BABCD0000000000000000005 /* TagDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000005 /* TagDocument.swift */; };
 		BABCD0000000000000000004 /* RobotViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000004 /* RobotViewport.swift */; };
+		BBCDF0000000000000000000 /* MotionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBCDF0000000000000000000 /* MotionPacket.swift */; };
+		BBCDF0000000000000000001 /* MotionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBCDF0000000000000000001 /* MotionView.swift */; };
+		BBCDF0000000000000000002 /* Motion.metal in Sources */ = {isa = PBXBuildFile; fileRef = FBCDF0000000000000000002 /* Motion.metal */; };
+		BBCDF0000000000000000003 /* MotionFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBCDF0000000000000000003 /* MotionFeed.swift */; };
 		BABCD0000000000000000003 /* RobotViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000003 /* RobotViewer.swift */; };
 		BABCD0000000000000000002 /* RobotStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000002 /* RobotStudio.swift */; };
 		BABCD0000000000000000001 /* RobotOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABCD0000000000000000001 /* RobotOverlay.swift */; };
@@ -173,6 +177,10 @@
 		F80000000000000000000041 /* RobotTagSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagSetupView.swift; path = "OztonHub/Views/RobotTagSetupView.swift"; sourceTree = SOURCE_ROOT; };
 		FABCD0000000000000000005 /* TagDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TagDocument.swift; path = "OztonHub/Robot/TagDocument.swift"; sourceTree = SOURCE_ROOT; };
 		FABCD0000000000000000004 /* RobotViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotViewport.swift; path = "OztonHub/Robot/RobotViewport.swift"; sourceTree = SOURCE_ROOT; };
+		FBCDF0000000000000000000 /* MotionPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MotionPacket.swift; path = "OztonHub/Robot/MotionPacket.swift"; sourceTree = SOURCE_ROOT; };
+		FBCDF0000000000000000001 /* MotionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MotionView.swift; path = "OztonHub/Robot/MotionView.swift"; sourceTree = SOURCE_ROOT; };
+		FBCDF0000000000000000002 /* Motion.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = Motion.metal; path = "OztonHub/Robot/Motion.metal"; sourceTree = SOURCE_ROOT; };
+		FBCDF0000000000000000003 /* MotionFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MotionFeed.swift; path = "OztonHub/Robot/MotionFeed.swift"; sourceTree = SOURCE_ROOT; };
 		FABCD0000000000000000003 /* RobotViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotViewer.swift; path = "OztonHub/Robot/RobotViewer.swift"; sourceTree = SOURCE_ROOT; };
 		FABCD0000000000000000002 /* RobotStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotStudio.swift; path = "OztonHub/Robot/RobotStudio.swift"; sourceTree = SOURCE_ROOT; };
 		FABCD0000000000000000001 /* RobotOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotOverlay.swift; path = "OztonHub/Robot/RobotOverlay.swift"; sourceTree = SOURCE_ROOT; };
@@ -297,6 +305,10 @@
 				F80000000000000000000041 /* RobotTagSetupView.swift */,
 				FABCD0000000000000000005 /* TagDocument.swift */,
 				FABCD0000000000000000004 /* RobotViewport.swift */,
+				FBCDF0000000000000000000 /* MotionPacket.swift */,
+				FBCDF0000000000000000001 /* MotionView.swift */,
+				FBCDF0000000000000000002 /* Motion.metal */,
+				FBCDF0000000000000000003 /* MotionFeed.swift */,
 				FABCD0000000000000000003 /* RobotViewer.swift */,
 				FABCD0000000000000000002 /* RobotStudio.swift */,
 				FABCD0000000000000000001 /* RobotOverlay.swift */,
@@ -537,6 +549,10 @@
 				B80000000000000000000041 /* RobotTagSetupView.swift in Sources */,
 				BABCD0000000000000000005 /* TagDocument.swift in Sources */,
 				BABCD0000000000000000004 /* RobotViewport.swift in Sources */,
+				BBCDF0000000000000000000 /* MotionPacket.swift in Sources */,
+				BBCDF0000000000000000001 /* MotionView.swift in Sources */,
+				BBCDF0000000000000000002 /* Motion.metal in Sources */,
+				BBCDF0000000000000000003 /* MotionFeed.swift in Sources */,
 				BABCD0000000000000000003 /* RobotViewer.swift in Sources */,
 				BABCD0000000000000000002 /* RobotStudio.swift in Sources */,
 				BABCD0000000000000000001 /* RobotOverlay.swift in Sources */,

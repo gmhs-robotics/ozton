@@ -103,7 +103,9 @@ mod tests {
             assert_eq!(front[44].color[0], 0.01);
             assert_eq!(
                 front
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .filter(|v| v[0].color[0] < 0.5)
                     .count(),
                 64 - ROBOT_TAG_CODES[0].count_ones() as usize

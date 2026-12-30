@@ -253,7 +253,11 @@ impl Workspace {
                             .iter()
                             .any(|t| t.replay.is_playing() || t.source.streaming())
                         {
-                            40
+                            if listener.motion_enabled() && listener.has_recent_status_poll() {
+                                16
+                            } else {
+                                40
+                            }
                         } else {
                             100
                         },

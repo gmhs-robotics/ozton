@@ -11,6 +11,7 @@ struct RobotViewRequest: Hashable, Encodable, Sendable {
     var job: String?
     var worker: Int?
     var session: UInt64?
+    var motion: Bool = false
 }
 
 enum RobotReply: Sendable {

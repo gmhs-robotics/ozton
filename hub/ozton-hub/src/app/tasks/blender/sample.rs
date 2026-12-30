@@ -137,7 +137,7 @@ impl Export {
                     .1
                     .push((Arc::clone(mesh.data()), local, None));
             };
-            robot.visit_recorded(Mat4::IDENTITY, frame, &sample, collect);
+            robot.visit_recorded(Mat4::IDENTITY, frame, &sample, true, collect);
         });
         for (key, (pose, parts)) in groups {
             let name = match key {

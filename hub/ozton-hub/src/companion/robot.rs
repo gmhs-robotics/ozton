@@ -64,6 +64,8 @@ impl RobotView {
 
 #[derive(Clone, Deserialize, PartialEq)]
 pub(super) struct ViewRequest {
+    #[serde(default)]
+    pub(super) motion: bool,
     yaw: f32,
     pitch: f32,
     zoom: f32,

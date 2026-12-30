@@ -20,6 +20,8 @@ pub(super) struct Pairing {
     pub mcp_approvals: bool,
     #[serde(default)]
     pub controls: bool,
+    #[serde(default)]
+    pub motion: bool,
     certificate: Vec<u8>,
     private_key: Vec<u8>,
 }
@@ -99,6 +101,7 @@ impl Pairing {
             token: hex::encode(random),
             mcp_approvals: false,
             controls: false,
+            motion: false,
             certificate,
             private_key,
         })
@@ -135,7 +138,8 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     let address = "192.168.2.1:8710".parse().unwrap();
     let mut first = Pairing::generate(address).unwrap();
     assert!(!first.mcp_approvals);
-    assert!(!first.controls);
+    assert!(!first.controls && !first.motion);
+    first.motion = true;
     first.controls = true;
     first.mcp_approvals = true;
     first.save_at(&path).unwrap();
@@ -146,7 +150,7 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     }
     let (saved, fresh) = Pairing::open_at(address, &path).unwrap();
     assert!(!fresh);
-    assert!(saved.mcp_approvals && saved.controls);
+    assert!(saved.mcp_approvals && saved.controls && saved.motion);
     assert_eq!(saved.address, address);
     assert!(first.token == saved.token);
     assert_eq!(

@@ -35,7 +35,12 @@ pub(crate) struct Sampler {
 impl Sampler {
     pub fn tick(&mut self, truth: TruthSnapshot, monitor: &Monitor<'_>, stream: &mut impl Write) {
         if self.last.is_none_or(|t| {
-            t.elapsed() >= Duration::from_millis(if self.watched { 40 } else { 150 })
+            t.elapsed()
+                >= if self.watched {
+                    Duration::from_secs_f64(1. / 60.)
+                } else {
+                    Duration::from_millis(150)
+                }
         }) {
             self.last = Some(Instant::now());
             self.watched = (monitor.sample)(truth, None);

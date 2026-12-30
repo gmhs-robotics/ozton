@@ -8,6 +8,11 @@ struct CompanionPacket: Sendable {
 
 struct PacketReader {
     private var pending = Data()
+    private let limit: Int
+
+    init(motion: Bool = false) {
+        limit = motion ? 48 * 1024 * 1024 : CompanionProtocol.maxFrameBytes
+    }
 
     mutating func receive(_ data: Data, emit: (CompanionPacket) -> Void) throws {
         pending.append(data)
@@ -16,7 +21,7 @@ struct PacketReader {
                 (Int(bytes.loadUnaligned(as: UInt32.self).bigEndian),
                  Int(bytes.loadUnaligned(fromByteOffset: 4, as: UInt32.self).bigEndian))
             }
-            guard metadata > 0, metadata <= 1_048_576, image <= CompanionProtocol.maxFrameBytes else {
+            guard metadata > 0, metadata <= 1_048_576, image <= limit else {
                 throw CompanionError.invalidResponse
             }
             let end = 8 + metadata + image
@@ -33,9 +38,10 @@ struct PacketReader {
 final class CompanionStream: NSObject, URLSessionDataDelegate, Sendable {
     typealias Feed = AsyncThrowingStream<CompanionPacket, any Error>
     private let output: Feed.Continuation
-    private let reader = OSAllocatedUnfairLock(initialState: PacketReader())
+    private let reader: OSAllocatedUnfairLock<PacketReader>
 
-    init(output: Feed.Continuation) {
+    init(output: Feed.Continuation, motion: Bool = false) {
+        reader = OSAllocatedUnfairLock(initialState: PacketReader(motion: motion))
         self.output = output
     }
 
@@ -108,7 +114,7 @@ extension CompanionClient {
         }
         let (feed, output) = CompanionStream.Feed.makeStream(bufferingPolicy: .bufferingNewest(1))
         let task = session(for: configuration).0.dataTask(with: request)
-        task.delegate = CompanionStream(output: output)
+        task.delegate = CompanionStream(output: output, motion: view?.motion == true)
         output.onTermination = { [weak task] _ in task?.cancel() }
         task.resume()
         return feed

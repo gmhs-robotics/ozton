@@ -46,7 +46,15 @@ fn approved_job_streams_to_its_project() {
             revision: 0,
             renderer: crate::render3d::Remote::headless().unwrap(),
             effects: crate::app::preferences::Preferences::default().effects(),
-            field: None,
+            field: Some(Arc::new(
+                crate::models::Assets::bundled(
+                    ozton_simulator::games::ProjectGame::default(),
+                    3.6,
+                    3.6,
+                    true,
+                )
+                .unwrap(),
+            )),
         }),
         vec![],
         vec![],
@@ -109,6 +117,9 @@ fn approved_job_streams_to_its_project() {
                     robot::SIZE
                 );
                 if images == 0 {
+                    phone.data.lock().unwrap().motion = true;
+                    let mut body = body.clone();
+                    body["motion"] = json!(true);
                     let mut feed = stream::tests::client()
                         .post(format!("{}/v1/live/{revision}", phone.url()))
                         .header("Authorization", format!("Bearer {}", phone.token))
@@ -116,9 +127,19 @@ fn approved_job_streams_to_its_project() {
                         .send(body.to_string())
                         .unwrap();
                     let mut reader = feed.body_mut().as_reader();
-                    let (first, _) = stream::tests::read_packet(&mut reader);
-                    let (second, jpeg) = stream::tests::read_packet(&mut reader);
-                    assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), 512);
+                    let (first, mesh) = stream::tests::read_packet(&mut reader);
+                    assert_eq!(first["geometry"], true);
+                    let ack = json!({"view": body, "sequence": 1, "stream":first["stream"]});
+                    let result = request(&phone, "feedback", &ack.to_string());
+                    assert!(result.starts_with(b"HTTP/1.1 204"));
+                    let (second, poses) = stream::tests::read_packet(&mut reader);
+                    assert_eq!(second["geometry"], false);
+                    assert!(poses.len() < mesh.len());
+                    eprintln!(
+                        "Simulation with field: {} B geometry, {} B motion",
+                        mesh.len(),
+                        poses.len()
+                    );
                     assert!(
                         second["frame"]["seconds"].as_f64().unwrap()
                             > first["frame"]["seconds"].as_f64().unwrap()
