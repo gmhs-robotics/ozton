@@ -45,9 +45,13 @@ pub fn sample_shafts(frame: Frame, block: &mut Vec<u8>) {
                 continue;
             }
             if sensor {
+                let (position, velocity) = rotation_degrees(
+                    vexDeviceAbsEncPositionGet(device),
+                    vexDeviceAbsEncVelocityGet(device),
+                );
                 (
-                    f64::from(vexDeviceAbsEncPositionGet(device)) / 100.,
-                    f64::from(vexDeviceAbsEncVelocityGet(device)) / 100.,
+                    position,
+                    velocity,
                     f32::NAN,
                     vexDeviceAbsEncReverseFlagGet(device),
                 )
@@ -77,4 +81,12 @@ pub fn sample_shafts(frame: Frame, block: &mut Vec<u8>) {
             [(shaft::FIELD, Value::Bytes(block))],
         );
     }
+}
+
+#[test]
+fn v5_rotation_position_and_speed_have_different_units() {
+    // A shaft moving at -900 deg/s advances -18 deg in a 20 ms frame.
+    let (start, speed) = rotation_degrees(-38_496, -900);
+    let (end, _) = rotation_degrees(-40_296, -900);
+    assert!((end - start - speed * 0.020).abs() < 1e-9);
 }

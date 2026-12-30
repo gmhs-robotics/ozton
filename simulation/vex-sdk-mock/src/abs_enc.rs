@@ -39,7 +39,8 @@ pub extern "C" fn vexDeviceAbsEncPositionGet(device: V5_DeviceT) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceAbsEncVelocityGet(device: V5_DeviceT) -> i32 {
-    rotation_sample(device).map_or(0, |r| r.velocity_cdeg_s)
+    // V5 returns whole degrees per second, unlike the position counter.
+    rotation_sample(device).map_or(0, |r| (f64::from(r.velocity_cdeg_s) / 100.).round() as i32)
 }
 
 #[unsafe(no_mangle)]
