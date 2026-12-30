@@ -1,10 +1,8 @@
 //! Static display batches. This path runs only on a layout change.
 use std::collections::BTreeMap;
 
-use super::{Sample, Snapshot};
+use super::{super::wire::MAX_PAYLOAD, Sample, Snapshot};
 use crate::{render3d, scene};
-
-const MAX_SCENE: usize = 48 * 1024 * 1024;
 
 impl Snapshot {
     // The field is immutable for a given robot revision and fixture mode.
@@ -43,7 +41,7 @@ impl Snapshot {
             let mesh = &self.meshes[&id];
             let size =
                 mesh.vertices.len() * 16 + mesh.indices.len() * 4 + instances.len() * 68 + 16;
-            if size + out.len() > MAX_SCENE {
+            if size + out.len() > MAX_PAYLOAD {
                 return None;
             }
             for count in [

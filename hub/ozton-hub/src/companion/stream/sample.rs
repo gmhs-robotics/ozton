@@ -67,13 +67,15 @@ pub(super) fn sample(state: &Connection, revision: u64, view: &ViewRequest) -> O
 }
 
 impl Sample {
-    pub(super) fn encode(
+    pub(super) fn jpeg(
         self,
-        camera: ViewRequest,
+        mut camera: ViewRequest,
         sequence: u64,
-        stream: String,
+        stream: &str,
+        wire: &mut super::wire::Wire,
     ) -> Option<Vec<u8>> {
         let frame = self.frame;
+        camera.pose = frame.pose;
         let recording = Some((self.recording.as_deref(), frame));
         // Keep high-resolution stills for picking. Live views have a smaller network budget.
         const LIVE_SIZE: u32 = 512;
@@ -87,6 +89,6 @@ impl Sample {
             "projection": projection, "frame": frame, "sequence": sequence, "stream": stream,
         }))
         .ok()?;
-        Some(super::packet(&info, &jpeg))
+        wire.send(&info, &[&jpeg]).ok()
     }
 }

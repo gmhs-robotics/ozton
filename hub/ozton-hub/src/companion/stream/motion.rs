@@ -6,7 +6,7 @@ use glam::Mat4;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use super::sample::Sample;
+use super::{sample::Sample, subscription::PoseFormat, wire::Wire, ViewRequest};
 use crate::{
     models::{
         gpu::{GpuMesh, GpuMeshData},
@@ -22,7 +22,7 @@ mod records;
 const MAX_POSES: usize = 8192;
 
 #[derive(Default, PartialEq)]
-pub(super) struct Layout {
+struct Layout {
     instances: Vec<(u64, u32, Mat4)>,
     fixtures: bool,
     pose_count: usize,
@@ -98,63 +98,65 @@ impl Snapshot {
     }
 }
 
-pub(super) fn encode(
-    sample: Sample,
-    stream: &str,
-    sequence: u64,
-    view: &super::ViewRequest,
-    layout: &mut Layout,
-    wire: &mut super::wire::Wire,
-) -> Option<(Vec<u8>, bool)> {
-    let mut snapshot = Snapshot::collect(&sample)?;
-    let install = snapshot.layout != *layout;
-    let (mut bytes, compact) = poses::encode(&snapshot.poses, view.compact && !install)?;
-    let pose_bytes = bytes.len();
-    let mut geometry = install;
-    let mut key = None;
-    if install {
-        snapshot.install(&sample, &mut bytes)?;
-        // Both formats use the original count + batch digest. The cache
-        // retains its own buffer offsets and can survive a protocol upgrade.
-        let digest = Sha256::new()
-            .chain_update(&bytes[..4])
-            .chain_update(&bytes[pose_bytes..])
-            .finalize();
-        let mesh = hex::encode(digest);
-        if sequence == 1 && view.reuse.as_ref() == Some(&mesh) {
-            bytes.truncate(pose_bytes);
-            geometry = false;
-        }
-        key = Some(mesh);
-        *layout = snapshot.layout;
-    }
-    let mut geometry_bytes = None;
-    if wire.subscription == super::subscription::Subscription::Render {
+#[derive(Default)]
+pub(super) struct MeshCache {
+    layout: Layout,
+    key: String,
+}
+
+impl MeshCache {
+    pub(super) fn encode(
+        &mut self,
+        sample: Sample,
+        stream: &str,
+        sequence: u64,
+        view: &ViewRequest,
+        format: PoseFormat,
+        wire: &mut Wire,
+    ) -> Option<(Vec<u8>, bool)> {
+        let mut snapshot = Snapshot::collect(&sample)?;
+        let install = snapshot.layout != self.layout;
+        let (poses, compact) = poses::encode(&snapshot.poses, view.compact && !install)?;
+        let count = (snapshot.poses.len() as u32).to_le_bytes();
+        let mut batches = Vec::new();
         if install {
-            wire.mesh = key.take();
+            snapshot.install(&sample, &mut batches)?;
+            // Include the original pose count so the mesh survives a protocol upgrade.
+            self.key = hex::encode(
+                Sha256::new()
+                    .chain_update(count)
+                    .chain_update(&batches)
+                    .finalize(),
+            );
+            self.layout = snapshot.layout;
+            if sequence == 1 && view.reuse.as_ref() == Some(&self.key) {
+                batches.clear();
+            }
         }
-        let mesh = wire.mesh.as_deref()?;
-        let records = records::encode(
-            &bytes[4..pose_bytes],
-            compact,
-            sample.model.revision,
-            mesh,
-            sample.frame,
-        )?;
-        // Batches start at an aligned offset in the Metal buffer. A length
-        // separates the optional asset from the independently decodable records.
-        bytes.drain(..pose_bytes);
-        geometry_bytes = Some(bytes.len());
-        bytes.extend_from_slice(&records);
-        key = Some(mesh.to_owned());
+
+        let records;
+        let (geometry_bytes, payload): (_, &[&[u8]]) = match format {
+            PoseFormat::Ozlog => {
+                records = records::encode(
+                    &poses,
+                    compact,
+                    sample.model.revision,
+                    &self.key,
+                    sample.frame,
+                )?;
+                (Some(batches.len()), &[&batches, &records])
+            }
+            PoseFormat::CountPrefixed => (None, &[&count, &poses, &batches]),
+        };
+        let key = (install || geometry_bytes.is_some()).then_some(&self.key);
+        let (min, max) = sample.model.model.bounds();
+        let metadata = serde_json::to_vec(&json!({
+            "stream": stream, "sequence": sequence, "frame": sample.frame,
+            "geometry": !batches.is_empty(), "mesh": key, "compact": compact,
+            "geometryBytes": geometry_bytes, "ozlog": geometry_bytes.map(|_| ozton_log::SCHEMA),
+            "center": ((min + max) * 0.5).to_array(), "radius": min.distance(max) * 0.5,
+            "fieldRadius": crate::field_map::field_map().gps.inner_wall_m as f32 * std::f32::consts::SQRT_2
+        })).ok()?;
+        Some((wire.send(&metadata, payload).ok()?, install))
     }
-    let (min, max) = sample.model.model.bounds();
-    let metadata = serde_json::to_vec(&json!({
-        "stream":stream,"sequence":sequence,"frame":sample.frame,"geometry":geometry,
-        "mesh":key, "compact": compact,
-        "geometryBytes": geometry_bytes, "ozlog": geometry_bytes.map(|_| ozton_log::SCHEMA),
-        "center": ((min+max)*0.5).to_array(),"radius": min.distance(max)*0.5,
-        "fieldRadius":crate::field_map::field_map().gps.inner_wall_m as f32 * std::f32::consts::SQRT_2
-    })).ok()?;
-    Some((wire.send(&metadata, &bytes).ok()?, install))
 }

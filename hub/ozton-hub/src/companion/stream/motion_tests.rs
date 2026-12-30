@@ -1,6 +1,7 @@
 use std::{io::Read, time::Instant};
 
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::tests::{client, post, read_packet, Meter};
 use crate::companion::Listener;
@@ -35,6 +36,14 @@ fn watch_format(
             builder
         }
     };
+    if !native {
+        assert!(matches!(
+            request()
+                .header("Ozton-Subscription", "telemetry/5")
+                .send(view.to_string()),
+            Err(ureq::Error::StatusCode(406))
+        ));
+    }
     let mut response = request()
         .header("Accept-Encoding", "gzip, deflate")
         .send(view.to_string())
@@ -51,15 +60,27 @@ fn watch_format(
     let (meta, geometry) = read_packet(&mut reader);
     assert_eq!(meta["geometry"], true);
     assert!(phone.has_motion_sessions());
-    let count = if native {
+    let (count, batches) = if native {
+        assert_eq!(meta["ozlog"], 5);
         let offset = meta["geometryBytes"].as_u64().unwrap() as usize;
         assert!(offset > 0);
-        unpack(&geometry[offset..], revision).len() / 28
+        (
+            unpack(&geometry[offset..], revision).len() / 28,
+            &geometry[..offset],
+        )
     } else {
-        u32::from_le_bytes(geometry[..4].try_into().unwrap()) as usize
+        assert!(meta["ozlog"].is_null());
+        assert!(meta["geometryBytes"].is_null());
+        let count = u32::from_le_bytes(geometry[..4].try_into().unwrap()) as usize;
+        (count, &geometry[4 + count * 28..])
     };
     let size = 4 + count * 28;
-    assert!(geometry.len() > size);
+    assert!(!batches.is_empty());
+    let digest = Sha256::new()
+        .chain_update((count as u32).to_le_bytes())
+        .chain_update(batches)
+        .finalize();
+    assert_eq!(meta["mesh"], hex::encode(digest));
     // Reopening the same scene avoids retransmitting the mesh. A stale
     // cache entry must instead install all batches, even for a newer phone.
     for hit in [true, false] {
@@ -82,6 +103,9 @@ fn watch_format(
         }
     }
     let ack = |sequence| json!({"view":view,"sequence":sequence,"stream":meta["stream"]});
+    let mut wrong_mode = ack(1);
+    wrong_mode["view"]["motion"] = json!(false);
+    assert_eq!(post(phone, "feedback", wrong_mode), 400);
     assert_eq!(post(phone, "feedback", ack(1)), 204);
     let mut start = Instant::now();
     let mut baseline = 0;

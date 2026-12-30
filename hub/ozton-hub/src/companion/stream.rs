@@ -30,15 +30,6 @@ fn clock(period: Duration) -> Interval {
     timer
 }
 
-fn packet(metadata: &[u8], image: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(8 + metadata.len() + image.len());
-    out.extend((metadata.len() as u32).to_be_bytes());
-    out.extend((image.len() as u32).to_be_bytes());
-    out.extend(metadata);
-    out.extend(image);
-    out
-}
-
 fn response(stream: impl Stream<Item = Result<Vec<u8>, Infallible>> + Send + 'static) -> Response {
     (
         [
@@ -60,7 +51,8 @@ pub(super) async fn events(State(state): State<Connection>) -> Response {
                 timer.tick().await;
                 let bytes = serde_json::to_vec(&snapshot(&state)).ok()?;
                 if bytes != previous || start.elapsed() >= HEARTBEAT {
-                    return Some((Ok(packet(&bytes, &[])), (state, timer, bytes)));
+                    let event = wire::Wire::event(&bytes).ok()?;
+                    return Some((Ok(event), (state, timer, bytes)));
                 }
             }
         },
