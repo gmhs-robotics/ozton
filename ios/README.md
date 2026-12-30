@@ -16,7 +16,7 @@ Run `cargo xtask themes` after editing either built-in desktop theme in `hub/ozt
   - All HTTP redirects are blocked (`CompanionSessionDelegate`) so pairing tokens and pose payloads are never forwarded.
   - After a successful status response the app can save one pinned HTTPS origin, token, and certificate fingerprint in the device-only Keychain. The app tries the saved connection on launch. **Disconnect** leaves the pairing intact. **Forget Hub** deletes it from this phone. Unpinned connections last only for the session.
 - **Live rendering**. **iPhone 60 FPS mode** is on by default for new and existing HTTPS pairings. Opening a session or worker downloads a compressed display mesh. The app caches the most recent mesh in foreground memory and receives compact pose updates. Metal draws interpolated poses at a target of 60 Hz. Turn this mode off in Hub’s Agent & MCP settings to keep meshes on the desktop. JPEG streaming is also the fallback for oversized models.
-- **Robot & AprilTags**. Orbit the loaded Hub assembly. Hub renders and picks surfaces, using the same materials and graphics settings as the desktop. The phone caches up to 48 compressed inspection views in memory (6 MiB total) until the revision changes or the connection ends. No CAD or material library ships with the phone. See [remote views](../hub/ozton-hub/companion/v1/README.md#robot-views). Measure between surfaces, place up-facing tags and share coordinates. Local edits and project mounts are separate. The scanner prefers project mounts when available. The app reads the previous single local mount as a one-item list.
+- **Robot & AprilTags**. Orbit the loaded Hub assembly. Hub renders and picks surfaces, using the same materials and graphics settings as the desktop. The phone caches up to 48 compressed inspection views in memory (6 MiB total) until the revision changes or the connection ends. No CAD or material library ships with the phone. See [remote views](../hub/ozton-hub/companion/v1/README.md#robot-views). Measure between surfaces, place top and vertical tags and share coordinates. Local edits and project mounts are separate. The scanner prefers project mounts when available. The app reads the previous single local mount as a one-item list.
 - **Remote monitoring**. The foreground app streams status and live 3D views over the paired connection, including Tailscale. **Hub → Watch sessions** follows simulations, replays, USB and camera tracking. **Simulation jobs** shows workers, leaderboard and finished seeds. Enable **iPhone playback and jobs** separately under **Settings → Agent & MCP** to allow all devices with this pairing to play, pause, step and seek shared replays or cancel jobs. The app uses polling with older servers.
 - **Pose sharing**. The phone analyzes the camera locally. **Send pose** posts a fresh calibrated fix. **Share live pose** sends timestamped fixes in ordered batches of up to 16 via `POST /v1/cameras/{id}/poses`, with no camera frames. The sender collects poses for up to 50 ms, buffers at most 32 pending poses, and sheds the oldest on pressure. Only one pose request is in flight. A transient failure gets one retry while the original poses and any robot references are still fresh. Sustained connection loss can leave gaps in the recording. A new sharing session gets a new camera ID.
 - **Offline field scan**. Open **Tools → Field scan** and grant camera access. Solid lines mark observed GPS sections. With a valid camera pose, dashed lines show the full mapped outline of each identified strip and the optional field boundary. Optional robot AprilTag outlines are mint.
@@ -33,11 +33,11 @@ Run `cargo xtask themes` after editing either built-in desktop theme in `hub/ozt
 
 ## On-phone robot tag pose
 
-1. AprilTag scanning is **off (standby)** by default so GPS-only scanning skips AprilTag shader compilation, buffers, and GPU dispatch.
-2. In desktop **Robot → AprilTags**, configure an up-facing tag and save the project. On the paired iPhone, open **Tools → Print tags** and select the IDs to print with AirPrint or share as a PDF. Tags share each sheet at actual size. Verify the black edge length and leave the white margin intact.
-3. Enable **Robot tag pose** in **Tools → Field scan** or **Scan AprilTags** in **Settings**. Valid Hub mounts take precedence while connected. For offline use, open **Tools → Robot & AprilTags** and choose **Add AprilTag**. Enter the ID, black edge length, height above the floor, right and forward offsets in millimetres, and printed top yaw in degrees (positive left).
+In desktop **Robot → Tracking**, set the tag ID, black edge length, center position and orientation, then save the project. On iPhone, open **Tools → Print tags** to print at actual size. Measure the black square and keep the white margin intact. For side or rear tags, mount the printed top straight up. See [tag setup](../docs/src/content/docs/ios.mdx#set-up-a-robot-apriltag) for the yaw convention.
 
-The phone composes robot position, heading, and reprojection RMS from a valid GPS camera pose and a unique matching tag detection in the same exposure, using the active tag mount. GPS and AprilTag use independent detectors. The scanner uses its own built-in field geometry and works without a Hub connection. **Send pose** and **Share live pose** transmit the robot reference alongside the camera pose over Wi-Fi or USB. A surveyed field and measured tag mount are needed to validate live accuracy.
+While connected, valid Hub mounts take precedence. For offline use, add a mount or copy a project mount in **Tools → Robot & AprilTags**. Check accuracy against surveyed field positions and measured mounts.
+
+For a tripod, use **Scan & Lock GPS** below. For a moving camera, enable **Robot tag pose** in **Tools → Field scan** or **Scan AprilTags** in **Settings**. Moving-camera tracking needs a GPS fix and a configured tag in the same exposure. **Send pose** and **Share live pose** include the robot reference when available. AprilTag scanning defaults to off to avoid GPU work during GPS-only scanning.
 
 ### Tripod Scan & Lock GPS
 
@@ -59,7 +59,7 @@ In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulato
 
 ## Approve a desktop MCP connection
 
-In desktop Hub, start a private HTTPS listener under **Devices → Tracking**.
+In desktop Hub, start a private HTTPS listener under **Devices → iPhone**.
 Enable **Settings → Agent & MCP → iPhone approvals** only if every device
 with that pairing is trusted to grant workspace access. New pairings start
 with approvals off. Use **Stop and forget** if a pairing was shared.
