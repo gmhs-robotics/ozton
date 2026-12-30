@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::loaders::{DropPlan, Lift, Loader, Status};
+use super::loaders::{Lift, Loader, Status};
 use crate::{
     catalog::loader,
     override_game::LoaderId,
@@ -63,25 +63,17 @@ pub(super) fn buttons(state: &Value, settings: &Value) -> Vec<FieldControl> {
     [Loader::North, Loader::South]
         .into_iter()
         .zip(stations)
-        .map(|(end, station)| {
+        .filter_map(|(end, station)| {
             let [x, y] = station.center_m();
             let height = status.height(!c.west, end == Loader::North);
-            let current = c.lifts[end as usize];
-            // Manual commands reverse the target even if the slide is still in motion.
-            let raised =
-                current == Lift::Up || current == Lift::Auto && height > loader::STROKE / 2.;
-            let (action, next) = if raised {
-                ("Lower", Lift::Down)
+            let plan = status.toggle(end).ok()?;
+            let action = if plan.lift == Some(Lift::Down) {
+                "Lower"
             } else {
-                ("Raise", Lift::Up)
-            };
-            let plan = DropPlan {
-                loader: end,
-                lift: Some(next),
-                ..Default::default()
+                "Raise"
             };
             let mm = height.max(0.) * 1000.;
-            FieldControl {
+            Some(FieldControl {
                 id: station.zone_id(),
                 point_m: [x, y, loader::TOP + height],
                 label: format!(
@@ -95,7 +87,7 @@ pub(super) fn buttons(state: &Value, settings: &Value) -> Vec<FieldControl> {
                 hint: "Choose Restore auto lift in the Override panel to resume automatic motion."
                     .into(),
                 payload: serde_json::json!(plan).to_string(),
-            }
+            })
         })
         .collect()
 }

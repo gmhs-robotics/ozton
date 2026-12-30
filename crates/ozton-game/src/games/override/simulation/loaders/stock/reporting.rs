@@ -7,6 +7,12 @@ impl Stock {
             heights_m: f.slide_m.try_into().unwrap_or_default(),
             controls: enabled(f).then(|| Controls {
                 lifts: self.lifts,
+                revisions: self.revisions,
+                pending_back: std::array::from_fn(|i| {
+                    self.jobs[i]
+                        .as_ref()
+                        .is_some_and(|j| j.plan.entry == Entry::Back)
+                }),
                 pending: std::array::from_fn(|i| {
                     self.jobs[i].as_ref().map_or(0, |j| j.plan.quantity)
                 }),
@@ -23,7 +29,7 @@ impl Stock {
 
     pub fn actions(&self, f: &Frame) -> Vec<Action> {
         let mut actions = vec![];
-        if enabled(f) {
+        if let Some(controls) = self.status(f).controls {
             for (piece, remaining) in ["red", "blue", "yellow", "cup"]
                 .into_iter()
                 .zip(self.available(f))
@@ -32,8 +38,17 @@ impl Stock {
                     continue;
                 }
                 for end in ["north", "south"] {
+                    let Ok(plan) = DropPlan::parse(&format!("{end}_{piece}"))
+                        .and_then(|p| controls.evaluate(p))
+                    else {
+                        continue;
+                    };
                     actions.push(Action {
-                        id: format!("{end}_{piece}"),
+                        id: serde_json::json!({
+                            "loader": plan.loader, "pin": plan.pin, "cup": plan.cup,
+                            "expected": plan.expected,
+                        })
+                        .to_string(),
                         label: format!("{end} · {piece}"),
                         remaining,
                     });

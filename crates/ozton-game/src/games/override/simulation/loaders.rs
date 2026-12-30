@@ -1,5 +1,7 @@
 //! SG11 and RSC2/RSC4. The two stations on each side share one inventory.
 mod delivery;
+mod eligibility;
+pub use eligibility::StationVersion;
 mod stock;
 pub use delivery::{DropPlan, Entry, Flight, Lift, Loader, Pin};
 use rapier3d_f64::math::Rotation;
@@ -27,6 +29,10 @@ pub struct Status {
 pub struct Controls {
     pub lifts: [Lift; 2],
     pub pending: [u8; 2],
+    #[serde(default)]
+    pub pending_back: [bool; 2],
+    #[serde(default)]
+    pub revisions: [u64; 2],
     pub pins: Vec<(Pin, u8)>,
     pub cups: u8,
     pub west: bool,

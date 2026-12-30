@@ -21,26 +21,19 @@ pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: 
             ui.weak(&format!("{:.0} mm", height.max(0.)));
         });
         let i = p.loader as usize;
-        let station = DropPlan {
-            loader: p.loader,
-            ..Default::default()
-        };
         ui.row(&mut |ui| {
             for lift in [Lift::Auto, Lift::Up, Lift::Down] {
-                if ui.action(true, c.lifts[i] == lift, &format!("{lift:?}")) {
-                    send(DropPlan {
-                        lift: Some(lift),
-                        ..station
-                    });
+                let plan = c.lift(p.loader, lift);
+                if ui.action(plan.is_ok(), c.lifts[i] == lift, &format!("{lift:?}"))
+                    && let Ok(plan) = plan
+                {
+                    send(plan);
                 }
             }
         });
-        if c.pending[i] > 0 {
+        if let Ok(cancel) = c.cancel(p.loader) {
             if ui.action(true, false, &format!("Cancel {} pending", c.pending[i])) {
-                send(DropPlan {
-                    cancel: true,
-                    ..station
-                });
+                send(cancel);
             }
             return;
         }
@@ -59,11 +52,15 @@ pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: 
             ui.choice(&mut p.entry, Entry::Back, "Raised side gap");
         });
         release_options(ui, p, c);
-        let blocked = drop_blocker(p, c);
-        let enabled = blocked.is_none();
-        let label = blocked.unwrap_or_else(|| format!("Drop × {}", p.quantity));
-        if ui.action(enabled, false, &label) {
-            send(*p);
+        match c.evaluate(*p) {
+            Ok(plan) => {
+                if ui.action(true, false, &format!("Drop × {}", p.quantity)) {
+                    send(plan);
+                }
+            }
+            Err(e) => {
+                ui.action(false, false, &e.to_string());
+            }
         }
     });
 }
@@ -73,26 +70,6 @@ pub fn sync_pin(p: &mut DropPlan, c: &Controls) {
     if p.pin.is_some() && !c.pins.iter().any(|(pin, _)| Some(*pin) == p.pin) {
         p.pin = None;
     }
-}
-
-/// Both the native sidebar and fallback editor use the same release limits.
-pub fn drop_blocker(p: &DropPlan, c: &Controls) -> Option<String> {
-    if p.entry == Entry::Back && c.lifts[p.loader as usize] == Lift::Down {
-        return Some("Select Auto or Up for side loading".into());
-    }
-    let pins = p.pin.map(|pin| {
-        c.pins
-            .iter()
-            .find(|(candidate, _)| *candidate == pin)
-            .map_or(0, |(_, n)| *n)
-    });
-    let available = match (pins, p.cup) {
-        (Some(n), true) => n.min(c.cups),
-        (Some(n), false) => n,
-        (None, true) => c.cups,
-        (None, false) => return Some("Select a pin or cup".into()),
-    };
-    (p.quantity > available).then(|| format!("Only {available} available"))
 }
 
 pub fn release_options(ui: &mut dyn GameUi, p: &mut DropPlan, c: &Controls) {

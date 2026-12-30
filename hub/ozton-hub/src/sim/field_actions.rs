@@ -2,7 +2,7 @@
 use ozton_simulator::{
     games::{
         override_game::{
-            controls::{drop_blocker, sync_pin},
+            controls::sync_pin,
             loaders::{Controls, DropPlan, Lift, Loader, Status},
             wire::Details,
             LoaderId,
@@ -100,43 +100,28 @@ pub(crate) fn select_loader_plan(
     }
 }
 
-pub(crate) fn lift_command(loader: Loader, lift: Lift, west: bool) -> FieldActionOutcome {
-    let plan = DropPlan {
-        loader,
-        lift: Some(lift),
-        ..Default::default()
+fn command(
+    request: Result<DropPlan, ozton_simulator::GameError>,
+    west: bool,
+) -> FieldActionOutcome {
+    let plan = match request {
+        Ok(plan) => plan,
+        Err(error) => return FieldActionOutcome::Blocked(error.to_string()),
     };
-    let payload = serde_json::json!(plan).to_string();
-    let verb = match lift {
-        Lift::Up => "Raised",
-        Lift::Down => "Lowered",
-        Lift::Auto => "Auto lift on",
+    let loader = plan.loader;
+    let action = if plan.cancel {
+        "Cancel pending drops".into()
+    } else if let Some(lift) = plan.lift {
+        format!("Lift {lift:?}")
+    } else {
+        format!("Drop {} × {}", plan_summary(&plan), plan.quantity)
     };
     FieldActionOutcome::Command {
         loader,
         plan,
-        payload,
-        feedback: format!("{verb} {}", station_name(loader, west)),
+        payload: serde_json::json!(plan).to_string(),
+        feedback: format!("{action} requested · {}", station_name(loader, west)),
     }
-}
-
-pub(crate) fn toggle_lift_command(loader: Loader, status: &Status) -> FieldActionOutcome {
-    let Some(c) = &status.controls else {
-        return FieldActionOutcome::Blocked("Match loading is closed this period.".into());
-    };
-    let height = status.height(!c.west, loader == Loader::North);
-    let current = c.lifts[loader as usize];
-    let raised = current == Lift::Up
-        || (current == Lift::Auto && height > crate::scene::field_picking::loader_stroke_m() / 2.0);
-    let next = if raised { Lift::Down } else { Lift::Up };
-    lift_command(loader, next, c.west)
-}
-
-pub(crate) fn auto_lift_command(loader: Loader, status: &Status) -> FieldActionOutcome {
-    let Some(c) = &status.controls else {
-        return FieldActionOutcome::Blocked("Match loading is closed this period.".into());
-    };
-    lift_command(loader, Lift::Auto, c.west)
 }
 
 pub(crate) fn drop_current_plan_command(
@@ -152,76 +137,26 @@ pub(crate) fn drop_current_plan_command(
         plan.loader = loader;
         *draft = serde_json::json!(plan);
     }
-    let pending = c.pending[plan.loader as usize];
-    if pending > 0 {
-        return FieldActionOutcome::Blocked(format!(
-            "{pending} pending on {} — cancel pending drops first.",
-            station_name(plan.loader, c.west)
-        ));
-    }
-    if let Some(reason) = drop_blocker(&plan, c) {
-        return FieldActionOutcome::Blocked(reason);
-    }
     plan.lift = None;
     plan.cancel = false;
-    let payload = serde_json::json!(plan).to_string();
-    let item = plan_summary(&plan);
-    FieldActionOutcome::Command {
-        loader: plan.loader,
-        plan,
-        payload,
-        feedback: format!(
-            "Dropped {item} × {} into {}",
-            plan.quantity,
-            station_name(plan.loader, c.west)
-        ),
-    }
-}
-
-pub(crate) fn cancel_pending_command(loader: Loader, status: &Status) -> FieldActionOutcome {
-    let Some(c) = &status.controls else {
-        return FieldActionOutcome::Blocked("Match loading is closed this period.".into());
-    };
-    let pending = c.pending[loader as usize];
-    if pending == 0 {
-        return FieldActionOutcome::Blocked(format!(
-            "No pending drops on {}.",
-            station_name(loader, c.west)
-        ));
-    }
-    let plan = DropPlan {
-        loader,
-        cancel: true,
-        ..Default::default()
-    };
-    let payload = serde_json::json!(plan).to_string();
-    FieldActionOutcome::Command {
-        loader,
-        plan,
-        payload,
-        feedback: format!(
-            "Cancelled {pending} pending on {}",
-            station_name(loader, c.west)
-        ),
-    }
+    command(c.evaluate(plan), c.west)
 }
 
 pub(crate) fn apply_keyboard_action(
     key: SimFieldKey,
     draft: &mut Value,
     status: &Status,
-    fallback_west: bool,
 ) -> FieldActionOutcome {
-    let west = status.controls.as_ref().map_or(fallback_west, |c| c.west);
-    let selected = current_drop_plan(draft, status.controls.as_ref()).loader;
+    let Some(c) = status.controls.as_ref() else {
+        return FieldActionOutcome::Blocked("Match loading is closed this period.".into());
+    };
+    let selected = current_drop_plan(draft, Some(c)).loader;
     match key {
-        SimFieldKey::SelectLoader(loader) => {
-            select_loader_plan(draft, loader, west, status.controls.as_ref())
-        }
-        SimFieldKey::ToggleLift => toggle_lift_command(selected, status),
-        SimFieldKey::AutoLift => auto_lift_command(selected, status),
+        SimFieldKey::SelectLoader(loader) => select_loader_plan(draft, loader, c.west, Some(c)),
+        SimFieldKey::ToggleLift => command(status.toggle(selected), c.west),
+        SimFieldKey::AutoLift => command(c.lift(selected, Lift::Auto), c.west),
         SimFieldKey::DropPlan => drop_current_plan_command(draft, None, status),
-        SimFieldKey::CancelPending => cancel_pending_command(selected, status),
+        SimFieldKey::CancelPending => command(c.cancel(selected), c.west),
     }
 }
 
@@ -273,54 +208,25 @@ impl Sim {
         select_loader_plan(&mut self.load_plan, loader, west, controls)
     }
 
-    pub(crate) fn send_override_lift(&mut self, loader: Loader, lift: Lift) -> FieldActionOutcome {
-        let Some(details) = self.latest_override_details() else {
-            return FieldActionOutcome::Blocked("Field state unavailable.".into());
-        };
-        let Some(status) = details.loaders.as_ref() else {
+    pub(crate) fn send_override_plan(
+        &mut self,
+        station: LoaderId,
+        plan: DropPlan,
+    ) -> FieldActionOutcome {
+        let Some(status) = self.latest_override_details().and_then(|d| d.loaders) else {
             return FieldActionOutcome::Blocked("Match loaders unavailable.".into());
         };
-        let Some(c) = status.controls.as_ref() else {
-            return FieldActionOutcome::Blocked("Match loading is closed this period.".into());
+        let c = match status.controls_for(station) {
+            Ok(c) => c,
+            Err(error) => return FieldActionOutcome::Blocked(error.to_string()),
         };
-        let mut plan = current_drop_plan(&self.load_plan, Some(c));
-        plan.loader = loader;
-        self.load_plan = serde_json::json!(plan);
-        self.dispatch_outcome(lift_command(loader, lift, c.west))
-    }
-
-    pub(crate) fn toggle_override_loader(&mut self, loader: Loader) -> FieldActionOutcome {
-        let Some(details) = self.latest_override_details() else {
-            return FieldActionOutcome::Blocked("Field state unavailable.".into());
-        };
-        let Some(status) = details.loaders.as_ref() else {
-            return FieldActionOutcome::Blocked("Match loaders unavailable.".into());
-        };
-        let mut plan = current_drop_plan(&self.load_plan, status.controls.as_ref());
-        plan.loader = loader;
-        self.load_plan = serde_json::json!(plan);
-        self.dispatch_outcome(toggle_lift_command(loader, status))
-    }
-
-    pub(crate) fn drop_override_plan(&mut self, loader: Option<Loader>) -> FieldActionOutcome {
-        let Some(details) = self.latest_override_details() else {
-            return FieldActionOutcome::Blocked("Field state unavailable.".into());
-        };
-        let Some(status) = details.loaders.as_ref() else {
-            return FieldActionOutcome::Blocked("Match loaders unavailable.".into());
-        };
-        let outcome = drop_current_plan_command(&mut self.load_plan, loader, status);
-        self.dispatch_outcome(outcome)
-    }
-
-    pub(crate) fn cancel_override_pending(&mut self, loader: Loader) -> FieldActionOutcome {
-        let Some(details) = self.latest_override_details() else {
-            return FieldActionOutcome::Blocked("Field state unavailable.".into());
-        };
-        let Some(status) = details.loaders.as_ref() else {
-            return FieldActionOutcome::Blocked("Match loaders unavailable.".into());
-        };
-        let outcome = cancel_pending_command(loader, status);
+        if loader_id_for(plan.loader, c.west) != station {
+            return FieldActionOutcome::Blocked("Loader station changed.".into());
+        }
+        let outcome = command(c.evaluate(plan), c.west);
+        if matches!(outcome, FieldActionOutcome::Command { .. }) {
+            select_loader_plan(&mut self.load_plan, plan.loader, c.west, Some(c));
+        }
         self.dispatch_outcome(outcome)
     }
 
@@ -334,7 +240,7 @@ impl Sim {
             .controls
             .as_ref()
             .map_or_else(|| self.west_side(), |c| c.west);
-        let outcome = apply_keyboard_action(key, &mut self.load_plan, status, west);
+        let outcome = apply_keyboard_action(key, &mut self.load_plan, status);
         let outcome = self.dispatch_outcome(outcome);
         let loader = match &outcome {
             FieldActionOutcome::Selected { loader, .. }

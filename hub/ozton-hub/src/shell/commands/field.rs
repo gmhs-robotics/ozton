@@ -1,11 +1,5 @@
 use gpui::Context;
-use ozton_simulator::games::{
-    override_game::{
-        loaders::{DropPlan, Lift, Loader},
-        LoaderId,
-    },
-    FieldControl,
-};
+use ozton_simulator::games::override_game::{loaders::DropPlan, LoaderId};
 
 use super::Hub;
 use crate::{
@@ -33,12 +27,8 @@ pub(crate) enum CameraCommand {
 #[derive(Clone, Copy)]
 pub(crate) enum SimFieldCommand {
     Shortcut(SimFieldKey),
-    ToggleLift(Loader),
-    SetLift(Loader, Lift),
     EditLoad(LoaderId, LoadEdit),
     Select(crate::scene::FieldPickTarget, bool),
-    CancelPending(Loader),
-    Drop(Loader),
     SendPlan(LoaderId, Option<DropPlan>),
 }
 
@@ -118,42 +108,14 @@ impl Hub {
                 }
                 self.apply_field_action_outcome(outcome);
             }
-            SimFieldCommand::SetLift(loader, lift) => {
-                self.run_sim_field_action(id, |sim| sim.send_override_lift(loader, lift), cx)
-            }
             SimFieldCommand::EditLoad(station, edit) => {
                 self.run_sim_field_action(id, |sim| sim.edit_override_load(station, edit), cx)
             }
             SimFieldCommand::Select(target, open_popover) => {
                 self.select_sim_field_target(id, target, open_popover, cx)
             }
-            SimFieldCommand::ToggleLift(loader) => {
-                self.run_sim_field_action(id, |sim| sim.toggle_override_loader(loader), cx)
-            }
-            SimFieldCommand::CancelPending(loader) => {
-                self.run_sim_field_action(id, |sim| sim.cancel_override_pending(loader), cx)
-            }
-            SimFieldCommand::Drop(loader) => {
-                self.run_sim_field_action(id, |sim| sim.drop_override_plan(Some(loader)), cx)
-            }
             SimFieldCommand::SendPlan(station, Some(plan)) => {
-                let Some(tab) = self.model.field.tab_mut(id) else {
-                    return false;
-                };
-                let Source::Simulation(sim) = &mut tab.source else {
-                    return false;
-                };
-                if !sim.running() || !tab.replay.follow_live {
-                    return false;
-                }
-                sim.activate_control(&FieldControl {
-                    id: station.zone_id(),
-                    point_m: [0.0; 3],
-                    label: String::new(),
-                    readout: None,
-                    hint: String::new(),
-                    payload: serde_json::json!(plan).to_string(),
-                });
+                self.run_sim_field_action(id, |sim| sim.send_override_plan(station, plan), cx)
             }
             SimFieldCommand::SendPlan(_, None) => return false,
         }

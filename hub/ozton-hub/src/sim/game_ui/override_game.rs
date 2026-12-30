@@ -1,7 +1,7 @@
 //! Native Override inspector. Selection edits a draft, never a live field command.
 use gpui::{prelude::*, *};
 use ozton_simulator::games::override_game::{
-    controls::{drop_blocker, loader_buttons_enabled, release_options, sync_pin},
+    controls::{loader_buttons_enabled, release_options, sync_pin},
     loaders::{Controls, DropPlan, Entry, Lift, Loader},
     wire::Details,
 };
@@ -79,35 +79,29 @@ fn editor(
     send: impl Fn(DropPlan),
 ) {
     let index = plan.loader as usize;
-    let station = DropPlan {
-        loader: plan.loader,
-        ..Default::default()
-    };
     if field_buttons {
         if c.lifts[index] != Lift::Auto && ui.button("Restore auto lift") {
-            send(DropPlan {
-                lift: Some(Lift::Auto),
-                ..station
-            });
+            if let Ok(request) = c.lift(plan.loader, Lift::Auto) {
+                send(request);
+            }
         }
     } else {
         ui.segmented(|ui| {
             for lift in [Lift::Auto, Lift::Up, Lift::Down] {
-                if ui.seg_button(format!("{lift:?}"), c.lifts[index] == lift) {
-                    send(DropPlan {
-                        lift: Some(lift),
-                        ..station
-                    });
+                let request = c.lift(plan.loader, lift);
+                if ui.enabled(request.is_ok(), |ui| {
+                    ui.seg_button(format!("{lift:?}"), c.lifts[index] == lift)
+                }) {
+                    if let Ok(request) = request {
+                        send(request);
+                    }
                 }
             }
         });
     }
-    if c.pending[index] > 0 {
+    if let Ok(cancel) = c.cancel(plan.loader) {
         if ui.button(format!("Cancel {} pending", c.pending[index])) {
-            send(DropPlan {
-                cancel: true,
-                ..station
-            });
+            send(cancel);
         }
         return;
     }
@@ -119,9 +113,9 @@ fn editor(
         ui.seg(&mut plan.entry, Entry::Back, "Side gap");
     });
     release_options(ui, plan, c);
-    let reason = drop_blocker(plan, c);
+    let request = c.evaluate(*plan);
     let p = ui.p;
-    let pressed = ui.enabled(reason.is_none(), |ui| {
+    let pressed = ui.enabled(request.is_ok(), |ui| {
         ui.button_action("drop", |id, enabled| {
             Button::Primary
                 .component(id, enabled, p)
@@ -129,9 +123,9 @@ fn editor(
                 .child(format!("Drop × {}", plan.quantity))
         })
     });
-    if let Some(reason) = reason {
-        ui.weak(reason);
-    } else if pressed {
-        send(*plan);
+    match request {
+        Err(error) => ui.weak(error.to_string()),
+        Ok(plan) if pressed => send(plan),
+        _ => {}
     }
 }

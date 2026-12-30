@@ -49,6 +49,9 @@ pub struct Flight {
 #[serde(default, deny_unknown_fields)]
 pub struct DropPlan {
     pub loader: Loader,
+    /// Live actions carry a precondition. Authored sequences and legacy actions omit it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<StationVersion>,
     pub lift: Option<Lift>,
     pub cancel: bool,
     pub pin: Option<Pin>,
@@ -79,6 +82,7 @@ impl Default for DropPlan {
     fn default() -> Self {
         Self {
             loader: Loader::North,
+            expected: None,
             lift: None,
             cancel: false,
             pin: None,

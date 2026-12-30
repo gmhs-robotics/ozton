@@ -103,6 +103,8 @@ mod tests {
             controls: Some(Controls {
                 lifts: [Lift::Auto; 2],
                 pending: [0; 2],
+                pending_back: [false; 2],
+                revisions: [0; 2],
                 pins: vec![(Pin::Red, 1), (Pin::Yellow, 1)],
                 cups: 1,
                 west: true,

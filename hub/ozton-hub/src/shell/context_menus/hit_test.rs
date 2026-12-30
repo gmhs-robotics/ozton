@@ -2,7 +2,6 @@
 
 use glam::{vec3, Vec3};
 use ozton_simulator::games::override_game::{
-    controls::drop_blocker,
     loaders::{Controls, DropPlan, Loader},
     wire::Details,
     Goal, GoalKind, LoaderId, ToggleId,
@@ -156,7 +155,7 @@ pub(crate) fn quick_drop_plan(loader: Loader, controls: &Controls) -> Option<Dro
     } else {
         return None;
     }
-    drop_blocker(&plan, controls).is_none().then_some(plan)
+    controls.evaluate(plan).ok()
 }
 
 #[cfg(test)]

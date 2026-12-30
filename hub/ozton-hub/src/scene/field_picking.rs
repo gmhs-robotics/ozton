@@ -133,19 +133,7 @@ fn override_geometry() -> &'static OverrideGeometry {
     })
 }
 
-/// Stroke height of an Override match loader slide (metres).
-pub(crate) fn loader_stroke_m() -> f64 {
-    0.21
-}
-
 impl FieldPickTarget {
-    pub(crate) fn loader_is_west(self) -> Option<bool> {
-        match self {
-            Self::Loader(id) => Some(id.center_m()[0] < 0.0),
-            _ => None,
-        }
-    }
-
     pub(crate) fn loader_end(self) -> Option<Loader> {
         match self {
             Self::Loader(id) => Some(if id.center_m()[1] > 0.0 {
@@ -158,12 +146,7 @@ impl FieldPickTarget {
     }
 
     pub(crate) fn is_controllable_loader(self, status: Option<&Status>) -> bool {
-        let Some(west) = self.loader_is_west() else {
-            return false;
-        };
-        status
-            .and_then(|s| s.controls.as_ref())
-            .is_some_and(|c| c.west == west)
+        matches!(self, Self::Loader(id) if status.is_some_and(|s| s.controls_for(id).is_ok()))
     }
 
     pub(crate) fn anchor_m(self, details: Option<&Details>) -> [f64; 3] {

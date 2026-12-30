@@ -19,7 +19,7 @@ pub(super) fn show(
     let height = status.height(!west, north).max(0.);
     let label = format!("{team} {loader:?} loader · {:.0} mm", height * 1000.);
     let at = field.project([x, y]);
-    let Some(controls) = status.controls.as_ref().filter(|c| c.west == west) else {
+    let Ok(controls) = status.controls_for(id) else {
         ui.push(
             marker(at, TARGET, TARGET)
                 .id(id.zone_id())

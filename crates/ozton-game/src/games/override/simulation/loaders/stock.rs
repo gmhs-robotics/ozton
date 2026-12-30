@@ -2,6 +2,7 @@ use rapier3d_f64::math::Vector;
 
 use super::*;
 use crate::simulation::field::judging::Release;
+mod lifts;
 mod reporting;
 
 const HOLD_S: f64 = 0.5;
@@ -23,6 +24,8 @@ struct Job {
 #[derive(Default)]
 pub struct Stock {
     used: [u8; 4],
+    revisions: [u64; 2],
+    manual_west: Option<bool>,
     lifts: [Lift; 2],
     targets: [f64; 4],
     active: bool,
@@ -74,7 +77,16 @@ impl Stock {
         id: &str,
         f: &Frame,
     ) -> Result<Option<Release>, crate::simulation::GameError> {
-        self.submit(DropPlan::parse(id)?, f, Source::Manual)
+        let plan = self
+            .status(f)
+            .controls
+            .ok_or("Match loading is closed this period")?
+            .evaluate(DropPlan::parse(id)?)?;
+        let end = plan.loader as usize;
+        let release = self.submit(plan, f, Source::Manual)?;
+        self.manual_west = Some(west(f));
+        self.revisions[end] += 1;
+        Ok(release)
     }
 
     pub fn behavior(
@@ -87,6 +99,11 @@ impl Stock {
         if plan.quantity != 1 || plan.cancel || (!plan.cup && plan.pin.is_none()) {
             return Err("Each sequence entry must be one pin, cup or nested pair".into());
         }
+        if f.phase == Phase::Disabled {
+            return Err("Match loading is closed this period".into());
+        }
+        let i = plan.loader as usize;
+        plan.check_delivery(self.lifts[i], self.jobs[i].is_some())?;
         self.submit(plan, f, Source::Profile { velocity })?
             .ok_or_else(|| "Waiting for raised loader".into())
     }
@@ -103,51 +120,17 @@ impl Stock {
             Source::Profile { velocity } => (false, velocity),
         };
         let manual_enabled = enabled(f);
-        if f.phase == Phase::Disabled || (manual && !manual_enabled) {
-            return Err("Match loading is closed this period".into());
-        }
-
         let end = plan.loader as usize;
         let lift = plan.lift.unwrap_or(self.lifts[end]);
         if plan.cancel {
-            if plan.pin.is_some() || plan.cup || plan.lift.is_some() {
-                return Err("Send cancellation separately".into());
-            }
             self.jobs[end] = None;
             self.last = Some("Cancelled remaining drops".into());
             return Ok(None);
         }
         if plan.pin.is_none() && !plan.cup {
-            if plan.lift.is_none() {
-                return Err("Select a pin or cup".into());
-            }
-            if lift == Lift::Down
-                && self.jobs[end]
-                    .as_ref()
-                    .is_some_and(|j| j.plan.entry == Entry::Back)
-            {
-                return Err("Cancel pending back loads before lowering".into());
-            }
             self.lifts[end] = lift;
             self.last = Some(format!("{:?} loader · {lift:?}", plan.loader));
             return Ok(None);
-        }
-        if self.jobs[end].is_some() {
-            return Err("A delivery is already queued here".into());
-        }
-        if plan.quantity == 0 || !(0.05..=60.).contains(&plan.interval_s) {
-            return Err("Use a positive quantity and a 0.05–60 s interval".into());
-        }
-        if manual
-            && counts(&plan, plan.quantity)
-                .into_iter()
-                .zip(self.available(f))
-                .any(|(n, left)| n > left)
-        {
-            return Err("Insufficient match loads for this alliance".into());
-        }
-        if plan.entry == Entry::Back && lift == Lift::Down {
-            return Err("Select Auto or Up for back loading".into());
         }
         let velocity = plan.velocity(curve)?;
         let release = plan.release(f, velocity);
@@ -212,52 +195,6 @@ impl Stock {
         if job.plan.quantity == 0 {
             self.jobs[end] = None;
         }
-    }
-
-    pub fn observe(&mut self, f: &Frame) {
-        let manual_enabled = enabled(f);
-        if manual_enabled || f.phase == Phase::Disabled {
-            self.scripted_lifts = [false; 2];
-        }
-        if !manual_enabled && self.jobs.iter().any(Option::is_some) {
-            self.last = Some("Loading closed · cancelled remaining drops".into());
-            self.jobs = [None, None];
-        }
-        if !manual_enabled && !self.scripted_lifts.contains(&true) {
-            // Stop the operator at the measured height when the period ends.
-            if self.active {
-                self.active = false;
-                for (target, height) in self.targets.iter_mut().zip(f.slide_m) {
-                    *target = *height;
-                }
-            }
-            self.hold_until = [0.; 2];
-            return;
-        }
-        self.active = true;
-        for end in 0..2 {
-            if !manual_enabled && !self.scripted_lifts[end] {
-                continue;
-            }
-            let i = index(f, end);
-            let back = self.jobs[end]
-                .as_ref()
-                .is_some_and(|j| j.plan.entry == Entry::Back);
-            // Keep the chute open through a hand-off and avoid cycling at a zone edge.
-            if back || f.robot.in_zone(LoaderId::ALL[i].zone_id()) {
-                self.hold_until[end] = f.time_s + HOLD_S;
-            }
-            let up = match self.lifts[end] {
-                Lift::Auto => f.time_s < self.hold_until[end],
-                Lift::Up => true,
-                Lift::Down => false,
-            };
-            self.targets[i] = if up { STROKE } else { 0. };
-        }
-    }
-
-    pub fn target(&self, i: usize) -> f64 {
-        self.targets[i]
     }
 }
 
