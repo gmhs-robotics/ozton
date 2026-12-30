@@ -36,9 +36,6 @@ impl Pose {
     fn read(row: &Row) -> Option<Self> {
         ozton_scene::poses::Pose::read(row).map(Into::into)
     }
-    fn read_start(row: &Row) -> Option<Self> {
-        ozton_scene::poses::Pose::read_start(row).map(Into::into)
-    }
     fn at(self, right: f32, forward: f32, height: f32, cfg: &Config) -> Vec3 {
         let a = if cfg.clockwise_heading {
             self.h
@@ -56,8 +53,12 @@ impl Pose {
         self.transform(cfg.clockwise_heading)
     }
     pub(crate) fn transform(self, clockwise_heading: bool) -> Mat4 {
-        let yaw = if clockwise_heading { -self.h } else { self.h };
-        Mat4::from_translation(ground(self.x, self.y, 0.0)) * Mat4::from_rotation_y(yaw)
+        ozton_scene::poses::Pose {
+            x: self.x,
+            y: self.y,
+            h: self.h,
+        }
+        .transform(clockwise_heading)
     }
 }
 pub fn ground(x: f32, y: f32, h: f32) -> Vec3 {
@@ -121,9 +122,6 @@ impl From<ozton_scene::poses::Pose> for Pose {
         }
     }
 }
-pub(crate) fn registered_estimate(s: &Session, t: f64) -> Option<Pose> {
-    ozton_scene::poses::registered_estimate(s, t).map(Into::into)
-}
 pub fn estimate_at(s: &Session, t: f64) -> Option<Pose> {
     ozton_scene::poses::estimate_at(s, t).map(Into::into)
 }
@@ -144,14 +142,13 @@ pub(crate) mod placement;
 pub(crate) use placement::{draw_start_placement, PlacementPart, PlacementState};
 mod field;
 pub use field::draw_field;
-use field::{draw_field_maybe_dynamic, draw_moving_fixtures};
-pub(crate) use field::{draw_judgments, draw_obstacles};
+pub(crate) use field::{draw_judgments, draw_obstacles, FieldState};
 mod chassis;
 use chassis::{chassis, outline};
 mod world;
 use world::{chassis_3d, draw_rotated_box};
 mod simulation;
-pub(crate) use simulation::draw_sim;
+pub(crate) use simulation::draw;
 fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
     if xx < 0.0 || yy < 0.0 || xx * yy < xy * xy {
         return;
@@ -170,32 +167,6 @@ fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
 }
 mod gizmos;
 pub(crate) use gizmos::Gizmos;
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn draw(
-    s: &Session,
-    history: Option<&Session>,
-    cfg: &Config,
-    trail: Trail,
-    gizmos: Gizmos,
-    assets: Option<&crate::models::Assets>,
-    robot_model: Option<&crate::models::RobotModel>,
-    layout: FieldLayout,
-) {
-    draw_inner(
-        s,
-        history.unwrap_or(s),
-        cfg,
-        trail,
-        gizmos,
-        assets,
-        robot_model,
-        layout,
-        None,
-        true,
-        estimate_at(s, trail.cursor),
-    );
-}
 
 fn range_mount_for_index<'a>(
     s: &Session,
@@ -234,19 +205,15 @@ fn draw_inner(
     cfg: &Config,
     trail: Trail,
     gizmos: Gizmos,
-    assets: Option<&crate::models::Assets>,
     robot_model: Option<&crate::models::RobotModel>,
-    layout: FieldLayout,
-    dynamic_pieces: Option<&[DynamicPiece]>,
+    scene: &ozton_scene::resolution::Scene<'_>,
     draw_estimate_chassis: bool,
     estimate: Option<Pose>,
 ) {
     let layers = gizmos.layers;
     let t = trail.cursor;
     let reg = s.latest("LOCALIZATION_REGISTER", t);
-    if let Some(assets) = assets {
-        draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
-    }
+
     // An unregistered pose is local odometry, not a position on the field.
     let Some(reg) = reg else {
         if layers[0] || draw_estimate_chassis {
@@ -255,6 +222,7 @@ fn draw_inner(
                 cfg,
                 trail,
                 robot_model,
+                scene,
                 gizmos,
             );
             recorded_pose::Source(ozton_scene::poses::Source::Fusion).draw(
@@ -262,6 +230,7 @@ fn draw_inner(
                 cfg,
                 trail,
                 robot_model,
+                scene,
                 gizmos,
             );
         }
@@ -318,7 +287,12 @@ fn draw_inner(
             }
         }
     }
-    let start = Pose::read_start(reg).filter(|_| gizmos.start);
+    let start = scene
+        .reference
+        .as_ref()
+        .ok()
+        .filter(|_| gizmos.start)
+        .map(|sample| Pose::from(sample.value));
     if let Some(p) = start {
         let start_col = Color::new(0.31, 0.75, 0.38, 0.85);
         outline(p, cfg, 0.03, start_col, false);
@@ -327,11 +301,7 @@ fn draw_inner(
     if let Some(p) = estimate {
         if draw_estimate_chassis {
             if let Some(model) = robot_model {
-                model.draw_recorded(
-                    p.world_transform(cfg),
-                    ozton_scene::replay::Frame::at(s, t),
-                    cfg.clockwise_heading,
-                );
+                model.draw_resolved(p.world_transform(cfg), scene);
                 if gizmos.centers {
                     chassis::center_markers(p, cfg);
                 }
@@ -488,4 +458,28 @@ pub(crate) fn draw_setup(
         0.012,
         Color::new(0.30, 0.48, 0.94, 0.92),
     );
+}
+
+pub(crate) fn draw_comparison(
+    cfg: &Config,
+    robot: Option<&crate::models::RobotModel>,
+    overlays: &[(String, [f64; 3])],
+) {
+    for (index, (_, [x, y, h])) in overlays.iter().enumerate() {
+        let p = Pose {
+            x: *x as f32,
+            y: *y as f32,
+            h: *h as f32,
+        };
+        let color = path_color(index + 1);
+        if let Some(model) = robot {
+            model.draw_sim_in_frame(
+                p.world_transform(cfg),
+                None,
+                Mat4::IDENTITY,
+                Some(Color { a: 0.22, ..color }),
+            );
+        }
+        outline(p, cfg, 0.028, color, false);
+    }
 }

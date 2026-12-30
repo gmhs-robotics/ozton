@@ -155,7 +155,10 @@ impl Telemetry {
     }
 
     pub fn scene_session(&self, follow_live: bool) -> Option<&log::Session> {
-        if let Some(scene) = self.live_scene.as_deref().filter(|scene| {
+        self.scene_snapshot(follow_live).map(Arc::as_ref)
+    }
+    pub(super) fn scene_snapshot(&self, follow_live: bool) -> Option<&Arc<log::Session>> {
+        if let Some(scene) = self.live_scene.as_ref().filter(|scene| {
             follow_live
                 && self.streaming
                 && self
@@ -165,11 +168,15 @@ impl Telemetry {
         }) {
             return Some(scene);
         }
-        self.session.as_deref()
+        self.session.as_ref()
     }
 }
 
 impl Tab {
+    pub(crate) fn overlay_poses(&self) -> &[(String, [f64; 3])] {
+        &[]
+    }
+
     pub fn default_view(&self) -> Option<SceneView> {
         let Some(Data::Telemetry(data)) = &self.data else {
             return None;
@@ -288,6 +295,10 @@ impl Tab {
                         .map(|p| [p.x_m, p.y_m, p.heading_rad])
                 };
                 return Some(companion::FieldSnapshot {
+                    entity: self.id,
+                    policy: self.replay.policy,
+                    clockwise: self.geometry.cfg.clockwise_heading,
+                    layout: self.replay.field_layout(None),
                     seconds: self.replay.t,
                     duration: 0.,
                     pose,
@@ -302,31 +313,42 @@ impl Tab {
         };
         let session = data.scene_session(self.replay.follow_live);
         let seconds = self.replay.t;
-        let frame = session.map(|s| ozton_scene::replay::Frame::at(s, seconds));
-        let live = if sample_live {
-            data.sample_viewport(&self.replay)
-        } else {
-            None
+        let live = sample_live
+            .then(|| data.sample_viewport(&self.replay))
+            .flatten();
+        let query = ozton_scene::resolution::Query {
+            entity: self.id,
+            session,
+            latest: live.as_deref(),
+            seconds,
+            policy: self.replay.policy,
+            ..Default::default()
         };
-        let sample = if let Some(live) = live {
-            let p = &live.truth;
-            Some((
-                [p.x_m as f32, p.y_m as f32, p.heading_rad as f32],
-                "Simulation",
-            ))
-        } else if let Some(truth) = frame.filter(|_| data.simulator).and_then(|f| f.truth()) {
-            let p = truth.pose;
-            Some(([p.x, p.y, p.heading], "Simulation"))
-        } else if let Some(p) = frame.and_then(|f| f.estimate()) {
-            Some(([p.x, p.y, p.h], "Estimate"))
-        } else if session.is_none() {
-            data.fallback_pose
-                .map(|pose| (pose, if data.simulator { "Start" } else { "USB" }))
-        } else {
-            None
-        };
+        let seconds = query.time();
+        let sample = query
+            .primary_pose()
+            .ok()
+            .map(|sample| {
+                let p = sample.value;
+                let source = match sample.evidence.channel {
+                    ozton_scene::simulation::TRUTH_POSE_STREAM => "Simulation",
+                    "ROBOT_POSE [source=camera]" => "Camera tracking",
+                    "ROBOT_POSE [source=fusion]" => "Combined tracking",
+                    _ => "Estimate",
+                };
+                ([p.x, p.y, p.h], source)
+            })
+            .or_else(|| {
+                data.fallback_pose
+                    .filter(|_| session.is_none() && live.is_none())
+                    .map(|pose| (pose, if data.simulator { "Start" } else { "USB" }))
+            });
         let (pose, source) = sample.unzip();
         Some(companion::FieldSnapshot {
+            entity: self.id,
+            policy: self.replay.policy,
+            clockwise: self.geometry.cfg.clockwise_heading,
+            layout: self.replay.field_layout(data.layout),
             seconds,
             duration: session.map_or(0., |s| s.duration),
             pose,

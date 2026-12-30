@@ -72,15 +72,16 @@ impl Replay {
         live: Option<&ozton_simulator::protocol::LiveScene>,
     ) {
         self.draw_robot_stage(rect, cfg, Some(robot));
-        if let Some(live) = live {
-            let chassis = scene::TruthPose3D::from(live.truth).world_transform();
-            robot.draw_sim_in_frame(Mat4::IDENTITY, Some(&live.bodies), chassis.inverse(), None);
-            return;
+        let scene = ozton_scene::resolution::Query {
+            session,
+            latest: live,
+            seconds: self.t,
+            policy: self.policy,
+            model: Some(&robot.reconstruction),
+            clockwise: cfg.clockwise_heading,
+            ..Default::default()
         }
-        let Some(session) = session else {
-            return;
-        };
-        let frame = ozton_scene::replay::Frame::at(session, self.t);
-        robot.draw_recorded(Mat4::IDENTITY, frame, cfg.clockwise_heading);
+        .resolve();
+        robot.draw_resolved(Mat4::IDENTITY, &scene);
     }
 }

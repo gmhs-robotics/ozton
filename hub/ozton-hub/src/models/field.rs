@@ -192,16 +192,21 @@ impl Assets {
         &self.initial[usize::from(layout == FieldLayout::Skills)]
     }
     pub fn draw_moving(&self, score: Option<&ozton_simulator::ScoreRecord>) {
-        if self.parts.is_empty() {
-            return;
-        }
-        let score = score.filter(|s| s.game_id == self.layout.0.id());
-        let transforms = self.layout.transforms(&self.parts, score);
-        for (group, transform) in self.moving.iter().zip(transforms) {
+        for (group, transform) in self.moving_instances(score) {
             for mesh in group {
                 mesh.draw(transform)
             }
         }
+    }
+
+    pub(crate) fn moving_instances(
+        &self,
+        score: Option<&ozton_simulator::ScoreRecord>,
+    ) -> impl Iterator<Item = (&[GpuMesh], Mat4)> {
+        self.moving
+            .iter()
+            .map(Vec::as_slice)
+            .zip(self.layout.fixture_transforms(&self.parts, score))
     }
 
     pub fn draw_field_dynamic(&self, pieces: &[Piece]) {

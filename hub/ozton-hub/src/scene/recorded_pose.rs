@@ -20,6 +20,7 @@ impl Source {
         cfg: &Config,
         trail: Trail,
         model: Option<&crate::models::RobotModel>,
+        scene: &ozton_scene::resolution::Scene<'_>,
         gizmos: super::Gizmos,
     ) {
         if gizmos.layers[0] {
@@ -50,13 +51,15 @@ impl Source {
                 previous = Some((at, identity, position));
             }
         }
-        if let Some(position) = self.0.at(session, trail.cursor).map(Pose::from) {
+        if let Some(position) = scene
+            .primary
+            .as_ref()
+            .ok()
+            .filter(|s| s.evidence.channel == self.0.stream())
+            .map(|s| Pose::from(s.value))
+        {
             if let Some(model) = model {
-                model.draw_recorded(
-                    position.world_transform(cfg),
-                    ozton_scene::replay::Frame::at(session, trail.cursor),
-                    cfg.clockwise_heading,
-                );
+                model.draw_resolved(position.world_transform(cfg), scene);
             }
             if gizmos.centers {
                 super::chassis::center_markers(position, cfg);

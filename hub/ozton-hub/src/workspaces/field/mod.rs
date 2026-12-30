@@ -469,8 +469,8 @@ impl Workspace {
                     _ => None,
                 },
                 recording: match &tab.data {
-                    Some(Data::Telemetry(data)) if data.simulator && !data.streaming => {
-                        data.session.clone()
+                    Some(Data::Telemetry(data)) => {
+                        data.scene_snapshot(tab.replay.follow_live).cloned()
                     }
                     _ => None,
                 },

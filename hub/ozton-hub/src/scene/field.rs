@@ -15,24 +15,43 @@ pub(crate) fn draw_obstacles(cfg: &Config) {
         );
     }
 }
-pub(super) fn draw_field_maybe_dynamic(
-    cfg: &Config,
-    assets: &crate::models::Assets,
-    layout: FieldLayout,
-    dynamic_pieces: Option<&[DynamicPiece]>,
-) {
-    if let Some(pieces) = dynamic_pieces.filter(|_| layout != FieldLayout::Empty) {
-        assets.draw_field_dynamic(pieces);
-        draw_obstacles(cfg);
-    } else {
-        draw_field(cfg, assets, layout);
-    }
+/// Recorded and live views never substitute initial game pieces for a missing channel.
+pub(crate) struct FieldState<'a> {
+    pub fixtures: bool,
+    pub pieces: &'a [DynamicPiece],
+    pub score: Option<&'a ozton_simulator::ScoreRecord>,
 }
-pub(super) fn draw_moving_fixtures(
-    assets: &crate::models::Assets,
-    score: Option<&ozton_simulator::ScoreRecord>,
-) {
-    assets.draw_moving(score);
+
+impl<'a> FieldState<'a> {
+    pub fn new(scene: &'a ozton_scene::resolution::Scene<'_>, layout: FieldLayout) -> Self {
+        let fixtures = layout != FieldLayout::Empty;
+        let score = scene
+            .score
+            .as_ref()
+            .ok()
+            .map(|s| &s.value)
+            .filter(|s| crate::sim_events::score_matches(s, Some(layout)));
+        let pieces = scene
+            .pieces
+            .as_ref()
+            .ok()
+            .filter(|_| fixtures && (scene.score.is_err() || score.is_some()))
+            .map_or(&[][..], |p| p.value.as_slice());
+        Self {
+            fixtures,
+            pieces,
+            score,
+        }
+    }
+
+    pub fn draw(&self, assets: &crate::models::Assets) {
+        if self.fixtures {
+            assets.draw_field_dynamic(self.pieces);
+            assets.draw_moving(self.score);
+        } else {
+            assets.draw_field(FieldLayout::Empty);
+        }
+    }
 }
 
 /// Render the historical solver witness, even when the robot has moved on.

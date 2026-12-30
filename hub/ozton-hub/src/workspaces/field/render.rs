@@ -4,12 +4,13 @@ use std::path::Path;
 use ozton_simulator::ScoreRecord;
 
 use super::{tab::Telemetry, Source};
-use crate::{replay::Replay, scene, sim_events, App};
+use crate::{render3d::Camera, replay::Replay, scene, App};
 
 impl Replay {
     pub(crate) fn render_data(
         &self,
         rect: emath::Rect,
+        entity: u64,
         data: &Telemetry,
         geometry: &crate::geometry::Geometry,
     ) -> Option<(glam::Mat4, Option<ScoreRecord>)> {
@@ -17,73 +18,50 @@ impl Replay {
         let assets = geometry.assets.as_deref();
         let robot = geometry.robot();
         let session = data.scene_session(self.follow_live);
-        let frame = session.map(|session| ozton_scene::replay::Frame::at(session, self.t));
-        let live = data.sample_viewport(self);
-        let truth = live
-            .as_ref()
-            .map(|live| (live.truth.into(), live.truth.colliding))
-            .or_else(|| {
-                frame
-                    .filter(|_| data.simulator)?
-                    .truth()
-                    .map(|truth| (truth.pose, truth.colliding))
-            });
-        if let Some((pose, colliding)) = truth {
-            let layout = self.field_layout(data.layout);
-            let pieces = if data.layout == Some(layout) {
-                live.as_ref()
-                    .map(|live| ozton_scene::simulation::pieces_from_wire(&live.pieces))
-                    .or_else(|| frame?.pieces())
-            } else {
-                None
-            };
-            let recorded_bodies;
-            let bodies = if let Some(live) = &live {
-                Some(&live.bodies)
-            } else {
-                recorded_bodies = frame.and_then(|frame| frame.bodies());
-                recorded_bodies.as_ref()
-            };
-            let screen_plane = if let Some(live) = &live {
-                live.truth.screen_plane
-            } else {
-                session.and_then(|s| sim_events::screen_plane_at(s, self.t))
-            };
-            let score = data.field_state(self);
-            let matrix = self.render_sim(
-                rect,
-                data.session.as_deref(),
-                cfg,
-                assets,
-                robot,
-                data.layout,
-                pieces.as_deref(),
-                Some(pose),
-                session.and_then(|s| scene::registered_estimate(s, self.t)),
-                bodies,
-                score.as_ref(),
-                screen_plane,
-                colliding,
-            )?;
-            return Some((matrix, score));
-        }
-        if let Some(session) = session
-            .filter(|_| frame.and_then(|frame| frame.estimate()).is_some() || !data.streaming)
-        {
-            self.render(rect, session, data.session.as_deref(), cfg, assets, robot);
+        if rect.width() < 2. || rect.height() < 2. {
             return None;
         }
-        self.render_live(
-            rect,
+        let live = data.sample_viewport(self);
+        let resolved = ozton_scene::resolution::Query {
+            entity,
+            session,
+            latest: live.as_deref(),
+            seconds: self.t,
+            policy: self.policy,
+            clockwise: cfg.clockwise_heading,
+            model: robot.map(|r| &r.reconstruction),
+            ..Default::default()
+        }
+        .resolve();
+        let fallback = data
+            .fallback_pose
+            .filter(|_| session.is_none() && live.is_none());
+        let position = resolved
+            .chassis(cfg.clockwise_heading)
+            .map(|m| m.w_axis.truncate())
+            .or_else(|| fallback.map(|[x, y, _]| scene::ground(x, y, 0.)));
+        let camera = self.build_camera(rect, self.field_camera_target(position), 1., true);
+        self.set_scene_camera(&camera);
+        let layout = self.field_layout(data.layout);
+        let field = scene::FieldState::new(&resolved, layout);
+        scene::draw(
+            session,
             cfg,
+            scene::Trail::new(resolved.seconds, self.gizmos.full_trail, self.gizmos.future),
+            self.gizmos(),
             assets,
             robot,
-            data.fallback_pose,
-            None,
-            self.field_layout(data.layout),
-            None,
+            &field,
+            &resolved,
+            data.session.as_deref(),
         );
-        None
+        if let Some(pose) = fallback {
+            scene::draw_live_robot(pose, cfg, robot, self.gizmos(), None);
+        }
+        if let Some(plane) = resolved.screen {
+            self.brain_screen.draw(plane);
+        }
+        Some((camera.matrix(), field.score.cloned()))
     }
 }
 

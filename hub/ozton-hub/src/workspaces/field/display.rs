@@ -137,6 +137,20 @@ impl DisplayMenu {
             })
             .child(left);
         if !camera {
+            use ozton_scene::resolution::Policy;
+            let mut policies = self.section("Scene evidence");
+            for (label, policy) in [
+                ("Observed", Policy::Observed),
+                ("Reconstructed", Policy::Reconstructed),
+                ("Predicted", Policy::Predicted),
+            ] {
+                let choice = self.row(label, replay.policy == policy, move |hub, _, _| {
+                    edit_gizmos(hub, id, |r| r.policy = policy);
+                });
+                policies = policies.child(if policy == Policy::Predicted {
+                    choice.tooltip("Requires calibrated prediction bounds and recorded uncertainty. Otherwise shows reconstructed evidence.")
+                } else { choice });
+            }
             let right = self
                 .section("Paths")
                 .child(toggle("Traveled path", |g| &mut g.layers[0]))
@@ -158,7 +172,7 @@ impl DisplayMenu {
                         .child(toggle(scene::NAMES[3], |g| &mut g.layers[3]))
                         .child(toggle(scene::NAMES[4], |g| &mut g.layers[4])),
                 );
-            columns = columns.child(right);
+            columns = columns.child(right.child(policies));
         }
         panel.child(columns).into_any_element()
     }

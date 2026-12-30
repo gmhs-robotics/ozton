@@ -21,7 +21,8 @@ struct Revision {
     time: f64,
     layout: scene::FieldLayout,
     geometry: (String, bool),
-    reconstructing: bool,
+    policy: ozton_scene::resolution::Policy,
+    snapshot: ozton_scene::resolution::SnapshotId,
     background: Rgba,
     camera: glam::Mat4,
 }
@@ -83,9 +84,9 @@ impl FieldPreview {
         };
         let follow = live_camera.is_some();
         let session = if follow {
-            data.scene_session(true)
+            data.scene_snapshot(true)
         } else {
-            data.session.as_deref()
+            data.session.as_ref()
         };
         let Some(session) = session else {
             return;
@@ -118,26 +119,26 @@ impl FieldPreview {
             time,
             layout,
             geometry: (key.into(), ready),
-            reconstructing: geometry
-                .robot()
-                .is_some_and(|m| m.reconstruction.pending(session, time)),
+            policy: tab.replay.policy,
+            snapshot: session.into(),
             background: p.deep,
             camera: render3d::Camera::matrix(&camera),
         };
         if self.revision.as_ref() == Some(&revision) {
             return;
         }
-        let frame = ozton_scene::replay::Frame::at(session, time);
-        let truth = frame.truth();
-        let pieces = if data.layout == Some(layout) {
-            frame.pieces()
-        } else {
-            None
-        };
-        if follow && (truth.is_none() || pieces.is_none()) {
-            return;
-        }
         let cfg = &geometry.cfg;
+        let resolved = ozton_scene::resolution::Query {
+            entity: tab.id,
+            session: Some(session),
+            seconds: time,
+            policy: tab.replay.policy,
+            model: geometry.robot().map(|m| &m.reconstruction),
+            clockwise: cfg.clockwise_heading,
+            ..Default::default()
+        }
+        .resolve();
+        let field = scene::FieldState::new(&resolved, layout);
         let robot = geometry.robot();
         let trail = scene::Trail::new(time, true, false);
         let gizmos = scene::Gizmos {
@@ -158,35 +159,17 @@ impl FieldPreview {
                         ..Default::default()
                     },
                 );
-                if let Some(truth) = truth {
-                    let score = crate::sim_events::sim_score_at(session, time);
-                    scene::draw_sim(
-                        (!follow).then_some(session),
-                        cfg,
-                        trail,
-                        gizmos,
-                        Some(assets),
-                        robot,
-                        layout,
-                        pieces.as_deref(),
-                        Some(truth.pose),
-                        scene::registered_estimate(session, time),
-                        frame.bodies().as_ref(),
-                        score.as_ref(),
-                        truth.colliding,
-                    );
-                } else {
-                    scene::draw(
-                        session,
-                        data.session.as_deref(),
-                        cfg,
-                        trail,
-                        gizmos,
-                        Some(assets),
-                        robot,
-                        layout,
-                    );
-                }
+                scene::draw(
+                    (!follow).then_some(session),
+                    cfg,
+                    trail,
+                    gizmos,
+                    Some(assets),
+                    robot,
+                    &field,
+                    &resolved,
+                    data.session.as_deref(),
+                );
             },
         );
         self.revision = Some(revision);

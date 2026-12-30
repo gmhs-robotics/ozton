@@ -36,6 +36,8 @@ pub(crate) struct Pane {
     pacer: ozton_graphics::FramePacer,
     pub(crate) matrix: Option<glam::Mat4>,
     pending_matrix: Option<glam::Mat4>,
+    pub(super) comparisons: Vec<(String, [f64; 3])>,
+    pending_comparisons: Vec<(String, [f64; 3])>,
     cloud: Option<Arc<super::particles::Cloud>>,
     pending_cloud: Option<Arc<super::particles::Cloud>>,
     pub(crate) findings: Vec<Finding>,
@@ -66,9 +68,9 @@ struct FieldSceneState {
     fallback_pose: Option<[f32; 3]>,
     show_handle: bool,
     gizmos: crate::scene::Gizmos,
-    rows: usize,
-    reconstructing: bool,
-    overlays: Vec<(String, [f64; 3])>,
+    snapshot: Option<ozton_scene::resolution::SnapshotId>,
+    policy: ozton_scene::resolution::Policy,
+    comparisons: Vec<(String, [f64; 3])>,
 }
 
 impl Pane {
@@ -360,6 +362,7 @@ impl Hub {
         let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
             pane.matrix = pane.pending_matrix.take();
+            std::mem::swap(&mut pane.comparisons, &mut pane.pending_comparisons);
             pane.cloud = pane.pending_cloud.take();
             pane.findings = std::mem::take(&mut pane.pending_findings);
             pane.edition = std::mem::take(&mut pane.pending_edition);
@@ -404,9 +407,9 @@ impl Hub {
                         fallback_pose: None,
                         show_handle: false,
                         gizmos: tab.replay.gizmos(),
-                        rows: 0,
-                        reconstructing: false,
-                        overlays: Vec::new(),
+                        snapshot: None,
+                        policy: tab.replay.policy,
+                        comparisons: Vec::new(),
                     });
                     video = view.sync(camera, &mut tab.replay);
                     if let Some(aspect) = view.aspect() {
@@ -430,15 +433,9 @@ impl Hub {
                         fallback_pose: data.fallback_pose,
                         show_handle,
                         gizmos: tab.replay.gizmos(),
-                        rows: data.session.as_ref().map_or(0, |s| s.rows.len()),
-                        overlays: tab.overlays.clone(),
-                        reconstructing: tab
-                            .geometry
-                            .robot()
-                            .zip(data.session.as_deref())
-                            .is_some_and(|(robot, s)| {
-                                robot.reconstruction.pending(s, tab.replay.t)
-                            }),
+                        snapshot: data.scene_snapshot(tab.replay.follow_live).map(Into::into),
+                        policy: tab.replay.policy,
+                        comparisons: tab.overlay_poses().to_vec(),
                     });
                     if let Some(session) = data.session.as_ref() {
                         telemetry = Some((session.duration, data.streaming));
@@ -484,9 +481,7 @@ impl Hub {
             );
         let hide_saved_strings =
             id == 0 && (robot_focus.is_some() || string.is_some() || m.robot_ui.adding.is_some());
-        if scene_key.as_ref().is_some_and(|state| state.reconstructing) {
-            w.request_animation_frame();
-        }
+
         pane.dirty |= pixels != pane.last_size
             || pane.time != time
             || pane.last_scene != scene_key
@@ -535,6 +530,7 @@ impl Hub {
                     pane.pending_controls.clear();
                     pane.pending_score = None;
                     pane.pending_matrix = None;
+                    pane.pending_comparisons.clear();
                     pane.pending_cloud = None;
                     if id == 0 {
                         let g = &m.preview_geometry;
@@ -578,7 +574,7 @@ impl Hub {
                                         let live = data.sample_viewport(&tab.replay);
                                         tab.replay.render_robot(
                                             rect,
-                                            data.session.as_deref(),
+                                            data.scene_session(tab.replay.follow_live),
                                             &tab.geometry.cfg,
                                             robot,
                                             live.as_deref(),
@@ -605,9 +601,14 @@ impl Hub {
                                         ));
                                 }
                                 if let Some((matrix, score)) =
-                                    tab.replay.render_data(rect, data, &tab.geometry)
+                                    tab.replay.render_data(rect, tab.id, data, &tab.geometry)
                                 {
                                     pane.pending_matrix = Some(matrix);
+                                    if tab.replay.show_gizmos {
+                                        let overlays=tab.overlay_poses();
+                                        crate::scene::draw_comparison(&tab.geometry.cfg,tab.geometry.robot(),overlays);
+                                        pane.pending_comparisons.extend_from_slice(overlays);
+                                    }
                                     if let Some(score) = score {
                                         if let Source::Simulation(sim) = &tab.source {
                                             if tab.replay.gizmos().controls && data.streaming
@@ -641,7 +642,7 @@ impl Hub {
                                             }
                                         }
                                         pane.pending_edition = score.referee.manual;
-                                        pane.pending_findings = score.referee.findings;
+                                        if tab.replay.gizmos().labels { pane.pending_findings = score.referee.findings; }
                                     }
                                 }
                             }
@@ -709,7 +710,9 @@ impl Hub {
             occupied = bounds;
             layer
         });
-        let evidence = if !pane.findings.is_empty() && (id == 0 || gizmos.labels) {
+        let evidence = if !pane.comparisons.is_empty()
+            || !pane.findings.is_empty() && (id == 0 || gizmos.labels)
+        {
             super::evidence::overlay(id, m.prefs.ui_scale(), size, pane, p, occupied, cx)
         } else {
             None
