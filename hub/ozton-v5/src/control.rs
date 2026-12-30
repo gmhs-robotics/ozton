@@ -6,7 +6,7 @@ use vex_v5_serial::{
         FileErasePacket, FileErasePayload, FileEraseReplyPacket, FileLoadAction,
         FileLoadActionPacket, FileLoadActionPayload, FileLoadActionReplyPacket, FileVendor,
     },
-    serial::SerialConnection,
+    serial::{SerialConnection, SerialError},
 };
 
 use crate::{
@@ -49,22 +49,30 @@ pub async fn erase_slot(conn: &mut SerialConnection, slot: u8) -> V5Result<()> {
         format!("slot_{slot}.ini"),
         format!("slot_{slot}.base.bin"),
     ] {
-        let reply = conn
-            .handshake::<FileEraseReplyPacket>(
-                Duration::from_millis(800),
-                2,
-                FileErasePacket::new(FileErasePayload {
-                    vendor: FileVendor::User,
-                    reserved: 0,
-                    file_name: fixed_name(name)?,
-                }),
-            )
-            .await?;
-        if let Err(ack) = reply.payload
-            && !matches!(ack, vex_v5_serial::protocol::cdc2::Cdc2Ack::NackProgramFile)
-        {
-            return Err(V5Error::Nack(ack));
-        }
+        erase_user_file(conn, &name).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn erase_user_file(
+    conn: &mut impl Connection<Error = SerialError>,
+    name: &str,
+) -> V5Result<()> {
+    let reply = conn
+        .handshake::<FileEraseReplyPacket>(
+            Duration::from_millis(800),
+            2,
+            FileErasePacket::new(FileErasePayload {
+                vendor: FileVendor::User,
+                reserved: 0,
+                file_name: fixed_name(name)?,
+            }),
+        )
+        .await?;
+    if let Err(ack) = reply.payload
+        && !matches!(ack, vex_v5_serial::protocol::cdc2::Cdc2Ack::NackProgramFile)
+    {
+        return Err(V5Error::Nack(ack));
     }
     Ok(())
 }
