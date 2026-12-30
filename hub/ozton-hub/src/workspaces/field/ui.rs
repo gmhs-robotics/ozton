@@ -24,7 +24,12 @@ impl App {
                 self.run_comparison_ui(ui);
             } else {
                 ui.panel(|ui| {
-                    ui.weak("Choose Live to connect sources or Recorded to open a log.");
+                    if self.field.live_setup {
+                        ui.strong("Sources");
+                        ui.weak("Live readings and field controls will appear here.");
+                    } else {
+                        ui.weak("Choose Live to connect sources or Recorded to open a log.");
+                    }
                 });
             }
             return;
@@ -33,8 +38,18 @@ impl App {
         ui.scope((id, inspector_tab), |ui| match inspector_tab {
             // 0: Control & Pose
             0 => {
-                self.source_controls(ui, id);
                 self.session_controls(ui, id);
+                let game = self
+                    .project
+                    .as_ref()
+                    .map(|project| project.game)
+                    .unwrap_or_default();
+                let timing = ozton_simulator::competition::MatchTiming::preset(
+                    game,
+                    ozton_simulator::MatchMode::HeadToHead,
+                );
+                self.field.field_controls(ui, id, timing, true);
+                self.source_controls(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
                     if !matches!(tab.source, Source::Simulation(_)) {
                         tab.summary_inspector(ui);

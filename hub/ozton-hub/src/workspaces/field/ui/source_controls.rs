@@ -62,8 +62,6 @@ impl App {
                         live.toolbar(ui, id, blocked, &occupied);
                         if live.stopping() {
                             ui.label("Saving recording…");
-                        } else if live.connected() {
-                            ui.label("Recording");
                         }
                     }
                     Source::Replay { run, index, .. } => {
@@ -106,6 +104,8 @@ impl App {
 
     fn phone_controls(&mut self, ui: &mut Form, id: u64) {
         let field = &mut self.field;
+        let mixed = field.multi_source(id);
+        let can_record = field.companion_project.is_some();
         let Some(Source::Camera(view)) = field
             .tabs
             .iter_mut()
@@ -116,33 +116,19 @@ impl App {
         };
         ui.scope(id, |ui| match view.capture {
             Capture::Setup => {
-                if field.listener.is_some() {
-                    ui.menu(
-                        if view.publisher.is_empty() {
-                            "Select phone".to_owned()
-                        } else {
-                            view.publisher.clone()
-                        },
-                        |ui| {
-                            for publisher in field.publishers.keys() {
-                                ui.command_button(
-                                    true,
-                                    &view.publisher == publisher,
-                                    publisher,
-                                    Command::Device(DeviceCommand::SelectPhone {
-                                        tab: id,
-                                        publisher: publisher.clone(),
-                                    }),
-                                );
-                            }
-                        },
-                    );
-                    ui.command_button(
-                        field.publishers.contains_key(&view.publisher),
-                        false,
-                        "Start recording",
+                if !mixed && !view.is_combined() {
+                    ui.command_button_kind(
+                        can_record
+                            && field.publishers.get(&view.publisher).is_some_and(|camera| {
+                                camera.active() && !camera.recording_enabled()
+                            }),
+                        crate::ui::Button::Primary,
+                        "Record iPhone",
                         Command::Device(DeviceCommand::StartPhoneRecording(id)),
                     );
+                    if !can_record {
+                        ui.weak("Open a project to record iPhone poses.");
+                    }
                 }
             }
             Capture::Recording => {
@@ -160,13 +146,5 @@ impl App {
             }
             Capture::Saving(_) => ui.label("Saving recording…"),
         });
-        if matches!(view.capture, Capture::Setup) {
-            ui.command_button(
-                true,
-                false,
-                "Manage iPhones in Devices",
-                Command::Device(DeviceCommand::ShowPhones),
-            );
-        }
     }
 }

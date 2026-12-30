@@ -30,7 +30,8 @@ pub(super) struct Sessions {
     inputs: BTreeMap<u64, Input>,
     captures: BTreeMap<u64, capture::Capture>,
     excluded: std::collections::BTreeSet<u64>,
-    finishing: Vec<capture::Finished>,
+    finishing: BTreeMap<u64, capture::Finished>,
+    saved: BTreeMap<u64, std::path::PathBuf>,
     next: u64,
 }
 
@@ -62,6 +63,13 @@ impl Sessions {
         self.excluded.remove(&id);
         if let Some(input) = self.inputs.remove(&id) {
             self.ensure_origin(input.session);
+            if !self
+                .inputs
+                .values()
+                .any(|other| other.session == input.session)
+            {
+                self.saved.remove(&input.session);
+            }
         }
     }
 
@@ -97,6 +105,17 @@ impl Sessions {
 }
 
 impl Workspace {
+    pub(super) fn multi_source(&self, view: u64) -> bool {
+        let Some(tab) = self.tabs.iter().find(|tab| tab.id == view) else {
+            return false;
+        };
+        let session = self.sessions.inputs[&tab.input].session;
+        self.sessions
+            .inputs
+            .iter()
+            .any(|(&key, input)| key != tab.input && input.session == session)
+    }
+
     pub(crate) fn live_targets(&self, view: u64) -> Vec<u64> {
         let Some(tab) = self.tabs.iter().find(|t| t.id == view) else {
             return Vec::new();
