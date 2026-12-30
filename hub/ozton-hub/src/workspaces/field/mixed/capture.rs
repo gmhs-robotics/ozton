@@ -55,8 +55,11 @@ impl Workspace {
                     input.clock,
                 )
             });
-            if !names.insert((info.id.clone(), info.epoch)) {
-                info.id = format!("{}-{key}", info.id);
+            let original = info.id.clone();
+            let mut suffix = 2;
+            while !names.insert((info.id.clone(), info.epoch)) {
+                info.id = format!("{original}-{suffix}");
+                suffix += 1;
             }
             if info.clock != input.clock {
                 info.segments.clear();
@@ -106,10 +109,34 @@ impl Workspace {
         }
     }
 
+    // The finish action may arrive between UI polls. Queue the latest published
+    // checkpoint before closing the worker, even on an immediate start/stop.
+    fn advance_capture(&self, capture: &mut Capture) -> Option<String> {
+        let mut failure = None;
+        capture.feeds.retain(|key, feed| {
+            let Some(tab) = self.owner_view(*key) else {
+                failure = Some("Recording input disappeared before finalization".to_owned());
+                return false;
+            };
+            let done = matches!(tab.source, Source::Replay { .. });
+            let offset = self.checkpoint(*key);
+            if !done && offset.is_none_or(|n| n == feed.published) {
+                return true;
+            }
+            if let Err(e) = capture.owner.follow(&feed.handle, &feed.path, offset) {
+                failure = Some(e.to_string());
+            }
+            feed.published = offset.unwrap_or_default();
+            !done
+        });
+        failure
+    }
+
     pub(super) fn finish_capture(&mut self, session: u64, failure: Option<String>) {
         let Some(mut capture) = self.sessions.captures.remove(&session) else {
             return;
         };
+        let failure = failure.or_else(|| self.advance_capture(&mut capture));
         let (tx, rx) = mpsc::channel();
         self.sessions.finishing.push(rx);
         std::thread::spawn(move || {
@@ -134,23 +161,7 @@ impl Workspace {
             let Some(mut capture) = self.sessions.captures.remove(&id) else {
                 continue;
             };
-            let mut failure = None;
-            capture.feeds.retain(|key, feed| {
-                let Some(tab) = self.owner_view(*key) else {
-                    failure = Some("Recording input disappeared before finalization".to_owned());
-                    return false;
-                };
-                let done = matches!(tab.source, Source::Replay { .. });
-                let offset = self.checkpoint(*key);
-                if !done && offset.is_none_or(|n| n == feed.published) {
-                    return true;
-                }
-                if let Err(e) = capture.owner.follow(&feed.handle, &feed.path, offset) {
-                    failure = Some(e.to_string());
-                }
-                feed.published = offset.unwrap_or_default();
-                !done
-            });
+            let failure = self.advance_capture(&mut capture);
             let stop = capture.feeds.is_empty() || failure.is_some();
             self.sessions.captures.insert(id, capture);
             if stop {

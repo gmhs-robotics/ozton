@@ -166,7 +166,12 @@ fn run(
         match batch {
             Batch::Include(input) => {
                 let (index, mut info, session) = *input;
-                info.source_integrity = session.recording_integrity;
+                // A clean outer container cannot repair damage in the original input.
+                info.source_integrity = info
+                    .source_integrity
+                    .filter(|original| original.is_damaged())
+                    .or(session.recording_integrity)
+                    .or(info.source_integrity);
                 info.source_skipped = session.skipped;
                 let slot = file.append_input(&MixedInput {
                     info,
