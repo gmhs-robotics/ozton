@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ozton_analysis::route::RouteEvent;
+use ozton_analysis::route::{History, RouteEvent};
 
 use crate::{
     log::{FieldValue, Row, Session},
@@ -231,179 +231,47 @@ fn extract_mode_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) {
     }
 }
 
-type RouteStart = (String, f64, String, Vec<(String, String)>);
-
 fn extract_route_spans(s: &Session, duration: f64, out: &mut Vec<TraceSpan>) -> usize {
-    let mut count = 0usize;
-    let mut active: Option<RouteStart> = None;
-
-    for row in &s.rows {
-        let Some(t) = row.time else { continue };
-        match row.kind.as_str() {
-            "ROUTE_START" => {
-                if let Some((name, start, call, details)) = active.take() {
-                    count += 1;
-                    out.push(TraceSpan {
-                        id: 0,
-                        lane: TraceLane::Route,
-                        call,
-                        label: format!("Route: {name}"),
-                        start_s: start,
-                        end_s: t.max(start),
-                        status: SpanStatus::Warning,
-                        outcome: Some("interrupted by next route".into()),
-                        metrics: TraceMetrics {
-                            details,
-                            ..Default::default()
-                        },
-                    });
-                }
-                let name = ["route", "name", "label"]
-                    .into_iter()
-                    .find_map(|k| row.label(k).filter(|v| !v.is_empty()))
-                    .unwrap_or("unnamed")
-                    .to_owned();
-                let mut details = vec![("route".into(), name.clone())];
-                for key in ["alliance", "side"] {
-                    if let Some(v) = row.label(key).filter(|v| !v.is_empty()) {
-                        details.push((key.into(), v.to_owned()));
-                    }
-                }
-                active = Some((name, t, "ROUTE_START".into(), details));
-            }
-            "ROUTE_END" => {
-                let outcome = ["outcome", "status", "state", "reason"]
-                    .into_iter()
-                    .find_map(|k| row.label(k).filter(|v| !v.is_empty()))
-                    .unwrap_or("complete")
-                    .to_owned();
-                let status = classify_outcome(&outcome);
-                let (name, start, call, mut details) = active.take().unwrap_or_else(|| {
-                    let fallback_name = ["route", "name", "label"]
-                        .into_iter()
-                        .find_map(|k| row.label(k).filter(|v| !v.is_empty()))
-                        .unwrap_or("route")
-                        .to_owned();
-                    (fallback_name, t, "ROUTE_END".into(), Vec::new())
-                });
-                details.push(("outcome".into(), outcome.clone()));
-                count += 1;
-                out.push(TraceSpan {
-                    id: 0,
-                    lane: TraceLane::Route,
-                    call,
-                    label: format!("Route: {name}"),
-                    start_s: start,
-                    end_s: t.max(start),
-                    status,
-                    outcome: Some(outcome),
-                    metrics: TraceMetrics {
-                        details,
-                        ..Default::default()
-                    },
-                });
-            }
-            "EVENT" => {
-                let Some(route) = RouteEvent::read(row) else {
-                    continue;
-                };
-                let (event, msg) = (route.event, route.raw);
-                if event == RouteEvent::Started {
-                    if let Some((name, start, call, details)) = active.take() {
-                        count += 1;
-                        out.push(TraceSpan {
-                            id: 0,
-                            lane: TraceLane::Route,
-                            call,
-                            label: format!("Route: {name}"),
-                            start_s: start,
-                            end_s: t.max(start),
-                            status: SpanStatus::Warning,
-                            outcome: Some("interrupted".into()),
-                            metrics: TraceMetrics {
-                                details,
-                                ..Default::default()
-                            },
-                        });
-                    }
-                    let name = route.display_name();
-                    active = Some((
-                        name,
-                        t,
-                        "EVENT [autonomous]".into(),
-                        vec![("event".into(), msg.to_owned())],
-                    ));
-                } else if event != RouteEvent::Required {
-                    let status = if event == RouteEvent::Completed {
-                        SpanStatus::Ok
-                    } else {
-                        SpanStatus::Failed
-                    };
-                    let (name, start, call, mut details) = active.take().unwrap_or_else(|| {
-                        (
-                            route.display_name(),
-                            t,
-                            "EVENT [autonomous]".into(),
-                            Vec::new(),
-                        )
-                    });
-                    details.push(("outcome".into(), msg.to_owned()));
-                    count += 1;
-                    out.push(TraceSpan {
-                        id: 0,
-                        lane: TraceLane::Route,
-                        call,
-                        label: format!("Route: {name}"),
-                        start_s: start,
-                        end_s: t.max(start),
-                        status,
-                        outcome: Some(msg.to_owned()),
-                        metrics: TraceMetrics {
-                            details,
-                            ..Default::default()
-                        },
-                    });
-                }
-            }
-            _ => {}
+    let before = out.len();
+    for run in History::read(&s.rows).runs {
+        let Some(index) = run.start.or(run.end) else {
+            continue;
+        };
+        let Some(start) = s.rows[index].time else {
+            continue;
+        };
+        let end = run
+            .end
+            .or(run.superseded)
+            .and_then(|i| s.rows[i].time)
+            .unwrap_or(duration);
+        let status = match run.terminal {
+            Some(RouteEvent::Completed) => SpanStatus::Ok,
+            Some(RouteEvent::Aborted | RouteEvent::Failed) => SpanStatus::Failed,
+            _ => SpanStatus::Ungraded,
+        };
+        let mut details = Vec::new();
+        for &i in &run.evidence {
+            let row = &s.rows[i];
+            details.push(("line".into(), row.line.to_string()));
+            details.extend(row_preview_details(row));
         }
-    }
-
-    if let Some((name, start, call, details)) = active {
-        count += 1;
         out.push(TraceSpan {
             id: 0,
             lane: TraceLane::Route,
-            call,
-            label: format!("Route: {name}"),
+            call: s.rows[index].kind.clone(),
+            label: format!("Route: {}", run.label),
             start_s: start,
-            end_s: duration.max(start),
-            status: SpanStatus::Running,
-            outcome: Some("no ROUTE_END recorded".into()),
+            end_s: end.max(start),
+            status,
+            outcome: Some(run.outcome(&s.rows).to_owned()),
             metrics: TraceMetrics {
                 details,
                 ..Default::default()
             },
         });
     }
-    count
-}
-
-fn classify_outcome(text: &str) -> SpanStatus {
-    let lower = text.to_ascii_lowercase();
-    if lower.contains("fail")
-        || lower.contains("abort")
-        || lower.contains("error")
-        || lower.contains("timeout")
-        || lower.contains("timed out")
-        || lower.contains("cancel")
-    {
-        SpanStatus::Failed
-    } else if lower.contains("warn") || lower.contains("partial") || lower.contains("interrupt") {
-        SpanStatus::Warning
-    } else {
-        SpanStatus::Ok
-    }
+    out.len() - before
 }
 
 #[derive(Default)]

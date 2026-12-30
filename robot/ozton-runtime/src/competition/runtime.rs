@@ -235,12 +235,6 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
             }
         }
     }
-
-    pub(super) fn route_failed(&mut self, label: &str, error: E) {
-        let _ = (label, &error);
-        crate::log_event!(Error, "autonomous", "Route {label:?} stopped ({error})");
-        self.selector.status("Autonomous stopped");
-    }
 }
 
 struct DisabledSelector;

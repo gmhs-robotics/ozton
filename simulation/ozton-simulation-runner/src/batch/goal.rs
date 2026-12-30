@@ -81,7 +81,10 @@ impl Goal {
         {
             failures.push("heading");
         }
-        if self.deadline_s.is_some_and(|t| o.duration_s > t) {
+        if self
+            .deadline_s
+            .is_some_and(|t| o.execution_s.is_none_or(|elapsed| elapsed > t))
+        {
             failures.push("deadline");
         }
         if self.max_collision_s.is_some_and(|t| o.collision_time_s > t) {
@@ -106,4 +109,60 @@ pub(super) fn success_rate(outcomes: &[RolloutOutcome]) -> Option<f64> {
     results.peek()?;
     let (wins, n) = results.fold((0, 0), |(w, n), s| (w + u32::from(s), n + 1));
     Some(f64::from(wins) / f64::from(n))
+}
+
+#[test]
+fn deadlines_ignore_startup_settling_and_capture_horizon() {
+    use ozton_analysis::route::History;
+    use ozton_log::{Value, encode};
+    let goal: Goal = serde_json::from_str(r#"{"deadline_s":2}"#).unwrap();
+    for (elapsed_ms, passed) in [(2000, true), (2001, false)] {
+        let mut rows = Vec::new();
+        for (kind, time) in [("ROUTE_START", 500), ("ROUTE_END", 500 + elapsed_ms)] {
+            let mut bytes = Vec::new();
+            encode(
+                &mut bytes,
+                kind,
+                Some(Duration::from_millis(time)),
+                [
+                    ("route", Value::Text("same")),
+                    ("run_id", Value::Unsigned(1)),
+                    ("outcome", Value::Text("completed")),
+                ],
+            )
+            .unwrap();
+            let mut decoder = Decoder::default();
+            decoder.push(&bytes);
+            rows.push(log::Row::from_packet(
+                &decoder.next().unwrap(),
+                rows.len() + 1,
+            ));
+        }
+        let session = log::Session::from_rows(rows, 0);
+        let history = History::read(&session.rows);
+        let run = &history.runs[0];
+        for horizon in [2.55, 2.75, 30.] {
+            let mut outcome = analyze_rollout_capture(
+                1,
+                "override_match",
+                &session,
+                &[],
+                None,
+                Some(run.outcome(&session.rows).to_owned()),
+                run.duration_s(&session.rows),
+                None,
+                horizon,
+                None,
+                None,
+            );
+            assert!(outcome.completed);
+            assert_eq!(outcome.success, None);
+            goal.evaluate(&mut outcome);
+            assert_eq!(outcome.success, Some(passed));
+            assert_eq!(outcome.duration_s, horizon);
+            outcome.execution_s = None;
+            goal.evaluate(&mut outcome);
+            assert_eq!(outcome.success, Some(false));
+        }
+    }
 }

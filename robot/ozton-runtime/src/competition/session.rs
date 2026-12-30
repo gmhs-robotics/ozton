@@ -165,50 +165,32 @@ impl<R: 'static, E: Display + 'static> CompetitionSession<'_, R, E> {
         self.enter(mode);
         let period = self.0.control_period;
         if let Some(route) = self.0.selected_route() {
-            #[cfg(all(feature = "logging", target_os = "vexos"))]
-            let _route_scope = super::activation::RouteScope::enter();
+            use super::activation::Outcome;
             self.0
                 .selector
                 .status(&format!("Autonomous: {}", route.label));
-            crate::log_event!(
-                Info,
-                "autonomous",
-                "Starting route {:?}, alliance={:?}, side={:?}",
-                route.label,
-                route.context.alliance,
-                route.context.side
-            );
+            activation.start(route.label, route.context);
             let result = while_in_mode(route.run(&mut self.0.robot), mode, period).await;
             let Some(result) = result.filter(|_| competition::mode() == mode) else {
-                crate::log_event!(Info, "autonomous", "Aborted route {:?}", route.label);
+                // Activation::drop also covers cancellation between polls.
                 return;
             };
             activation.renew();
-            let completed = match result {
+            match result {
+                Ok(()) if self.0.stop_robot() => {
+                    activation.finish(Outcome::Completed);
+                    self.0.selector.status("Autonomous complete");
+                }
                 Ok(()) => {
-                    if !self.0.stop_robot() {
-                        self.0.fault_stop_robot();
-                        return;
-                    }
-                    crate::log_event!(Info, "autonomous", "Completed route {:?}", route.label);
-                    true
+                    self.0.fault_stop_robot();
+                    activation.finish(Outcome::Failed(&"Robot stop failed"));
+                    return;
                 }
                 Err(error) => {
                     self.0.fault_stop_robot();
-                    self.0.route_failed(route.label, error);
-                    false
+                    activation.finish(Outcome::Failed(&error));
+                    self.0.selector.status("Autonomous stopped");
                 }
-            };
-            #[cfg(feature = "logging")]
-            let saved = crate::diagnostics::flush_sd_logging();
-            #[cfg(not(feature = "logging"))]
-            let saved = true;
-            if completed {
-                self.0.selector.status(if saved {
-                    "Autonomous complete"
-                } else {
-                    "Autonomous complete (SD error)"
-                });
             }
         } else {
             self.0.selector.status("Autonomous disabled");

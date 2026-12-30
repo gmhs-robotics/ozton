@@ -136,6 +136,7 @@ pub(super) fn run_rollout(
         latest_score,
         expects_route,
         completed_event,
+        execution_s,
         stopped_event,
         selected,
         draft_ready,
@@ -156,12 +157,10 @@ pub(super) fn run_rollout(
         ));
     }
 
-    let wall_elapsed_s = start.elapsed().as_secs_f64();
     let sim_duration_s = truth
         .last()
         .map(|t| t.time_us as f64 * 1e-6)
-        .filter(|&d| d > 0.0)
-        .unwrap_or(wall_elapsed_s);
+        .ok_or_else(|| RunError::Sim("Missing simulation clock observations".into()))?;
 
     let stop_reason = stopped_event.or_else(|| {
         completion::incomplete_reason(
@@ -180,6 +179,7 @@ pub(super) fn run_rollout(
         &truth,
         latest_score,
         completed_event,
+        execution_s,
         stop_reason,
         sim_duration_s,
         req.save_log_path.map(Path::to_path_buf),

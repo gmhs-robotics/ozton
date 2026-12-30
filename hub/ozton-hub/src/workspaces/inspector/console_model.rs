@@ -285,17 +285,7 @@ pub(super) fn summarize_row(row: &Row) -> String {
             measurement("error_m", 1000., 1, "mm"),
             row.display("passed")
         ),
-        "ROUTE_START" | "ROUTE_END" => {
-            let name = row
-                .label("route")
-                .or_else(|| row.label("name"))
-                .unwrap_or("");
-            let outcome = row
-                .label("outcome")
-                .or_else(|| row.label("status"))
-                .unwrap_or("");
-            format!("{name} {outcome}").trim().to_owned()
-        }
+        "ROUTE_START" | "ROUTE_END" => analysis::event_title(row),
         "COMPETITION_STATUS" | "MODE" => {
             let mode = row
                 .label("mode")

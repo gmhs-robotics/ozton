@@ -137,3 +137,37 @@ fn timing_separates_nominal_intervals_from_deadlines_and_warnings() {
         1
     );
 }
+
+#[test]
+fn mixed_route_evidence_produces_one_span_and_truncation_stays_ungraded() {
+    use super::trace_model::TraceLane;
+    let label = ("route", Text("A"));
+    let source = ("source", Text("autonomous"));
+    let id = ("run_id", Unsigned(7));
+    let rows = vec![
+        packet(0, "EVENT", [source, ("message", Text("Starting route A"))]),
+        packet(0, "ROUTE_START", [id, label]),
+        packet(10, "ROUTE_END", [id, label, ("outcome", Text("cancelled"))]),
+        packet(10, "EVENT", [source, ("message", Text("Aborted route A"))]),
+        packet(15, "ROUTE_START", [("run_id", Unsigned(8)), label]),
+    ];
+    let session = Session::from_rows(rows, 0);
+    let trace = extract_trace(&session);
+    let routes: Vec<_> = trace
+        .spans
+        .iter()
+        .filter(|s| s.lane == TraceLane::Route)
+        .collect();
+    assert_eq!(routes.len(), 2);
+    assert_eq!(routes[0].status, SpanStatus::Failed);
+    assert_eq!(routes[1].status, SpanStatus::Ungraded);
+    assert_eq!(
+        routes[0]
+            .metrics
+            .details
+            .iter()
+            .filter(|(key, _)| key == "line")
+            .count(),
+        4
+    );
+}

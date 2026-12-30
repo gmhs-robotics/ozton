@@ -84,7 +84,7 @@ impl Results {
         self.runs.push(json!({
             "id": index, "candidate": candidate, "selection": selection,
             "seed": o.seed, "route": route.label, "field": route.field,
-            "completed": o.completed, "success": o.success, "seconds": o.duration_s,
+            "completed": o.completed, "success": o.success, "seconds": o.duration_s, "execution_s": o.execution_s,
             "log_path": o.log_path, "pose_jitter": jitter, "points": points,
             "issues": o.failed_criteria.iter().chain(&o.stop_reason).collect::<Vec<_>>(),
             "pose": o.final_pose.map(|[x,y,h]| [x,y,h.to_radians()]),

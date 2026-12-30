@@ -70,7 +70,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                 was_driver = driver;
                 let run_ended = autonomous_ended || driver_ended;
                 let queued_bytes = sd::queued_bytes();
-                // Normal completion checkpoints synchronously. During motion
+                // Mode cleanup only enqueues the outcome. During motion
                 // use bounded batches and a time-based durability checkpoint,
                 // even when the queue is far below its pressure threshold.
                 draining |= run_ended && (queued_bytes != 0 || dirty);
@@ -167,8 +167,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
     None
 }
 
-/// Checkpoint all queued records after outputs stop or before exiting.
-/// This deliberately does not yield: completion is visible only after the write.
+/// Checkpoint startup or shutdown records outside competition mode cleanup.
 pub(crate) fn flush_sd_logging() -> bool {
     #[cfg(all(feature = "logging", target_os = "vexos"))]
     {

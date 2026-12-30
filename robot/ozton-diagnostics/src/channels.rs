@@ -16,6 +16,8 @@ pub const fn channel_enabled(kind: &str) -> bool {
         | b"STREAM_SOURCE"
         | b"STREAM_CONTEXT"
         | b"COMPETITION_STATUS"
+        | b"ROUTE_START"
+        | b"ROUTE_END"
         | b"TELEMETRY_GAP" => true,
         b"ROBOT_POSE" => cfg!(feature = "log-robot-pose"),
         // Field playback needs the surveyed start to interpret a pose in world coordinates.

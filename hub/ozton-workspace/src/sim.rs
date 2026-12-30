@@ -131,6 +131,7 @@ pub fn run_with_options(
         "completed_event": outcome.completed_event,
         "stop_reason": outcome.stop_reason,
         "duration_s": outcome.duration_s,
+        "execution_s": outcome.execution_s,
         "log_path": outcome.log_path,
         "final_true_pose": final_pose,
         "score": outcome.score,
