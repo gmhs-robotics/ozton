@@ -60,6 +60,17 @@ pub(super) fn populate(field: &mut FieldSpec, layout: OverrideField) {
     }
     initial::populate(field, layout.setup == crate::Setup::Skills);
 }
+pub(super) fn preload(item: &str) -> Option<GamePieceSpec> {
+    let variant = match item {
+        "blue_yellow_pin" => stack::PIN_BLUE_YELLOW,
+        "red_yellow_pin" => stack::PIN_RED_YELLOW,
+        _ => return None,
+    };
+    let mut piece = pin(0, [0.; 3], Rotation::IDENTITY, variant, None);
+    piece.id = "preload".into();
+    Some(piece)
+}
+
 pub(super) fn pin(
     id: usize,
     pos_m: [f64; 3],

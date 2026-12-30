@@ -34,6 +34,7 @@ impl PhysicsWorld {
         self.toggles = self.field_spec.toggles.iter().map(|t| t.state()).collect();
 
         self.initialize_robot();
+        self.insert_preload();
         self.read_field();
         self.reset_judging();
     }

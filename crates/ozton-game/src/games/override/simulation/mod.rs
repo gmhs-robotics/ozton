@@ -68,6 +68,10 @@ pub(crate) fn for_route(route: &str) -> &'static Layout {
 pub struct OverrideCompetitionField;
 
 impl CompetitionField for OverrideCompetitionField {
+    fn preload(&self, item: &str) -> Option<crate::simulation::GamePieceSpec> {
+        layout::preload(item)
+    }
+
     fn default_alliance(&self, mode: MatchMode) -> Alliance {
         if is_skills(mode) {
             Alliance::Red

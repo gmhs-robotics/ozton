@@ -153,6 +153,17 @@ pub struct StartPoseSpec {
     pub field_id: Option<String>,
     #[serde(default)]
     pub startup_touches: Vec<(f64, i16, i16)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preload: Option<PreloadSpec>,
+}
+
+/// A loose game piece at the robot's initial pose, in right/forward/up coordinates.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PreloadSpec {
+    pub item: String,
+    pub center_m: [f64; 3],
+    pub quat_xyzw: [f64; 4],
 }
 
 /// Complete runnable simulation robot specification compiled from a canonical `cad/robot.ozcad/` bundle.

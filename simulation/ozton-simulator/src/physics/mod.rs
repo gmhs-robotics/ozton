@@ -18,6 +18,7 @@ mod piece_drag;
 mod posing;
 pub use posing::JointPreview;
 mod placement;
+mod preload;
 mod robot;
 mod robot_joints;
 mod rubber_bands;
@@ -86,6 +87,7 @@ pub struct AdiPortState {
 pub struct PhysicsWorld {
     pub robot: SimRobotSpec,
     pub field_spec: FieldSpec,
+    preload: Option<crate::GamePieceSpec>,
     field_impl: Box<dyn CompetitionField>,
     pub sim_time_s: f64,
     pub motors: [MotorState; 21],
@@ -113,11 +115,27 @@ impl PhysicsWorld {
         start_pose: (f64, f64, f64),
         seed: u64,
     ) -> Result<Self, crate::SpecError> {
+        Self::new_with_preload(robot, field_id_or_path, start_pose, seed, None)
+    }
+
+    pub fn new_with_preload(
+        robot: SimRobotSpec,
+        field_id_or_path: &str,
+        start_pose: (f64, f64, f64),
+        seed: u64,
+        preload: Option<&crate::spec::PreloadSpec>,
+    ) -> Result<Self, crate::SpecError> {
         let mut hulls = ozton_rigid_body::HullCache::default();
         robot.validate_with_hulls(&mut hulls)?;
         let (field_impl, field_spec) = FieldRegistry::resolve(field_id_or_path)?;
-        let world = Self::assemble(hulls, robot, field_impl, field_spec, start_pose, seed);
+        let piece = preload
+            .map(|p| preload::resolve(field_impl.as_ref(), p))
+            .transpose()?;
+        let world = Self::assemble(
+            hulls, robot, field_impl, field_spec, start_pose, seed, piece,
+        );
         world.validate_placement(&world.engine, start_pose)?;
+        world.validate_preload(&world.engine, start_pose, true)?;
         Ok(world)
     }
 
@@ -137,6 +155,7 @@ impl PhysicsWorld {
             field_spec,
             start_pose,
             seed,
+            None,
         )
     }
     fn assemble(
@@ -146,6 +165,7 @@ impl PhysicsWorld {
         mut field_spec: FieldSpec,
         start_pose: (f64, f64, f64),
         seed: u64,
+        preload: Option<crate::GamePieceSpec>,
     ) -> Self {
         let (motors, sensors) = Self::devices(&robot, start_pose);
         let parts = field_impl.components();
@@ -159,6 +179,7 @@ impl PhysicsWorld {
         let brain = BrainComponent::from_spec(robot.brain.as_ref(), &battery);
         let mut world = Self {
             judging: Default::default(),
+            preload,
             alliance: field_impl.default_alliance(field_spec.mode),
             engine,
             hulls,
@@ -353,6 +374,7 @@ impl PhysicsWorld {
     pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) -> Result<(), crate::SpecError> {
         let next = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
         self.validate_placement(&next, start_pose)?;
+        self.validate_preload(&next, start_pose, false)?;
         self.sim_time_s = 0.0;
         self.rng = SimRng::new(self.seed);
         self.engine = next;

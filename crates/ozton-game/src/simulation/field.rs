@@ -101,6 +101,10 @@ fn default_wall_material() -> crate::simulation::ContactMaterial {
 
 /// Layout factory and optional per-simulation rules.
 pub trait CompetitionField: Send + Sync {
+    /// Resolve a named starting piece with game-owned shape, mass and finishes.
+    fn preload(&self, _item: &str) -> Option<GamePieceSpec> {
+        None
+    }
     fn default_alliance(&self, _mode: MatchMode) -> Alliance {
         Alliance::default()
     }
