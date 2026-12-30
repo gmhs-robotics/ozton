@@ -61,7 +61,7 @@ private struct BatchResults: View {
                     if failed {
                         Button("Retry loading results") { retry += 1 }
                     } else if runs.isEmpty {
-                        Text(batch.state == "error" ? "Batch stopped. Check Hub for details." : "Waiting for results…")
+                        Text(batch.state == "error" ? "Batch stopped before reporting results." : "Waiting for results…")
                     }
                     ForEach(runs) { run in
                         NavigationLink {

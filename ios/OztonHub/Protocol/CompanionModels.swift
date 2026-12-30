@@ -93,6 +93,7 @@ struct HubSession: Identifiable, Hashable, Codable, Sendable {
     let id: UInt64
     let title: String
     let kind: SessionKind
+    var playing: Bool?
 }
 
 /// One pending connection on the paired desktop.
@@ -118,10 +119,13 @@ struct HubStatus: Hashable, Codable, Sendable {
     let robotTag: ChassisTagMount?
     let robotTags: [ChassisTagMount]?
     var robotRevision: UInt64?
+    var streaming: Bool?
+    var controls: Bool?
+    var agents: [ConnectedAgent]?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
-        case sessions, batches, jobs
+        case sessions, batches, jobs, streaming, controls, agents
         case mcpRequests = "mcp_requests"
         case robotTag = "robot_tag"
         case robotTags = "robot_tags"
@@ -347,5 +351,16 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
     var isAuthorizationFailure: Bool {
         if case .unauthorized = self { return true }
         return false
+    }
+}
+
+struct ConnectedAgent: Identifiable, Hashable, Codable, Sendable {
+    let id: Int
+    let client: String
+    let working: Bool
+    let readOnly: Bool
+    enum CodingKeys: String, CodingKey {
+        case id, client, working
+        case readOnly = "read_only"
     }
 }

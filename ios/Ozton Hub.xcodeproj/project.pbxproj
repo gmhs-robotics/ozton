@@ -20,6 +20,7 @@
 		B00000000000000000000BB9 /* HubMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BB9 /* HubMonitor.swift */; };
 		B100000000000000000000FB /* OZLOG.swift in Sources */ = {isa = PBXBuildFile; fileRef = F100000000000000000000FB /* OZLOG.swift */; };
 		B10000000000000000000005 /* CompanionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* CompanionClient.swift */; };
+		BFACE0000000000000000005 /* CompanionStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFACE0000000000000000005 /* CompanionStream.swift */; };
 		B00000000000000000000BB8 /* HubPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000BB8 /* HubPairing.swift */; };
 		B10000000000000000000026 /* CompanionTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000026 /* CompanionTLS.swift */; };
 		B10000000000000000000027 /* CompanionDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000027 /* CompanionDiagnostics.swift */; };
@@ -103,6 +104,7 @@
 		F00000000000000000000BB9 /* HubMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubMonitor.swift; sourceTree = "<group>"; };
 		F100000000000000000000FB /* OZLOG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OZLOG.swift; sourceTree = "<group>"; };
 		F10000000000000000000005 /* CompanionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClient.swift; sourceTree = "<group>"; };
+		FFACE0000000000000000005 /* CompanionStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStream.swift; sourceTree = "<group>"; };
 		F00000000000000000000BB8 /* HubPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubPairing.swift; sourceTree = "<group>"; };
 		F10000000000000000000026 /* CompanionTLS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTLS.swift; sourceTree = "<group>"; };
 		F10000000000000000000027 /* CompanionDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionDiagnostics.swift; path = "OztonHub/Diagnostics/CompanionDiagnostics.swift"; sourceTree = SOURCE_ROOT; };
@@ -252,6 +254,7 @@
 			isa = PBXGroup;
 			children = (
 				F10000000000000000000005 /* CompanionClient.swift */,
+				FFACE0000000000000000005 /* CompanionStream.swift */,
 				F00000000000000000000BB8 /* HubPairing.swift */,
 				F10000000000000000000026 /* CompanionTLS.swift */,
 				F10000000000000000000027 /* CompanionDiagnostics.swift */,
@@ -503,6 +506,7 @@
 				B100000000000000000000FB /* OZLOG.swift in Sources */,
 				B100000000000000000000FC /* ozlog_generated.swift in Sources */,
 				B10000000000000000000005 /* CompanionClient.swift in Sources */,
+				BFACE0000000000000000005 /* CompanionStream.swift in Sources */,
 				B00000000000000000000BB8 /* HubPairing.swift in Sources */,
 				B10000000000000000000026 /* CompanionTLS.swift in Sources */,
 				B10000000000000000000027 /* CompanionDiagnostics.swift in Sources */,

@@ -82,7 +82,13 @@ struct HubWorkspaceView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(palette.muted)
                 VStack(spacing: 0) {
-                    infoRow(title: "Sessions", value: "\(store.sessions.count) open")
+                    NavigationLink {
+                        OztonList { SessionListSectionView(store: store) }
+                            .navigationTitle("Live sessions")
+                            .toolbar(.visible, for: .navigationBar)
+                    } label: {
+                        infoRow(title: "Watch sessions", value: "\(store.sessions.count) open ›")
+                    }
                     Divider().overlay(palette.border).padding(.leading, 16)
                     infoRow(title: "Robot", value: store.hasUsbRobotLink ? "USB link" : "No USB link")
                 }
@@ -112,6 +118,18 @@ struct HubWorkspaceView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .background(palette.panel, in: .rect(cornerRadius: 16))
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("REMOTE ACCESS").font(.caption.weight(.semibold)).foregroundStyle(palette.muted)
+                VStack(spacing: 0) {
+                    infoRow(title: "MCP approvals", value: store.approvalsEnabled ? "Enabled" : "Off")
+                    infoRow(title: "Playback and jobs", value: store.controls ? "Control" : "View only")
+                    ForEach(store.agents) { agent in
+                        Divider()
+                        infoRow(title: agent.client, value: agent.working ? "Working" : "Connected")
+                        Text(agent.readOnly ? "Read only" : "Read and write").font(.caption).foregroundStyle(palette.muted)
+                    }
+                }.background(palette.panel, in: .rect(cornerRadius: 16))
             }
             if let notice = store.pairingNotice { Text(notice) }
             Button("Disconnect") {

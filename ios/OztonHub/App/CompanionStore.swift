@@ -78,6 +78,10 @@ final class CompanionStore {
             }
         }
     }
+    private(set) var streaming = false
+    private(set) var controls = false
+    private(set) var agents: [ConnectedAgent] = []
+    private(set) var approvalsEnabled = false
     private(set) var jobs: [SimulationJob]?
     private(set) var mcpRequests: [MCPRequest] = []
     private(set) var decidingRequest: String?
@@ -356,6 +360,9 @@ final class CompanionStore {
 
     private func clearMCPRequests() {
         approvalRevision &+= 1
+        controls = false
+        agents = []
+        approvalsEnabled = false
         mcpRequests = []
         decidingRequest = nil
         decisionNotice = nil
@@ -392,6 +399,7 @@ final class CompanionStore {
         companionDiagnostics.stop()
         connectionGeneration &+= 1
         activeConfiguration = nil
+        streaming = false
         sessions = []
         jobs = nil
         batches = []
@@ -440,6 +448,28 @@ final class CompanionStore {
         localTags = mounts
         RobotTagMountStorage.save(mounts, to: defaults)
         if !isUsingHubSyncedRobotTags { rotateRobotTagSession() }
+    }
+
+    func sendFeedback(_ feedback: ViewFeedback) async throws {
+        guard isConnected, isSceneActive, feedback.view.revision == robotRevision,
+              let configuration = activeConfiguration else { throw CancellationError() }
+        try await client.send(configuration, path: "feedback", body: feedback)
+    }
+
+    func liveFrames(_ view: RobotViewRequest) async throws -> CompanionStream.Feed {
+        guard isConnected, isSceneActive, view.revision == robotRevision, let configuration = activeConfiguration else {
+            throw CancellationError()
+        }
+        return try await client.packets(configuration, view: view)
+    }
+
+    func control(_ command: FieldControl) async throws {
+        guard isConnected, isSceneActive, controls, let configuration = activeConfiguration else {
+            throw CancellationError()
+        }
+        let generation = connectionGeneration
+        try await client.send(configuration, path: "control", body: command)
+        guard generation == connectionGeneration else { throw CancellationError() }
     }
 
     func robotView(_ view: RobotViewRequest) async throws -> RobotReply {
@@ -684,10 +714,75 @@ final class CompanionStore {
 
     // MARK: - Private Helpers
 
+    private func apply(_ status: HubStatus, configuration: CompanionConfiguration, revision: Int) {
+        let wasConnected = isConnected
+        let previousHubTags = syncedHubRobotTags
+        streaming = status.streaming == true
+        controls = status.controls == true && configuration.tlsPin != nil && isSceneActive
+        approvalsEnabled = status.mcpRequests != nil && configuration.tlsPin != nil && isSceneActive
+        agents = approvalsEnabled ? status.agents ?? [] : []
+        schemaVersion = status.schemaVersion
+        sessions = status.sessions
+        jobs = status.jobs
+        if revision == approvalRevision, isSceneActive, configuration.tlsPin != nil {
+            mcpRequests = status.mcpRequests ?? []
+        }
+        batches = status.batches ?? []
+        if pendingSave {
+            pendingSave = false
+            let saved = HubPairing.save(configuration)
+            hasSavedPairing = saved || hasSavedPairing
+            pairingNotice = saved ? nil :
+                "Connected for this session. To save a pairing, scan a pinned HTTPS code with your phone unlocked."
+            pairingTokenInput = ""
+            certificateFingerprintInput = ""
+            isHubSheetPresented = false
+        }
+        if robotRevision != status.robotRevision {
+            robotRevision = status.robotRevision
+        }
+        syncedHubRobotTags = status.validRobotTags
+        lastStatusUpdatedAt = Date()
+        statusErrorMessage = nil
+        if !wasConnected {
+            defaults.set(configuration.baseURL.absoluteString, forKey: Self.savedHubURLKey)
+        }
+        if !companionDiagnostics.isPaired {
+            companionDiagnostics.start(configuration: configuration)
+            companionDiagnostics.record(.info, .connection, "Hub paired")
+        }
+        connectionState = .connected
+        if syncedHubRobotTags != previousHubTags || (!wasConnected && !syncedHubRobotTags.isEmpty) {
+            rotateRobotTagSession()
+        }
+    }
+
+    private func followEvents() async {
+        guard streaming, isConnected, let configuration = activeConfiguration else { return }
+        let generation = connectionGeneration
+        do {
+            let stream = try await client.packets(configuration, view: nil)
+            var revision = approvalRevision
+            for try await packet in stream {
+                guard !Task.isCancelled, generation == connectionGeneration, isSceneActive else { return }
+                let status = try JSONDecoder().decode(HubStatus.self, from: packet.metadata)
+                apply(status, configuration: configuration, revision: revision)
+                revision = approvalRevision
+            }
+        } catch {
+            // Revalidate with the regular status endpoint after any interrupted feed.
+        }
+        guard !Task.isCancelled, generation == connectionGeneration else { return }
+        _ = await refreshStatusOnce()
+    }
+
     private func startPolling(immediate: Bool = false) {
-        poller.start(immediate: immediate) { [weak self] in
+        poller.start(immediate: immediate || streaming) { [weak self] in
             guard let self else { return }
-            _ = await self.refreshStatusOnce()
+            if !self.streaming || !self.isConnected {
+                _ = await self.refreshStatusOnce()
+            }
+            await self.followEvents()
         }
     }
 
@@ -698,42 +793,7 @@ final class CompanionStore {
         do {
             let status = try await client.fetchStatus(configuration: configuration)
             guard !Task.isCancelled, connectionGeneration == generation else { return false }
-            let wasConnected = isConnected
-            let previousHubTags = syncedHubRobotTags
-            schemaVersion = status.schemaVersion
-            sessions = status.sessions
-            jobs = status.jobs
-            if revision == approvalRevision, isSceneActive, configuration.tlsPin != nil {
-                mcpRequests = status.mcpRequests ?? []
-            }
-            batches = status.batches ?? []
-            if pendingSave {
-                pendingSave = false
-                let saved = HubPairing.save(configuration)
-                hasSavedPairing = saved || hasSavedPairing
-                pairingNotice = saved ? nil :
-                    "Connected for this session. To save a pairing, scan a pinned HTTPS code with your phone unlocked."
-                pairingTokenInput = ""
-                certificateFingerprintInput = ""
-                isHubSheetPresented = false
-            }
-            if robotRevision != status.robotRevision {
-                robotRevision = status.robotRevision
-            }
-            syncedHubRobotTags = status.validRobotTags
-            lastStatusUpdatedAt = Date()
-            statusErrorMessage = nil
-            if !wasConnected {
-                defaults.set(configuration.baseURL.absoluteString, forKey: Self.savedHubURLKey)
-            }
-            if !companionDiagnostics.isPaired {
-                companionDiagnostics.start(configuration: configuration)
-                companionDiagnostics.record(.info, .connection, "Hub paired")
-            }
-            connectionState = .connected
-            if syncedHubRobotTags != previousHubTags || (!wasConnected && !syncedHubRobotTags.isEmpty) {
-                rotateRobotTagSession()
-            }
+            apply(status, configuration: configuration, revision: revision)
             return true
         } catch is CancellationError {
             return false

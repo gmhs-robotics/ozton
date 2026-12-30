@@ -41,11 +41,11 @@ actor CompanionClient: CompanionTransport {
         configuration.httpShouldSetCookies = false
         configuration.waitsForConnectivity = false
         configuration.timeoutIntervalForRequest = CompanionProtocol.statusRequestTimeout
-        configuration.timeoutIntervalForResource = CompanionProtocol.statusRequestTimeout
+        // Continuous feeds use the inactivity timeout instead of a total download deadline.
         return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
 
-    private func session(for configuration: CompanionConfiguration) -> (URLSession, CompanionSessionDelegate) {
+    func session(for configuration: CompanionConfiguration) -> (URLSession, CompanionSessionDelegate) {
         guard let pin = configuration.tlsPin else { return (session, sessionDelegate) }
         if let pinnedSession, pinnedSession.delegate.pin == pin {
             return (pinnedSession.session, pinnedSession.delegate)
@@ -76,12 +76,17 @@ actor CompanionClient: CompanionTransport {
             let id: String
             let allow: Bool
         }
+        try await send(configuration, path: "mcp/decision", body: Decision(id: id, allow: allow))
+    }
+
+    func send<T: Encodable & Sendable>(_ configuration: CompanionConfiguration, path: String, body: T) async throws {
+        guard configuration.tlsPin != nil || path == "feedback" else { throw CompanionError.invalidFingerprint }
         var request = makeAuthorizedRequest(
-            url: configuration.baseURL.appending(path: "v1/mcp/decision"),
+            url: configuration.baseURL.appending(path: "v1/\(path)"),
             method: "POST", token: configuration.token, timeout: CompanionProtocol.statusRequestTimeout
         )
         request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
-        request.httpBody = try JSONEncoder().encode(Decision(id: id, allow: allow))
+        request.httpBody = try JSONEncoder().encode(body)
         let (_, response) = try await perform(request: request, configuration: configuration)
         try validateHTTPStatus(response: response, expected: 204)
     }
@@ -169,7 +174,7 @@ actor CompanionClient: CompanionTransport {
         try validateHTTPStatus(response: response, expected: 204)
     }
 
-    private func makeAuthorizedRequest(
+    func makeAuthorizedRequest(
         url: URL,
         method: String,
         token: String,

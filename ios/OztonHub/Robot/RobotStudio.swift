@@ -27,19 +27,19 @@ struct RobotStudio: View {
         OztonList {
             Section {
                 if store.robotRevision != nil {
-                    RobotViewer(store: store, tags: tags, points: points) { hit in
+                    RobotViewer(store: store, tags: tags, points: points, onPick: { hit in
                         if measuring {
                             if points.count == 2 { points = [] }
                             points.append(hit)
                         } else if !hub {
                             add(at: hit)
                         }
-                    }
+                    })
                     Toggle(isOn: $measuring) { Label("Measure", systemImage: "ruler") }
                         .onChange(of: measuring) { points = [] }
                     if measuring { measurements }
                 } else if store.isConnected {
-                    Label("Open a robot in an updated Hub for 3D viewing.", systemImage: "cube")
+                    Label("No 3D model available for this project.", systemImage: "cube")
                 } else {
                     Button("Connect for 3D viewing", systemImage: "desktopcomputer") {
                         store.isHubSheetPresented = true

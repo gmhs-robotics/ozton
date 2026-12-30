@@ -10,6 +10,7 @@ struct RobotViewRequest: Hashable, Encodable, Sendable {
     var pick: [Float]?
     var job: String?
     var worker: Int?
+    var session: UInt64?
 }
 
 enum RobotReply: Sendable {
@@ -31,7 +32,7 @@ final class RobotFrameCache {
     private var bytes = 0
 
     func lookup(_ view: RobotViewRequest) -> RobotFrame? {
-        guard view.job == nil, view.pose == nil, view.pick == nil,
+        guard view.session == nil, view.job == nil, view.pose == nil, view.pick == nil,
               let index = recent.firstIndex(where: { $0.view == view }) else { return nil }
         let frame = recent.remove(at: index)
         recent.append(frame)
@@ -39,7 +40,7 @@ final class RobotFrameCache {
     }
 
     func insert(_ frame: RobotFrame) {
-        guard frame.view.job == nil, frame.view.pose == nil, frame.jpeg.count <= capacity, lookup(frame.view) == nil else { return }
+        guard frame.view.session == nil, frame.view.job == nil, frame.view.pose == nil, frame.jpeg.count <= capacity, lookup(frame.view) == nil else { return }
         while recent.count >= 48 || bytes + frame.jpeg.count > capacity {
             bytes -= recent.removeFirst().jpeg.count
         }
