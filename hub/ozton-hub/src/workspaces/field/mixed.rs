@@ -1,7 +1,9 @@
 //! Input identities survive changes of view, split, and the handoff from capture to review.
 mod alignment;
 mod capture;
+mod evidence;
 mod inspector;
+mod lanes;
 mod options;
 mod reopen;
 #[cfg(test)]
@@ -94,6 +96,12 @@ impl Sessions {
 }
 
 impl Workspace {
+    fn owner_view(&self, key: u64) -> Option<&Tab> {
+        self.tabs
+            .iter()
+            .find(|t| t.input == key && !matches!(t.source, Source::Shared { .. }))
+    }
+
     pub(super) fn review_in_place(&mut self, id: u64, path: &Path) -> bool {
         let Some(tab) = self.tabs.iter().find(|t| t.id == id) else {
             return false;

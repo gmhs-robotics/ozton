@@ -217,15 +217,17 @@ impl Hub {
                             ));
                         }
                         let lane_height = (10.0 / lanes.len().max(1) as f32).min(3.);
-                        for (i, (start, end)) in lanes.into_iter().enumerate() {
-                            let left = b.left() + b.size.width * start;
-                            w.paint_quad(fill(
-                                Bounds::new(
-                                    point(left, y + px(6. + i as f32 * lane_height)),
-                                    size(b.size.width * (end - start), px(lane_height * 0.75)),
-                                ),
-                                p.dim,
-                            ));
+                        for (i, lane) in lanes.into_iter().enumerate() {
+                            for (start, end) in lane {
+                                let left = b.left() + b.size.width * start;
+                                w.paint_quad(fill(
+                                    Bounds::new(
+                                        point(left, y + px(6. + i as f32 * lane_height)),
+                                        size(b.size.width * (end - start), px(lane_height * 0.75)),
+                                    ),
+                                    p.dim,
+                                ));
+                            }
                         }
                         let mut bar = |x: Pixels, width: Pixels, h: f32, color: Rgba| {
                             w.paint_quad(fill(

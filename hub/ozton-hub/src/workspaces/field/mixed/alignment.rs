@@ -64,48 +64,23 @@ impl Tab {
     }
 }
 
-pub(super) fn pose(session: &Session, t: f64, policy: Policy) -> Option<([f64; 3], &'static str)> {
+pub(super) fn pose(
+    session: &Session,
+    t: f64,
+    policy: Policy,
+) -> Result<([f64; 3], ozton_scene::resolution::Evidence), ozton_scene::resolution::Missing> {
     let sample = Query {
         session: Some(session),
         seconds: t,
         policy,
         ..Default::default()
     }
-    .primary_pose()
-    .ok()?;
+    .primary_pose()?;
     let p = sample.value;
-    Some(([p.x, p.y, p.h].map(f64::from), sample.evidence.channel))
+    Ok(([p.x, p.y, p.h].map(f64::from), sample.evidence))
 }
 
 impl Workspace {
-    pub(in crate::workspaces::field) fn lanes(&self, id: u64, duration: f64) -> Vec<(f32, f32)> {
-        let Some(view) = self.tabs.iter().find(|t| t.id == id) else {
-            return vec![];
-        };
-        let base = self.sessions.inputs[&view.input];
-        let Some(clock) = base.clock.filter(|_| duration > 0.) else {
-            return vec![];
-        };
-        self.sessions
-            .inputs
-            .iter()
-            .filter(|(key, i)| **key != view.input && i.session == base.session)
-            .filter_map(|(&key, i)| {
-                let other = self.tabs.iter().find(|t| t.input == key)?;
-                let history = other.history()?;
-                let other_clock = i.clock?;
-                let fraction = |t| {
-                    Some(
-                        (clock.elapsed_us(other_clock.session_us(micros(t))?) / (duration * 1e6))
-                            .clamp(0., 1.) as f32,
-                    )
-                };
-                let range = (fraction(0.)?, fraction(history.duration)?);
-                (range.0 < range.1).then_some(range)
-            })
-            .collect()
-    }
-
     pub(super) fn update_overlays(&mut self) {
         let inputs = &self.sessions.inputs;
         for tab in &mut self.tabs {
@@ -128,11 +103,7 @@ impl Workspace {
                     {
                         continue;
                     }
-                    let Some(other) = self
-                        .tabs
-                        .iter()
-                        .find(|t| t.input == id && !matches!(t.source, Source::Shared { .. }))
-                    else {
+                    let Some(other) = self.owner_view(id) else {
                         continue;
                     };
                     if !primary.compatible(other) {
@@ -144,7 +115,8 @@ impl Workspace {
                     let Some(t) = input.clock.and_then(|c| in_range(c, time, &history)) else {
                         continue;
                     };
-                    if let Some((pose, label)) = pose(&history, t, primary.replay.policy) {
+                    if let Ok((pose, evidence)) = pose(&history, t, primary.replay.policy) {
+                        let label = super::super::tab::pose_label(&evidence);
                         overlays.push((format!("{label} · {id}"), pose));
                     }
                 }
