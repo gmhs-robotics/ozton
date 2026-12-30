@@ -101,6 +101,24 @@ impl Hub {
                 hub.model.persist_preferences();
             },
         );
+        let listener = self
+            .model
+            .field
+            .listener()
+            .filter(|listener| listener.certificate_fingerprint.is_some());
+        let remote = toggle_switch(
+            "agent-phone-approvals",
+            listener.is_some_and(|listener| listener.approvals_enabled()),
+            listener.is_some(),
+            cx,
+            |hub, _, _| {
+                if let Some(listener) = hub.model.field.listener() {
+                    if let Err(error) = listener.set_approvals(!listener.approvals_enabled()) {
+                        hub.model.fail(error);
+                    }
+                }
+            },
+        );
         let rows = vec![
             setting_row(
                 "Local MCP server",
@@ -135,6 +153,18 @@ impl Hub {
             )
             .into_any_element(),
             setting_row(
+                "iPhone approvals",
+                if listener.is_some() {
+                    "Let all devices with this pairing allow or deny MCP connections. Applies immediately."
+                } else {
+                    "Start an HTTPS listener in Devices → Tracking to enable remote approvals."
+                },
+                hi == Some("agent-phone-approvals"),
+                remote,
+                p,
+            )
+            .into_any_element(),
+            setting_row(
                 "Workspace connections",
                 "Access ends when the client disconnects or Hub closes.",
                 hi == Some("agent-ipc"),
@@ -148,7 +178,7 @@ impl Hub {
         div().flex().flex_col().w_full().child(section_block(
             "Agent & MCP",
             Some(
-                "Hub starts MCP automatically. Restart Hub to apply saved changes. Flags override defaults for ozton --mcp.",
+                "Hub starts MCP automatically. Restart to apply server settings. Flags override defaults for ozton --mcp.",
             ),
             rows,
             p,

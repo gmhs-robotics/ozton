@@ -315,6 +315,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         keywords: "ozton mcp http port loopback server URL ai agent claude codex standalone read-only permissions",
     },
     SearchItem {
+        id: "agent-phone-approvals",
+        section: SettingsSection::Agent,
+        title: "iPhone approvals",
+        keywords: "remote allow deny paired devices iOS MCP permissions",
+    },
+    SearchItem {
         id: "agent-ipc",
         section: SettingsSection::Agent,
         title: "Workspace connections",

@@ -42,6 +42,7 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
     };
     Router::new()
         .route("/v1/status", get(status))
+        .route("/v1/mcp/decision", post(super::approvals::decide))
         .route("/v1/jobs", get(job_list))
         .route("/v1/jobs/{id}", get(job))
         .route(
@@ -83,6 +84,9 @@ async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
         "batches": data.runs_dir.as_deref().and_then(std::path::Path::parent).map(progress::summaries).unwrap_or_default(),
         "robot_tag": data.robot_tag
     });
+    if let Some(requests) = &data.approvals {
+        payload["mcp_requests"] = requests.status();
+    }
     if let Some(robot) = &data.robot {
         payload["robot_revision"] = robot.revision.into();
     }

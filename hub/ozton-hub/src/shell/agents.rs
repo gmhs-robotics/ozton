@@ -14,6 +14,9 @@ impl Hub {
             self.model.field.pending_recordings.extend(paths);
             window.activate_window();
         });
+        if let Some(listener) = self.model.field.listener() {
+            listener.publish_approvals(&ipc.agents);
+        }
         for request in std::mem::take(&mut ipc.actions) {
             let command = match request.action {
                 Action::Project(path) => Some(commands::Command::OpenRecentProject(path)),

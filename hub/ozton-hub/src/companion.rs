@@ -1,4 +1,5 @@
 //! Opt-in private connection used by the field companion.
+mod approvals;
 mod cameras;
 pub(crate) mod fusion;
 mod http;
@@ -167,6 +168,7 @@ pub(crate) struct FieldSnapshot {
 
 #[derive(Default)]
 struct Data {
+    approvals: Option<approvals::Requests>,
     cameras: BTreeMap<String, cameras::CameraSlot>,
     sessions: Vec<SessionStatus>,
     runs_dir: Option<PathBuf>,
@@ -222,6 +224,7 @@ impl Listener {
         };
         let (stop, stopped) = oneshot::channel();
         let data = Arc::new(Mutex::new(Data {
+            approvals: (direct && pairing.mcp_approvals).then(Default::default),
             runs_dir,
             ..Data::default()
         }));
