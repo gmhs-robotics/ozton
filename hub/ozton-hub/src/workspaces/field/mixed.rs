@@ -2,6 +2,7 @@
 mod alignment;
 mod capture;
 mod evidence;
+mod identities;
 mod inspector;
 mod lanes;
 mod options;
