@@ -45,3 +45,6 @@ impl<'a> Frame<'a> {
         Some((sampled.truth()?.pose, sampled.bodies()?))
     }
 }
+
+#[cfg(test)]
+mod tests;
