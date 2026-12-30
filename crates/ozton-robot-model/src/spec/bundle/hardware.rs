@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 pub use ozton_robot::ozcad::{Attachment, CadHardware, HardwareComponent};
-use ozton_robot::{DeviceKind, Geometry, Length, Robot};
+use ozton_robot::{DeviceKind, Robot};
 use serde::{Deserialize, Serialize};
 
 use super::{CadConstraints, CadSensorKind, RobotCadBundle, SpecError};
@@ -61,17 +61,7 @@ impl RobotCadBundle {
     /// Hardware projection shared by Hub, MCP, and analysis.
     pub fn description(&self) -> Robot {
         let mut robot = Robot::draft(self.manifest.name.clone());
-        robot.geometry = self.hardware.geometry.unwrap_or_else(|| {
-            let footprint = self.cad_footprint();
-            Geometry {
-                left: Length::M(footprint.left_m),
-                right: Length::M(footprint.right_m),
-                rear: Length::M(footprint.rear_m),
-                front: Length::M(footprint.front_m),
-                height: Some(Length::M(footprint.height_m)),
-                tracking_origin: [Length::ZERO; 3],
-            }
-        });
+        robot.geometry = self.cad_geometry();
         robot.devices = self
             .hardware
             .components
@@ -106,7 +96,18 @@ impl RobotCadBundle {
         let mut candidate = self.clone();
         candidate.manifest.name.clone_from(&robot.name);
         if robot.geometry != baseline.geometry {
-            candidate.hardware.geometry = Some(robot.geometry);
+            let mut geometry = baseline.geometry;
+            geometry.tracking_origin = robot.geometry.tracking_origin;
+            if geometry != robot.geometry {
+                return Err(SpecError::Validation(
+                    "CAD bounds are derived from the assembly".into(),
+                ));
+            }
+            candidate
+                .hardware
+                .geometry
+                .get_or_insert(geometry)
+                .tracking_origin = geometry.tracking_origin;
         }
         candidate.hardware.components.retain(|id, part| {
             if !baseline.devices.contains_key(id) || robot.devices.contains_key(id) {

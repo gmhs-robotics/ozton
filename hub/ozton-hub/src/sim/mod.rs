@@ -145,6 +145,7 @@ pub struct Sim {
     exit_error: Option<String>,
     stopping_since: Option<Instant>,
     bridge: Option<ipc::IpcBridge>,
+    pub model_restart_pending: bool,
     socket_dir: Option<tempfile::TempDir>,
     last_error: Option<String>,
     pending_error: Option<String>,
@@ -179,6 +180,7 @@ impl Default for Sim {
             exit_error: None,
             stopping_since: None,
             bridge: None,
+            model_restart_pending: false,
             socket_dir: None,
             last_error: None,
             pending_error: None,
@@ -374,13 +376,11 @@ impl Sim {
         status.stats.clone()
     }
 
-    pub fn load_params(&self, mut params: PhysicsParams) {
-        if self.running() {
-            if let Some(bridge) = &self.bridge {
-                params.fidelity = self.fidelity();
-                bridge.send(ipc::SimCommand::LoadParams(Box::new(params)));
-            }
-        }
+    pub fn queue_tuning(&self, params: PhysicsParams) -> bool {
+        self.running()
+            && self.bridge.as_ref().is_some_and(|bridge| {
+                bridge.try_send(ipc::SimCommand::LoadParams(Box::new(params)))
+            })
     }
 
     pub fn is_driver_active(&self) -> bool {
@@ -655,6 +655,7 @@ impl Sim {
             .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
 
         self.socket_dir = Some(socket_dir);
+        self.model_restart_pending = false;
         self.bridge = Some(bridge);
         self.worker = Some(worker);
         self.child = Some(child);

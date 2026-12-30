@@ -56,6 +56,12 @@ impl Sim {
             return;
         }
         if self.running() {
+            if self.model_restart_pending {
+                ui.colored_label(
+                    ui.p.yellow,
+                    "Restart this simulation to load the saved robot model.",
+                );
+            }
             self.run_controls(ui, id);
         } else {
             self.setup(ui, id, gizmos.placement);

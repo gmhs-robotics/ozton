@@ -4,9 +4,24 @@ use ozton_robot_model::{MassMode, PhysicsParams, RobotCadBundle};
 
 use crate::Form;
 
-pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
+pub(super) fn show(
+    ui: &mut Form,
+    bundle: &mut RobotCadBundle,
+    compiled: Option<PhysicsParams>,
+) -> bool {
     let mut edited = false;
-    ui.card_section("Mass & Physics", false, |ui| {
+    ui.card_section("Assembly mass", true, |ui| {
+        if let Some(p) = compiled {
+            ui.readout("Simulation mass", format!("{:.3} kg", p.mass_kg));
+        }
+        if bundle.overrides.physics.is_some() && !bundle.overrides.derive_mass {
+            ui.weak("Saved mass, center of mass and inertia override the assembly totals.");
+            if ui.button("Use assembly mass and inertia") {
+                bundle.overrides.derive_mass = true;
+                edited = true;
+            }
+        }
+        let available = bundle.onshape_mass_scale().is_some();
         let mb = &bundle.constraints.mass_breakdown;
         let prev_mode = bundle.overrides.mass_mode;
         ui.row(|ui| {
@@ -17,13 +32,22 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
                     MassMode::VexAndOnshapeHybrid,
                     mass_mode_label(MassMode::VexAndOnshapeHybrid),
                 );
-                ui.choice(
-                    &mut bundle.overrides.mass_mode,
-                    MassMode::OnshapeReported,
-                    mass_mode_label(MassMode::OnshapeReported),
-                );
+                if available {
+                    ui.choice(
+                        &mut bundle.overrides.mass_mode,
+                        MassMode::OnshapeReported,
+                        mass_mode_label(MassMode::OnshapeReported),
+                    );
+                }
             });
         });
+        if !available {
+            ui.weak(if prev_mode == MassMode::OnshapeReported {
+                "Onshape total unavailable. Using hybrid body masses."
+            } else {
+                "Onshape total unavailable."
+            });
+        }
         if bundle.overrides.mass_mode != prev_mode {
             edited = true;
         }
@@ -41,19 +65,11 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
                 reported, mb.onshape_mass_missing_count
             ));
         }
-        ui.separator();
-
-        let origin = bundle.effective_drivetrain_origin();
-        let mut params = bundle.overrides.physics.unwrap_or_else(|| PhysicsParams {
-            mass_kg: bundle.constraints.total_mass_kg,
-            com_offset_m: origin.point_to_drivetrain(bundle.constraints.com_onshape_m),
-            inertia_diag_kg_m2: bundle.constraints.inertia_diag_kg_m2,
-            ..PhysicsParams::default()
-        });
-
+    });
+    ui.card_section("Live tuning", true, |ui| {
+        let mut params = bundle.overrides.physics.unwrap_or_default();
         let mut changed = false;
         ui.table("physics_params_grid", |ui| {
-            changed |= param_row(ui, "Mass", &mut params.mass_kg, 0.5..=30.0, "kg");
             changed |= param_row(
                 ui,
                 "Omni roller friction",
@@ -120,11 +136,15 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
         });
 
         if changed {
+            if bundle.overrides.physics.is_none() {
+                bundle.overrides.derive_mass = true;
+            }
             bundle.overrides.physics = Some(params);
             edited = true;
         }
-        if bundle.overrides.physics.is_some() && ui.button("Reset physics defaults") {
+        if bundle.overrides.physics.is_some() && ui.button("Reset tuning and mass overrides") {
             bundle.overrides.physics = None;
+            bundle.overrides.derive_mass = false;
             edited = true;
         }
     });

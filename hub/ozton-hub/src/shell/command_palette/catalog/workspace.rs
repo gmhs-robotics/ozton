@@ -60,7 +60,7 @@ pub(super) fn robot(hub: &Hub) -> Vec<MenuItem> {
             Command::ImportModel(ImportCommand::Reload),
         ),
         (
-            "Apply physics to running simulations",
+            "Send live tuning to running simulations",
             Command::ApplySimulationPhysics,
         ),
     ]

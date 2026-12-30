@@ -12,12 +12,13 @@ pub(crate) enum RobotSection {
     Pose,
     Inspection,
     Parts,
+    Project,
     Object,
     Part,
 }
 
 impl RobotSection {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Chassis,
         Self::Drivetrain,
         Self::Devices,
@@ -26,6 +27,7 @@ impl RobotSection {
         Self::Pose,
         Self::Inspection,
         Self::Parts,
+        Self::Project,
     ];
 
     pub(crate) fn from_index(i: usize) -> Self {
@@ -42,9 +44,10 @@ impl RobotSection {
 
     pub(crate) fn title(self) -> &'static str {
         match self {
-            Self::Chassis => "Robot",
+            Self::Chassis => "Model",
+            Self::Project => "Project settings",
             Self::Drivetrain => "Drivetrain",
-            Self::Devices => "Devices",
+            Self::Devices => "Wiring",
             Self::AprilTags => "Tracking",
             Self::Model => "Physics",
             Self::Pose => "Starting pose",
@@ -54,10 +57,11 @@ impl RobotSection {
             Self::Part => "Properties",
         }
     }
-    pub(crate) fn rail_items(unwired: bool, tags: bool, p: Palette) -> [RailItem; 8] {
+    pub(crate) fn rail_items(unwired: bool, tags: bool, p: Palette) -> [RailItem; 9] {
         Self::ALL.map(|section| {
             let icon = match section {
                 Self::Chassis => "ruler",
+                Self::Project => "folder",
                 Self::Drivetrain => "circle",
                 Self::Devices => "link",
                 Self::AprilTags => "tag",
@@ -151,6 +155,9 @@ pub(crate) enum RobotSelection {
 #[derive(Default)]
 pub(crate) struct RobotInteraction {
     pub section: RobotSection,
+    pub inventory: bool,
+    pub attachment_query: String,
+    pub hovered_string: Option<String>,
     pub selection: Option<RobotSelection>,
     pub connectors: Vec<String>,
     /// Currently hovered mate connector ID while connecting.
@@ -242,6 +249,7 @@ impl RobotInteraction {
     pub(crate) fn set_section(&mut self, section: RobotSection) {
         if self.section != section {
             self.section = section;
+            self.hovered_string = None;
             self.hide_colliders = false;
             self.collider_body = None;
             self.clear_modes();

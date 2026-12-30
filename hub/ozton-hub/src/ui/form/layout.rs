@@ -24,6 +24,67 @@ impl Form<'_, '_> {
         }
         result
     }
+    pub fn readout(&mut self, label: &str, value: impl ToString) {
+        self.push(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(label.to_owned())
+                .child(
+                    div()
+                        .text_color(self.p.muted)
+                        .font_family(crate::theme::mono_font())
+                        .child(value.to_string()),
+                ),
+        );
+    }
+
+    #[track_caller]
+    pub fn item(&mut self, label: &str, value: &str, glyph: &'static str) -> bool {
+        self.item_with_hover(label, value, glyph, |row| row)
+    }
+
+    #[track_caller]
+    pub fn item_with_hover(
+        &mut self,
+        label: &str,
+        value: &str,
+        glyph: &'static str,
+        hover: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+    ) -> bool {
+        let p = self.p;
+        self.custom_action((label, value), |id, enabled| {
+            let row = div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(format!("{label} {value}"))
+                .w_full()
+                .min_h(ui_px(36.))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .child(crate::ui::icons::icon(glyph, p.muted))
+                .child(div().flex_1().min_w_0().truncate().child(label.to_owned()))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(p.muted)
+                        .text_size(ui_px(13.))
+                        .font_family(crate::theme::mono_font())
+                        .child(value.to_owned()),
+                );
+            if enabled {
+                hover(crate::ui::interactive(row, p).hover(move |s| s.bg(p.raised)))
+            } else {
+                row
+            }
+        })
+    }
+
     pub fn row<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
         self.container(
             div()

@@ -10,7 +10,9 @@ pub fn apply_description(
     r.validate_model()?;
     let [w, l] = r.geometry.size();
     let [x, y] = r.geometry.center();
-    p.name.clone_from(&r.name);
+    if p.name.trim().is_empty() {
+        p.name.clone_from(&r.name);
+    }
     p.scene.robot_width_m = w as f32;
     p.scene.robot_length_m = l as f32;
     p.scene.robot_center_right_m = x as f32;
@@ -45,4 +47,18 @@ pub fn apply_description(
     }
     p.scene.validate()?;
     Ok(())
+}
+
+#[test]
+fn robot_refresh_preserves_project_identity() {
+    let mut project = Project::new("Competition".into());
+    let robot = ozton_robot::Robot::draft("Atlas".into());
+    apply_description(&mut project, &robot).unwrap();
+    let mut reopened: Project =
+        serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
+    apply_description(&mut reopened, &robot).unwrap();
+    assert_eq!(reopened.name, "Competition");
+    reopened.name.clear();
+    apply_description(&mut reopened, &robot).unwrap();
+    assert_eq!(reopened.name, "Atlas");
 }

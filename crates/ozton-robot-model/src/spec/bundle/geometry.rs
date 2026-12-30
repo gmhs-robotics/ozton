@@ -61,31 +61,26 @@ impl RobotCadBundle {
         }
     }
 
+    /// Bounds follow the active drivetrain frame. Only the surveyed tracking offset is editable.
+    pub fn cad_geometry(&self) -> ozton_robot::Geometry {
+        self.effective_drivetrain_origin().frame().geometry(
+            self.constraints.cad_bounds_min_onshape_m,
+            self.constraints.cad_bounds_max_onshape_m,
+            self.hardware
+                .geometry
+                .map_or([ozton_robot::Length::ZERO; 3], |g| g.tracking_origin),
+        )
+    }
+
     pub(super) fn cad_footprint(&self) -> FootprintSpec {
-        let origin = self.effective_drivetrain_origin();
-        // Compute robot footprint relative to drivetrain origin from CAD bounds.
-        let bmin = self.constraints.cad_bounds_min_onshape_m;
-        let bmax = self.constraints.cad_bounds_max_onshape_m;
-        let mut fmin = [f64::INFINITY; 3];
-        let mut fmax = [f64::NEG_INFINITY; 3];
-        for sx in [bmin[0], bmax[0]] {
-            for sy in [bmin[1], bmax[1]] {
-                for sz in [bmin[2], bmax[2]] {
-                    let p = origin.point_to_drivetrain([sx, sy, sz]);
-                    for k in 0..3 {
-                        fmin[k] = fmin[k].min(p[k]);
-                        fmax[k] = fmax[k].max(p[k]);
-                    }
-                }
-            }
-        }
+        let g = self.cad_geometry();
         FootprintSpec {
-            left_m: (-fmin[0]).max(0.05),
-            right_m: fmax[0].max(0.05),
-            rear_m: (-fmin[1]).max(0.05),
-            front_m: fmax[1].max(0.05),
-            height_m: fmax[2].max(0.08),
-            tracking_origin_m: [0.0; 3],
+            left_m: g.left.metres(),
+            right_m: g.right.metres(),
+            front_m: g.front.metres(),
+            rear_m: g.rear.metres(),
+            height_m: g.height.expect("CAD bounds include height").metres(),
+            tracking_origin_m: [0.; 3],
         }
     }
 }

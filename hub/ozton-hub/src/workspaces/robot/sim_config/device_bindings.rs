@@ -41,12 +41,16 @@ pub(super) fn select_device(
         }))
         .collect();
 
-    ui.menu("Smart Port devices", |ui| {
-        for (index, (id, name, kind_tag, _)) in items.into_iter().enumerate() {
-            let port = bundle.hardware.components.get(&id).and_then(|part| part.smart_port)
+    ui.section(format!("CAD devices · {total}"), true, |ui| {
+        for (id, name, kind, _) in items {
+            let part = bundle.hardware.components.get(&id);
+            let port = part
+                .and_then(|part| part.smart_port)
                 .map_or_else(|| "Unwired".into(), |port| format!("P{port:02}"));
-            let selected = matches!(&interaction.selection, Some(RobotSelection::CadComponent(current)) if current == &id);
-            if ui.action(true, selected, format!("{} · {} · {kind_tag} · {port}", index + 1, ozton_onshape_import::vex_catalog::part_label(&name))) {
+            let label = part
+                .and_then(|part| part.label.clone())
+                .unwrap_or_else(|| ozton_onshape_import::vex_catalog::part_label(&name));
+            if ui.item(&label, &format!("{kind} · {port}"), "link") {
                 interaction.selection = Some(RobotSelection::CadComponent(id));
             }
         }

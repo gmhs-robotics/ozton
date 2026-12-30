@@ -6,6 +6,7 @@ use ozton_robot_model::{
 
 use crate::Form;
 
+mod browser;
 mod controls;
 mod draft;
 #[cfg(test)]
@@ -34,7 +35,7 @@ impl Editor {
     ) -> bool {
         ui.stack(|ui| {
             if self.draft.is_none() {
-                self.list(ui, bundle);
+                self.list(ui, bundle, interaction);
                 // Allow stale connector references to be repaired after a CAD reimport.
                 if self.draft.is_some() && spec.is_none() {
                     let mut geometry = bundle.clone();
@@ -85,24 +86,6 @@ impl Editor {
         })
     }
 
-    fn list(&mut self, ui: &mut Form, bundle: &RobotCadBundle) {
-        let profiles = &bundle.overrides.components;
-        let n = super::mate_connectors(&bundle.constraints.connectors).count();
-        if n < 2 {
-            ui.weak("Add named mate connectors on the supports and moving stages in Onshape, then reimport.");
-        }
-        for (id, c) in &profiles.cables {
-            let length = c.length_m * 1000.0;
-            if ui.button(format!("{id} · {length:.1} mm")) {
-                self.open(id, c);
-            }
-        }
-        for (id, s) in &profiles.slides {
-            if ui.button(id) {
-                self.draft = Some(Draft::Slide(id.clone(), s.clone()));
-            }
-        }
-    }
     pub(super) fn begin_guide(&mut self, bundle: &RobotCadBundle, points: &[String]) {
         let p = &bundle.overrides.components;
         self.draft = Some({
