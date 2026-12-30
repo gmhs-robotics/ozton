@@ -104,6 +104,7 @@ impl SimConfigPanel {
         model: Option<&RobotModel>,
         prices: &mut cost::Prices,
     ) -> bool {
+        self.named_bands(ui);
         let (Some(bundle), Some(model)) = (&self.bundle, model) else {
             ui.weak("Load a CAD assembly to view its parts.");
             return false;

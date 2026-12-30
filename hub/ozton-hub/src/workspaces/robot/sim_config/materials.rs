@@ -5,57 +5,7 @@ use ozton_robot_model::{
     ContactMaterial, Polycarbonate, RobotCadBundle,
 };
 
-use crate::{
-    workspaces::robot::{PickedCadPart, RobotInteraction, RobotSelection},
-    Form,
-};
-
-pub(super) fn select_saved(
-    ui: &mut Form,
-    bundle: &RobotCadBundle,
-    interaction: &mut RobotInteraction,
-) {
-    let sheets = &bundle.overrides.components.polycarbonates;
-    let materials = &bundle.overrides.contact_materials;
-    if sheets.is_empty() && materials.is_empty() {
-        return;
-    }
-    ui.menu("Modified materials", |ui| {
-        for (id, sheet) in sheets {
-            let label = if sheet.label.is_empty() {
-                id
-            } else {
-                &sheet.label
-            };
-            if ui.button(label) {
-                interaction.selection = Some(RobotSelection::Polycarbonate(id.clone()));
-            }
-        }
-        for material in materials {
-            if ui.button(format!(
-                "{} · {}",
-                part_name(bundle, &material.occurrence),
-                label(material.material)
-            )) {
-                interaction.selection =
-                    Some(RobotSelection::ContactMaterial(material.occurrence.clone()));
-            }
-        }
-    });
-}
-
-fn part_name<'a>(bundle: &'a RobotCadBundle, occurrence: &[String]) -> &'a str {
-    bundle
-        .constraints
-        .bodies
-        .iter()
-        .find(|body| {
-            body.colliders
-                .iter()
-                .any(|collider| collider.occurrence == occurrence)
-        })
-        .map_or("CAD part", |body| body.id.as_str())
-}
+use crate::{workspaces::robot::PickedCadPart, Form};
 
 fn label(material: ContactMaterial) -> String {
     material.id().replace('_', " ")

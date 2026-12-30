@@ -1,6 +1,24 @@
-use super::{materials, Form, RobotInteraction, SimConfigPanel};
-use crate::workspaces::robot::{Addition, RobotSection};
+use super::{Form, RobotInteraction, SimConfigPanel};
+use crate::workspaces::robot::Addition;
 impl SimConfigPanel {
+    pub(crate) fn named_bands(&mut self, ui: &mut Form) {
+        let Some(bundle) = &mut self.bundle else {
+            return;
+        };
+        let count = bundle.pending_ozton_band_pairs();
+        if count > 0 && ui.button(format!("Connect {count} named anchor pairs")) {
+            let report = bundle.auto_connect_ozton_bands();
+            for warning in report.warnings {
+                ui.colored_label(ui.p.yellow, warning);
+            }
+            if !report.connected.is_empty() {
+                self.dirty = true;
+                self.revision += 1;
+                let snapshot = bundle.clone();
+                self.recompile(&snapshot);
+            }
+        }
+    }
     pub(crate) fn additions_ui(&mut self, ui: &mut Form, interaction: &mut RobotInteraction) {
         let Some(bundle) = self.bundle.as_mut() else {
             return;
@@ -131,47 +149,11 @@ impl SimConfigPanel {
             }) {
                 interaction.clear_modes();
             }
-        } else if !self.cable_editor.active() {
-            ui.menu("Add attachment", |ui| {
-                for kind in [
-                    Addition::String,
-                    Addition::Band,
-                    Addition::Guide,
-                    Addition::Roller,
-                ] {
-                    ui.command_button(
-                        true,
-                        false,
-                        kind.title(),
-                        crate::shell::commands::Command::AddRobot(kind),
-                    );
-                }
-            });
-            let count = bundle.pending_ozton_band_pairs();
-            if count > 0 && ui.button(format!("Connect {count} named anchor pairs")) {
-                let report = bundle.auto_connect_ozton_bands();
-                edited |= !report.connected.is_empty();
-                for warning in report.warnings {
-                    ui.colored_label(ui.p.yellow, warning);
-                }
-            }
-            let previous = interaction.selection.clone();
-            materials::select_saved(ui, bundle, interaction);
-            if previous != interaction.selection {
-                interaction.set_section(RobotSection::Part);
-            }
         }
         if interaction.adding.is_none() {
             edited |= self
                 .cable_editor
                 .show(ui, bundle, self.spec.as_ref(), interaction);
-        }
-        if interaction.section == RobotSection::Part {
-            if let Some(crate::workspaces::robot::RobotSelection::RubberBand(id)) =
-                &interaction.selection
-            {
-                self.band_editor.select_band(id, bundle);
-            }
         }
         if edited {
             self.dirty = true;

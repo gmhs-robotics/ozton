@@ -340,6 +340,7 @@ impl Hub {
             }
             Command::OpenRobotSection(section) => {
                 self.model.page = Page::Robot;
+                self.model.robot_ui.tree.detail = None;
                 self.model.robot_ui.set_section(section);
                 self.model.field.inspector_open = Some(true);
                 self.rules.close();

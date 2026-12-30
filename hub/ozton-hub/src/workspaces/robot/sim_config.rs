@@ -388,9 +388,7 @@ impl SimConfigPanel {
                 ui.colored_label(ui.p.yellow, format!("Bundle validation: {err}"));
             }
             ui.weak("Restart simulations after changing mass, wiring or gear relations.");
-            if physics_ui::show(ui, bundle, self.spec.as_ref().map(|s| s.physics))
-                | assignments::gear_relations_ui(ui, bundle)
-            {
+            if physics_ui::show(ui, bundle, self.spec.as_ref().map(|s| s.physics)) {
                 self.dirty = true;
                 let snapshot = bundle.clone();
                 self.recompile(&snapshot);
