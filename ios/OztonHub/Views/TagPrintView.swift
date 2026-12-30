@@ -61,7 +61,7 @@ struct TagPrintView: View {
                 } header: {
                     Text("\(document.tags.count) selected")
                 } footer: {
-                    Text("One tag per page. Print at actual size, measure the black edge and keep the white margin on every side.")
+                    Text("Tags share a sheet at actual size. Cut along the light lines to keep the white margin. Check the black edge with a ruler.")
                 }
                 Section {
                     Button("AirPrint", systemImage: "printer") { printTags() }
@@ -72,6 +72,7 @@ struct TagPrintView: View {
                     if let oversized = document.tags.first(where: { !$0.fits(document.printable) }) {
                         Text("Tag #\(oversized.id) won’t fit this PDF. Use AirPrint with larger paper.")
                     } else {
+                        Text("PDF pages · \(document.pages.count)")
                         Button("Preview PDF", systemImage: "doc.text.magnifyingglass") {
                             preview = Preview(document: document)
                         }
