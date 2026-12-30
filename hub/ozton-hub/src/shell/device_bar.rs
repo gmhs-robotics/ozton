@@ -1,7 +1,7 @@
 //! V5 status and connection details.
 
 use gpui_component::{button::ButtonGroup, scroll::ScrollableElement as _, Selectable as _};
-use ozton_v5::{ControllerLink, DeviceKind};
+use ozton_v5::DeviceKind;
 
 use super::*;
 use crate::{
@@ -63,35 +63,15 @@ impl Hub {
         let phone_open = self.menu == Some(Menu::Phone);
 
         let v5 = &self.model.v5;
-        let snap = v5.snapshot.as_ref();
-        let brain_dev = v5.brain_device();
-
-        let brain_count = v5.brains_count();
-
-        let brain_via_ctrl = snap
-            .is_some_and(|s| matches!(s.link, ControllerLink::Tethered | ControllerLink::Wireless));
-        let brain_connected = brain_dev.is_some() || brain_via_ctrl;
-        let brain_icon_color = if v5.paused_for_io {
-            p.yellow
-        } else if brain_connected {
-            p.green
-        } else {
-            p.dimmer
-        };
-        let brain_label = if v5.paused_for_io {
-            "Serial busy".to_owned()
-        } else if brain_connected {
-            let base = snap
-                .and_then(|s| s.brain_name.as_deref())
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    if brain_count > 1 {
-                        format!("{brain_count} Brains")
-                    } else {
-                        "Brain".to_owned()
-                    }
-                });
+        let snap = v5.verified_snapshot();
+        let (state, brain_icon_color) = self.brain_status(p);
+        let brain_label = if let Some(s) = snap {
+            let base = s
+                .brain_name
+                .as_deref()
+                .filter(|n| !n.is_empty())
+                .unwrap_or("Brain")
+                .to_owned();
             match (
                 snap.and_then(|s| s.brain_battery_pct),
                 snap.and_then(|s| s.running_slot),
@@ -102,7 +82,7 @@ impl Hub {
                 (None, None) => base,
             }
         } else {
-            "No Brain".to_owned()
+            state.to_owned()
         };
 
         let hid = self.model.gamepads.count();
@@ -175,7 +155,7 @@ impl Hub {
             "top-brain",
             "brain",
             brain_icon_color,
-            brain_connected || v5.paused_for_io,
+            snap.is_some() || !v5.devices.is_empty() || v5.paused_for_io,
             popover_open,
             brain_label,
             "V5 serial connections and refresh",
@@ -226,7 +206,7 @@ impl Hub {
 
     pub(super) fn device_popover(&self, p: Palette, cx: &Context<Self>) -> Div {
         let v5 = &self.model.v5;
-        let snap = v5.snapshot.as_ref();
+        let snap = v5.verified_snapshot();
         let target_slot = self.model.deployment.target_slot();
 
         let status_row = |label: &'static str, value: String, color: Rgba| {

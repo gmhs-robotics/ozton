@@ -5,6 +5,12 @@ use super::V5Monitor;
 
 impl V5Monitor {
     pub(crate) fn deployment_port(&self) -> Result<&str, super::Blocked> {
+        if self.paused_for_io {
+            return Err("V5 serial port is busy".into());
+        }
+        if self.refreshing() {
+            return Err("Verifying the Brain connection".into());
+        }
         let status = self.snapshot.as_ref().map(|s| {
             (
                 &s.device,
@@ -45,4 +51,32 @@ fn resolve_port<'a>(
         }
         _ => Err("Check the USB cable and refresh the Brain connection".into()),
     }
+}
+
+#[test]
+fn discovery_requires_a_matching_probe() {
+    let brain = V5DeviceInfo {
+        kind: DeviceKind::Brain,
+        system_port: "brain".into(),
+        user_port: None,
+    };
+    let controller = V5DeviceInfo {
+        kind: DeviceKind::Controller,
+        system_port: "controller".into(),
+        user_port: None,
+    };
+    let usb = std::slice::from_ref(&brain);
+    assert!(resolve_port(usb, None).is_err());
+    assert!(resolve_port(usb, Some((&brain, ControllerLink::DirectBrain, false))).is_err());
+    assert_eq!(
+        resolve_port(usb, Some((&brain, ControllerLink::DirectBrain, true))).unwrap(),
+        "brain"
+    );
+    let linked = Some((&controller, ControllerLink::Wireless, false));
+    assert!(resolve_port(usb, linked).is_err());
+    assert!(resolve_port(&[brain.clone(), controller.clone()], linked).is_err());
+    assert_eq!(
+        resolve_port(std::slice::from_ref(&controller), linked).unwrap(),
+        "controller"
+    );
 }

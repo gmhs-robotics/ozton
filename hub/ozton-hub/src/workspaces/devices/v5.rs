@@ -1,6 +1,6 @@
 //! V5 Brain hardware inspection and USB serial ports.
 use gpui::{prelude::*, *};
-use ozton_v5::{ControllerLink, DeviceKind};
+use ozton_v5::DeviceKind;
 
 use super::{detail_row, status_pill};
 use crate::{
@@ -30,24 +30,35 @@ fn channel_label(ch: u8) -> String {
 }
 
 impl Hub {
+    pub(crate) fn brain_status(&self, p: Palette) -> (&'static str, Rgba) {
+        let v5 = &self.model.v5;
+        if self
+            .model
+            .field
+            .tabs
+            .iter()
+            .any(|tab| matches!(&tab.source,Source::Usb(live) if live.active() && live.connected()))
+        {
+            ("USB capture active", p.green)
+        } else if self.model.field.usb_active() {
+            ("USB session waiting", p.yellow)
+        } else if v5.paused_for_io {
+            ("Serial busy", p.yellow)
+        } else if v5.refreshing() {
+            ("Verifying…", p.muted)
+        } else if v5.verified_snapshot().is_some() {
+            ("Brain verified", p.green)
+        } else if !v5.devices.is_empty() {
+            ("Detected · unverified", p.yellow)
+        } else {
+            ("No Brain", p.dim)
+        }
+    }
+
     pub(super) fn devices_v5_section(&self, p: Palette, cx: &Context<Self>) -> Div {
         let v5 = &self.model.v5;
-        let snap = v5.snapshot.as_ref();
-        let brain_via_ctrl = snap
-            .is_some_and(|s| matches!(s.link, ControllerLink::Tethered | ControllerLink::Wireless));
-        let brain_connected = v5.brain_device().is_some() || brain_via_ctrl;
-        let refreshing = v5.refreshing();
-
-        let (status_label, status_color) = if v5.paused_for_io {
-            ("Serial busy", p.yellow)
-        } else if brain_connected {
-            ("Connected", p.green)
-        } else if v5.controller_device().is_some() {
-            ("Controller USB · no Brain link", p.yellow)
-        } else {
-            ("Disconnected", p.dim)
-        };
-
+        let snap = v5.verified_snapshot();
+        let (status_label, status_color) = self.brain_status(p);
         let mut rows: Vec<AnyElement> = Vec::new();
 
         // Top connection bar row
@@ -82,48 +93,20 @@ impl Hub {
                         ),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            Button::Quiet
-                                .component_sized(
-                                    "devices-v5-refresh",
-                                    crate::ui::ButtonSize::Sm,
-                                    !refreshing,
-                                    p,
-                                )
-                                .child(icon("refresh", p.muted))
-                                .child(if refreshing {
-                                    "Refreshing…"
-                                } else {
-                                    "Refresh"
-                                })
-                                .on_click(cx.listener(|hub, _, _, cx| {
-                                    for tab in &mut hub.model.field.tabs {
-                                        if let Source::Usb(live) = &mut tab.source {
-                                            live.invalidate_devices();
-                                        }
-                                    }
-                                    hub.model.v5.trigger_refresh();
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::Quiet
-                                .component_sized(
-                                    "devices-v5-firmware",
-                                    crate::ui::ButtonSize::Sm,
-                                    true,
-                                    p,
-                                )
-                                .child(icon("chip", p.accent))
-                                .child("Deploy firmware")
-                                .on_click(cx.listener(|hub, _, window, cx| {
-                                    hub.dispatch(Command::Navigate(Page::Deploy), window, cx);
-                                })),
-                        ),
+                    div().flex().items_center().gap_1().child(
+                        Button::Quiet
+                            .component_sized(
+                                "devices-v5-firmware",
+                                crate::ui::ButtonSize::Sm,
+                                true,
+                                p,
+                            )
+                            .child(icon("chip", p.accent))
+                            .child("Open Firmware")
+                            .on_click(cx.listener(|hub, _, window, cx| {
+                                hub.dispatch(Command::Navigate(Page::Deploy), window, cx);
+                            })),
+                    ),
                 )
                 .into_any_element(),
         );
@@ -141,7 +124,30 @@ impl Hub {
             );
         }
 
+        if !v5.devices.is_empty() && !v5.paused_for_io && !v5.refreshing() {
+            if let Err(error) = v5.deployment_port() {
+                rows.push(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .text_color(p.yellow)
+                        .child(error.0)
+                        .into_any_element(),
+                );
+            }
+        }
         if let Some(s) = snap {
+            if let Some(updated) = v5.last_updated {
+                rows.push(
+                    detail_row(
+                        "Last verified",
+                        format!("{} s ago", updated.elapsed().as_secs()),
+                        p.muted,
+                        p,
+                    )
+                    .into_any_element(),
+                );
+            }
             if let Some(link) = super::brain_link_label(s.link) {
                 rows.push(detail_row("Connection", link.into(), p.text, p).into_any_element());
             }
@@ -262,7 +268,7 @@ impl Hub {
                             .text_size(ui_px(11.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.dim)
-                            .child("USB SERIAL PORTS"),
+                            .child("Detected USB ports"),
                     )
                     .child(ports)
                     .into_any_element(),

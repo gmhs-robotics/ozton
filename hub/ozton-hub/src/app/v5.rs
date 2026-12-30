@@ -59,28 +59,9 @@ impl V5Monitor {
         self.last_details = None;
     }
 
-    pub fn brain_device(&self) -> Option<&V5DeviceInfo> {
-        self.devices.iter().find(|d| d.kind == DeviceKind::Brain)
-    }
-
-    pub fn controller_device(&self) -> Option<&V5DeviceInfo> {
-        self.devices
-            .iter()
-            .find(|d| d.kind == DeviceKind::Controller)
-    }
-
-    pub fn brains_count(&self) -> usize {
-        self.devices
-            .iter()
-            .filter(|d| d.kind == DeviceKind::Brain)
-            .count()
-    }
-
-    pub fn controllers_count(&self) -> usize {
-        self.devices
-            .iter()
-            .filter(|d| d.kind == DeviceKind::Controller)
-            .count()
+    pub(crate) fn verified_snapshot(&self) -> Option<&V5BrainSnapshot> {
+        self.deployment_port().ok()?;
+        self.snapshot.as_ref()
     }
 
     pub fn poll(&mut self, paused_for_io: bool, viewing_deploy: bool) {
