@@ -3,7 +3,7 @@ use gpui::{prelude::*, *};
 
 use super::primitives::{outline_btn, section_block, setting_row, stepper_control, toggle_switch};
 use crate::{
-    shell::{Hub, Menu, Page},
+    shell::{Hub, Page},
     theme::Palette,
 };
 
@@ -154,7 +154,7 @@ impl Hub {
                         cx,
                         |hub, w, cx| {
                             hub.close_settings(w, cx);
-                            hub.menu = Some(Menu::Phone);
+                            hub.show_iphone_devices();
                         },
                     ),
                     p,

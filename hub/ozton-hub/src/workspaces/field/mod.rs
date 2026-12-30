@@ -143,15 +143,14 @@ impl Workspace {
     pub(crate) fn stop_companion_listener(&mut self) -> Result<(), crate::HubError> {
         self.retry_pairing = None;
         self.stop_listener();
-        self.pairing_code = None;
-        self.devices.show_qr = false;
+        self.hide_pairing_code();
         self.listener_error.clear();
         companion::forget()
     }
 
     pub(crate) fn hide_pairing_code(&mut self) {
         self.pairing_code = None;
-        self.devices.show_qr = false;
+        self.devices.pairing = Default::default();
     }
 
     pub(crate) fn ensure_pairing_code(&mut self) -> Result<(), crate::HubError> {

@@ -10,6 +10,7 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
     let state = &field.devices;
     let combined_ready = state.selected_cameras.len() >= 2 && !state.is_fusing();
     let mut items = [
+        ("Manage iPhones in Devices", D::ShowPhones, true),
         ("Open input settings in Devices", D::ShowInputs, true),
         ("Refresh controllers", D::RefreshControllers, true),
         (
@@ -19,10 +20,16 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
         ),
         (
             "Stop listener and forget all iPhones",
-            D::StopListener,
+            D::ConfirmForget,
             listening,
         ),
-        ("Show iPhone pairing code", D::ShowPairingCode, listening),
+        (
+            "Show iPhone pairing code",
+            D::ShowPairingCode,
+            field
+                .listener()
+                .is_some_and(|listener| !listener.address.ip().is_loopback()),
+        ),
         (
             "Hide iPhone pairing code",
             D::HidePairingCode,

@@ -43,7 +43,6 @@ impl Hub {
 
     pub(super) fn route_input(&mut self, dt: f64, window: &mut Window, cx: &mut Context<Self>) {
         self.input.active = window.is_window_active()
-            && self.menu.is_none()
             && self.context_menu.is_none()
             && !self.settings.open
             && !self.model.v5.popover_open

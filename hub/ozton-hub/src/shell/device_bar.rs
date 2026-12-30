@@ -60,7 +60,7 @@ impl Hub {
         } else {
             "iPhone companion pairing and camera streams".to_owned()
         };
-        let phone_open = self.menu == Some(Menu::Phone);
+        let phone_open = self.iphone_devices_open();
 
         let v5 = &self.model.v5;
         let snap = v5.verified_snapshot();
@@ -143,11 +143,7 @@ impl Hub {
         .on_click(cx.listener(|hub, _, window, cx| {
             hub.focus.focus(window, cx);
             hub.model.v5.popover_open = false;
-            hub.menu = if hub.menu == Some(Menu::Phone) {
-                None
-            } else {
-                Some(Menu::Phone)
-            };
+            hub.show_iphone_devices();
             cx.notify();
         }));
 
@@ -164,7 +160,6 @@ impl Hub {
         .on_click(cx.listener(|hub, _, window, cx| {
             hub.focus.focus(window, cx);
             hub.model.v5.popover_open = !hub.model.v5.popover_open;
-            hub.menu = None;
             cx.notify();
         }));
 
@@ -186,7 +181,6 @@ impl Hub {
                 window,
                 cx,
             );
-            hub.menu = None;
             cx.notify();
         }));
 

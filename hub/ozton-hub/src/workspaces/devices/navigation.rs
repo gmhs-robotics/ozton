@@ -9,6 +9,16 @@ use crate::{
 };
 
 impl Hub {
+    pub(crate) fn iphone_devices_open(&self) -> bool {
+        self.model.page == crate::shell::Page::Devices
+            && self.model.field.devices.category == DeviceCategory::Tracking
+    }
+
+    pub(crate) fn show_iphone_devices(&mut self) {
+        self.model.field.devices.category = DeviceCategory::Tracking;
+        self.model.page = crate::shell::Page::Devices;
+    }
+
     pub(crate) fn show_inputs(&mut self) {
         self.model.field.devices.category = DeviceCategory::Inputs;
         self.model.page = crate::shell::Page::Devices;

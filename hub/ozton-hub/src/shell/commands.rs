@@ -93,10 +93,8 @@ pub(crate) enum Command {
     ReloadRobot,
     ImportModel(crate::workspaces::robot::ImportCommand),
     ApplySimulationPhysics,
-    FirmwareSettings,
     RunFirmware,
     RunWithMode(crate::app::deploy::RunMode),
-    NextUpload(crate::app::deploy::NextUpload),
     RunBrainSlot,
     ConfirmEraseSlot(u8),
     CancelEraseSlot,
@@ -118,7 +116,6 @@ pub(crate) enum Command {
     ResetScale,
     ZoomIn,
     ZoomOut,
-    CloseMenu,
     CloseRulebook,
     OpenRecentProject(PathBuf),
     CloneGitHub,
@@ -191,7 +188,6 @@ impl Command {
             Self::UploadStaged(artifact) => {
                 app.staged_upload_blocked(artifact.as_deref()).is_none()
             }
-            Self::NextUpload(_) => app.project.is_some() && !app.deployment.busy(),
             Self::UploadFirmware => app.pipeline_blocked().is_none(),
             Self::RunFirmware => app.run_blocked(app.prefs.run_mode).is_none(),
             Self::RunWithMode(mode) => app.run_blocked(*mode).is_none(),
@@ -340,8 +336,6 @@ impl Hub {
                         project.firmware.slot = Some(slot);
                         self.model.dirty = true;
                     }
-                    self.model
-                        .notify(format!("Upload target set to Slot {slot}"));
                 }
             }
             Command::OpenRobotSection(section) => {
@@ -368,10 +362,8 @@ impl Hub {
                     view.dirty = true;
                 }
             }
-            Command::FirmwareSettings => self.model.show_firmware_settings(),
             Command::RunFirmware => self.model.start_run(self.model.prefs.run_mode),
             Command::RunWithMode(mode) => self.model.start_run(mode),
-            Command::NextUpload(options) => self.model.deployment.next = options,
             Command::ConfirmEraseSlot(slot) => {
                 self.model.page = Page::Deploy;
                 self.model.set_erase_confirmation(Some(slot));
@@ -466,7 +458,6 @@ impl Hub {
                 window.set_rem_size(crate::theme::ui_rem_size(scale));
                 self.model.persist_preferences();
             }
-            Command::CloseMenu => self.menu = None,
             Command::CloseRulebook => self.rules.close(),
             Command::OpenRecentProject(path) => self.model.open_project(path),
             Command::CloneGitHub => self.model.creation = Some(super::NewProject::github()),

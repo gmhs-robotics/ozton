@@ -88,7 +88,6 @@ impl Hub {
                     if !detached {
                         hub.focus.focus(w, cx);
                     }
-                    hub.menu = None;
                     hub.dispatch(Command::CloseTab(id), w, cx);
                 }));
             let item = Tab::new()

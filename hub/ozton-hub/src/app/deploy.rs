@@ -14,7 +14,7 @@ use crate::{
 
 pub(crate) mod format;
 mod options;
-pub(crate) use options::{NextUpload, RunMode};
+pub(crate) use options::RunMode;
 mod advanced_ui;
 mod selection;
 mod settings_ui;
@@ -99,7 +99,6 @@ pub struct Deployment {
     build: BuildProgress,
     upload_event: Option<UploadEvent>,
     status: String,
-    pub(crate) next: NextUpload,
     pub(crate) advanced_settings: bool,
     confirm_clean: bool,
     confirm_erase_slot: Option<u8>,
@@ -295,7 +294,8 @@ impl Deployment {
             return;
         };
         let id = self.selected.clone();
-        let (features, logging, slot, cold) = self.build_options(operation);
+        let features = self.features.clone();
+        let (logging, slot, cold) = (self.logging, self.target_slot(), self.cold);
         let (tx, rx) = mpsc::channel();
         let cancel = CancellationToken::new();
         let cancel_worker = cancel.clone();
@@ -449,14 +449,14 @@ impl App {
     pub(crate) fn upload_tooltip(&self) -> String {
         format!(
             "Build and upload firmware to Brain slot {} without starting it",
-            self.deployment.upload_slot()
+            self.deployment.target_slot()
         )
     }
 
     pub(crate) fn run_tooltip(&self) -> String {
         format!(
             "Build, upload to Brain slot {} and run{}",
-            self.deployment.upload_slot(),
+            self.deployment.target_slot(),
             if self.prefs.run_mode == RunMode::Connect {
                 " with live USB capture"
             } else {
@@ -471,15 +471,11 @@ impl App {
     }
 
     pub(crate) fn run_blocked(&self, mode: RunMode) -> Option<&'static str> {
-        self.pipeline_blocked().or_else(|| match mode {
+        match mode {
             RunMode::Run => None,
             RunMode::Connect => self.deployment.capture_blocked(),
-        })
-    }
-
-    pub(crate) fn show_firmware_settings(&mut self) {
-        self.deployment.view = selection::FirmwareView::Build;
-        self.page = crate::shell::Page::Deploy;
+        }
+        .or_else(|| self.pipeline_blocked())
     }
 
     pub(crate) fn slot_port(&self) -> Result<&str, super::v5::Blocked> {

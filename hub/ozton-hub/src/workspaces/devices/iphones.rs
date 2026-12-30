@@ -1,15 +1,14 @@
-//! iPhone Sync companion listener controls, interface picker, and pairing QR card.
+//! Single entry point for companion pairing, camera streams and combined recording.
 use gpui::{prelude::*, *};
 
-use super::status_pill;
+use super::{status_pill, PairingPanel};
 use crate::{
-    companion::MAX_CAMERAS,
     shell::{
-        commands::{Command, DeviceCommand, PairingValue},
+        commands::{Command, DeviceCommand},
         Hub,
     },
     theme::{mono_font, ui_px, Palette},
-    ui::{icons::icon, toggle_switch, Button, SectionBlock},
+    ui::{Button, ButtonSize, SectionBlock},
 };
 
 impl Hub {
@@ -19,200 +18,160 @@ impl Hub {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut rows: Vec<AnyElement> = Vec::new();
-
+        let mut rows = Vec::new();
         if self.model.field.listener().is_some() {
-            rows.push(self.iphone_listener_running_row(p, cx).into_any_element());
-            if self.model.field.devices.show_qr {
-                if let Some(qr_row) = self.iphone_qr_row(p, cx) {
-                    rows.push(qr_row.into_any_element());
-                }
-            }
+            rows.push(self.iphone_connection(p, cx).into_any_element());
         } else {
             rows.push(
                 self.iphone_listener_stopped_row(p, window, cx)
                     .into_any_element(),
             );
         }
-
-        let err = self.model.field.listener_error().to_owned();
-        if !err.is_empty() {
+        let field = &self.model.field;
+        let panel = field.devices.pairing;
+        match panel {
+            PairingPanel::Scan | PairingPanel::Manual => {
+                rows.push(self.iphone_pairing(panel, p, cx).into_any_element());
+            }
+            PairingPanel::Forget => {
+                rows.push(
+                    div()
+                        .px_4()
+                        .py_3()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(ui_px(180.))
+                                .child("Stop streaming and revoke access for all paired iPhones?"),
+                        )
+                        .child(
+                            Button::Secondary
+                                .component("keep-phones", true, p)
+                                .label("Cancel")
+                                .on_click(cx.listener(|hub, _, w, cx| {
+                                    hub.dispatch(
+                                        Command::Device(DeviceCommand::HidePairingCode),
+                                        w,
+                                        cx,
+                                    );
+                                })),
+                        )
+                        .child(
+                            Button::Destructive
+                                .component("remove-phones", true, p)
+                                .label("Stop and forget")
+                                .on_click(cx.listener(|hub, _, w, cx| {
+                                    hub.dispatch(
+                                        Command::Device(DeviceCommand::StopListener),
+                                        w,
+                                        cx,
+                                    );
+                                })),
+                        )
+                        .into_any_element(),
+                );
+            }
+            PairingPanel::Closed => {}
+        }
+        if !field.listener_error().is_empty() {
             rows.push(
                 div()
                     .px_4()
                     .py_2()
-                    .text_size(ui_px(12.))
                     .text_color(p.red)
-                    .child(err)
+                    .child(field.listener_error().to_owned())
                     .into_any_element(),
             );
         }
-
-        rows.push(self.iphone_publishers_row(p, cx).into_any_element());
-        rows.push(self.iphone_combined_array_row(p, cx).into_any_element());
-
-        SectionBlock::new("Ozton on iPhone", p)
-            .description(format!(
-                "Watch sessions and batches, print tags or sync up to {MAX_CAMERAS} cameras. Hub remembers the network across launches."
-            ))
-            .rows(rows)
-            .into_div()
+        let devices = &field.devices;
+        if !field.publishers().is_empty() {
+            rows.push(self.iphone_publishers_row(p, cx).into_any_element());
+        }
+        if field.publishers().len() > 1
+            || devices.is_recording()
+            || devices.is_fusing()
+            || devices.last_fused_recording.is_some()
+            || devices.last_fusion_error.is_some()
+        {
+            rows.push(self.iphone_combined_array_row(p, cx).into_any_element());
+        }
+        SectionBlock::new("iPhone", p).rows(rows).into_div()
     }
 
-    fn iphone_listener_running_row(&self, p: Palette, cx: &Context<Self>) -> Div {
-        let Some(listener) = self.model.field.listener() else {
+    fn iphone_connection(&self, p: Palette, cx: &Context<Self>) -> Div {
+        let field = &self.model.field;
+        let Some(listener) = field.listener() else {
             return div();
         };
-        let url = listener.url();
-        let fingerprint = listener.certificate_fingerprint.clone();
-        let is_loopback = listener.address.ip().is_loopback();
-        let polled = listener.has_recent_status_poll();
-        let show_qr = self.model.field.devices.show_qr;
-
-        let mut copy_group = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                Button::Quiet
-                    .component_sized("devices-copy-url", crate::ui::ButtonSize::Sm, true, p)
-                    .child(icon("copy", p.muted))
-                    .child("URL")
-                    .on_click(cx.listener({
-                        move |hub, _, window, cx| {
-                            hub.dispatch(
-                                Command::Device(DeviceCommand::CopyPairingValue(PairingValue::Url)),
-                                window,
-                                cx,
-                            );
-                        }
-                    })),
-            )
-            .child(
-                Button::Quiet
-                    .component_sized("devices-copy-token", crate::ui::ButtonSize::Sm, true, p)
-                    .child(icon("copy", p.muted))
-                    .child("Token")
-                    .on_click(cx.listener(move |hub, _, window, cx| {
-                        hub.dispatch(
-                            Command::Device(DeviceCommand::CopyPairingValue(PairingValue::Token)),
-                            window,
-                            cx,
-                        );
-                    })),
-            );
-        if fingerprint.is_some() {
-            copy_group = copy_group.child(
-                Button::Quiet
-                    .component_sized("devices-copy-fp", crate::ui::ButtonSize::Sm, true, p)
-                    .child(icon("copy", p.muted))
-                    .child("Fingerprint")
-                    .on_click(cx.listener(move |hub, _, window, cx| {
-                        hub.dispatch(
-                            Command::Device(DeviceCommand::CopyPairingValue(
-                                PairingValue::Fingerprint,
-                            )),
-                            window,
-                            cx,
-                        );
-                    })),
-            );
-        }
-
+        let local = listener.address.ip().is_loopback();
+        let (status, color) = if local {
+            ("Local only", p.dim)
+        } else if listener.has_recent_status_poll() || field.companion_publisher_count() > 0 {
+            ("Connected", p.green)
+        } else {
+            ("Waiting for iPhone", p.yellow)
+        };
+        let closed = field.devices.pairing == PairingPanel::Closed;
         div()
             .flex()
-            .flex_col()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
             .gap_3()
             .px_4()
-            .py_3p5()
+            .py_3()
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .child(status_pill(status, color, p))
                     .child(
                         div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(icon("radio", p.green))
-                            .child(status_pill(
-                                if polled {
-                                    "Listening · Companion synced"
-                                } else {
-                                    "Listening · Waiting for iPhone"
-                                },
-                                p.green,
-                                p,
-                            ))
-                            .child(
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_md()
-                                    .bg(p.bg)
-                                    .border_1()
-                                    .border_color(p.border)
-                                    .font_family(mono_font())
-                                    .text_size(ui_px(12.))
-                                    .text_color(p.text)
-                                    .child(url),
-                            ),
-                    )
-                    .child(
-                        Button::Destructive
-                            .component("devices-stop-listener", true, p)
-                            .child(icon("stop", p.on_danger))
-                            .child("Stop and forget")
-                            .on_click(cx.listener(|hub, _, window, cx| {
-                                hub.dispatch(
-                                    Command::Device(DeviceCommand::StopListener),
-                                    window,
-                                    cx,
-                                );
-                            })),
+                            .font_family(mono_font())
+                            .text_color(p.muted)
+                            .text_size(ui_px(12.))
+                            .child(listener.url()),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(toggle_switch(
-                                "devices-toggle-qr",
-                                show_qr,
-                                !is_loopback,
-                                cx,
-                                |hub, window, cx| {
+            .when(closed, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::Quiet
+                                .component_sized("forget-phones", ButtonSize::Sm, true, p)
+                                .label("Stop and forget…")
+                                .on_click(cx.listener(|hub, _, w, cx| {
                                     hub.dispatch(
-                                        Command::Device(DeviceCommand::TogglePairingCode),
-                                        window,
+                                        Command::Device(DeviceCommand::ConfirmForget),
+                                        w,
                                         cx,
                                     );
-                                },
-                            ))
-                            .child(
-                                div()
-                                    .text_size(ui_px(12.5))
-                                    .text_color(if is_loopback { p.dim } else { p.text })
-                                    .child(if is_loopback {
-                                        "Pairing QR unavailable on loopback"
-                                    } else {
-                                        "Show pairing QR"
-                                    }),
-                            ),
-                    )
-                    .child(copy_group),
-            )
+                                })),
+                        )
+                        .when(!local, |row| {
+                            row.child(
+                                Button::Primary
+                                    .component("pair-iphone", true, p)
+                                    .label("Pair iPhone")
+                                    .on_click(cx.listener(|hub, _, w, cx| {
+                                        hub.dispatch(
+                                            Command::Device(DeviceCommand::ShowPairingCode),
+                                            w,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                        }),
+                )
+            })
     }
 }

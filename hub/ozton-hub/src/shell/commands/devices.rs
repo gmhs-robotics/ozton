@@ -1,5 +1,5 @@
 use super::{Hub, Page};
-use crate::workspaces::field::Source;
+use crate::workspaces::{devices::PairingPanel, field::Source};
 
 #[derive(Clone, Copy)]
 pub(crate) enum PairingValue {
@@ -15,7 +15,9 @@ pub(crate) enum DeviceCommand {
     StopListener,
     ShowPairingCode,
     HidePairingCode,
-    TogglePairingCode,
+    ShowPhones,
+    ManualPairing,
+    ConfirmForget,
     CopyPairingValue(PairingValue),
     ToggleCamera(String),
     OpenPhone(String),
@@ -52,21 +54,23 @@ impl Hub {
                 Ok(()) => self.model.notify("Companion stopped and pairings removed"),
                 Err(error) => self.model.fail(error),
             },
-            DeviceCommand::ShowPairingCode => {
-                if let Err(error) = field.ensure_pairing_code() {
-                    self.model.fail(error);
+            DeviceCommand::ShowPhones => self.show_iphone_devices(),
+            DeviceCommand::ShowPairingCode => match field.ensure_pairing_code() {
+                Ok(()) => {
+                    field.devices.pairing = PairingPanel::Scan;
+                    self.show_iphone_devices();
                 }
-            }
+                Err(error) => self.model.fail(error),
+            },
             DeviceCommand::HidePairingCode => field.hide_pairing_code(),
-            DeviceCommand::TogglePairingCode => {
-                if field.devices.show_qr {
-                    field.devices.show_qr = false;
+            DeviceCommand::ManualPairing | DeviceCommand::ConfirmForget => {
+                field.hide_pairing_code();
+                field.devices.pairing = if matches!(command, DeviceCommand::ManualPairing) {
+                    PairingPanel::Manual
                 } else {
-                    match field.ensure_pairing_code() {
-                        Ok(()) => field.devices.show_qr = true,
-                        Err(error) => self.model.fail(error),
-                    }
-                }
+                    PairingPanel::Forget
+                };
+                self.show_iphone_devices();
             }
             DeviceCommand::CopyPairingValue(value) => {
                 let Some(listener) = field.listener() else {

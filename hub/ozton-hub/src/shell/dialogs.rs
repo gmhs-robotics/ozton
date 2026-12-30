@@ -5,47 +5,8 @@ use crate::theme::ui_px;
 
 impl Hub {
     pub(super) fn dialog(&mut self, p: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
-        let m = &mut self.model;
-        if m.modal_open() {
-            self.menu = None;
-        }
         let mut ui = Form::new("dialog", p, &mut self.fields, w, cx);
-        if let Some(menu) = self.menu {
-            let title = match menu {
-                Menu::Phone => "Phone camera",
-            };
-            ui.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_size(ui_px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title)
-                    .child(
-                        navigator::button(
-                            "close-dialog",
-                            "close",
-                            "",
-                            p,
-                            ui.cx,
-                            commands::Command::CloseMenu,
-                        )
-                        .accessibility_label("Close dialog")
-                        .tooltip("Close (Esc)"),
-                    ),
-            );
-            match menu {
-                Menu::Phone => {
-                    m.field.companion_menu(&mut ui);
-                    if m.field.pairing_code.is_some() {
-                        m.field.pairing_window(&mut ui);
-                    }
-                }
-            }
-        } else {
-            m.dialogs(&mut ui);
-        }
+        self.model.dialogs(&mut ui);
         div()
             .absolute()
             .inset_0()

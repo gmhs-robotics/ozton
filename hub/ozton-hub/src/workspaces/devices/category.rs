@@ -17,7 +17,7 @@ impl DeviceCategory {
         match self {
             Self::Connections => ("V5 Brain", "usb"),
             Self::Inputs => ("Gamepads", "controller"),
-            Self::Tracking => ("Camera tracking", "phone"),
+            Self::Tracking => ("iPhone", "phone"),
         }
     }
 
@@ -33,12 +33,18 @@ impl DeviceCategory {
                 n => (format!("{n} gamepads"), p.green),
             },
             Self::Tracking => {
-                let listener_running = hub.model.field.listener().is_some();
+                let Some(listener) = hub.model.field.listener() else {
+                    return ("Not connected".to_owned(), p.dim);
+                };
                 let phone_count = hub.model.field.companion_publisher_count();
-                if !listener_running {
-                    ("Listener stopped".to_owned(), p.dim)
+                if listener.address.ip().is_loopback() {
+                    ("Local only".to_owned(), p.dim)
                 } else if phone_count == 0 {
-                    ("Listening · no sources".to_owned(), p.yellow)
+                    if hub.model.field.companion_sync_status().1 {
+                        ("Connected".into(), p.green)
+                    } else {
+                        ("Waiting for iPhone".into(), p.yellow)
+                    }
                 } else if phone_count == 1 {
                     ("1 source active".to_owned(), p.green)
                 } else {

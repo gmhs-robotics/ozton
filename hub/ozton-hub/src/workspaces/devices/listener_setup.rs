@@ -168,7 +168,7 @@ impl Hub {
                 el.child(Button::Quiet.component("devices-forget-pairing", true, p)
                     .label("Stop and forget")
                     .on_click(cx.listener(|hub, _, window, cx| {
-                        hub.dispatch(Command::Device(DeviceCommand::StopListener), window, cx);
+                        hub.dispatch(Command::Device(DeviceCommand::ConfirmForget), window, cx);
                     })))
             })
             .child(

@@ -53,7 +53,6 @@ impl Hub {
 
     fn can_cycle(&self) -> bool {
         !self.model.modal_open()
-            && self.menu.is_none()
             && self.context_menu.is_none()
             && !self.model.v5.popover_open
             && self.appearance.dialog.is_none()

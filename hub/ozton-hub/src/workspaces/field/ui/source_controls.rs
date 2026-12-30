@@ -131,12 +131,12 @@ impl App {
             Capture::Saving(_) => ui.label("Saving recording…"),
         });
         if matches!(view.capture, Capture::Setup) {
-            ui.menu("Phone connection", |ui| {
-                field.companion_menu(ui);
-                if field.pairing_code.is_some() {
-                    field.pairing_window(ui);
-                }
-            });
+            ui.command_button(
+                true,
+                false,
+                "Manage iPhones in Devices",
+                Command::Device(DeviceCommand::ShowPhones),
+            );
         }
     }
 }

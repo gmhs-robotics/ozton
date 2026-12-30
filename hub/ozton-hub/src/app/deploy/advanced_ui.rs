@@ -5,13 +5,10 @@ use super::LoggingChoice;
 use crate::{shell::Hub, theme::Palette, ui::Button};
 
 impl Hub {
-    pub(super) fn firmware_details(&self, p: Palette, cx: &Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn firmware_details(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let deployment = &self.model.deployment;
         let busy = deployment.busy();
-        let Some(root) = deployment.root.clone() else {
-            return Vec::new();
-        };
-        let manifest = root.join("Cargo.toml");
+
         let features = deployment
             .firmware
             .iter()
@@ -95,6 +92,17 @@ impl Hub {
             );
         }
 
+        rows
+    }
+
+    pub(super) fn firmware_tools(&self, p: Palette, cx: &Context<Self>) -> Vec<AnyElement> {
+        let deployment = &self.model.deployment;
+        let busy = deployment.busy();
+        let Some(root) = deployment.root.clone() else {
+            return Vec::new();
+        };
+        let manifest = root.join("Cargo.toml");
+        let mut rows = Vec::new();
         rows.push(
             div()
                 .flex()

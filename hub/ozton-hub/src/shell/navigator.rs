@@ -27,7 +27,6 @@ pub(crate) fn button(
         .when(!label.is_empty(), |el| el.child(label))
         .on_click(cx.listener(move |hub, _, window, cx| {
             hub.focus.focus(window, cx);
-            hub.menu = None;
             hub.dispatch(command.clone(), window, cx);
         }))
 }
@@ -292,7 +291,6 @@ impl Hub {
                     .child(icon(glyph, if selected { p.accent } else { p.dim }))
                     .child(page.label())
                     .on_click(cx.listener(move |hub, _, w, cx| {
-                        hub.menu = None;
                         hub.focus.focus(w, cx);
                         hub.dispatch(Command::Navigate(page), w, cx);
                     }))
@@ -332,7 +330,6 @@ impl Hub {
                         self.context_menu.is_none(),
                     ))
                     .on_click(cx.listener(move |hub, _, w, cx| {
-                        hub.menu = None;
                         hub.focus.focus(w, cx);
                         hub.dispatch(Command::FocusTab(id), w, cx);
                     }))
