@@ -18,9 +18,10 @@ bool isBetterTag(device const LandmarkObservation &candidate, device const Landm
 // Independent AprilTag selection: keeps one highest-quality detection per tag ID,
 // and marks the slot ambiguous (identity.x = 3) when a second distinct copy appears.
 kernel void aprilTagSelect(device const LandmarkObservation *candidates [[buffer(0)]],
-                           constant uint &candidateCount [[buffer(1)]],
+                           device const atomic_uint &counter [[buffer(1)]],
                            device LandmarkObservation *selected [[buffer(2)]],
                            uint tagIndex [[thread_position_in_grid]]) {
+    uint candidateCount = atomic_load_explicit(&counter, memory_order_relaxed);
     selected[tagIndex].identity = 0;
     uint bestQuality = 0, bestIndex = 0;
     for (uint i = 0; i < candidateCount; ++i) {

@@ -17,6 +17,7 @@ final class MetalAprilTagPipeline {
     private let tagsBuffer: any MTLBuffer
     private let cellsBuffer: any MTLBuffer
     private let tagCount: Int
+    private let candidateCountBuffer: any MTLBuffer
     private var workspace: (width: Int, height: Int, grid: MTLSize, candidates: any MTLBuffer, selected: any MTLBuffer)?
 
     init(context: MetalVisionContext) throws {
@@ -31,6 +32,7 @@ final class MetalAprilTagPipeline {
         }
         tagCount = landmarks.count
         tagsBuffer = try context.buffer(landmarks)
+        candidateCountBuffer = try context.buffer([UInt32(0)])
         cellsBuffer = try context.buffer(RobotTagFamily.bitCells)
     }
 
@@ -67,6 +69,8 @@ final class MetalAprilTagPipeline {
             encoder.endEncoding()
         }
 
+        // The serial analysis queue waits for selection before reusing this shared counter.
+        candidateCountBuffer.contents().storeBytes(of: UInt32(0), as: UInt32.self)
         var count = UInt32(tagCount)
         try MetalVisionContext.encodeCompute(command, pipeline: detectPipeline, grid: grid, label: "aprilTagDetect") {
             $0.setTexture(luma, index: 0)
@@ -74,9 +78,9 @@ final class MetalAprilTagPipeline {
             $0.setBuffer(tagsBuffer, offset: 0, index: 1)
             $0.setBuffer(cellsBuffer, offset: 0, index: 2)
             $0.setBuffer(work.candidates, offset: 0, index: 3)
+            $0.setBuffer(candidateCountBuffer, offset: 0, index: 4)
         }
 
-        var totalCandidates = UInt32(candidateCount)
         try MetalVisionContext.encodeCompute(
             command,
             pipeline: selectPipeline,
@@ -84,7 +88,7 @@ final class MetalAprilTagPipeline {
             label: "aprilTagSelect"
         ) {
             $0.setBuffer(work.candidates, offset: 0, index: 0)
-            $0.setBytes(&totalCandidates, length: MemoryLayout<UInt32>.stride, index: 1)
+            $0.setBuffer(candidateCountBuffer, offset: 0, index: 1)
             $0.setBuffer(work.selected, offset: 0, index: 2)
         }
 

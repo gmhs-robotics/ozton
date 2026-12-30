@@ -9,6 +9,7 @@ final class MetalGPSPipeline {
     let field: GPSField
     private let stripsBuffer: any MTLBuffer
     private let codeBuffer: any MTLBuffer
+    private let wordBuffer: any MTLBuffer
     private let coarsePipeline: any MTLComputePipelineState
     private let decodePipeline: any MTLComputePipelineState
     private let selectPipeline: any MTLComputePipelineState
@@ -44,6 +45,14 @@ final class MetalGPSPipeline {
             )
         })
         codeBuffer = try context.buffer(pattern)
+        // A shorter observed span uses the low bits of the same phase word.
+        wordBuffer = try context.buffer(pattern.indices.map { phase in
+            var word: UInt32 = 0
+            for bit in 0..<UInt32.bitWidth {
+                word |= UInt32(pattern[(phase + bit) % pattern.count]) << bit
+            }
+            return word
+        })
     }
 
     /// Runs the GPS pipeline on an upright `.r8Unorm` luma texture.
@@ -104,20 +113,22 @@ final class MetalGPSPipeline {
             $0.setBuffer(work.counters, offset: 0, index: 1)
         }
 
-        try MetalVisionContext.encodeCompute(
-            command,
-            pipeline: decodePipeline,
-            grid: MTLSize(width: GPSWorkspace.maxActiveGPSTiles, height: 1, depth: 1),
-            label: "gpsDecode"
-        ) {
-            $0.setBytes(&frame, length: MemoryLayout<MetalFrame>.stride, index: 0)
-            $0.setTexture(luma, index: 0)
-            $0.setBuffer(stripsBuffer, offset: 0, index: 1)
-            $0.setBuffer(codeBuffer, offset: 0, index: 2)
-            $0.setBuffer(work.activeTiles, offset: 0, index: 3)
-            $0.setBuffer(work.counters, offset: 0, index: 4)
-            $0.setBuffer(work.gpsObservations, offset: 0, index: 5)
-        }
+        guard let decode = command.makeComputeCommandEncoder() else { throw MetalVisionContext.Failure.command }
+        decode.label = "gpsDecode"
+        decode.setComputePipelineState(decodePipeline)
+        decode.setBytes(&frame, length: MemoryLayout<MetalFrame>.stride, index: 0)
+        decode.setTexture(luma, index: 0)
+        decode.setBuffer(stripsBuffer, offset: 0, index: 1)
+        decode.setBuffer(codeBuffer, offset: 0, index: 2)
+        decode.setBuffer(work.activeTiles, offset: 0, index: 3)
+        decode.setBuffer(work.counters, offset: 0, index: 4)
+        decode.setBuffer(work.gpsObservations, offset: 0, index: 5)
+        decode.setBuffer(wordBuffer, offset: 0, index: 6)
+        decode.dispatchThreadgroups(
+            MTLSize(width: GPSWorkspace.maxActiveGPSTiles, height: 1, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: 18, height: 1, depth: 1)
+        )
+        decode.endEncoding()
 
         try MetalVisionContext.encodeCompute(
             command,

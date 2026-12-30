@@ -199,3 +199,6 @@ Send an `events` array of 1–16 events. Each has `time_unix_ms`,
 `level` (INFO, WARN, ERROR), `component` (scanner, connection, capture) and a
 one-line `message` up to 256 characters. Batch and rate-limit events on the phone.
 Hub appends them to its automatic local diagnostic journal.
+The scanner sends separate counts and rates messages for each five-second window.
+[Scanner diagnostics](../../../../ios/DIAGNOSTICS.md) explains the capture, analysis,
+tag and robot pose rates and exposure latency.

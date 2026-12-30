@@ -14,6 +14,8 @@ extension ProcessInfo.ThermalState {
 
 /// Summarizes analyzed frames before they enter the coalescing UI stream.
 struct ScannerDiagnosticWindow {
+    enum Mode: String { case gps, combined, tripod }
+
     private struct FixCounts {
         var present = false
         var frames = 0
@@ -26,6 +28,9 @@ struct ScannerDiagnosticWindow {
         }
     }
 
+    private var mode: Mode?
+    private var analysisTimeMs = 0.0
+    private var exposureAgesMs: [Double] = []
     private var start: ContinuousClock.Instant?
     private var baseline: CameraDeliveryMetrics?
     private var analyzed = 0
@@ -36,26 +41,36 @@ struct ScannerDiagnosticWindow {
     private var robot = FixCounts()
 
     mutating func observe(
-        fieldFix: Bool, seesTag: Bool, robotFix: Bool, delivery: CameraDeliveryMetrics,
-        frameGPUTimeMs: Double,
+        mode: Mode, fieldFix: Bool, seesTag: Bool, robotFix: Bool, delivery: CameraDeliveryMetrics,
+        frameGPUTimeMs: Double, analysisMs: Double, exposureAgeMs: Double?,
         thermalState: () -> ProcessInfo.ThermalState = { ProcessInfo.processInfo.thermalState },
         at now: ContinuousClock.Instant = .now
-    ) -> String? {
-        let began = start ?? now
-        start = began
-        let initial = baseline ?? delivery
-        baseline = initial
+    ) -> [String] {
+        // Count completions in (start, now]. A locked camera is not a fresh GPS solve.
+        guard self.mode == mode, let began = start, let initial = baseline else {
+            self = Self()
+            self.mode = mode
+            start = now
+            baseline = delivery
+            field.present = mode != .tripod && fieldFix
+            robot.present = robotFix
+            return []
+        }
         analyzed += 1
+        analysisTimeMs += analysisMs
+        if let exposureAgeMs, exposureAgeMs.isFinite, exposureAgeMs >= 0 {
+            exposureAgesMs.append(exposureAgeMs)
+        }
         if frameGPUTimeMs.isFinite, frameGPUTimeMs > 0 {
             gpuTimeMs += frameGPUTimeMs
             gpuFrames += 1
         }
         if seesTag { tagFrames += 1 }
-        field.observe(fieldFix)
+        field.observe(mode != .tripod && fieldFix)
         robot.observe(robotFix)
 
         let elapsed = began.duration(to: now)
-        guard elapsed >= .seconds(5) else { return nil }
+        guard elapsed >= .seconds(5) else { return [] }
         let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
         let duration = String(format: "%.1f", seconds)
         let captureFPS = delivery.deliveredFPS.map { String(format: "%.1f", $0) } ?? "unavailable"
@@ -69,14 +84,31 @@ struct ScannerDiagnosticWindow {
             + "capture_drops=\(drops) analysis_skips=\(skips)"
             + " gpu_mean_ms=\(meanGPU) thermal_state=\(thermal)"
 
+        // Keep both journal events within the companion's 256-character limit.
+        func rate(_ count: Int) -> String { String(format: "%.1f", Double(count) / seconds) }
+        let requested = delivery.profile.requestedFPS.map(String.init) ?? "unavailable"
+        let target = String(format: "%.1f", delivery.profile.fps)
+        let mean = String(format: "%.2f", analysisTimeMs / Double(analyzed))
+        exposureAgesMs.sort()
+        let age = exposureAgesMs.isEmpty
+            ? "unavailable"
+            : String(format: "%.2f", exposureAgesMs[(exposureAgesMs.count * 95 - 1) / 100])
+        let rates = "mode=\(mode.rawValue) requested_fps=\(requested) target_fps=\(target) "
+            + "capture_fps=\(captureFPS) "
+            + "analyzed_fps=\(rate(analyzed)) gps_fps=\(rate(field.frames)) "
+            + "tag_fps=\(rate(tagFrames)) robot_fps=\(rate(robot.frames)) "
+            + "analysis_mean_ms=\(mean) exposure_age_p95_ms=\(age)"
+
         start = now
         baseline = delivery
         analyzed = 0
+        analysisTimeMs = 0
+        exposureAgesMs.removeAll(keepingCapacity: true)
         gpuTimeMs = 0
         gpuFrames = 0
         tagFrames = 0
         field = FixCounts(present: field.present)
         robot = FixCounts(present: robot.present)
-        return message
+        return [message, rates]
     }
 }
