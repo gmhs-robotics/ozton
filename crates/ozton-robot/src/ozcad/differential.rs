@@ -73,9 +73,19 @@ impl DifferentialHardware {
         doc: &FirmwareModel,
         calibration: Calibration,
     ) -> Result<Self, DescriptionError> {
-        let setup = &doc.hardware.drivetrain;
         let robot = doc.robot()?;
         calibration.check_hardware(&robot)?;
+        let drive = Self::detect(doc, robot, calibration)?;
+        drive.robot.hardware(Some(&drive))?;
+        Ok(drive)
+    }
+
+    pub(super) fn detect(
+        doc: &FirmwareModel,
+        robot: Robot,
+        calibration: Calibration,
+    ) -> Result<Self, DescriptionError> {
+        let setup = &doc.hardware.drivetrain;
         let cad = doc
             .constraints
             .as_ref()
@@ -115,7 +125,10 @@ impl DifferentialHardware {
             // Keep like cartridges together and the gearing paired with its port.
             side.sort_by_key(|m| {
                 (
-                    robot.devices[&format!("port_{}", m.port)].gearset == Some(MotorKind::Exp),
+                    robot
+                        .devices
+                        .values()
+                        .any(|d| d.port == m.port && d.gearset == Some(MotorKind::Exp)),
                     m.port,
                 )
             });

@@ -39,6 +39,7 @@ pub struct SimConfigPanel {
     pub(super) revision: u64,
     geometry_revision: u64,
     drivetrain: Option<drivetrain::Preview>,
+    wiring: Option<super::wiring::Preview>,
     compiler: ozton_robot_model::spec::CadCompiler,
     bundle: Option<RobotCadBundle>,
     spec: Option<SimRobotSpec>,
@@ -383,13 +384,34 @@ impl SimConfigPanel {
         self.recompile(&snapshot);
         Ok(())
     }
-    pub fn devices_ui(&mut self, ui: &mut Form, root: &Path, interaction: &mut RobotInteraction) {
+    pub fn devices_ui(
+        &mut self,
+        ui: &mut Form,
+        root: &Path,
+        interaction: &mut RobotInteraction,
+        profile: Option<&ozton_robot::calibration::Calibration>,
+    ) {
         self.ensure_loaded(root);
         let p = ui.p;
         let Some(bundle) = &mut self.bundle else {
             return;
         };
 
+        let migrating = self
+            .saved_bundle
+            .as_ref()
+            .is_some_and(|saved| saved.hardware.wiring.is_none());
+        if super::wiring::cad_ui(
+            ui,
+            bundle,
+            &mut self.wiring,
+            self.revision,
+            profile,
+            migrating,
+        ) {
+            self.dirty = true;
+            self.revision += 1;
+        }
         let previous = interaction.selection.clone();
         device_bindings::select_device(ui, bundle, interaction);
         let mut edited = false;

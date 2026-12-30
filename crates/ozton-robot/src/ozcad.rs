@@ -23,8 +23,10 @@ pub struct CadHardware {
     #[serde(default, skip_serializing_if = "DriveSetup::is_default")]
     pub drivetrain: DriveSetup,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wiring: Option<crate::wiring::Wiring>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geometry: Option<Geometry>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::wiring::unique_ids")]
     pub components: BTreeMap<String, HardwareComponent>,
 }
 
@@ -133,24 +135,23 @@ impl FirmwareModel {
             .ok_or_else(|| {
                 DescriptionError::Validation("missing CAD constraints and hardware geometry".into())
             })?;
-        robot.devices = document
-            .hardware
-            .components
-            .values()
-            .filter_map(|part| {
-                let device = part.device()?;
-                Some((format!("port_{}", device.port), device))
-            })
-            .try_fold(BTreeMap::new(), |mut devices, (field, device)| {
-                if devices.insert(field, device).is_some() {
-                    Err(DescriptionError::Validation(
-                        "two components use the same Smart Port".into(),
-                    ))
-                } else {
-                    Ok(devices)
-                }
-            })?;
-        robot.validate_model()?;
+        let hardware = &document.hardware;
+        robot.wiring = hardware.wired_fields()?;
+        for (id, part) in &hardware.components {
+            if let Some(device) = part.device() {
+                robot.devices.insert(id.clone(), device);
+            }
+        }
+        if robot.wiring.is_none() {
+            robot.validate_model()?;
+            robot.devices = robot
+                .devices
+                .into_values()
+                .map(|d| (format!("port_{}", d.port), d))
+                .collect();
+        } else {
+            robot.hardware(None)?;
+        }
         Ok(robot)
     }
 }

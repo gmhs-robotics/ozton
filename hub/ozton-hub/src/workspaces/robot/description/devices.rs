@@ -269,6 +269,9 @@ fn wizard_ui(
             if should_remove {
                 if let Some(key) = editing_key {
                     r.devices.remove(&key);
+                    if let Some(wiring) = &mut r.wiring {
+                        wiring.devices.remove(&key);
+                    }
                     changed = true;
                 }
                 next = None;
@@ -294,6 +297,9 @@ fn wizard_ui(
                         next_device_name(r, device.kind)
                     }
                 });
+                if let Some(wiring) = &mut r.wiring {
+                    wiring.suggest(&key, &device);
+                }
                 r.devices.insert(key, device);
                 changed = true;
                 next = None;

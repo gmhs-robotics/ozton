@@ -1,10 +1,13 @@
 use super::*;
 fn example() -> FirmwareModel {
-    FirmwareModel::read(
+    let mut doc = FirmwareModel::read(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/drivetrain-28002a/cad/robot.ozcad/bundle.json"),
     )
-    .unwrap()
+    .unwrap();
+    // Exercise legacy Auto and Manual surfaces independently of example migration.
+    doc.hardware.wiring = None;
+    doc
 }
 
 #[test]
@@ -94,6 +97,7 @@ fn a_mounted_pod_uses_its_own_wheel_and_skips_mechanism_encoders() {
         "body_id":"pod_wheel","occurrence":["pod"],"center_onshape_m":[0.,0.,0.0254],"radius_m":0.0254
     }));
     let mut doc: FirmwareModel = serde_json::from_value(data).unwrap();
+    doc.hardware.wiring = None;
     let mount = doc
         .hardware
         .components

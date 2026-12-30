@@ -54,14 +54,15 @@ impl Drivetrain28002A {
 
 #[ozton::main("cad/robot.ozcad")]
 async fn main(hw: Hardware) -> InitResult<Runtime<Drivetrain28002A>> {
-    let tracking = Tracking::new(hw.tracking).await?;
+    let drive = hw.drivetrain;
+    let tracking = Tracking::new(drive.tracking).await?;
     let localization = LocalizationBuilder::new()
-        .with_velocity_estimator(hw.velocity)
+        .with_velocity_estimator(drive.velocity)
         .build(&tracking)?;
     // Match the CAD bundle’s default start, east of the midfield goal.
     localization.set_pose(Pose::new(DVec2::new(1.2, 0.0), qty!(0 deg)))?;
     let robot = Drivetrain28002A {
-        drivetrain: Drivetrain::new(hw.model, tracking, localization),
+        drivetrain: Drivetrain::new(drive.model, tracking, localization),
         controller: hw.controller,
     };
     let ui = Ui::builder(hw.display).build();

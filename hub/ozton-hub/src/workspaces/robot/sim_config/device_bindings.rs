@@ -104,7 +104,7 @@ pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) ->
             ui.row(|ui| {
                 for port in 1 + row_idx * 7..=7 + row_idx * 7 {
                     let is_here = current_port == Some(port);
-                    let can_use = is_here || bundle.can_wire_cad_port(&id, port);
+                    let can_use = is_here || bundle.can_assign_cad_port(&id, port);
                     if ui.action(can_use, is_here, format!("{port:02}")) {
                         let next = if is_here { None } else { Some(port) };
                         bundle.wire_cad_component(&id, next);
@@ -153,6 +153,14 @@ pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) ->
                 }
             });
         }
+        if let Some(part) = bundle.hardware.components.get_mut(&id) {
+            let mut label = part.label.clone().unwrap_or_default();
+            ui.label("Display label");
+            if ui.text(&mut label, "Use device name") {
+                part.label = (!label.trim().is_empty()).then_some(label);
+                edited = true;
+            }
+        }
         ui.row(|ui| {
             if current_port.is_some() && ui.button("Unwire") {
                 bundle.wire_cad_component(&id, None);
@@ -160,6 +168,25 @@ pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) ->
             }
         });
     });
+    if let Some(wiring) = bundle
+        .hardware
+        .wiring
+        .as_mut()
+        .filter(|w| w.devices.contains_key(&id))
+    {
+        let mut detach = false;
+        ui.card_section("Rust field", true, |ui| {
+            edited |= super::super::wiring::edit_device(ui, wiring, &id);
+            ui.collapsing("Replace CAD occurrence", |ui| {
+                ui.weak("Save and reimport, then assign this port to the replacement part.");
+                detach = ui.button("Detach for reimport");
+            });
+        });
+        if detach {
+            bundle.detach_for_reimport(&id);
+            edited = true;
+        }
+    }
     edited
 }
 

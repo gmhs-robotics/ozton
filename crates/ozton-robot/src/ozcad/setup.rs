@@ -54,20 +54,38 @@ impl FirmwareHardware {
         Self::resolve(doc, Calibration::read(project)?.unwrap_or_default())
     }
 
+    pub fn preview(
+        document: serde_json::Value,
+        profile: Calibration,
+    ) -> Result<Self, DescriptionError> {
+        Self::resolve(serde_json::from_value(document)?, profile)
+    }
+
+    pub fn hardware(&self) -> Result<crate::wiring::Hardware<'_>, DescriptionError> {
+        match self {
+            Self::Ports(robot, _) => robot.hardware(None),
+            Self::Differential(drive) => drive.robot.hardware(Some(drive)),
+        }
+    }
+
     pub(super) fn resolve(
         doc: FirmwareModel,
         profile: Calibration,
     ) -> Result<Self, DescriptionError> {
         let mode = doc.hardware.drivetrain.mode;
-        if mode != DriveMode::Manual {
-            match DifferentialHardware::resolve(&doc, profile.clone()) {
-                Ok(drive) => return Ok(Self::Differential(drive)),
-                Err(e) if mode == DriveMode::Differential => return Err(e),
-                Err(_) => {}
-            }
+        if mode == DriveMode::Differential {
+            return DifferentialHardware::resolve(&doc, profile).map(Self::Differential);
         }
         let robot = doc.robot()?;
         profile.check_hardware(&robot)?;
+        if mode == DriveMode::Auto
+            && let Ok(drive) = DifferentialHardware::detect(&doc, robot.clone(), profile.clone())
+        {
+            // Only an incomplete mechanical assembly can fall back to individual
+            // devices. An ownership error must fail in every mode.
+            drive.robot.hardware(Some(&drive))?;
+            return Ok(Self::Differential(drive));
+        }
         Ok(Self::Ports(robot, profile))
     }
 }
