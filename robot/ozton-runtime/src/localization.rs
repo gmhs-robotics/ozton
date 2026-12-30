@@ -1,5 +1,5 @@
-//! Background localization worker. Sleeps until `set_pose` activates localization;
-//! preserves and tracks the registered pose across competition mode transitions.
+//! Background localization worker. Tracks across competition modes from
+//! startup unless the application explicitly pauses estimation.
 
 use std::{
     rc::Rc,

@@ -40,7 +40,13 @@ let drivetrain = Drivetrain::new(model.with_footprint(footprint), tracking, loca
 
 ## Set your starting pose
 
-Before running autonomous, tell Ozton where you placed the robot on the field:
+Tracking starts with the runtime, including when you go straight into driver
+control. The configured estimator starts at field center with zero heading
+unless you supply a starting pose. This estimate is unregistered. Range
+corrections remain enabled for the configured filter.
+
+Before autonomous motion, register the surveyed starting pose to establish
+a trusted field position.
 
 ```rust
 drivetrain.localization.set_pose(position_xyh!(0 in, 0 in, 0 deg))?;

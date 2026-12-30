@@ -80,8 +80,9 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
         self
     }
 
-    /// Attach a lazy background localization task driven by `(Tracking, Localization)`.
-    /// Burns zero CPU while Disabled or before `localization.set_pose(...)` is called.
+    /// Start tracking with the configured estimator when the runtime starts.
+    /// A surveyed pose can be registered before or after startup. Explicit
+    /// pauses suspend sampling until the next registration.
     #[must_use]
     pub fn with_localization<S: TrackingSources + 'static, B: Boundary + 'static>(
         mut self,

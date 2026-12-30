@@ -67,7 +67,7 @@ struct LocalizationInner<B> {
     telemetry: telemetry::Telemetry,
 }
 
-/// Shareable pose estimator handle. Sleeps with zero CPU cost until `set_pose` activates it.
+/// Shared estimator, initially active at field center with an untrusted pose.
 pub struct Localization<B = ()> {
     inner: Rc<RefCell<LocalizationInner<B>>>,
 }
@@ -325,10 +325,11 @@ impl<B: Boundary> LocalizationInner<B> {
         log_row!(
             Info,
             "LOCALIZATION_REGISTER",
-            "width_m={width:.6},length_m={length:.6},start_x_m={:.6},start_y_m={:.6},start_heading_rad={:.6},wall_contact={wall_contact}",
+            "width_m={width:.6},length_m={length:.6},start_x_m={:.6},start_y_m={:.6},start_heading_rad={:.6},wall_contact={wall_contact},trusted={}",
             pose.position.x,
             pose.position.y,
-            pose.heading.value
+            pose.heading.value,
+            self.localizer.pose_trust() == PoseTrust::Trusted
         );
     }
 

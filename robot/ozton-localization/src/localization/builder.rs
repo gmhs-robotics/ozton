@@ -216,11 +216,13 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         if matches!(self.estimator, Estimator::Odometry) {
             localizer.disable_range_inspection();
         }
-        Ok(Localization {
+        let localization = Localization {
             inner: Rc::new(RefCell::new(LocalizationInner {
                 localizer,
                 boundary: self.boundary,
-                active: false,
+                // Run the configured estimator immediately. Only a surveyed
+                // registration can establish PoseTrust::Trusted for motion.
+                active: true,
                 range_mounts: mounts,
                 wheels: WheelOdometry::new(layout.wheels.iter().map(|&(_, projection)| projection)),
                 observations: super::observations::Observations::new(layout),
@@ -234,7 +236,14 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
                 #[cfg(feature = "logging")]
                 telemetry: Default::default(),
             })),
-        })
+        };
+        // Hub uses this frame boundary to display estimates. It does not grant
+        // pose trust or reset the estimator like a surveyed set_pose would.
+        localization
+            .inner
+            .borrow()
+            .log_pose_registration(Pose::default(), false);
+        Ok(localization)
     }
 }
 
@@ -255,3 +264,6 @@ impl<B: Boundary> LocalizationBuilder<B, RangeRequired> {
         self.build_inner(tracking.observation_layout(), true)
     }
 }
+
+#[cfg(test)]
+mod tests;
