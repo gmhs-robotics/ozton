@@ -34,6 +34,7 @@ pub struct Plan {
     pub logs: Logs,
     pub label: String,
     pub kind: &'static str,
+    pub single_log: Option<PathBuf>,
     pub draft: Option<(SimFidelity, Start)>,
 }
 impl Plan {
@@ -54,8 +55,12 @@ impl Plan {
             logs: Logs::Assigned,
             label,
             kind: "batch",
+            single_log: None,
             draft: None,
         }
+    }
+    pub(super) fn project_card<'a>(&self, root: &'a Path) -> Option<&'a Path> {
+        self.single_log.as_ref().map(|_| root)
     }
     pub(super) fn total(&self) -> usize {
         self.cfg
@@ -79,6 +84,11 @@ impl Plan {
         }
         if !(1..=MAX_SEEDS).contains(&self.total()) {
             return Err(RunError::Sim(format!("Expected 1 to {MAX_SEEDS} rollouts")));
+        }
+        if self.single_log.is_some() && self.total() != 1 {
+            return Err(RunError::Sim(
+                "Single-run capture requires exactly one rollout".into(),
+            ));
         }
         Ok(())
     }

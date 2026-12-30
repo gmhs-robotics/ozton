@@ -89,3 +89,23 @@ fn product_is_bounded_before_launch() {
     plan.routes.push(plan.routes[0].clone());
     assert!(plan.validate().is_err());
 }
+
+#[test]
+fn project_sd_mount_is_restricted_to_synchronous_single_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut single = plan(root);
+    assert_eq!(single.project_card(root), None);
+
+    single.single_log = Some(root.join("runs/sim-1.log"));
+    assert_eq!(single.project_card(root), Some(root));
+    assert!(single.validate().is_ok());
+
+    let mut multi = plan(root);
+    multi.cfg.seeds = vec![1, 2];
+    multi.single_log = Some(root.join("runs/sim-1.log"));
+    assert!(multi.validate().is_err());
+
+    let err = single.submit().unwrap_err().to_string();
+    assert!(err.contains("isolated storage"), "{err}");
+}

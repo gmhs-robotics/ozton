@@ -82,14 +82,16 @@ impl Context<'_> {
             _ => true,
         };
         // Saved job replays need the body poses sent with display telemetry.
-        if matches!(plan.logs, Logs::Assigned) {
+        if matches!(plan.logs, Logs::Assigned) && plan.single_log.is_none() {
             env.insert("OZTON_SIM_DISPLAY".into(), "0".into());
         }
-        let log = save.then(|| {
-            job.root
-                .join("runs")
-                .join(format!("batch-{}", job.id))
-                .join(format!("{index}-{seed}.log"))
+        let log = plan.single_log.clone().or_else(|| {
+            save.then(|| {
+                job.root
+                    .join("runs")
+                    .join(format!("batch-{}", job.id))
+                    .join(format!("{index}-{seed}.log"))
+            })
         });
         let jitter = (cfg.pose_jitter_m > 0. || cfg.heading_jitter_rad > 0.)
             .then(|| pose_jitter_for_seed(seed, cfg.pose_jitter_m, cfg.heading_jitter_rad));
@@ -111,7 +113,7 @@ impl Context<'_> {
             &req,
             &frozen.inputs,
             plan.draft.map(|(_, s)| s),
-            None,
+            plan.project_card(job.root.as_path()),
             Some(&monitor),
         );
         job.data.lock().unwrap().workers.remove(&index);
