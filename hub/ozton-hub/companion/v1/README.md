@@ -51,9 +51,21 @@ snapshot returns 404.
 
 ## Streaming
 
-When status includes `streaming: true`, use one foreground event stream and open a frame stream while viewing a source. Both return `application/vnd.ozton.stream`. Each packet starts with two unsigned 32-bit big-endian lengths for the UTF-8 JSON and JPEG, followed by those bytes in order. HTTP chunk boundaries are independent of packet boundaries. Event packets carry full status and no JPEG. Idle connections receive a heartbeat roughly once a second. Reconnect through status after a disconnect.
+When status includes `streaming: true`, use one foreground event stream and open a frame stream while viewing a source. Both return `application/vnd.ozton.stream`. Each packet starts with two unsigned 32-bit big-endian lengths for the UTF-8 JSON and binary payload, followed by those bytes in order. HTTP chunk boundaries are independent of packet boundaries. Event packets carry full status and no JPEG. Idle connections receive a heartbeat roughly once a second. Reconnect through status after a disconnect.
 
-Use the robot camera parameters below with either a numeric `session` or a `job` and `worker` pair. Omit `pick`. Frame metadata includes `projection`, `frame` (session snapshot), `stream` (opaque ID) and `sequence`. Consume only the newest complete frame. Acknowledge it with `{"stream":"…","sequence":1,"view":{"session":3,"yaw":0.65,"pitch":0.65,"zoom":1}}`. Use the same source and current camera. Acknowledgments are cumulative. Three outstanding images suspend rendering until feedback arrives. The stream closes on sustained backpressure or loss of the source. A 40 ms render interval limits the maximum frame rate. Network, GPU and simulator throughput determine actual delivery.
+Use the robot camera parameters below with either a numeric `session` or a `job` and `worker` pair. Omit `pick`. Frame metadata includes `projection`, `frame` (session snapshot), `stream` (opaque ID) and `sequence`. Consume only the newest complete frame. Acknowledge it with `{"stream":"…","sequence":1,"view":{"session":3,"yaw":0.65,"pitch":0.65,"zoom":1}}`. Use the same source and current camera. Acknowledgments are cumulative. Three outstanding images suspend rendering until feedback arrives. The stream closes on sustained backpressure or loss of the source. The JPEG mode has a 40 ms render interval. Network, GPU and simulator throughput determine actual delivery.
+
+### Local Metal rendering
+
+When status advertises `motion: true`, a trusted HTTPS pairing permits display mesh transfer. Set `motion: true` on the live view and its feedback. The mode and source are fixed for a stream. This permission is separate from replay and MCP. The default image mode keeps all meshes on the PC. Status `paper: true` means project AprilTags already appear in rendered geometry.
+
+Motion packets use the same framing. Metadata carries `stream`, `sequence`, `frame`, `geometry`, robot `center` and `radius`, and `fieldRadius` in metres. The second payload uses little-endian numbers, with no padding.
+
+1. A u32 pose count (2–8192) precedes absolute rigid poses. Each contains seven f32 values, position XYZ then unit quaternion XYZW in right-handed Y-up coordinates. Slot 0 is fixed and slot 1 follows the chassis.
+2. Only when `geometry` is true, a u32 batch count follows. Each batch begins with four u32 values for vertex, index and instance counts and a translucent flag.
+3. Each vertex holds XYZ f32 coordinates then four RGBA bytes. Next come u32 triangle indices. Each instance holds a u32 pose slot then 16 column-major f32 local matrix elements. Draw using camera × pose × local.
+
+A new layout, including the first packet, carries geometry. Install it before acknowledging. Hub waits up to 60 seconds for that acknowledgment. The binary payload is capped at 48 MiB. Fall back to images when unavailable. Subsequent absolute snapshots can supersede one another and are sampled up to 60 Hz. Send cumulative feedback about every 40 ms. At 12 outstanding snapshots Hub pauses and samples fresh state after feedback. The stream ends after three seconds without progress at that limit. The client stores geometry in memory for the view. No OZLOG transfer is required.
 
 ## Remote controls
 

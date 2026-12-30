@@ -23,7 +23,7 @@ Open **Settings → Appearance** to preview Ozton and Catppuccin. Choose **Syste
 
 Pair with a current Hub that has a project open. The companion requests its 3D model automatically. On iPhone, choose **Tools → Robot & AprilTags**. When **Hub robot** appears, drag to orbit or pinch to zoom. Choose **View** for a top, front, right or perspective view. Expand the image for full-screen inspection.
 
-Hub renders each view using the desktop materials, lighting and shaders. The phone receives images and keeps a small in-memory cache of recent angles. Changing the assembly or graphics settings clears the cache, as does disconnecting. No robot CAD is bundled or downloaded. Turning the model and picking a surface require a live connection. If the Hub has no 3D support, you can still enter mount measurements and read session coordinates.
+Hub renders each view using the desktop materials, lighting and shaders. The phone receives images and keeps a small in-memory cache of recent angles. Changing the assembly or graphics settings clears the cache, as does disconnecting. Inspection keeps robot CAD on the desktop. Turning the model and picking a surface require a live connection. If the Hub has no 3D support, you can still enter mount measurements and read session coordinates.
 
 Turn on **Measure** and tap two surfaces to see their straight-line distance and the second point’s offsets from the chassis origin. Hub uses the displayed camera angle to find each point. Verify measurements against the physical robot.
 
@@ -33,14 +33,17 @@ Open **Hub → Watch sessions** or **Tools → Watch sessions** and choose a sim
 
 To use the app away from home, pair with the Hub’s Tailscale address while both devices are connected to your private network. Keep Hub running with the project open. The app receives updates in the foreground. A slower connection can reduce the frame rate.
 
-**Settings → Agent & MCP** on the desktop has two independent permissions for the current HTTPS pairing. Both start off. Every device with the pairing receives the permissions you enable.
+To render on the phone, enable **Settings → Agent & MCP → iPhone 60 FPS mode** on the desktop. The **3D field · Metal** label confirms that this mode is active. A display mesh downloads when you open a live view or the scene changes. Orbit, zoom and follow then run locally. Hub sends rigid poses up to 60 times per second. The phone interpolates between samples and skips stale ones. Performance depends on the source, network and phone. Flexible cables, tread deformation and desktop lighting require the standard image stream. If the model is too large or Metal is unavailable, the viewer falls back to that stream.
 
+The three **Settings → Agent & MCP** permissions are independent and start off for each HTTPS pairing. Every device with the pairing receives the permissions you enable.
+
+- **iPhone 60 FPS mode** allows paired devices to receive a copy of the robot and field display meshes. Only enable it for trusted devices.
 - **iPhone approvals** shows pending MCP requests and connected agents on the Hub tab. Check the requested access before allowing a connection.
 - **iPhone playback and jobs** lets you play, pause, seek and step through open recordings. These actions move the shared replay cursor. You can also cancel a simulation job after confirming its name. Physical robot control stays local.
 
 ## Watch simulation jobs
 
-Open **Tools → Simulation jobs** or tap **Simulation jobs** on the Hub tab. Choose an active job, then choose a running route and seed under **Watch**. Hub renders the selected worker’s moving robot and game pieces on demand. Use **Follow robot** for a close view. When the seed ends, the viewer follows another active worker. Fast trials can finish between refreshes.
+Open **Tools → Simulation jobs** or tap **Simulation jobs** on the Hub tab. Choose an active job, then choose a running route and seed under **Watch**. The live view follows the selected worker’s moving robot and game pieces. Use **Follow robot** for a close view. When the seed ends, the viewer follows another active worker. Fast trials can finish between refreshes.
 
 Check the leaderboard and failure reasons, then open a finished run for its verdict, duration, behavior counts and final position. A run can finish without a pass or fail verdict. Older Hub versions show batch results only. Agents can submit new jobs through MCP.
 
@@ -49,7 +52,7 @@ Check the leaderboard and failure reasons, then open a finished run for its verd
 ### Place a tag
 
 1. Open **Tools → Robot & AprilTags**. Select **On device** if the Hub has project tags. Turn off **Measure**.
-2. Tap a mounting surface in the paired 3D view or choose **Add AprilTag** to enter measurements manually. Choose a unique `tag36h11` ID from 200 through 255. Tap the model to move the preview or enter measurements directly. **Tag overlay** shows the printed top with an arrow. The overlay stays visible through other parts. Check for obstructions on the robot.
+2. Tap a mounting surface in the paired 3D view or choose **Add AprilTag** to enter measurements manually. Choose a unique `tag36h11` ID from 200 through 255. Tap the model to move the preview or enter measurements directly. For local drafts, **Tag overlay** marks the printed top with an arrow. Project tags appear as paper in the 3D scene and can be hidden behind parts. Check for obstructions on the robot.
 3. Check the black edge length, height above the floor, and right and forward offsets in millimetres. Left and back are negative. On a top mount, the printed top faces forward at 0° and turns left with positive yaw. On a vertical side mount, keep the printed top pointing up. Set side yaw to +90° for the right side or −90° for the left side.
 4. Tap **Save**. Use the tag’s menu to edit or remove it. **Share mount coordinates** exports a JSON file in Hub’s `robot_tags` format with metres and radians.
 
@@ -58,8 +61,8 @@ Check the leaderboard and failure reasons, then open a finished run for its verd
 ### Print a project tag
 
 1. Open **Tools → Print tags**. Choose **Hub project** or **On device** when both sources are available. Check the selected IDs and black edge lengths.
-2. Choose **AirPrint** or select A4 or US Letter and tap **Preview PDF** or **Share PDF**. Each page contains one marker with a white margin.
-3. Print at 100% scale. Choose larger paper if the marker and margin do not fit. Measure the outer edge of the black square after printing. Keep the white margin on all four sides.
+2. Choose **AirPrint** or select A4 or US Letter and tap **Preview PDF** or **Share PDF**. Tags share a sheet at actual size. Extra sheets are added when needed. AirPrint uses the printer’s printable area.
+3. Print at 100% scale. Choose larger paper if the marker and margin do not fit. Measure the outer edge of the black square after printing. Cut along the light outlines, keeping the white margin on all four sides.
 4. Mount the tag flat, facing up, with the printed top pointing in the configured direction. Check that all four corners are visible from the camera.
 
 ## Scan the field

@@ -78,6 +78,8 @@ final class CompanionStore {
             }
         }
     }
+    private(set) var motion = false
+    private(set) var paper = false
     private(set) var streaming = false
     private(set) var controls = false
     private(set) var agents: [ConnectedAgent] = []
@@ -399,6 +401,8 @@ final class CompanionStore {
         companionDiagnostics.stop()
         connectionGeneration &+= 1
         activeConfiguration = nil
+        motion = false
+        paper = false
         streaming = false
         sessions = []
         jobs = nil
@@ -717,6 +721,8 @@ final class CompanionStore {
     private func apply(_ status: HubStatus, configuration: CompanionConfiguration, revision: Int) {
         let wasConnected = isConnected
         let previousHubTags = syncedHubRobotTags
+        motion = status.motion == true && configuration.tlsPin != nil
+        paper = status.paper == true
         streaming = status.streaming == true
         controls = status.controls == true && configuration.tlsPin != nil && isSceneActive
         approvalsEnabled = status.mcpRequests != nil && configuration.tlsPin != nil && isSceneActive

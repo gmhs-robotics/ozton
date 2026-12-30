@@ -178,6 +178,7 @@ pub(crate) struct FieldSnapshot {
 struct Data {
     approvals: Option<approvals::Requests>,
     controls: bool,
+    motion: bool,
     commands: std::collections::VecDeque<controls::Pending>,
     agents: Vec<ozton_workspace::instance::Agent>,
     cameras: BTreeMap<String, cameras::CameraSlot>,
@@ -236,6 +237,7 @@ impl Listener {
         let (stop, stopped) = oneshot::channel();
         let data = Arc::new(Mutex::new(Data {
             controls: direct && pairing.controls,
+            motion: direct && pairing.motion,
             approvals: (direct && pairing.mcp_approvals).then(Default::default),
             runs_dir,
             ..Data::default()

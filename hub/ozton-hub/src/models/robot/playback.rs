@@ -51,6 +51,7 @@ impl RobotModel {
         world: Mat4,
         frame: Frame<'_>,
         sample: &Option<Recorded>,
+        flexible: bool,
         rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
     ) {
         if let Some(sample) = sample {
@@ -59,10 +60,11 @@ impl RobotModel {
                 Some(&sample.bodies),
                 world * sample.local,
                 None,
+                flexible,
                 rigid,
             );
         } else {
-            self.visit_legacy(world, frame.joints(), rigid);
+            self.visit_legacy(world, frame.joints(), flexible, rigid);
         }
     }
 
@@ -71,7 +73,7 @@ impl RobotModel {
             .sample_recording(frame, clockwise, false)
             .inspect_err(|err| self.report_motion_error(err))
             .unwrap_or_default();
-        self.visit_recorded(world, frame, &sample, |_, mesh, pose, local| {
+        self.visit_recorded(world, frame, &sample, true, |_, mesh, pose, local| {
             mesh.draw(pose * local)
         });
     }

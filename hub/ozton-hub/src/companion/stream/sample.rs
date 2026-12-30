@@ -11,9 +11,9 @@ use crate::companion::{
 };
 
 pub(super) struct Sample {
-    model: RobotView,
-    live: Option<Arc<LiveScene>>,
-    recording: Option<Arc<crate::log::Session>>,
+    pub(super) model: RobotView,
+    pub(super) live: Option<Arc<LiveScene>>,
+    pub(super) recording: Option<Arc<crate::log::Session>>,
     pub(super) frame: FieldSnapshot,
 }
 

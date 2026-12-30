@@ -91,14 +91,16 @@ fn published_robot_follows_the_loaded_assembly() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
     let bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();
-    let model = Arc::new(
-        crate::models::RobotModel::load_sim(
-            &bundle.compile().unwrap(),
-            &bundle.meshes_path(),
-            None,
-        )
-        .unwrap(),
-    );
+    let mut model = crate::models::RobotModel::load_sim(
+        &bundle.compile().unwrap(),
+        &bundle.meshes_path(),
+        None,
+    )
+    .unwrap();
+    let (_, high) = model.bounds();
+    let mount = crate::models::robot::tags::at_point(glam::Vec3::Y * high.y, 0.08, &[]).unwrap();
+    model.mount_tags(&[mount]);
+    let model = Arc::new(model);
     let listener = Listener::start_live("127.0.0.1:0".parse().unwrap()).unwrap();
     let request = |path: &str, body: &str| {
         let mut stream = TcpStream::connect(listener.address).unwrap();

@@ -31,6 +31,7 @@ pub(super) struct Connection {
     pub(super) data: Arc<Mutex<Data>>,
     pub(super) viewers: super::stream::Viewers,
     pub(super) renders: Arc<Semaphore>,
+    pub(super) motion: Arc<Semaphore>,
     pub(super) uploads: Arc<Semaphore>,
 }
 
@@ -40,6 +41,7 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
         data,
         viewers: Default::default(),
         renders: Arc::new(Semaphore::new(1)),
+        motion: Arc::new(Semaphore::new(1)),
         uploads: Arc::new(Semaphore::new(4)),
     };
     Router::new()
@@ -95,6 +97,8 @@ pub(super) fn snapshot(state: &Connection) -> serde_json::Value {
     let mut payload = serde_json::json!({
         "schema_version": 1,
         "streaming": true,
+        "paper": true,
+        "motion": data.motion,
         "controls": data.controls,
         "field_map": crate::field_map::field_map().identity,
         "sessions": data.sessions,

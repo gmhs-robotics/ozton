@@ -25,7 +25,7 @@ pub(in crate::companion) fn read_packet(reader: &mut impl Read) -> (Value, Vec<u
     (serde_json::from_slice(&json).unwrap(), image)
 }
 
-fn post(phone: &Listener, path: &str, body: Value) -> u16 {
+pub(super) fn post(phone: &Listener, path: &str, body: Value) -> u16 {
     match client()
         .post(format!("{}/v1/{path}", phone.url()))
         .header("Authorization", format!("Bearer {}", phone.token))
@@ -103,7 +103,7 @@ pub(in crate::companion) fn watch_session(phone: &Listener, revision: u64, model
                 frame: Some(FieldSnapshot {
                     seconds,
                     duration: 10.,
-                    pose: Some([0., 0., 0.]),
+                    pose: Some([seconds as f32 * 0.1, 0., 0.]),
                     source: Some("Estimate"),
                 }),
             }],
@@ -150,4 +150,5 @@ pub(in crate::companion) fn watch_session(phone: &Listener, revision: u64, model
     let (meta, _) = read_packet(&mut reader);
     assert_eq!(meta["sequence"], 12);
     assert_eq!(meta["frame"]["seconds"], 10.);
+    super::motion_tests::watch_motion(phone, revision, publish);
 }

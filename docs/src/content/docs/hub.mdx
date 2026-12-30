@@ -132,7 +132,7 @@ When you open a recording, its Field tab appears immediately and the timeline gr
 
 In **Robot → Tracking**, enter the length of the tag’s outer black square. Choose **Pick center** and click the center of the mount on a fixed part of the robot. You can also right-click the model and choose **Place AprilTag here**. Hub assigns the first unused ID from 200 to 255.
 
-Select a mounted tag to enter its measured position and orientation. For a vertical print, enable **Vertical side mount**. Leave the white border intact and check clearance through the full travel of the mechanism. Save the project to share the mounts with a paired iPhone.
+Select a mounted tag to enter its measured position and orientation. For a vertical print, enable **Vertical side mount**. Leave the white border intact and check clearance through the full travel of the mechanism. Save the project to share the mounts with a paired iPhone. Robot and Field views show each mount as a sheet of paper with a printed face, white margin and blank back. It follows the chassis and can be occluded. Tags add no mass or collisions.
 
 ## Calibrate a robot
 
@@ -319,6 +319,8 @@ The status bar counts agents currently executing tools. Settings shows connected
 After [pairing an iPhone](#pair-an-iphone) over HTTPS, turn on **Settings → Agent & MCP → iPhone approvals** on the desktop. This takes effect immediately. **Every device with the current pairing token can approve workspace access.** Keep this off for shared camera setups. New or replaced pairings start with approvals off.
 
 Open **Hub** in the paired app and keep it in the foreground. The tab badge shows the pending count. Check the client name and requested access, then choose **Deny** or confirm **Allow** within 60 seconds. The first decision on either device closes that request. Turning off phone approvals leaves existing connections running.
+
+For local 3D rendering, **Settings → Agent & MCP → iPhone 60 FPS mode** lets every device with the current pairing receive robot and field display meshes. The phone can orbit and zoom without waiting for a network round trip. See [Watch a session](/docs/ios/#watch-a-session).
 
 Away from home, the phone still needs a route to the paired HTTPS address, such as a Hub paired over Tailscale. The app streams updates while active. Background push notifications are unavailable.
 

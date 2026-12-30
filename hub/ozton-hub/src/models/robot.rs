@@ -480,11 +480,12 @@ impl RobotModel {
         &'a self,
         world: Mat4,
         observations: impl Iterator<Item = JointPosition<'b>>,
+        flexible: bool,
         mut rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
     ) {
         let pose = self.articulation.pose(observations);
         if pose.is_empty() {
-            self.visit_sim(world, None, Mat4::IDENTITY, None, rigid);
+            self.visit_sim(world, None, Mat4::IDENTITY, None, flexible, rigid);
             return;
         }
         if let Some(paper) = &self.paper {
@@ -516,6 +517,7 @@ impl RobotModel {
             body_poses,
             world_to_view,
             tint,
+            true,
             |_, mesh, pose, local| mesh.draw_tinted_single(pose * local, tint),
         );
     }
@@ -528,6 +530,7 @@ impl RobotModel {
         body_poses: Option<&BTreeMap<String, BodyPose>>,
         world_to_view: Mat4,
         tint: Option<Color>,
+        flexible: bool,
         mut rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
     ) {
         if let Some(paper) = &self.paper {
@@ -569,7 +572,7 @@ impl RobotModel {
                     .iter()
                     .filter(|p| p.occurrence == instance.path)
                     .peekable();
-                if patches.peek().is_some() {
+                if flexible && patches.peek().is_some() {
                     mesh.draw_compressed(body_view, binding.local_mesh, tint, patches);
                 } else {
                     rigid(
@@ -587,6 +590,9 @@ impl RobotModel {
                     self.root * instance.transform,
                 );
             }
+        }
+        if !flexible {
+            return;
         }
         for net in &self.band_nets {
             net.draw(chassis_in_view, body_to_view, body_poses, tint);

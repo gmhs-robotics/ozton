@@ -12,6 +12,8 @@ struct RobotViewer: View {
     var points: [SIMD3<Float>] = []
     var onSample: ((FieldSnapshot) -> Void)?
     var onPick: ((SIMD3<Float>) -> Void)?
+    @State private var renderer: MotionRenderer?
+    @State private var fallback: UInt64?
     @State private var camera = RobotCamera()
     @State private var showOverlay = true
     @State private var follow = false
@@ -30,6 +32,7 @@ struct RobotViewer: View {
     }
 
     private var live: Bool { store.streaming && (job != nil || session != nil) }
+    private var local: Bool { live && store.motion && revision != nil && fallback != revision }
     private var revision: UInt64? { phase == .active ? store.robotRevision : nil }
     private var request: RobotViewRequest? {
         guard let revision else { return nil }
@@ -40,7 +43,7 @@ struct RobotViewer: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Label(live ? "3D field" : "Hub robot", systemImage: "cube").font(.subheadline.weight(.semibold))
+                Label(local ? "3D field · Metal" : live ? "3D field" : "Hub robot", systemImage: "cube").font(.subheadline.weight(.semibold))
                 Spacer()
                 Menu {
                     ForEach(RobotCamera.Preset.allCases, id: \.self) { preset in
@@ -89,6 +92,18 @@ struct RobotViewer: View {
                     }
             }
         }
+        .task(id: local ? revision : nil) {
+            renderer = nil
+            guard local, let request else { return }
+            do {
+                try await MotionFeed.watch(store: store, request: request, install: { renderer = $0 },
+                                           sample: { onSample?($0) })
+            } catch is CancellationError { return }
+            catch { if Task.isCancelled { return } }
+            // A missing Metal pipeline, oversized model or interrupted geometry
+            // installation can always resume via the authenticated image feed.
+            if !Task.isCancelled { fallback = request.revision }
+        }
         .task(id: pick) {
             guard let pick else { return }
             defer { self.pick = nil }
@@ -106,7 +121,16 @@ struct RobotViewer: View {
     private var viewport: some View {
         ZStack {
             Rectangle().fill(palette.bg)
-            if failed && (live || job != nil) {
+            if local {
+                if let renderer {
+                    MotionView(renderer: renderer, camera: camera, follow: follow)
+                        .contentShape(Rectangle())
+                        .modifier(CameraGestures(camera: $camera))
+                        .accessibilityLabel("Live 3D field")
+                } else {
+                    ProgressView("Loading 3D field")
+                }
+            } else if failed && (live || job != nil) {
                 ProgressView("Waiting for a live frame")
             } else if failed {
                 Button("Retry robot view", systemImage: "arrow.clockwise") {
@@ -124,8 +148,8 @@ struct RobotViewer: View {
         }
         .aspectRatio(1, contentMode: .fit)
         // The visible viewport owns the stream, including when the sheet covers the list.
-        .task(id: live ? revision : nil) {
-            if live, let request { await streamFrames(request) }
+        .task(id: live && !local ? revision : nil) {
+            if live && !local, let request { await streamFrames(request) }
         }
         .task(id: live ? nil : revision) { if !live { await watch() } }
         .task(id: job == nil ? nil : revision) {
@@ -138,7 +162,7 @@ struct RobotViewer: View {
         .onChange(of: request) { _, view in
             if let view {
                 if !live { requests?.yield(view) }
-                else if let latest { acknowledge(latest, view) }
+                else if !local, let latest { acknowledge(latest, view) }
             }
         }
     }

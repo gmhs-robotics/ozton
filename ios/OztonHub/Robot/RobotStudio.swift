@@ -27,7 +27,7 @@ struct RobotStudio: View {
         OztonList {
             Section {
                 if store.robotRevision != nil {
-                    RobotViewer(store: store, tags: tags, points: points, onPick: { hit in
+                    RobotViewer(store: store, tags: hub && store.paper ? [] : tags, points: points, onPick: { hit in
                         if measuring {
                             if points.count == 2 { points = [] }
                             points.append(hit)
