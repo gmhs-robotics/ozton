@@ -304,7 +304,8 @@ impl Sim {
             return false;
         }
         if let Some(s) = self.status() {
-            return (s.comp_status & 0x03) == 0;
+            return s.competition.mode()
+                == ozton_simulator::competition::CompetitionMode::DriverControl;
         }
         self.mode == SimMode::Driver
     }

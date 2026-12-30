@@ -63,12 +63,11 @@ impl Sim {
 
     pub(super) fn manual_switch(&mut self, ui: &mut Form, id: u64) {
         let mode = self.status().map_or(self.mode, |s| {
-            if s.comp_status & 1 != 0 {
-                SimMode::Disabled
-            } else if s.comp_status & 2 != 0 {
-                SimMode::Autonomous
-            } else {
-                SimMode::Driver
+            use ozton_simulator::competition::CompetitionMode;
+            match s.competition.mode() {
+                CompetitionMode::Disabled => SimMode::Disabled,
+                CompetitionMode::Autonomous => SimMode::Autonomous,
+                CompetitionMode::DriverControl => SimMode::Driver,
             }
         });
         ui.segmented(|ui| {

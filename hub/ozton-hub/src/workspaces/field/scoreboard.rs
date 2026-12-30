@@ -1,6 +1,5 @@
 //! Top-of-viewport match scoreboard and competition state overlay.
 use gpui::{prelude::*, *};
-use ozton_simulator::competition::MatchStage;
 
 use crate::{
     shell::Hub,
@@ -35,25 +34,32 @@ impl Hub {
         let live_status = sim.and_then(|s| s.status());
         let running = sim.is_some_and(|s| s.running());
 
-        let clock = live_status
+        let recorded = data
+            .session
             .as_ref()
-            .filter(|_| running)
-            .and_then(|s| sim?.match_clock(s.time_s));
-        let (mode_label, mode_color) = if let Some((stage, _)) = clock {
+            .and_then(|s| s.latest(s.competition_stream(), tab.replay.t));
+        let live = live_status.as_ref().filter(|s| running && s.received);
+        let clock = live.and_then(|s| s.competition.clock);
+        let stage = if running {
+            clock.map(|c| c.stage.name())
+        } else {
+            recorded.and_then(|r| r.label("stage"))
+        };
+        let (mode_label, mode_color) = if let Some(stage) = stage {
             match stage {
-                MatchStage::Ready => (Some("READY"), p.yellow),
-                MatchStage::Autonomous => (Some("AUTON"), p.green),
-                MatchStage::Intermission => (Some("BREAK"), p.yellow),
-                MatchStage::Driver => (Some("DRIVER"), p.blue),
-                MatchStage::Complete => (Some("FINAL"), p.muted),
+                "ready" => (Some("READY"), p.yellow),
+                "autonomous" => (Some("AUTON"), p.green),
+                "intermission" => (Some("BREAK"), p.yellow),
+                "driver" => (Some("DRIVER"), p.blue),
+                "complete" => (Some("FINAL"), p.muted),
+                _ => (None, p.muted),
             }
-        } else if let Some(s) = live_status.as_ref().filter(|_| running) {
-            if (s.comp_status & 0x01) != 0 {
-                (Some("DISABLED"), p.yellow)
-            } else if (s.comp_status & 0x02) != 0 {
-                (Some("AUTON"), p.green)
-            } else {
-                (Some("DRIVER"), p.blue)
+        } else if let Some(s) = live {
+            use ozton_simulator::competition::CompetitionMode;
+            match s.competition.mode() {
+                CompetitionMode::Disabled => (Some("DISABLED"), p.yellow),
+                CompetitionMode::Autonomous => (Some("AUTON"), p.green),
+                CompetitionMode::DriverControl => (Some("DRIVER"), p.blue),
             }
         } else if let Some(session) = &data.session {
             if let Some(status) = session.latest(session.competition_stream(), tab.replay.t) {
@@ -74,14 +80,22 @@ impl Hub {
             return None;
         };
 
-        let clock_secs = if let Some(s) = live_status.as_ref().filter(|_| running) {
-            if let Some((_, remaining)) = clock {
-                remaining as f64
-            } else {
-                s.time_s
-            }
+        let clock_secs = if stage == Some("complete") {
+            0.
+        } else if let Some(s) = live {
+            clock
+                .and_then(|c| c.remaining_ms)
+                .map_or(s.time_s, |ms| ms.div_ceil(1000) as f64)
         } else {
-            tab.replay.t
+            recorded
+                .and_then(|r| {
+                    Some(
+                        (r.num("remaining_ms")? * 0.001 - (tab.replay.t - r.time?))
+                            .max(0.)
+                            .ceil(),
+                    )
+                })
+                .unwrap_or(tab.replay.t)
         };
 
         let score = data.score(&tab.replay);

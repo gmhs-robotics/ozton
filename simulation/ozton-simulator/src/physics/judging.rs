@@ -14,8 +14,8 @@ use rapier3d_f64::{
 
 use super::{PhysicsWorld, RobotScorePose, ScoreRecord, contact_materials::tag, world};
 use crate::{
+    competition::{CompetitionMode, Snapshot},
     field::judging::*,
-    protocol::{COMP_AUTONOMOUS, COMP_DISABLED},
 };
 
 #[derive(Default)]
@@ -29,8 +29,7 @@ pub(super) struct Judging {
     robot: RobotScorePose,
     previous_links: Vec<Pose>,
     last_motion_s: f64,
-    phase: Phase,
-    remaining_ms: Option<u64>,
+    competition: Option<Snapshot>,
 }
 
 impl PhysicsWorld {
@@ -88,22 +87,28 @@ impl PhysicsWorld {
             toggles: &self.toggles,
             robot: &self.judging.robot,
             time_s: self.sim_time_s,
-            phase: self.judging.phase,
-            remaining_ms: self.judging.remaining_ms,
+            phase: self.behavior_phase(),
+            remaining_ms: self
+                .competition()
+                .clock
+                .and_then(|clock| clock.remaining_ms),
             slide_m: &self.judging.slide_m,
         }
     }
-    pub fn set_competition(&mut self, flags: u32, remaining_ms: Option<u64>) {
-        self.judging.remaining_ms = remaining_ms;
-        let phase = if flags & COMP_DISABLED != 0 {
-            Phase::Disabled
-        } else if flags & COMP_AUTONOMOUS != 0 {
-            Phase::Autonomous
-        } else {
-            Phase::Driver
-        };
-        if self.judging.phase != phase {
-            self.judging.phase = phase;
+    pub fn competition(&self) -> Snapshot {
+        self.judging.competition.unwrap_or_default()
+    }
+
+    /// Standalone physics can run without a field switch. An attached switch
+    /// can inhibit actuation independently of the caller's stop request.
+    pub(super) fn field_disabled(&self) -> bool {
+        self.judging.competition.is_some_and(|state| !state.enabled())
+    }
+
+    pub fn set_competition(&mut self, state: Snapshot) {
+        let old = self.competition();
+        self.judging.competition = Some(state);
+        if old.mode() != state.mode() {
             self.observe_game();
         }
     }
@@ -122,9 +127,9 @@ impl PhysicsWorld {
         self.judging.referee = Some(judge);
     }
 
-    pub fn evaluate_score(&self, auton_phase: bool) -> Option<ScoreRecord> {
+    pub fn evaluate_score(&self) -> Option<ScoreRecord> {
         if let Some(judge) = &self.judging.referee {
-            return Some(judge.score_frame(&self.frame(), auton_phase));
+            return Some(judge.score_frame(&self.frame()));
         }
         let mut robot = RobotScorePose::default();
         self.measure_into(&mut robot);
@@ -133,7 +138,7 @@ impl PhysicsWorld {
             &self.pieces,
             &self.toggles,
             std::slice::from_ref(&robot),
-            auton_phase,
+            self.competition().mode() == CompetitionMode::Autonomous,
         )
     }
 }

@@ -14,7 +14,7 @@ impl PhysicsWorld {
             return;
         }
         self.brain.sync_power(&self.battery);
-        if disabled || !self.brain.is_powered {
+        if disabled || self.field_disabled() || !self.brain.is_powered {
             for m in &mut self.motors {
                 m.mode = crate::motor::MotorControlMode::Off;
                 m.target_voltage_mv = 0;

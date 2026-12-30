@@ -70,3 +70,33 @@ impl CompetitionStatus {
         ]
     }
 }
+
+mod clock;
+pub use clock::*;
+
+impl Snapshot {
+    pub fn fields(
+        self,
+        source: CompetitionSource,
+    ) -> impl Iterator<Item = (&'static str, Value<'static>)> + Clone {
+        self.status()
+            .fields(source)
+            .into_iter()
+            .chain([
+                ("selected_mode", Value::Text(self.selected().name())),
+                ("enabled", Value::Bool(self.enabled())),
+            ])
+            .chain(self.clock.into_iter().flat_map(|clock| {
+                [
+                    ("stage", Value::Text(clock.stage.name())),
+                    ("elapsed_ms", Value::Unsigned(clock.elapsed_ms)),
+                ]
+                .into_iter()
+                .chain(
+                    clock
+                        .remaining_ms
+                        .map(|ms| ("remaining_ms", Value::Unsigned(ms))),
+                )
+            }))
+    }
+}

@@ -4,7 +4,7 @@
 
 use std::io;
 
-mod competition;
+pub mod competition;
 pub mod display;
 mod object;
 pub mod observation;

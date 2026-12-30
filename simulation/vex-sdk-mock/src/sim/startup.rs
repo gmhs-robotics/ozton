@@ -7,7 +7,7 @@ use ozton_simulator::{
     PhysicsWorld, RobotCadBundle,
     competition::RunMode,
     field::Alliance,
-    protocol::{COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD, ControllerInput},
+    protocol::ControllerInput,
     spec::{PhysicsParams, SimRobotSpec, StartPoseSpec},
 };
 use vex_sdk::{V5_TouchEvent, V5_TouchStatus, V5MotorEncoderUnits};
@@ -203,8 +203,14 @@ impl SimWorld {
         }
         // Record the configured start before the first firmware poll or physics
         // step. Scene setup and transmission are outside the simulated match.
-        let comp_status = COMP_DISABLED | COMP_CONNECTED | COMP_SYSTEM_FIELD;
-        ipc.publish_scene(&physics, 0, comp_status);
+        use ozton_simulator::competition::{AUTONOMOUS, DISABLED, Snapshot};
+        let initial = match auto_start {
+            Some((_, RunMode::Match(timing))) => timing.snapshot(0),
+            Some((_, RunMode::Autonomous)) => Snapshot::from_flags(AUTONOMOUS | DISABLED),
+            _ => Snapshot::from_flags(DISABLED),
+        };
+        physics.set_competition(initial);
+        ipc.publish_scene(&physics, 0);
         let started_ns = clock::now_ns();
         Self {
             behavior,
@@ -220,7 +226,6 @@ impl SimWorld {
             gps_cfg: BTreeMap::new(),
             pneumatic_pwm: 100,
             pneumatic_compressor: true,
-            comp_status,
             ipc,
             auto_start,
             max_duration,

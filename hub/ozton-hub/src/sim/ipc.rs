@@ -35,7 +35,7 @@ const SCENE_INTERVAL: Duration = Duration::from_millis(25);
 pub struct SimStatus {
     pub time_s: f64,
     pub colliding: bool,
-    pub comp_status: u32,
+    pub competition: ozton_simulator::competition::Snapshot,
     pub received: bool,
     pub behavior_draft_ready: bool,
     pub stats: Option<Arc<SimHardwareStats>>,
@@ -48,7 +48,7 @@ impl From<&TruthSnapshot> for SimStatus {
         Self {
             time_s: s.time_us as f64 * 1e-6,
             colliding: s.colliding,
-            comp_status: s.comp_status,
+            competition: s.competition,
             received: true,
             ..Self::default()
         }

@@ -1,24 +1,13 @@
 //! Field switch timing in simulated milliseconds, shared by Hub and headless runs.
 use ozton_game::games::MatchFormat;
+use ozton_log::competition::Schedule;
+pub use ozton_log::{
+    CompetitionMode,
+    competition::{AUTONOMOUS, DISABLED, DRIVER, MatchClock, MatchStage, Snapshot},
+};
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    games::ProjectGame,
-    protocol::{COMP_AUTONOMOUS, COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD},
-};
-
-pub const DRIVER: u32 = COMP_CONNECTED | COMP_SYSTEM_FIELD;
-pub const AUTONOMOUS: u32 = DRIVER | COMP_AUTONOMOUS;
-pub const DISABLED: u32 = DRIVER | COMP_DISABLED;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MatchStage {
-    Ready,
-    Autonomous,
-    Intermission,
-    Driver,
-    Complete,
-}
+use crate::games::ProjectGame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -54,32 +43,24 @@ impl MatchTiming {
             driver_s: phases.driver_s,
         }
     }
-    /// A zero duration skips a phase. The field stays disabled after the match.
-    pub fn phase(self, elapsed_ms: u64) -> (u32, Option<u64>) {
-        let (stage, left) = self.stage(elapsed_ms);
-        let flags = match stage {
-            MatchStage::Autonomous => AUTONOMOUS,
-            MatchStage::Driver => DRIVER,
-            _ => DISABLED,
-        };
-        (flags, left)
+    pub fn snapshot(self, elapsed_ms: u64) -> Snapshot {
+        Schedule {
+            ready_s: self.ready_s,
+            autonomous_s: self.autonomous_s,
+            intermission_s: self.intermission_s,
+            driver_s: self.driver_s,
+        }
+        .at(elapsed_ms)
     }
 
-    /// The scoreboard and the simulated field switch share the same phase boundaries.
+    pub fn phase(self, elapsed_ms: u64) -> (u32, Option<u64>) {
+        let state = self.snapshot(elapsed_ms);
+        (state.flags, state.clock.and_then(|c| c.remaining_ms))
+    }
+
     pub fn stage(self, elapsed_ms: u64) -> (MatchStage, Option<u64>) {
-        let mut end = 0;
-        for (seconds, stage) in [
-            (self.ready_s, MatchStage::Ready),
-            (self.autonomous_s, MatchStage::Autonomous),
-            (self.intermission_s, MatchStage::Intermission),
-            (self.driver_s, MatchStage::Driver),
-        ] {
-            end += u64::from(seconds) * 1000;
-            if elapsed_ms < end {
-                return (stage, Some(end - elapsed_ms));
-            }
-        }
-        (MatchStage::Complete, None)
+        let clock = self.snapshot(elapsed_ms).clock.expect("scheduled match");
+        (clock.stage, clock.remaining_ms)
     }
 }
 

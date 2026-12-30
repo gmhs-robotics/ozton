@@ -55,10 +55,9 @@ pub const CMD_LOAD_BEHAVIORS: u8 = 0x1D;
 pub const CMD_PIECE_DRAG: u8 = 0x1E;
 
 // V5 competition-control flags carried by SET_COMP and TruthSnapshot.
-pub const COMP_DISABLED: u32 = 1 << 0;
-pub const COMP_AUTONOMOUS: u32 = 1 << 1;
-pub const COMP_CONNECTED: u32 = 1 << 2;
-pub const COMP_SYSTEM_FIELD: u32 = 1 << 3;
+pub use ozton_log::competition::{
+    COMP_AUTONOMOUS, COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum SimSpeed {
@@ -221,6 +220,8 @@ pub struct SimHardwareStats {
     pub fidelity: SimFidelity,
 }
 
+mod match_clock;
+
 /// Truth chassis and diagnostics snapshot with optional CAD screen plane.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TruthSnapshot {
@@ -234,7 +235,7 @@ pub struct TruthSnapshot {
     pub slip_left_mps: f64,
     pub slip_right_mps: f64,
     pub colliding: bool,
-    pub comp_status: u32,
+    pub competition: crate::competition::Snapshot,
     pub z_m: f64,
     pub pitch_rad: f64,
     pub roll_rad: f64,
@@ -256,7 +257,7 @@ impl TruthSnapshot {
         p[56..64].copy_from_slice(&self.slip_left_mps.to_le_bytes());
         p[64..72].copy_from_slice(&self.slip_right_mps.to_le_bytes());
         p[72] = u8::from(self.colliding);
-        p[73] = (self.comp_status & 0xFF) as u8;
+        p[73] = (self.competition.flags & 0xFF) as u8;
         p[74..82].copy_from_slice(&self.z_m.to_le_bytes());
         p[82..90].copy_from_slice(&self.pitch_rad.to_le_bytes());
         p[90..98].copy_from_slice(&self.roll_rad.to_le_bytes());
@@ -268,13 +269,14 @@ impl TruthSnapshot {
                 p.extend_from_slice(&v.to_le_bytes());
             }
         }
+        if let Some(clock) = self.competition.clock {
+            match_clock::encode(&mut p, clock);
+        }
         p
     }
 
     pub fn decode(b: &[u8]) -> Option<Self> {
-        if b.len() != Self::WIRE_LEN && b.len() != Self::WIRE_LEN + 36 {
-            return None;
-        }
+        let (b, clock) = match_clock::split(b)?;
         let f64_at = |i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap_or([0; 8]));
         let mut s = Self {
             time_us: u64::from_le_bytes(b[0..8].try_into().unwrap_or([0; 8])),
@@ -287,7 +289,10 @@ impl TruthSnapshot {
             slip_left_mps: f64_at(56),
             slip_right_mps: f64_at(64),
             colliding: b[72] != 0,
-            comp_status: u32::from(b[73]),
+            competition: crate::competition::Snapshot {
+                flags: u32::from(b[73]),
+                clock,
+            },
             z_m: f64_at(74),
             pitch_rad: f64_at(82),
             roll_rad: f64_at(90),

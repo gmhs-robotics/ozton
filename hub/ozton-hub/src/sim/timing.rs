@@ -1,17 +1,9 @@
 //! Competition format and clock controls are independent of the selected routine.
-use ozton_simulator::{
-    competition::{MatchStage, MatchTiming},
-    MatchMode,
-};
+use ozton_simulator::{competition::MatchTiming, MatchMode};
 
 use super::{field_display_name, Form, Sim, SimMode};
 
 impl Sim {
-    pub fn match_clock(&self, time_s: f64) -> Option<(MatchStage, u64)> {
-        let (stage, ms) = self.practice.active?.stage((time_s * 1000.).round() as u64);
-        Some((stage, ms.unwrap_or_default().div_ceil(1000)))
-    }
-
     pub(super) fn select_event(&mut self, format: MatchMode) {
         if format == MatchMode::Practice {
             self.mode = SimMode::Driver;

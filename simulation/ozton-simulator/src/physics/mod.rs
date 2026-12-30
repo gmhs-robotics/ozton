@@ -492,7 +492,7 @@ impl PhysicsWorld {
         })
     }
 
-    pub fn truth_snapshot(&self, time_us: u64, comp_status: u32) -> TruthSnapshot {
+    pub fn truth_snapshot(&self, time_us: u64) -> TruthSnapshot {
         TruthSnapshot {
             time_us,
             x_m: self.chassis.x_m,
@@ -504,7 +504,7 @@ impl PhysicsWorld {
             slip_left_mps: self.chassis.slip_left_mps,
             slip_right_mps: self.chassis.slip_right_mps,
             colliding: self.chassis.colliding,
-            comp_status,
+            competition: self.competition(),
             z_m: self.chassis.z_m,
             pitch_rad: self.chassis.pitch_rad,
             roll_rad: self.chassis.roll_rad,

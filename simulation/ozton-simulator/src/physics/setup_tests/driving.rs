@@ -159,7 +159,7 @@ fn robot_reset_preserves_play_while_field_reset_rewinds_it() {
     assert_eq!(world.sim_time_s, time);
     assert!((world.chassis.x_m - 0.25).abs() < 1e-9);
     world.step(0.01, true);
-    assert!(world.evaluate_score(false).is_some());
+    assert!(world.evaluate_score().is_some());
     world.reset_world(start).unwrap();
     assert_eq!(positions(&world), initial);
     assert_eq!(world.sim_time_s, 0.);

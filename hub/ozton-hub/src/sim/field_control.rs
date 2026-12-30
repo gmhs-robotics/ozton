@@ -211,10 +211,11 @@ impl Sim {
             SimulationCommand::SwitchToPractice
                 if self.running() && self.mode == SimMode::Match =>
             {
+                let disabled = self.disabled_flags();
                 self.practice.active = None;
                 self.mode = SimMode::Disabled;
                 if let Some(bridge) = &self.bridge {
-                    bridge.send(ipc::SimCommand::SetCompetition(competition::DISABLED));
+                    bridge.send(ipc::SimCommand::SetCompetition(disabled));
                 }
             }
             SimulationCommand::EjectSd if !self.locked() => self.sd_card = SdCard::Ejected,
@@ -225,7 +226,7 @@ impl Sim {
                 let flags = match mode {
                     SimMode::Driver => competition::DRIVER,
                     SimMode::Autonomous => competition::AUTONOMOUS,
-                    SimMode::Disabled => competition::DISABLED,
+                    SimMode::Disabled => self.disabled_flags(),
                     SimMode::Match => return false,
                 };
                 self.mode = mode;
@@ -267,6 +268,21 @@ impl Sim {
         }
     }
 
+    fn disabled_flags(&self) -> u32 {
+        use ozton_simulator::competition::{AUTONOMOUS, DISABLED};
+        let selected = self.status().filter(|s| s.received).map_or_else(
+            || {
+                if self.mode == SimMode::Autonomous {
+                    AUTONOMOUS
+                } else {
+                    DISABLED
+                }
+            },
+            |s| s.competition.flags,
+        );
+        selected | ozton_simulator::protocol::COMP_DISABLED
+    }
+
     fn run_controls(&mut self, ui: &mut Form, id: u64) {
         if self.mode != SimMode::Match {
             self.manual_switch(ui, id);
@@ -274,8 +290,8 @@ impl Sim {
         }
         let done = self
             .status()
-            .and_then(|s| self.match_clock(s.time_s))
-            .is_some_and(|(stage, _)| stage == MatchStage::Complete);
+            .and_then(|s| s.competition.clock)
+            .is_some_and(|clock| clock.stage == MatchStage::Complete);
         if done {
             ui.strong("Match complete");
         }

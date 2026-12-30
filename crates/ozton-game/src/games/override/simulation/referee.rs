@@ -125,7 +125,7 @@ impl crate::Referee<Frame<'_>, ScoreBreakdown> for Judge {
                     Phase::Disabled => self.skills_mode,
                 };
             }
-            if self.phase == Phase::Autonomous && !skills {
+            if self.phase == Phase::Autonomous && !skills && self.auton.is_none() {
                 self.neutral_toggle_notes(f, self.phase);
                 let mut score = Self::score(f, true);
                 self.apply_faults(&mut score, f.robot.alliance);
@@ -157,7 +157,8 @@ impl crate::Referee<Frame<'_>, ScoreBreakdown> for Judge {
                         && (p.vel_mps.iter().any(|v| v.abs() >= 0.001)
                             || p.angvel_radps.iter().any(|v| v.abs() >= 0.01))
                 });
-                let at_rest = !f.robot.moving && moving_toggle.is_none() && moving_piece.is_none();
+                let at_rest =
+                    !Self::moving(f.robot) && moving_toggle.is_none() && moving_piece.is_none();
                 if at_rest || f.time_s - end >= 5. {
                     if !at_rest {
                         self.located(
@@ -166,7 +167,7 @@ impl crate::Referee<Frame<'_>, ScoreBreakdown> for Judge {
                             Decision::Review,
                             "Motion at five seconds. Resolve uncertain states conservatively.",
                             || {
-                                if f.robot.moving
+                                if Self::moving(f.robot)
                                     && let Some(bounds) = f.robot.bounds
                                 {
                                     Some(Mark::contact(bounds.top()).labeled("Robot still moving"))
@@ -198,15 +199,17 @@ impl crate::Referee<Frame<'_>, ScoreBreakdown> for Judge {
             *score = final_score.clone();
         }
         if !is_skills(f.field.mode) {
-            if f.phase == Phase::Autonomous {
-                self.apply_faults(score, f.robot.alliance);
-            } else if let Some(a) = &self.auton {
+            if let Some(a) = &self.auton {
                 score.red_auton_bonus = a.red_auton_bonus;
                 score.blue_auton_bonus = a.blue_auton_bonus;
                 score.red_awp = a.red_awp;
                 score.blue_awp = a.blue_awp;
-                score.red_score += a.red_auton_bonus;
-                score.blue_score += a.blue_auton_bonus;
+                if f.phase != Phase::Autonomous {
+                    score.red_score += a.red_auton_bonus;
+                    score.blue_score += a.blue_auton_bonus;
+                }
+            } else if f.phase == Phase::Autonomous {
+                self.apply_faults(score, f.robot.alliance);
             }
         }
         if let Some(mode) = self.skills_mode {

@@ -21,7 +21,7 @@ use ozton_simulator::{
     PhysicsWorld,
     competition::{self, RunMode},
     physics::PHYSICS_TICK,
-    protocol::{COMP_DISABLED, ControllerInput},
+    protocol::ControllerInput,
 };
 pub use ports::{
     INTERNAL_ADI_PORT, handle_from_index, port_device_type_for_spec, port_from_handle,
@@ -87,7 +87,6 @@ pub struct SimWorld {
     pub gps_cfg: BTreeMap<u8, GpsConfig>,
     pub pneumatic_pwm: u8,
     pub pneumatic_compressor: bool,
-    pub comp_status: u32,
     pub ipc: IpcClient,
     auto_start: Option<(f64, RunMode)>,
     max_duration: Option<std::time::Duration>,
@@ -134,20 +133,20 @@ impl SimWorld {
         (clock::now_ns().saturating_sub(self.started_ns) / 1_000_000) as u32
     }
 
-    fn update_competition(&mut self) {
-        self.update_switch();
-        let remaining = self.auto_start.and_then(|(_, mode)| match mode {
-            RunMode::Match(timing) => {
-                timing
-                    .phase((self.physics.sim_time_s * 1000.).round() as u64)
-                    .1
-            }
-            _ => None,
-        });
-        self.physics.set_competition(self.comp_status, remaining);
+    pub(crate) fn switch(&mut self, flags: u32) {
+        self.auto_start = None;
+        self.apply_competition(competition::Snapshot::from_flags(flags));
     }
 
-    fn update_switch(&mut self) {
+    fn apply_competition(&mut self, state: competition::Snapshot) {
+        let previous = self.physics.competition();
+        if previous.mode() != state.mode() || previous.status().system != state.status().system {
+            self.controllers = self.controllers.map(ControllerInput::released);
+        }
+        self.physics.set_competition(state);
+    }
+
+    fn update_competition(&mut self) {
         let Some((at_ms, target)) = self.auto_start else {
             return;
         };
@@ -155,14 +154,13 @@ impl SimWorld {
         if now_ms < at_ms {
             return;
         }
-        self.comp_status = match target {
-            RunMode::Match(timing) => timing.phase(now_ms as u64).0,
-            RunMode::Autonomous => competition::AUTONOMOUS,
-            RunMode::Driver => competition::DRIVER,
-            RunMode::Disabled => competition::DISABLED,
-        };
-        if !matches!(target, RunMode::Match(_)) {
-            self.auto_start = None;
+        match target {
+            RunMode::Match(timing) => {
+                self.apply_competition(timing.snapshot((now_ms - at_ms) as u64))
+            }
+            RunMode::Autonomous => self.switch(competition::AUTONOMOUS),
+            RunMode::Driver => self.switch(competition::DRIVER),
+            RunMode::Disabled => self.switch(competition::DISABLED),
         }
     }
 
@@ -173,9 +171,8 @@ impl SimWorld {
         if let Some(session) = &mut self.behavior {
             session.advance(&mut self.physics, &mut self.controllers);
         }
-        let disabled = self.comp_status & COMP_DISABLED != 0;
         let t0 = stats::real_wall_ns();
-        self.physics.step(FIXED_DT_S, disabled);
+        self.physics.step(FIXED_DT_S, false);
         self.profiler
             .record_step_duration_ns(stats::real_wall_ns().saturating_sub(t0));
     }
