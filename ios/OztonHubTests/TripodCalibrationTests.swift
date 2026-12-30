@@ -62,10 +62,11 @@ final class TripodCalibrationTests: XCTestCase {
     func testConvergesFromStablePosesOverTime() throws {
         var calibrator = TripodGPSCalibrator()
         let startUs: Int64 = 1_700_000_000_000_000
-        let profile = CameraCaptureProfile(width: 1920, height: 1080, fps: 30, pixelFormat: 0)
+        var profile = CameraCaptureProfile(width: 1920, height: 1080, fps: 60, pixelFormat: 0, requestedFPS: 60)
         var locked: LockedCameraCalibration?
 
         for i in 0..<10 {
+            if i == 4 { profile.fps = 30 }
             let jitter = Double(i % 2 == 0 ? 1 : -1) * 0.004
             let heading = 0.15 + Double(i % 2 == 0 ? 1 : -1) * 0.002
             let stripIDs = i % 2 == 0 ? [1] : [2]
@@ -86,6 +87,7 @@ final class TripodCalibrationTests: XCTestCase {
         }
 
         let result = try XCTUnwrap(locked)
+        XCTAssertEqual(result.captureProfile?.fps, 30)
         XCTAssertEqual(result.sampleCount, 9)
         XCTAssertEqual(result.spanSeconds, 0.8, accuracy: 1e-6)
         XCTAssertEqual(result.pose.xM, 0.30, accuracy: 0.005)

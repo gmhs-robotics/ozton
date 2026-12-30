@@ -4,7 +4,7 @@
 
 Once paired, the scanner sends lifecycle events and an aggregate of localization, capture, and analysis rates about every five seconds. On the Hub, these events appear in the companion journal. Each authenticated batch contains up to 16 events. The app holds up to 128 pending events for 15 minutes and removes them after the Hub acknowledges their batch. Temporary network and server failures trigger bounded retries. After an app restart, delivery resumes once the same Hub URL, token, and fingerprint have successfully paired again. The local spool contains an opaque pairing identifier and the event data. Events contain no images, credentials, or per-frame data. If an acknowledgment is lost after the Hub writes a batch, retrying can produce duplicate journal entries.
 
-Each five-second window covers one mode (`gps`, `combined` or `tripod`). A mode change starts a new window. For GPS, `field_fixes` counts frames with a newly solved geometric pose. A locked tripod camera contributes zero GPS fixes. A fix loss marks the transition from a valid pose to a frame without one. Moving-camera tracking requires a GPS solve and AprilTag corners from the same exposure. Tripod tracking uses the locked camera pose with current intrinsics and current tag corners.
+Each five-second window covers one mode (`gps`, `combined` or `tripod`). A mode or target rate change starts a new window. For GPS, `field_fixes` counts frames with a newly solved geometric pose. A locked tripod camera contributes zero GPS fixes. A fix loss marks the transition from a valid pose to a frame without one. Moving-camera tracking requires a GPS solve and AprilTag corners from the same exposure. Tripod tracking uses the locked camera pose with current intrinsics and current tag corners.
 
 Scanner summaries also report `gpu_mean_ms` for frames with Metal timings and `thermal_state` at the end of each window. Compare these with capture rate and analysis skips to diagnose sustained slowdowns. Camera system-pressure warnings appear as separate capture events.
 
@@ -18,7 +18,13 @@ A second journal event reports rates before preview coalescing and upload. Compa
 | `robot_fps` | Frames per second with a fitted mounted tag and valid exposure timestamp, before publisher admission |
 | `analysis_mean_ms`, `exposure_age_p95_ms` | Mean processor time and 95th percentile time from synchronized exposure to analysis completion, excluding frames without a usable timestamp from the percentile |
 
-For 120 fps the processing budget is 8.33 ms per frame. Check `analysis_skips`, `capture_drops` and valid references alongside latency. A successful camera lock alone says nothing about how often the robot was measured.
+At 60 fps the frame interval is 16.67 ms. At 30 fps it is 33.33 ms. Check `analysis_skips`, `capture_drops` and valid references alongside latency. A successful camera lock alone says nothing about how often the robot was measured.
+
+## Comparing sustained performance on iPhone
+
+Use a Release build, a fixed tripod, the same lighting, screen brightness and charge state, and a measured mount. Let the phone return to nominal temperature before each run. Compare Auto against the previous manual mode for at least ten minutes per run. Repeat with the farthest expected tag and with the robot moving. Test tripod and moving-camera analysis separately.
+
+Compare the first and last minute of `tag_fps`, `robot_fps`, `exposure_age_p95_ms`, busy skips and thermal state. Check pose error against measured positions and record power with Instruments. Toggle Low Power Mode during a separate run. Check the target drops within the active format’s limits, the tripod stays locked, and the rate recovers after 20 seconds of headroom. A target change leaves `requested_fps` intact.
 
 ## Repeating the synthetic benchmark
 
