@@ -18,6 +18,12 @@ use vexide::smart::motor::MotorControl;
 mod shafts;
 pub use shafts::sample_shafts;
 
+// V5 reports shaft position in centidegrees but speed in degrees per second.
+// Preserve the SDK sign in both the health and high-rate shaft records.
+fn rotation_degrees(position: i32, velocity: i32) -> (f64, f64) {
+    (f64::from(position) / 100., f64::from(velocity))
+}
+
 /// Whether automatic reporting needs the V5 device table.
 pub const SAMPLING_ENABLED: bool =
     channel_enabled("MOTOR") || channel_enabled("DISTANCE") || channel_enabled("ROTATION");
@@ -102,9 +108,9 @@ pub fn sample(frame: Frame) {
                 if device.is_null() {
                     continue;
                 }
-                (
-                    f64::from(vexDeviceAbsEncPositionGet(device)) / 100.0,
-                    f64::from(vexDeviceAbsEncVelocityGet(device)) / 100.0,
+                rotation_degrees(
+                    vexDeviceAbsEncPositionGet(device),
+                    vexDeviceAbsEncVelocityGet(device),
                 )
             };
             port_name(index, &mut name_buf);

@@ -254,7 +254,6 @@ impl PhysicsWorld {
                         s.port,
                         RotationSensorState {
                             port: s.port,
-                            reverse: s.reversed,
                             timestamp_ms: 1,
                             ..RotationSensorState::default()
                         },

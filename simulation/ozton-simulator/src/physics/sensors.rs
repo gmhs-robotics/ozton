@@ -202,6 +202,7 @@ fn rotation_tare_uses_live_shaft_and_discards_older_reports() {
         },
     );
     let mut w = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
+    assert!(!w.sensors.rotations[&21].reverse);
     w.joints[0].position = std::f64::consts::FRAC_PI_2;
     w.set_rotation_position_cdeg(21, 0);
     assert_eq!(w.sensors.rotations[&21].offset_cdeg, 9000.);
@@ -217,4 +218,9 @@ fn rotation_tare_uses_live_shaft_and_discards_older_reports() {
         assert_eq!(w.sensors.rotations[&21].position_cdeg, 123);
     }
     assert_eq!(w.sensors.rotations[&21].timestamp_ms, 20);
+    w.joints[0].position += std::f64::consts::FRAC_PI_2;
+    for ms in [30, 35] {
+        sample(&mut w, ms);
+    }
+    assert_eq!(w.sensors.rotations[&21].position_cdeg, 123 - 9000);
 }

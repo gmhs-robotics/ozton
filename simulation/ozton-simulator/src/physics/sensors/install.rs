@@ -58,7 +58,12 @@ impl Sampling {
                         Sensor::Rotation(
                             index,
                             rotation::Encoder::new(
-                                *revs_per_rad,
+                                // Mount polarity precedes taring and any SDK direction change.
+                                if s.reversed {
+                                    -*revs_per_rad
+                                } else {
+                                    *revs_per_rad
+                                },
                                 world.joints[index].position,
                                 robot
                                     .components

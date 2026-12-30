@@ -95,8 +95,10 @@ pub(super) fn bindings(robot: &SimRobotSpec) -> Vec<Port> {
             joint: joint(joint_id)?,
             number: s.port,
             sensor: true,
-            reversed: s.reversed,
-            mount: false,
+            // The mount sets raw polarity. Only packed samples carry an
+            // independent SDK reversal flag. Legacy ROTATION rows are raw.
+            reversed: false,
+            mount: s.reversed,
             scale: 1. / (TAU * revs_per_rad),
             max_speed: 0.,
             packed_at: None,

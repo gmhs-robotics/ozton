@@ -5,6 +5,7 @@ use ozton_robot_model::RobotCadBundle;
 
 use super::*;
 
+mod rotation;
 mod slides;
 
 fn drivetrain() -> SimRobotSpec {
