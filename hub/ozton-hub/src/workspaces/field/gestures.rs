@@ -549,18 +549,15 @@ impl Hub {
             }
         }
         area.on_key_down(cx.listener(move |hub, e, window, cx| hub.viewport_key(id, e, window, cx)))
-            .on_scroll(cx.listener(move |hub, e: &ScrollEvent, _, cx| {
-                let direction = if hub.model.prefs.reverse_wheel_zoom {
-                    -1.
-                } else {
-                    1.
-                };
-                let wheel = direction * f32::from(e.delta.pixel_delta(px(36.)).y)
-                    / camera::ZOOM_PIXELS_PER_STEP;
-                hub.zoom_at(id, e.position, wheel, cx);
+            .on_scroll(cx.listener(move |hub, event: &ScrollEvent, _, cx| {
+                hub.scroll_camera(id, event, cx);
+                cx.stop_propagation();
             }))
-            .on_pinch(cx.listener(move |hub, e: &PinchEvent, _, cx| {
-                hub.zoom_at(id, e.position, e.delta.ln_1p() / 0.35, cx);
+            .on_pinch(cx.listener(move |hub, event: &PinchEvent, _, cx| {
+                if event.phase == TouchPhase::Moved {
+                    hub.zoom_at(id, event.position, event.delta.ln_1p() / 0.35, cx);
+                }
+                cx.stop_propagation();
             }))
     }
 

@@ -56,7 +56,13 @@ Only build or simulate projects you trust. A Cargo build can execute code on you
 
 Use **Save Project** after changing robot or project settings. Save Rust files in your editor too. Rebuild after a hardware change so the generated types match the saved model.
 
-In the 3D view, drag with the right mouse button to orbit, use the middle button or Shift plus right drag to pan, and scroll over the point you want to inspect. Use an overhead view to compare paths.
+### Navigate the 3D view
+
+- **Mouse**. Right-drag to orbit, middle-drag or Shift-right-drag to pan, and scroll to zoom at the pointer.
+- **Trackpad**. Slide two fingers to pan. Hold Alt (Option on Mac) while sliding to orbit. Pinch to zoom, or hold Ctrl and scroll on trackpads without pinch events.
+- **Wayland touchscreen**. Tap to select, drag one finger to orbit, and use two fingers to pan or pinch to zoom.
+
+Use an overhead view to compare paths.
 
 Use **Layout → Pin for tiling** on the sessions you want together, then choose **Tile pinned**. For two angles on the same source, choose **New view of session** when available. **Reset layout** restores the default arrangement.
 
