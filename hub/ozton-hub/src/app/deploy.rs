@@ -198,6 +198,12 @@ impl Deployment {
             Some("Firmware settings could not be read. See Firmware.")
         } else if self.busy() {
             Some("Wait for the current firmware operation to finish")
+        } else if self
+            .firmware
+            .as_ref()
+            .is_some_and(|firmware| self.features.iter().any(|f| !firmware.features.contains(f)))
+        {
+            Some("Check the SDK path or clear unavailable features in Firmware")
         } else {
             None
         }
@@ -422,9 +428,9 @@ impl App {
         } else if self.sim_building() {
             Some("Wait for the simulation build to finish")
         } else if self.description.has_changes() || self.sim_config.has_changes() {
-            Some("Save the robot model in Robot setup before building")
+            Some("Save robot changes before building")
         } else if self.dirty {
-            Some("Save project settings in Robot setup before building")
+            Some("Save project settings before building")
         } else {
             self.deployment.build_blocked()
         }
@@ -443,7 +449,7 @@ impl App {
 
     pub(crate) fn run_tooltip(&self) -> String {
         format!(
-            "Build, upload to Brain slot {}, and immediately start the program",
+            "Build, upload to Brain slot {}, and request a start",
             self.deployment.slot
         )
     }
@@ -521,7 +527,7 @@ impl App {
     }
 
     pub(crate) fn run_target_slot(&mut self) -> Result<String, crate::HubError> {
-        self.control_slot(deploy::run_slot_on, "Started")
+        self.control_slot(deploy::run_slot_on, "Start requested for")
     }
 
     pub(crate) fn stop_target_slot(&mut self) -> Result<String, crate::HubError> {

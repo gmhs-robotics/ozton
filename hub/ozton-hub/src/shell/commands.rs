@@ -158,11 +158,14 @@ impl Command {
             Self::ImportModel(command) => {
                 app.project.is_some() && app.sim_config.import_enabled(*command)
             }
-            Self::ApplySimulationPhysics => app
-                .field
-                .tabs
-                .iter()
-                .any(|tab| matches!(&tab.source, Source::Simulation(sim) if sim.running())),
+            Self::ApplySimulationPhysics => {
+                app.sim_config.live_tuning().is_some()
+                    && app
+                        .field
+                        .tabs
+                        .iter()
+                        .any(|tab| matches!(&tab.source, Source::Simulation(sim) if sim.running()))
+            }
             Self::Terminal(command) => command.enabled(hub),
             Self::SetupSimulation => app.project.is_some(),
             Self::SetFirmwareLogging(logging) => {

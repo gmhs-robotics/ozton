@@ -54,7 +54,7 @@ impl Editor {
         }
         if !strings.is_empty() {
             group(ui, "Strings", strings.len(), true, &query, |ui| {
-                ui.weak("Unstretched length");
+                ui.readout("String", "Rest length");
                 for (id, cable) in strings {
                     let name = id.clone();
                     let hover = ui.cx.listener(move |hub, over: &bool, _, cx| {
@@ -129,10 +129,10 @@ fn group(
     ui.scope(label, |ui| {
         let title = format!("{label} · {count}");
         if query.is_empty() {
-            ui.section(title, expanded, body);
+            ui.section(title, expanded, |ui| ui.item_list(body));
         } else {
             ui.strong(title);
-            body(ui);
+            ui.item_list(body);
         }
     });
 }

@@ -122,29 +122,29 @@ pub(super) fn analyze_rollout_capture(
                     - 180.0;
                 max_heading_error_deg = max_heading_error_deg.max(dh.abs());
             }
-        } else if row.kind == "LOCALIZATION_RANGE" {
-            if let (Some(idx), Some(d_m)) = (row.num("index"), row.num("distance_m")) {
-                let st = row
-                    .num("sample_ms")
-                    .map(|ms| (ms + session.tracking_offset_ms.unwrap_or_default()) * 0.001)
-                    .or_else(|| row.time.map(|t| t + origin_s));
-                if (0.02..=2.0).contains(&d_m)
-                    && let (Some(st), Some(sensor)) = (st, distance_mounts.get(&(idx as usize)))
-                    && let Some((field_hx, field_hy)) = bounds
-                    && let Some(tr) = truth_at(st)
-                {
-                    let [mr, mf, _] = sensor.mount_m;
-                    let myaw = sensor.mount_rpy_rad[2];
-                    let (s, c) = tr.heading_rad.sin_cos();
-                    let ox = tr.x_m + mr * c - mf * s;
-                    let oy = tr.y_m + mr * s + mf * c;
-                    let (bs, bc) = (tr.heading_rad + myaw).sin_cos();
-                    let hx = ox - bs * d_m;
-                    let hy = oy + bc * d_m;
-                    ranges.projected_hits += 1;
-                    if hx.abs() > field_hx || hy.abs() > field_hy {
-                        ranges.out_of_field += 1;
-                    }
+        } else if row.kind == "LOCALIZATION_RANGE"
+            && let (Some(idx), Some(d_m)) = (row.num("index"), row.num("distance_m"))
+        {
+            let st = row
+                .num("sample_ms")
+                .map(|ms| (ms + session.tracking_offset_ms.unwrap_or_default()) * 0.001)
+                .or_else(|| row.time.map(|t| t + origin_s));
+            if (0.02..=2.0).contains(&d_m)
+                && let (Some(st), Some(sensor)) = (st, distance_mounts.get(&(idx as usize)))
+                && let Some((field_hx, field_hy)) = bounds
+                && let Some(tr) = truth_at(st)
+            {
+                let [mr, mf, _] = sensor.mount_m;
+                let myaw = sensor.mount_rpy_rad[2];
+                let (s, c) = tr.heading_rad.sin_cos();
+                let ox = tr.x_m + mr * c - mf * s;
+                let oy = tr.y_m + mr * s + mf * c;
+                let (bs, bc) = (tr.heading_rad + myaw).sin_cos();
+                let hx = ox - bs * d_m;
+                let hy = oy + bc * d_m;
+                ranges.projected_hits += 1;
+                if hx.abs() > field_hx || hy.abs() > field_hy {
+                    ranges.out_of_field += 1;
                 }
             }
         }

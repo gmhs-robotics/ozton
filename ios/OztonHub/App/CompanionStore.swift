@@ -247,7 +247,7 @@ final class CompanionStore {
         activeConfiguration?.baseURL.host() ?? hubURLInput
     }
 
-    var hasUsbRobotLink: Bool {
+    var hasUsbSession: Bool {
         sessions.contains { $0.kind == .usb }
     }
 

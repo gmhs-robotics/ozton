@@ -90,7 +90,7 @@ struct HubWorkspaceView: View {
                         infoRow(title: "Watch sessions", value: "\(store.sessions.count) open ›")
                     }
                     Divider().overlay(palette.border).padding(.leading, 16)
-                    infoRow(title: "USB session", value: store.hasUsbRobotLink ? "Open" : "None")
+                    infoRow(title: "USB session", value: store.hasUsbSession ? "Open" : "None")
                 }
                 .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
             }

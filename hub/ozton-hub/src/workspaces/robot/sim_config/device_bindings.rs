@@ -41,20 +41,39 @@ pub(super) fn select_device(
         }))
         .collect();
 
-    ui.section(format!("CAD devices · {total}"), true, |ui| {
-        for (id, name, kind, _) in items {
-            let part = bundle.hardware.components.get(&id);
-            let port = part
-                .and_then(|part| part.smart_port)
-                .map_or_else(|| "Unwired".into(), |port| format!("P{port:02}"));
-            let label = part
-                .and_then(|part| part.label.clone())
-                .unwrap_or_else(|| ozton_onshape_import::vex_catalog::part_label(&name));
-            if ui.item(&label, &format!("{kind} · {port}"), "link") {
-                interaction.selection = Some(RobotSelection::CadComponent(id));
-            }
+    for (motors, title) in [(true, "Motors"), (false, "Sensors")] {
+        let mut devices: Vec<_> = items.iter().filter(|item| item.3 == motors).collect();
+        if devices.is_empty() {
+            continue;
         }
-    });
+        devices.sort_by_key(|item| {
+            bundle
+                .hardware
+                .components
+                .get(&item.0)
+                .and_then(|p| p.smart_port)
+        });
+        ui.scope(title, |ui| {
+            ui.section(format!("{title} · {}", devices.len()), true, |ui| {
+                ui.item_list(|ui| {
+                    for (id, name, kind, _) in devices {
+                        let part = bundle.hardware.components.get(id);
+                        let port = part
+                            .and_then(|part| part.smart_port)
+                            .map_or_else(|| "Unwired".into(), |port| format!("P{port:02}"));
+                        let label = part
+                            .and_then(|part| part.label.clone())
+                            .unwrap_or_else(|| ozton_onshape_import::vex_catalog::part_label(name));
+                        if ui.scope(id, |ui| {
+                            ui.item(&label, &format!("{kind} · {port}"), "plug")
+                        }) {
+                            interaction.selection = Some(RobotSelection::CadComponent(id.clone()));
+                        }
+                    }
+                });
+            });
+        });
+    }
 }
 
 pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) -> bool {

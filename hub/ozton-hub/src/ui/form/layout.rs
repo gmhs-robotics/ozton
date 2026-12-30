@@ -24,6 +24,9 @@ impl Form<'_, '_> {
         }
         result
     }
+    pub fn item_list(&mut self, body: impl FnOnce(&mut Self)) {
+        self.container(column().gap_0(), body);
+    }
     pub fn readout(&mut self, label: &str, value: impl ToString) {
         self.push(
             div()
@@ -62,7 +65,8 @@ impl Form<'_, '_> {
                 .role(Role::Button)
                 .aria_label(format!("{label} {value}"))
                 .w_full()
-                .min_h(ui_px(36.))
+                .min_h(ui_px(32.))
+                .rounded_md()
                 .flex()
                 .items_center()
                 .gap_2()

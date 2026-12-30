@@ -82,7 +82,7 @@ impl Hub {
             })
             .into_any_element()];
 
-        for (is_channel, title) in [(false, "Cargo features"), (true, "Logging channels")] {
+        for (is_channel, title) in [(true, "Logging channels"), (false, "Cargo features")] {
             if is_channel && deployment.logging_choice() != LoggingChoice::Custom {
                 continue;
             }
@@ -117,7 +117,10 @@ impl Hub {
                                     ("default", true) => "Default features".into(),
                                     (_, true) if is_channel => channel_label(feature),
                                     (_, true) => feature.clone(),
-                                    (_, false) => format!("{feature} (removed from Cargo.toml)"),
+                                    (_, false) if is_channel => {
+                                        format!("{} · unavailable", channel_label(feature))
+                                    }
+                                    (_, false) => format!("{feature} · unavailable"),
                                 };
                                 let feature = feature.clone();
                                 Checkbox::new(SharedString::from(format!(
@@ -153,6 +156,51 @@ impl Hub {
             );
         }
 
+        let inherited = self
+            .model
+            .project
+            .as_ref()
+            .is_some_and(|p| p.firmware.cold_upload.is_none());
+        rows.push(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_3()
+                .items_center()
+                .px_4()
+                .py_3()
+                .child("Upload slot")
+                .child(crate::ui::segments(p).children((1..=8u8).map(|slot| {
+                    crate::ui::segment(
+                        ("source-slot", usize::from(slot)),
+                        deployment.target_slot() == slot,
+                        !busy,
+                    )
+                    .child(slot.to_string())
+                    .on_click(cx.listener(move |hub, _, window, cx| {
+                        hub.dispatch(Command::SetFirmwareSlot(slot), window, cx);
+                    }))
+                })))
+                .when(
+                    deployment.firmware.as_ref().is_some_and(|f| f.differential),
+                    |el| {
+                        el.child(
+                            Checkbox::new("source-cold")
+                                .disabled(busy)
+                                .checked(deployment.cold)
+                                .label(if inherited {
+                                    "Always refresh differential base · app default"
+                                } else {
+                                    "Always refresh differential base · project"
+                                })
+                                .on_change(cx.listener(|hub, _, window, cx| {
+                                    hub.dispatch(Command::ToggleColdUpload, window, cx);
+                                })),
+                        )
+                    },
+                )
+                .into_any_element(),
+        );
         rows.push(
             div()
                 .flex()
@@ -188,7 +236,11 @@ impl Hub {
         rows.push(self.project_sdk(p, cx));
 
         SectionBlock::new("V5 release", p)
-            .description("Off clears explicit logging requests. Preset uses the project’s logging feature. Other Cargo features can enable channels. Check the staged build for compiled channels.")
+            .description(match deployment.logging_choice() {
+                LoggingChoice::Off=>"No logging requested. Other Cargo features may enable logs.",
+                LoggingChoice::Preset=>"The project’s logging feature selects the channels. Check the staged build for the compiled list.",
+                _=>"Choose SDK channels for the next build. Staged builds keep their original channels."
+            })
             .rows(rows)
             .into_div()
     }
