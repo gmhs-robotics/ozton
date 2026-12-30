@@ -23,7 +23,6 @@ pub(super) fn build_robot_viewport_menu(
     match target {
         RobotHitTarget::CadPart { part, surface_hit } => {
             let label = part.label.clone();
-            let height = surface_hit.map(|p| f64::from(p.y));
             vec![
                 header(label),
                 command(
@@ -36,9 +35,9 @@ pub(super) fn build_robot_viewport_menu(
                     "Fit AprilTags to face",
                     Some("tag"),
                     None,
-                    Command::FitAprilTags(part.occurrence, height.unwrap_or_default()),
+                    Command::FitAprilTags(part.occurrence, surface_hit.unwrap_or_default()),
                 )
-                .enabled(has_project && height.is_some()),
+                .enabled(has_project && surface_hit.is_some()),
                 UiMenuItem::Separator,
                 command(
                     "Fit View",
@@ -139,11 +138,11 @@ impl Hub {
         }
     }
 
-    pub(crate) fn fit_apriltags(&mut self, path: &[String], height: f64) {
-        self.place_apriltags(Some((path, height)));
+    pub(crate) fn fit_apriltags(&mut self, path: &[String], point: glam::Vec3) {
+        self.place_apriltags(Some((path, point)));
     }
 
-    pub(crate) fn place_apriltags(&mut self, face: Option<(&[String], f64)>) {
+    pub(crate) fn place_apriltags(&mut self, face: Option<(&[String], glam::Vec3)>) {
         if self.model.deployment.busy()
             || self.model.sim_config.importing()
             || self.model.description.editing_device()
@@ -153,9 +152,9 @@ impl Hub {
         let Some(project) = &mut self.model.project else {
             return;
         };
-        let (Some(robot), Some(bundle)) = (
+        let (Some(robot), Some(spec)) = (
             self.model.preview_geometry.robot(),
-            self.model.sim_config.bundle(),
+            self.model.sim_config.preview_spec(),
         ) else {
             self.model
                 .fail("Load a robot CAD model before placing AprilTags.");
@@ -165,7 +164,7 @@ impl Hub {
         let idx = tags.len();
         let size = self.model.robot_ui.tag_size_m.unwrap_or(DEFAULT_SIZE_M);
         let count = self.model.robot_ui.tag_count.unwrap_or(1);
-        let added = match robot.fit_tags(bundle, face, count, size, &tags) {
+        let added = match robot.fit_tags(spec, face, count, size, &tags) {
             Ok(items) => items,
             Err(e) => {
                 self.model.fail(e);

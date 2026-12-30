@@ -1,7 +1,7 @@
 //! Generate the phone's typed field constants without adding a runtime resource dependency.
 use std::{env, fs, path::Path};
 
-use ozton_scene::field_map::field_map;
+use ozton_scene::field_map::{ROBOT_TAG_CODES, field_map};
 
 fn vector<const N: usize, T: ToString>(values: [T; N]) -> String {
     format!("SIMD{N}({})", values.map(|v| v.to_string()).join(", "))
@@ -44,6 +44,18 @@ fn swift_source() -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
+    let codes = ROBOT_TAG_CODES
+        .chunks(6)
+        .map(|row| {
+            let entries = row
+                .iter()
+                .map(|code| format!("0x{code:09x}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("        {entries},")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let [first, last] = tags.robot_id_range;
     format!(
         r#"// Generated from crates/ozton-game/catalog/game.toml by ozton-scene's field_swift example.
@@ -72,6 +84,9 @@ extension RobotTagFamily {{
     static let totalWidth = {}
     static let firstID: UInt32 = {first}
     static let lastID: UInt32 = {last}
+    static let codes: [UInt64] = [
+{codes}
+    ]
     static let bitCells: [SIMD2<UInt32>] = [
 {cells}
     ]

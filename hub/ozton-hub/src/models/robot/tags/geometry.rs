@@ -31,6 +31,10 @@ impl Bounds {
         }
     }
 
+    pub(super) fn from_corners(min: V, max: V) -> Self {
+        Self { min, max }
+    }
+
     pub(super) fn overlaps(self, other: Self) -> bool {
         // A shared edge is OK for two printed borders.
         self.min.cmplt(other.max).all() && self.max.cmpgt(other.min).all()
@@ -163,7 +167,7 @@ impl Surface {
             .collect();
         faces.sort_by(|a, b| a.max_z.total_cmp(&b.max_z));
         let mut surfaces: Vec<Self> = Vec::new();
-        for triangle in faces.into_iter().filter(|t| t.max_z > 0.) {
+        for triangle in faces {
             let area = triangle.normal().z / 2.;
             if let Some(surface) = surfaces
                 .last_mut()

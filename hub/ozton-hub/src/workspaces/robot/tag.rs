@@ -87,6 +87,7 @@ pub(super) fn ui(
                     right_m: (r * 1000.0).round() / 1000.0,
                     forward_m: (f * 1000.0).round() / 1000.0,
                     top_yaw_rad: 0.0,
+                    side_mount: false,
                 });
             }
         }
@@ -110,7 +111,7 @@ pub(super) fn ui(
             LengthUnit::In,
             Some(SIZES_M),
         );
-        ui.weak("Use flat top faces on fixed parts. Rigid prints may overhang the mount.");
+        ui.weak("Use flat top or outward-facing side surfaces on fixed parts. Rigid prints may overhang the mount.");
         ui.command_button(
             bundle.is_some(),
             false,
@@ -201,8 +202,18 @@ pub(super) fn ui(
                 }
             });
 
+            changed |= ui.toggle(&mut tag.side_mount, "Vertical side mount");
             // Dimensioned yaw + quick 90° rotate buttons
-            if ui.quantity_unit("Top yaw (CCW)", &mut tag.top_yaw_rad, AngleUnit::Deg, None) {
+            if ui.quantity_unit(
+                if tag.side_mount {
+                    "Side yaw (CCW)"
+                } else {
+                    "Top yaw (CCW)"
+                },
+                &mut tag.top_yaw_rad,
+                AngleUnit::Deg,
+                None,
+            ) {
                 changed = true;
             }
             ui.row(|ui| {
@@ -210,7 +221,11 @@ pub(super) fn ui(
                     tag.top_yaw_rad = wrap_pi(tag.top_yaw_rad - std::f64::consts::FRAC_PI_2);
                     changed = true;
                 }
-                if ui.button("0° (Fwd)") {
+                if ui.button(if tag.side_mount {
+                    "0° (Rear)"
+                } else {
+                    "0° (Fwd)"
+                }) {
                     tag.top_yaw_rad = 0.0;
                     changed = true;
                 }

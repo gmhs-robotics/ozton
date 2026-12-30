@@ -132,7 +132,7 @@ pub(crate) enum Command {
     CopyRobotPose(Pose),
     ToggleBrainPopOut(u64),
     ToggleBrainOverlay(u64),
-    FitAprilTags(Vec<String>, f64),
+    FitAprilTags(Vec<String>, glam::Vec3),
     PlaceAprilTags,
     SelectCadPart(std::rc::Rc<crate::workspaces::robot::PickedCadPart>),
     SimField(u64, SimFieldCommand),
@@ -574,7 +574,7 @@ impl Hub {
                     self.brain.set_hidden(id, true);
                 }
             }
-            Command::FitAprilTags(path, height) => self.fit_apriltags(&path, height),
+            Command::FitAprilTags(path, point) => self.fit_apriltags(&path, point),
             Command::PlaceAprilTags => self.place_apriltags(None),
             Command::AddRobot(kind) => {
                 self.model.page = Page::Robot;

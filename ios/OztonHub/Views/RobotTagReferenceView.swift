@@ -73,7 +73,7 @@ struct RobotTagReferenceView: View {
         }
         let configuredIDs = Set(mounts.map(\.id))
         if frame.analysis.outlines.contains(where: { $0.kind == .robotTag && configuredIDs.contains($0.id) }) {
-            return "Configured tag detected, but its horizontal square fit failed."
+            return "Configured tag detected, but its square fit failed."
         }
         return "Waiting for a unique configured tag (\(idsLabel)) in view."
     }

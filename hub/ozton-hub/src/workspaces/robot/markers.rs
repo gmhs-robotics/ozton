@@ -99,7 +99,16 @@ impl Hub {
             });
         let tag_polys: Vec<_> = tags
             .iter()
-            .map(|t| (t.outer, t.inner, t.center, t.top_tip, t.selected))
+            .map(|t| {
+                (
+                    t.outer,
+                    t.black,
+                    t.white_cells.clone(),
+                    t.center,
+                    t.top_tip,
+                    t.selected,
+                )
+            })
             .collect();
 
         scene = scene.child(
@@ -118,8 +127,8 @@ impl Hub {
                             w.paint_path(path, line_color);
                         }
                     }
-                    // Draw AprilTag fiducials (black outer border, white inner ring, dark code center, bright TOP arrow)
-                    for (outer, inner, center, top_tip, selected) in &tag_polys {
+                    // Paint the same code and quiet zone as the companion's print sheet.
+                    for (outer, black, white_cells, center, top_tip, selected) in &tag_polys {
                         let fill_quad = |pts: &[emath::Pos2; 4], col: Rgba, w: &mut Window| {
                             let mut pb = PathBuilder::fill();
                             pb.move_to(pos(pts[0]));
@@ -131,15 +140,11 @@ impl Hub {
                                 w.paint_path(path, col);
                             }
                         };
-                        fill_quad(outer, rgb(0x111216), w);
-                        fill_quad(inner, rgb(0xECECEE), w);
-                        let mid = [
-                            inner[0].lerp(*center, 0.38),
-                            inner[1].lerp(*center, 0.38),
-                            inner[2].lerp(*center, 0.38),
-                            inner[3].lerp(*center, 0.38),
-                        ];
-                        fill_quad(&mid, rgb(0x14151A), w);
+                        fill_quad(outer, rgb(0xFFFFFF), w);
+                        fill_quad(black, rgb(0x000000), w);
+                        for cell in white_cells {
+                            fill_quad(cell, rgb(0xFFFFFF), w);
+                        }
 
                         let mut border = PathBuilder::stroke(px(if *selected { 2. } else { 1. }));
                         border.move_to(pos(outer[0]));

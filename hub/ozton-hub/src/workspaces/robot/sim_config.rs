@@ -60,7 +60,7 @@ impl SimConfigPanel {
         self.dirty
     }
 
-    pub(super) fn preview_spec(&self) -> Option<&SimRobotSpec> {
+    pub(crate) fn preview_spec(&self) -> Option<&SimRobotSpec> {
         self.spec.as_ref()
     }
     pub fn bundle(&self) -> Option<&RobotCadBundle> {

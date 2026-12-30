@@ -9,6 +9,7 @@ struct ChassisTagMount: Hashable, Codable, Sendable {
     let rightM: Double
     let forwardM: Double
     let topYawRad: Double
+    var sideMount: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -17,6 +18,7 @@ struct ChassisTagMount: Hashable, Codable, Sendable {
         case rightM = "right_m"
         case forwardM = "forward_m"
         case topYawRad = "top_yaw_rad"
+        case sideMount = "side_mount"
     }
 
     var isValid: Bool {
