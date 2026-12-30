@@ -37,6 +37,7 @@ pub use rollout::{SingleRolloutRequest, run_single_rollout};
 mod scoring;
 pub use scoring::extract_competition_score;
 mod capture;
+mod ranges;
 use capture::analyze_rollout_capture;
 /// Generate a deterministic per-seed initial pose perturbation `(dx_m, dy_m, dheading_rad)`
 /// using `ozton_simulator::SimRng`.
@@ -83,7 +84,12 @@ pub fn run_draft_batch(
     plan.wait(Some(profiles))
 }
 
-fn summarize_batch(outcomes: &[RolloutOutcome], field_id: &str, route: &str) -> BatchReport {
+fn summarize_batch(
+    features: crate::HostFeatures,
+    outcomes: &[RolloutOutcome],
+    field_id: &str,
+    route: &str,
+) -> BatchReport {
     let total_runs = outcomes.len();
     let completed_runs = outcomes.iter().filter(|o| o.completed).count();
     let completion_rate = if total_runs > 0 {
@@ -107,6 +113,7 @@ fn summarize_batch(outcomes: &[RolloutOutcome], field_id: &str, route: &str) -> 
     };
 
     BatchReport {
+        host_features: Some(features),
         success_rate: goal::success_rate(outcomes),
         total_runs,
         completed_runs,

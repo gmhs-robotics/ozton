@@ -73,18 +73,15 @@ pub(super) fn analyze_rollout_capture(
     let mut sum_loc_err_mm = 0.0_f64;
     let mut loc_count = 0usize;
     let mut max_heading_error_deg = 0.0_f64;
-    let mut dsr_samples = 0usize;
-    let mut dsr_accepted = 0usize;
-    let mut dsr_out_of_field = 0usize;
-    let mut dsr_max_residual_mm = 0.0_f64;
+    let mut ranges = crate::RangeMetrics::default();
     let mut events = Vec::new();
 
     // General-purpose distance sensor mounts from SimRobotSpec & field half-extents.
     let sensors = robot_spec.map_or(&[][..], |s| s.sensors.as_slice());
     let mut distance_mounts = BTreeMap::new();
-    let (field_hx, field_hy) = FieldRegistry::resolve(field_id)
-        .map(|(_, f)| (f.half_extents_m[0] + 0.03, f.half_extents_m[1] + 0.03))
-        .unwrap_or((1.81, 1.81));
+    let bounds = FieldRegistry::resolve(field_id)
+        .ok()
+        .map(|(_, f)| (f.half_extents_m[0] + 0.03, f.half_extents_m[1] + 0.03));
 
     // Firmware indices follow registration order, which can differ from YAML order.
     for row in session.rows.iter().filter(|r| r.kind == "DISTANCE_PACKET") {
@@ -98,6 +95,7 @@ pub(super) fn analyze_rollout_capture(
     }
     let origin_s = session.origin * 0.001;
     for row in &session.rows {
+        ranges.observe(row);
         if row.kind == "EVENT" {
             events.push(RolloutEvent {
                 t_s: row.time,
@@ -124,12 +122,6 @@ pub(super) fn analyze_rollout_capture(
                     - 180.0;
                 max_heading_error_deg = max_heading_error_deg.max(dh.abs());
             }
-        } else if row.kind == "DISTANCE" {
-            if let Some(raw_mm) = row.num("raw_mm")
-                && (20.0..=2000.0).contains(&raw_mm)
-            {
-                dsr_samples += 1;
-            }
         } else if row.kind == "LOCALIZATION_RANGE" {
             if let (Some(idx), Some(d_m)) = (row.num("index"), row.num("distance_m")) {
                 let st = row
@@ -138,6 +130,7 @@ pub(super) fn analyze_rollout_capture(
                     .or_else(|| row.time.map(|t| t + origin_s));
                 if (0.02..=2.0).contains(&d_m)
                     && let (Some(st), Some(sensor)) = (st, distance_mounts.get(&(idx as usize)))
+                    && let Some((field_hx, field_hy)) = bounds
                     && let Some(tr) = truth_at(st)
                 {
                     let [mr, mf, _] = sensor.mount_m;
@@ -148,15 +141,10 @@ pub(super) fn analyze_rollout_capture(
                     let (bs, bc) = (tr.heading_rad + myaw).sin_cos();
                     let hx = ox - bs * d_m;
                     let hy = oy + bc * d_m;
+                    ranges.projected_hits += 1;
                     if hx.abs() > field_hx || hy.abs() > field_hy {
-                        dsr_out_of_field += 1;
+                        ranges.out_of_field += 1;
                     }
-                }
-            }
-            if row.text("status") == "accepted" {
-                dsr_accepted += 1;
-                if let Some(res) = row.num("residual_m") {
-                    dsr_max_residual_mm = dsr_max_residual_mm.max(res.abs() * 1000.0);
                 }
             }
         }
@@ -187,10 +175,11 @@ pub(super) fn analyze_rollout_capture(
         max_slip_mps,
         yaw_reversals,
         collision_time_s,
-        dsr_samples,
-        dsr_accepted,
-        dsr_out_of_field,
-        dsr_max_residual_mm,
+        dsr_samples: ranges.raw_in_range,
+        dsr_accepted: ranges.accepted,
+        dsr_out_of_field: ranges.out_of_field,
+        dsr_max_residual_mm: ranges.max_accepted_residual_mm,
+        ranges: Some(ranges),
         final_pose,
         completed_event,
         events,

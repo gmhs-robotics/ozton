@@ -63,8 +63,30 @@ impl Sim {
                 );
             }
             self.run_controls(ui, id);
+            if let Some(features) = &self.host_features {
+                ui.collapsing("Simulation build", |ui| {
+                    ui.weak("Cargo defaults enabled · resolved features");
+                    ui.label("Project");
+                    ui.weak(if features.project.is_empty() {
+                        "None".into()
+                    } else {
+                        features.project.join(", ")
+                    });
+                    if let Some(sdk) = &features.ozton {
+                        ui.label("Ozton");
+                        ui.weak(if sdk.is_empty() {
+                            "None".into()
+                        } else {
+                            sdk.join(", ")
+                        });
+                    }
+                });
+            }
         } else {
             self.setup(ui, id, gizmos.placement);
+            ui.collapsing("Simulation build",|ui|{
+                ui.weak("Host builds keep Cargo defaults. Projects requiring Ozton also request all SDK logs and the project logging feature when available. Firmware settings apply to V5 builds only.");
+            });
             if self.mode == SimMode::Driver
                 || (self.mode == SimMode::Match && self.practice.timing.driver_s != 0)
             {

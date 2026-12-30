@@ -120,6 +120,7 @@ impl Plan {
         let mut runs = results.into_iter().flatten().collect::<Vec<_>>();
         runs.sort_unstable_by_key(|r| r.0);
         Ok(summarize_batch(
+            binary.features,
             &runs.into_iter().map(|r| r.1).collect::<Vec<_>>(),
             &cfg.field_id,
             &cfg.route,
