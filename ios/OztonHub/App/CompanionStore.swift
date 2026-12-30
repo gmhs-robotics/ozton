@@ -113,6 +113,11 @@ final class CompanionStore {
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
+    private(set) var tripodState: TripodCalibrationState = .idle
+    @ObservationIgnored var tripodCalibrator: TripodGPSCalibrator
+    @ObservationIgnored var lockedAttitudeBaseline: CameraAttitude?
+    @ObservationIgnored var tripodSessionGeneration: UInt64 = 0
+    let motionMonitor: any CameraMotionMonitoring
     private(set) var localTags: [ChassisTagMount]
     private let robotFrames = RobotFrameCache()
     private(set) var robotRevision: UInt64? {
@@ -140,8 +145,8 @@ final class CompanionStore {
     var detectRobotTags: Bool {
         didSet {
             defaults.set(detectRobotTags, forKey: Self.tagsKey)
-            captureService.setDetectRobotTags(detectRobotTags)
-            if !detectRobotTags {
+            captureService.setDetectRobotTags(effectiveDetectRobotTags)
+            if !effectiveDetectRobotTags {
                 referenceGate.reset()
             }
             rotateRobotTagSessionIfNeeded()
@@ -160,6 +165,7 @@ final class CompanionStore {
         didSet {
             capturePreference.save(to: defaults, key: Self.savedCaptureModeKey)
             guard capturePreference != oldValue else { return }
+            handleTripodCaptureFormatChanged(profile: nil, reconfigured: true)
             captureService.setCapturePreference(capturePreference)
         }
     }
@@ -178,7 +184,7 @@ final class CompanionStore {
     private var captureGeneration: UInt64 = 0
     private var frameTask: Task<Void, Never>?
     private var publishRequestedAt = Date.distantFuture
-    private var isSceneActive = true
+    private(set) var isSceneActive = true
     private var oneShotCameraID: String?
     private var oneShotPoseSeq: UInt64 = 0
     private var lastOneShotExposure: Int64?
@@ -188,6 +194,8 @@ final class CompanionStore {
         cameraAccess: any CameraAccessProviding = SystemCameraAccessProvider(),
         captureService: CameraCaptureService = CameraCaptureService(),
         captureSupportProvider: @escaping () -> CameraCaptureSupport = { CameraCaptureService.probeSupport() },
+        motionMonitor: (any CameraMotionMonitoring)? = nil,
+        calibrator: TripodGPSCalibrator = TripodGPSCalibrator(),
         defaults: UserDefaults = .standard,
         launchArguments: [String] = ProcessInfo.processInfo.arguments
     ) {
@@ -195,6 +203,8 @@ final class CompanionStore {
         self.cameraAccess = cameraAccess
         self.captureService = captureService
         self.captureSupportProvider = captureSupportProvider
+        self.motionMonitor = motionMonitor ?? SystemCameraMotionMonitor()
+        self.tripodCalibrator = calibrator
         self.defaults = defaults
         self.poller = StatusPoller()
         self.publisher = CameraPublisher(transport: client)
@@ -275,6 +285,8 @@ final class CompanionStore {
 
     /// Ozton Design Contract v2.1 `sendRequires`: ["connected", "valid", "fresh", "idle"].
     func canSendPose(now: Date = Date()) -> Bool {
+        if case .calibrating = tripodState { return false }
+        if case .invalidated = tripodState { return false }
         guard liveFrame?.analysis.pose?.fieldMap != nil,
               let exposure = liveFrame?.exposureUnixUs, exposure > (lastOneShotExposure ?? 0) else { return false }
         return isConnected
@@ -432,7 +444,10 @@ final class CompanionStore {
     }
 
     func updateInterfaceOrientation(_ orientation: CGImagePropertyOrientation) {
-        if overlay.orientation != orientation { overlay = ScannerOverlayState(orientation: orientation) }
+        if overlay.orientation != orientation {
+            overlay = ScannerOverlayState(orientation: orientation)
+            handleTripodOrientationChanged(orientation)
+        }
         captureService.setOrientation(orientation)
     }
 
@@ -496,11 +511,12 @@ final class CompanionStore {
 
     private func rotateRobotTagSessionIfNeeded() {
         let mounts = activeRobotTagMounts
-        if detectRobotTags && !mounts.isEmpty {
+        let enabled = effectiveDetectRobotTags
+        if enabled && !mounts.isEmpty {
             if robotTagSessionID == nil { rotateRobotTagSession() }
             captureService.setRobotTagMounts(mounts, sessionID: robotTagSessionID)
         } else {
-            captureService.setRobotTagMounts(detectRobotTags ? mounts : [], sessionID: nil)
+            captureService.setRobotTagMounts(enabled ? mounts : [], sessionID: nil)
         }
     }
 
@@ -518,7 +534,7 @@ final class CompanionStore {
     }
 
     private var eligibleRobotTagSession: UUID? {
-        guard detectRobotTags, isConnected, !activeRobotTagMounts.isEmpty else { return nil }
+        guard effectiveDetectRobotTags, isConnected, !activeRobotTagMounts.isEmpty else { return nil }
         return robotTagSessionID
     }
 
@@ -596,7 +612,8 @@ final class CompanionStore {
         }
         guard captureGeneration == generation, isSceneActive else { return }
 
-        captureService.setDetectRobotTags(detectRobotTags)
+        captureService.setVisionMode(.gps)
+        captureService.setDetectRobotTags(effectiveDetectRobotTags)
         rotateRobotTagSessionIfNeeded()
         captureService.setCollectDiagnostics(isRecordingDiagnostics)
 
@@ -608,32 +625,7 @@ final class CompanionStore {
             for await frame in frames {
                 guard let self, self.captureGeneration == generation, !Task.isCancelled else { return }
                 guard frame.id > (self.liveFrame?.id ?? 0) else { continue }
-                self.liveFrame = frame
-                self.overlay.observe(frame, presentedAt: .now)
-                if frame.analysis.pose != nil {
-                    self.lastLocalizedAt = frame.capturedAt
-                }
-                if self.isRecordingDiagnostics {
-                    self.diagnosticsRecorder.record(
-                        frame: frame,
-                        showFieldBoundary: self.showFieldBoundary,
-                        isPoseFresh: self.isCurrentPoseFresh(now: frame.capturedAt)
-                    )
-                }
-                if self.isConnected, self.publisher.isPublishing, frame.capturedAt >= self.publishRequestedAt {
-                    let pose = frame.analysis.pose
-                    let reference = frame.robotReference
-                    let exposure = frame.exposureUnixUs
-                    let takeReference: @MainActor () -> RobotReference? = { [weak self] in
-                        self?.takeRobotReference(reference, exposure: exposure)
-                    }
-                    if let pose {
-                        self.publisher.submitPoseObservation(
-                            pose, capturedAt: frame.capturedAt, captureTimeUnixUs: frame.exposureUnixUs,
-                            takeRobotReference: takeReference
-                        )
-                    }
-                }
+                self.processIncomingCameraFrame(frame)
             }
         }
         do {
@@ -657,6 +649,11 @@ final class CompanionStore {
 
     func stopCameraPreview(reason: String? = nil) {
         if isPreviewing { companionDiagnostics.record(.info, .scanner, "Field scan stopped") }
+        if reason == nil {
+            resetTripodStateOnExit()
+        } else if isTripodCalibrating || isTripodTrackingLocked {
+            invalidateTripodCalibration(isSceneActive ? .captureStopped : .appBackgrounded)
+        }
         referenceGate.reset()
         captureGeneration &+= 1
         stopStreamingToHub(reason: reason)
@@ -676,24 +673,102 @@ final class CompanionStore {
     }
 
     func startCameraPublishing() async {
-        guard let configuration = activeConfiguration, isConnected else { return }
+        guard activeConfiguration != nil, isConnected else { return }
         let generation = connectionGeneration
         if !isPreviewing {
             await startCameraPreview()
         }
         guard isPreviewing, isSceneActive, connectionGeneration == generation, isConnected else { return }
+        startPoseStreamIfConnected()
+    }
+
+    func updateTripodState(_ state: TripodCalibrationState) {
+        tripodState = state
+    }
+
+    func resetReferenceGate() {
+        referenceGate.reset()
+    }
+
+    func resetSendPoseState() {
+        sendPoseState = .idle
+    }
+
+    func clearTransientFrameState() {
+        liveFrame = nil
+        overlay.clear()
+        lastLocalizedAt = nil
+    }
+
+    func applyLiveFrame(_ frame: LiveCameraFrame, updateOverlay: Bool) {
+        liveFrame = frame
+        guard updateOverlay else {
+            overlay.clear()
+            lastLocalizedAt = nil
+            return
+        }
+        overlay.observe(frame, presentedAt: .now)
+        if frame.analysis.pose != nil {
+            lastLocalizedAt = frame.capturedAt
+        }
+    }
+
+    func recordFrameDiagnosticsIfEnabled(_ frame: LiveCameraFrame) {
+        guard isRecordingDiagnostics else { return }
+        diagnosticsRecorder.record(
+            frame: frame,
+            showFieldBoundary: showFieldBoundary,
+            isPoseFresh: isCurrentPoseFresh(now: frame.capturedAt)
+        )
+    }
+
+    func submitLiveFrameIfPublishing(_ frame: LiveCameraFrame) {
+        guard isConnected, publisher.isPublishing, frame.capturedAt >= publishRequestedAt else { return }
+        let pose = frame.analysis.pose
+        let reference = frame.robotReference
+        let exposure = frame.exposureUnixUs
+        let expectedCalibrationID = tripodCalibrationID
+        let takeReference: @MainActor () -> RobotReference? = { [weak self] in
+            guard let self, self.tripodCalibrationID == expectedCalibrationID else { return nil }
+            return self.takeRobotReference(reference, exposure: exposure)
+        }
+        if let pose {
+            publisher.submitPoseObservation(
+                pose, capturedAt: frame.capturedAt, captureTimeUnixUs: exposure,
+                takeRobotReference: takeReference
+            )
+        }
+    }
+
+    func startPoseStreamIfConnected() {
+        guard isConnected, isSceneActive, let configuration = activeConfiguration else { return }
         publishRequestedAt = Date()
         _ = publisher.start(
             configuration: configuration,
             isRobotReferenceVerified: { [weak self] lockID in self?.isRobotReferenceEligible(lockID) == true }
         ) { [weak self] error in
-            guard let self else { return }
-            self.poller.stop()
-            self.companionDiagnostics.stop()
-            self.connectionState = .authorizationFailed(
-                error.errorDescription ?? "Hub rejected the pairing token."
-            )
+            self?.handlePublisherAuthorizationFailure(error)
         }
+    }
+
+    func syncRobotTagSessionForCurrentState() {
+        rotateRobotTagSessionIfNeeded()
+    }
+
+    func rotateRobotTagSessionForTripodChange() {
+        rotateRobotTagSession()
+    }
+
+    func recordTripodDiagnostic(_ level: CameraDiagnosticEvent.Level, _ message: String) {
+        companionDiagnostics.record(level, .scanner, message)
+    }
+
+    private func handlePublisherAuthorizationFailure(_ error: CompanionError) {
+        poller.stop()
+        companionDiagnostics.stop()
+        connectionState = .authorizationFailed(
+            error.errorDescription ?? "Hub rejected the pairing token."
+        )
     }
 
     func stopStreamingToHub(reason: String? = nil) {
@@ -838,11 +913,15 @@ final class CompanionStore {
         switch event {
         case .interrupted(let reason):
             companionDiagnostics.record(.warning, .capture, "Capture interrupted")
+            invalidateTripodCalibration(.captureInterrupted)
             stopCameraPreview(reason: reason)
         case .interruptionEnded:
             break
         case .formatSelected(let profile, _, let reconfigured):
-            if reconfigured { referenceGate.reset() }
+            if reconfigured {
+                referenceGate.reset()
+                handleTripodCaptureFormatChanged(profile: profile, reconfigured: true)
+            }
             captureProfile = profile
             cameraStatusNote = nil
             let detail = reconfigured ? " (reconfigured)" : ""
@@ -851,6 +930,9 @@ final class CompanionStore {
             overlay.clear()
             lastLocalizedAt = nil
         case .conditionChanged(let issue):
+            if issue == .calibration, isTripodTrackingLocked {
+                invalidateTripodCalibration(.intrinsicsUnavailable)
+            }
             cameraStatusNote = issue?.rawValue
             let label = captureProfile?.label ?? "Capture"
             if let issue {
@@ -860,6 +942,7 @@ final class CompanionStore {
             }
         case .runtimeError(let message):
             companionDiagnostics.record(.error, .capture, "Capture failed")
+            invalidateTripodCalibration(.captureInterrupted)
             stopCameraPreview(reason: message)
         case .scannerSummary(let summary):
             companionDiagnostics.record(.info, .scanner, summary)

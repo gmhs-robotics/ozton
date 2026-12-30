@@ -35,6 +35,8 @@ struct LiveCameraFrame: Sendable {
     let metrics: ScannerMetrics
     let robotReference: RobotReference?
     let detectRobotTags: Bool
+    /// Non-nil when this frame was processed using a locked tripod GPS pose.
+    let calibrationID: UUID?
 
     init(
         id: UInt64,
@@ -44,7 +46,8 @@ struct LiveCameraFrame: Sendable {
         metrics: ScannerMetrics,
         robotReference: RobotReference? = nil,
         detectRobotTags: Bool = false,
-        exposureUnixUs: Int64? = nil
+        exposureUnixUs: Int64? = nil,
+        calibrationID: UUID? = nil
     ) {
         self.id = id
         self.capturedAt = capturedAt
@@ -54,6 +57,7 @@ struct LiveCameraFrame: Sendable {
         self.metrics = metrics
         self.robotReference = robotReference
         self.detectRobotTags = detectRobotTags
+        self.calibrationID = calibrationID
     }
 }
 
@@ -81,7 +85,8 @@ final class CameraFrameProcessor {
         robotTagMounts: [ChassisTagMount] = [],
         robotTagSessionID: UUID? = nil,
         exposureUnixUs: Int64? = nil,
-        delivery: CameraDeliveryMetrics? = nil
+        delivery: CameraDeliveryMetrics? = nil,
+        visionMode: FieldVisionMode = .gps
     ) -> LiveCameraFrame? {
         let start = clock.now
         let capturedAt = exposureUnixUs.map {
@@ -100,17 +105,19 @@ final class CameraFrameProcessor {
             []
         }
 
+        let effectiveDetectTags = visionMode.calibrationID != nil ? true : detectRobotTags
         let analysis = vision?.analyze(
             buffer,
             orientation: orientation,
             intrinsics: intrinsics,
-            detectRobotTags: detectRobotTags,
+            detectRobotTags: effectiveDetectTags,
             collectDiagnostics: collectDiagnostics,
-            robotTagMounts: detectRobotTags ? effectiveMounts : []
+            robotTagMounts: effectiveDetectTags ? effectiveMounts : [],
+            visionMode: visionMode
         ) ?? .unavailable
 
         let robotReference: RobotReference?
-        if detectRobotTags,
+        if effectiveDetectTags,
            let fit = analysis.robotFit,
            let sessionID = robotTagSessionID,
            let exposureUnixUs,
@@ -181,8 +188,9 @@ final class CameraFrameProcessor {
             analysis: analysis,
             metrics: metrics,
             robotReference: robotReference,
-            detectRobotTags: detectRobotTags,
-            exposureUnixUs: exposureUnixUs
+            detectRobotTags: effectiveDetectTags,
+            exposureUnixUs: exposureUnixUs,
+            calibrationID: visionMode.calibrationID
         )
     }
 }

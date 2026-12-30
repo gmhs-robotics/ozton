@@ -35,8 +35,15 @@ final class MetalAprilTagPipeline {
     }
 
     /// Detects unique robot AprilTags directly from an upright `.r8Unorm` luminance texture.
-    /// Has zero dependency on GPS pipelines, buffers, or pose state.
-    func detect(luma: any MTLTexture) throws -> (outlines: [FieldOutline], gpuTime: TimeInterval, commandTime: TimeInterval) {
+    /// When GPS is skipped (locked tripod mode) and the source buffer requires rotation or range
+    /// conversion, `fieldLuma` is encoded inside this same command buffer before `aprilTagDetect`.
+    func detect(
+        luma: any MTLTexture,
+        source: (any MTLTexture)? = nil,
+        needsLumaConversion: Bool = false,
+        quarterTurns: UInt32 = 0,
+        lumaFormat: UInt32 = 2
+    ) throws -> (outlines: [FieldOutline], gpuTime: TimeInterval, commandTime: TimeInterval) {
         let cmdStart = ContinuousClock.now
         let grid = MTLSize(width: (luma.width + 11) / 12, height: (luma.height + 7) / 8, depth: 1)
         let candidateCount = grid.width * grid.height
@@ -46,6 +53,19 @@ final class MetalAprilTagPipeline {
             throw MetalVisionContext.Failure.command
         }
         command.label = "Ozton AprilTag detection"
+
+        if needsLumaConversion, let source {
+            var frame = MetalFrame(
+                intrinsics: .zero,
+                counts: SIMD4(quarterTurns, lumaFormat, 0, 0)
+            )
+            guard let encoder = command.makeComputeCommandEncoder() else {
+                throw MetalVisionContext.Failure.command
+            }
+            encoder.label = "fieldLuma"
+            context.encodeLuma(encoder: encoder, source: source, target: luma, frame: &frame)
+            encoder.endEncoding()
+        }
 
         var count = UInt32(tagCount)
         try MetalVisionContext.encodeCompute(command, pipeline: detectPipeline, grid: grid, label: "aprilTagDetect") {

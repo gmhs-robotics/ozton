@@ -11,6 +11,14 @@
 		B100000000000000000000FD /* FlatBuffers in Frameworks */ = {isa = PBXBuildFile; productRef = C100000000000000000000FB /* FlatBuffers */; };
 		B10000000000000000000001 /* OztonHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* OztonHubApp.swift */; };
 		B10000000000000000000002 /* CompanionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* CompanionStore.swift */; };
+		B10000000000000000000AB3 /* CompanionStore+Tripod.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AB3 /* CompanionStore+Tripod.swift */; };
+		B10000000000000000000AB4 /* TripodCalibration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AB4 /* TripodCalibration.swift */; };
+		B10000000000000000000AC1 /* TripodGPSCalibrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AC1 /* TripodGPSCalibrator.swift */; };
+		B10000000000000000000AC2 /* TripodSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AC2 /* TripodSamples.swift */; };
+		B10000000000000000000AB5 /* CameraMotionMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AB5 /* CameraMotionMonitor.swift */; };
+		B10000000000000000000AB6 /* TripodCalibrationCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AB6 /* TripodCalibrationCard.swift */; };
+		B20000000000000000000001 /* TripodCalibrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* TripodCalibrationTests.swift */; };
+		B20000000000000000000002 /* CompanionStoreTripodTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000002 /* CompanionStoreTripodTests.swift */; };
 		B10000000000000000000AB2 /* RobotReferenceGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AB2 /* RobotReferenceGate.swift */; };
 		B10000000000000000000AB1 /* RobotTagMountStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AB1 /* RobotTagMountStorage.swift */; };
 		B10000000000000000000003 /* CompanionProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* CompanionProtocol.swift */; };
@@ -94,9 +102,28 @@
 		B71000000000000000000003 /* CameraExposureClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000003 /* CameraExposureClock.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		C10000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = P10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = T10000000000000000000001;
+			remoteInfo = "Ozton Hub";
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		F100000000000000000000FC /* ozlog_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ozlog_generated.swift; sourceTree = "<group>"; };
 		A10000000000000000000001 /* Ozton.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Ozton.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000002 /* Ozton Hub Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Ozton Hub Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000AB3 /* CompanionStore+Tripod.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CompanionStore+Tripod.swift"; sourceTree = "<group>"; };
+		F10000000000000000000AB4 /* TripodCalibration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodCalibration.swift; sourceTree = "<group>"; };
+		F10000000000000000000AC1 /* TripodGPSCalibrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodGPSCalibrator.swift; sourceTree = "<group>"; };
+		F10000000000000000000AC2 /* TripodSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodSamples.swift; sourceTree = "<group>"; };
+		F10000000000000000000AB5 /* CameraMotionMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMotionMonitor.swift; sourceTree = "<group>"; };
+		F10000000000000000000AB6 /* TripodCalibrationCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodCalibrationCard.swift; sourceTree = "<group>"; };
+		F20000000000000000000001 /* TripodCalibrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodCalibrationTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000002 /* CompanionStoreTripodTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStoreTripodTests.swift; sourceTree = "<group>"; };
 		F10000000000000000000001 /* OztonHubApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OztonHubApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* CompanionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStore.swift; sourceTree = "<group>"; };
 		F10000000000000000000AB2 /* RobotReferenceGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotReferenceGate.swift; sourceTree = "<group>"; };
@@ -203,6 +230,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D10000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -210,6 +244,7 @@
 			isa = PBXGroup;
 			children = (
 				E10000000000000000000002 /* OztonHub */,
+				E10000000000000000000008 /* OztonHubTests */,
 				E10000000000000000000009 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -239,6 +274,10 @@
 			children = (
 				F10000000000000000000001 /* OztonHubApp.swift */,
 				F10000000000000000000002 /* CompanionStore.swift */,
+				F10000000000000000000AB3 /* CompanionStore+Tripod.swift */,
+				F10000000000000000000AB4 /* TripodCalibration.swift */,
+				F10000000000000000000AC1 /* TripodGPSCalibrator.swift */,
+				F10000000000000000000AC2 /* TripodSamples.swift */,
 				F10000000000000000000AB2 /* RobotReferenceGate.swift */,
 				F10000000000000000000AB1 /* RobotTagMountStorage.swift */,
 			);
@@ -282,6 +321,7 @@
 				F3000000000000000000001A /* CameraCaptureFormat.swift */,
 				F3000000000000000000001B /* CameraFrameDelivery.swift */,
 				F71000000000000000000003 /* CameraExposureClock.swift */,
+				F10000000000000000000AB5 /* CameraMotionMonitor.swift */,
 				F10000000000000000000010 /* CameraPublisher.swift */,
 				F1000000000000000000002A /* PoseBatchQueue.swift */,
 				F1000000000000000000002B /* PoseBatchDelivery.swift */,
@@ -301,6 +341,7 @@
 				F40000000000000000000008 /* FieldOverlayProjection.swift */,
 				F40000000000000000000009 /* ScannerOverlayState.swift */,
 				F40000000000000000000004 /* FieldScannerView.swift */,
+				F10000000000000000000AB6 /* TripodCalibrationCard.swift */,
 				F80000000000000000000040 /* RobotTagReferenceView.swift */,
 				F80000000000000000000041 /* RobotTagSetupView.swift */,
 				FABCD0000000000000000005 /* TagDocument.swift */,
@@ -405,10 +446,20 @@
 			path = GPS;
 			sourceTree = "<group>";
 		};
+		E10000000000000000000008 /* OztonHubTests */ = {
+			isa = PBXGroup;
+			children = (
+				F20000000000000000000001 /* TripodCalibrationTests.swift */,
+				F20000000000000000000002 /* CompanionStoreTripodTests.swift */,
+			);
+			path = OztonHubTests;
+			sourceTree = "<group>";
+		};
 		E10000000000000000000009 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000001 /* Ozton.app */,
+				A10000000000000000000002 /* Ozton Hub Tests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -436,6 +487,24 @@
 			productReference = A10000000000000000000001 /* Ozton.app */;
 			productType = "com.apple.product-type.application";
 		};
+		T10000000000000000000002 /* Ozton Hub Tests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = L10000000000000000000003 /* Build configuration list for PBXNativeTarget "Ozton Hub Tests" */;
+			buildPhases = (
+				S10000000000000000000002 /* Sources */,
+				D10000000000000000000002 /* Frameworks */,
+				R10000000000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				N10000000000000000000001 /* PBXTargetDependency */,
+			);
+			name = "Ozton Hub Tests";
+			productName = "Ozton Hub Tests";
+			productReference = A10000000000000000000002 /* Ozton Hub Tests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -448,6 +517,10 @@
 				TargetAttributes = {
 					T10000000000000000000001 = {
 						CreatedOnToolsVersion = 27.2;
+					};
+					T10000000000000000000002 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = T10000000000000000000001;
 					};
 				};
 			};
@@ -468,6 +541,7 @@
 			projectRoot = "";
 			targets = (
 				T10000000000000000000001 /* Ozton Hub */,
+				T10000000000000000000002 /* Ozton Hub Tests */,
 			);
 		};
 /* End PBXProject section */
@@ -479,6 +553,13 @@
 			files = (
 				B10000000000000000000016 /* Assets.xcassets in Resources */,
 				B3000000000000000000000F /* apriltag-LICENSE.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		R10000000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -509,6 +590,12 @@
 				B30000000000000000000002 /* MetalFieldVision.swift in Sources */,
 				B10000000000000000000001 /* OztonHubApp.swift in Sources */,
 				B10000000000000000000002 /* CompanionStore.swift in Sources */,
+				B10000000000000000000AB3 /* CompanionStore+Tripod.swift in Sources */,
+				B10000000000000000000AB4 /* TripodCalibration.swift in Sources */,
+				B10000000000000000000AC1 /* TripodGPSCalibrator.swift in Sources */,
+				B10000000000000000000AC2 /* TripodSamples.swift in Sources */,
+				B10000000000000000000AB5 /* CameraMotionMonitor.swift in Sources */,
+				B10000000000000000000AB6 /* TripodCalibrationCard.swift in Sources */,
 				B10000000000000000000AB2 /* RobotReferenceGate.swift in Sources */,
 				B10000000000000000000AB1 /* RobotTagMountStorage.swift in Sources */,
 				B10000000000000000000003 /* CompanionProtocol.swift in Sources */,
@@ -574,7 +661,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		S10000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B20000000000000000000001 /* TripodCalibrationTests.swift in Sources */,
+				B20000000000000000000002 /* CompanionStoreTripodTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		N10000000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = T10000000000000000000001 /* Ozton Hub */;
+			targetProxy = C10000000000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		K10000000000000000000001 /* Debug */ = {
@@ -586,6 +690,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_OPTIMIZATION_LEVEL = 0;
@@ -671,6 +776,38 @@
 			};
 			name = Release;
 		};
+		K30000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = best.eli.oztonhub.tests;
+				PRODUCT_MODULE_NAME = OztonHubTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ozton.app/Ozton";
+			};
+			name = Debug;
+		};
+		K30000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = best.eli.oztonhub.tests;
+				PRODUCT_MODULE_NAME = OztonHubTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ozton.app/Ozton";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -688,6 +825,15 @@
 			buildConfigurations = (
 				K20000000000000000000001 /* Debug */,
 				K20000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		L10000000000000000000003 /* Build configuration list for PBXNativeTarget "Ozton Hub Tests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				K30000000000000000000001 /* Debug */,
+				K30000000000000000000002 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -39,6 +39,14 @@ Run `cargo xtask themes` after editing either built-in desktop theme in `hub/ozt
 
 The phone composes robot position, heading, and reprojection RMS from a valid GPS camera pose and a unique matching tag detection in the same exposure, using the active tag mount. GPS and AprilTag use independent detectors. The scanner uses its own built-in field geometry and works without a Hub connection. **Send pose** and **Share live pose** transmit the robot reference alongside the camera pose over Wi-Fi or USB. A surveyed field and measured tag mount are needed to validate live accuracy.
 
+### Tripod Scan & Lock GPS
+
+1. Open **Tools → Field scan**, place the iPhone on a tripod facing stock VEX GPS wall strips at the selected camera resolution, and tap **Scan & Lock GPS**.
+2. During calibration, AprilTag detection stays off while the calibrator collects valid calibrated GPS observations over time (at least 8 samples spaced at least 50 ms apart across at least 0.75 s) using sample mean, orthonormalized mean camera basis, and Bessel-corrected spread. Moving the camera, jumping pose, or changing resolution, orientation, intrinsics, or field map resets the calibration window. **Cancel** returns to live GPS preview.
+3. Once converged, the app locks the camera pose, turns GPS analysis off, and automatically switches to AprilTag tracking (running `fieldLuma` in the same Metal command buffer when rotation or range conversion is needed) without changing the persisted **Scan AprilTags** standby setting. If paired with Hub, it automatically starts streaming timestamped locked camera poses and same-exposure robot references over the existing `POST /v1/cameras/{id}/poses` live stream.
+4. Any camera rotation past 1.5° (from CoreMotion device motion using `.xArbitraryZVertical`, no magnetometer), format/resolution reconfiguration, orientation change, material intrinsics shift, sustained loss of intrinsics, field map change, capture interruption, or backgrounding immediately invalidates the lock, stops streaming, discards pending poses, and blocks stale frames. Tap **Re-scan** or **Re-scan & Lock GPS** to recalibrate.
+5. **Notes:** RGB-D / LiDAR / ARKit depth capture does **not** exist in `ios/`. Pure slow tripod translation without rotation is not detectable from CoreMotion alone once GPS is off; re-scan if you move the tripod without rotating it. On devices or simulators without CoreMotion device motion, the UI notes that motion monitoring is unavailable while configuration/session invalidation remains active.
+
 ## Open in Xcode
 
 Open the project from the repository root.
@@ -80,6 +88,10 @@ xcodebuild -project "ios/Ozton Hub.xcodeproj" \
 xcodebuild -project "ios/Ozton Hub.xcodeproj" \
   -scheme "Ozton Hub" -configuration Release \
   -destination 'generic/platform=iOS Simulator' build
+
+xcodebuild -project "ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -configuration Debug \
+  -destination 'platform=iOS Simulator,name=iPhone 16' test
 ```
 
 ## Notes & Limitations
