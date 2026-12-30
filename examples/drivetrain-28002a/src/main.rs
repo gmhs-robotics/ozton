@@ -14,11 +14,7 @@ use ozton::{prelude::*, vexide::prelude::*};
 
 const ARCADE: Arcade = Arcade::new();
 struct Drivetrain28002A {
-    drivetrain: Drivetrain<
-        Differential,
-        Tracking<(DifferentialTracking, InertialSensorTracking)>,
-        Localization,
-    >,
+    drivetrain: HardwareDrivetrain,
     controller: Controller,
 }
 impl Drivetrain28002A {
@@ -58,32 +54,14 @@ impl Drivetrain28002A {
 
 #[ozton::main("cad/robot.ozcad")]
 async fn main(hw: Hardware) -> InitResult<Runtime<Drivetrain28002A>> {
-    let left = shared_motors![hw.port_1, hw.port_2, hw.port_3];
-    let right = shared_motors![hw.port_4, hw.port_5, hw.port_6];
-    // CAD gear relations: 4:3 wheel turns per 11 W shaft turn. The 5.5 W
-    // shafts drive the same train through an additional 3:1 speed increase.
-    let ratios = [
-        WheelGearing::new(4, 3),
-        WheelGearing::new(4, 3),
-        WheelGearing::new(4, 1),
-    ];
-    let model = Differential::from_shared(left, right).with_wheel_calibration(
-        qty!(328.012 mm),
-        qty!(2.75 in),
-        [&ratios, &ratios],
-    )?;
-    let encoders = model.encoder_source()?;
-    let imu = InertialSensorTracking::mounted(hw.port_10);
-    let tracking = Tracking::new((encoders, imu)).await?;
-    let localization = LocalizationBuilder::new().build(&tracking)?;
+    let tracking = Tracking::new(hw.tracking).await?;
+    let localization = LocalizationBuilder::new()
+        .with_velocity_estimator(hw.velocity)
+        .build(&tracking)?;
     // Match the CAD bundle’s default start, east of the midfield goal.
     localization.set_pose(Pose::new(DVec2::new(1.2, 0.0), qty!(0 deg)))?;
     let robot = Drivetrain28002A {
-        drivetrain: Drivetrain {
-            model,
-            tracking,
-            localization,
-        },
+        drivetrain: Drivetrain::new(hw.model, tracking, localization),
         controller: hw.controller,
     };
     let ui = Ui::builder(hw.display).build();

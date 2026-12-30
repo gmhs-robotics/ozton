@@ -14,7 +14,25 @@ Ozton splits driving into three clear pieces so you can upgrade sensors or tweak
   caption="Swap tracking sensors or localization without changing how your motors are wired."
 />
 
-## 1. Pick your drivetrain model
+## Use a CAD assembly
+
+Open [Robot → Drivetrain](/docs/hub/#configure-a-drivetrain) in Hub. **Auto** detects a differential drive. Save the project and use `#[ozton::main("cad/robot.ozcad")]` on `async fn main(hw: Hardware)`.
+
+```rust
+let tracking = Tracking::new(hw.tracking).await?;
+let localization = LocalizationBuilder::new()
+    .with_velocity_estimator(hw.velocity)
+    .build(&tracking)?;
+let drivetrain = Drivetrain::new(hw.model, tracking, localization);
+```
+
+Store the result as `drivetrain: HardwareDrivetrain` on your robot. If your localizer uses a field boundary, use `HardwareDrivetrain<FieldBoundary>`. Register the field with `.with_drivetrain(|r| &mut r.drivetrain)` and pass it to an action such as `ARCADE.drive(read).run(&mut self.drivetrain).await?`.
+
+The model owns the chassis footprint, both motor groups and wheel gearing. Tracking shares the drive encoders. Ports assigned to the drive or its tracking sources belong to those values. Other ports remain available for mechanisms. `hw.velocity` carries the IMU noise settings for the estimator. Your application still chooses the estimator, field, start pose and driver controls.
+
+## 1. Pick a model for manual wiring
+
+Use `#[ozton::main]` with `Peripherals` without CAD. A standalone `robot.yaml` or **Manual** in Hub also gives you individual devices.
 
 ### Differential (tank / arcade)
 
@@ -50,7 +68,7 @@ For robots that strafe sideways, use `Mecanum`. It implements `LateralDrive`, so
 A `Drivetrain` holds three values. Start with `()` for any sensors and localization you have yet to install.
 
 ```rust
-let drivetrain = Drivetrain { model, tracking: (), localization: () };
+let drivetrain = Drivetrain::new(model, (), ());
 ```
 
 For a calibrated differential model, add the wheel encoders and IMU before assembling the same bundle. Configure the wheel diameter, track width and gearing for your robot.
@@ -58,7 +76,7 @@ For a calibrated differential model, add the wheel encoders and IMU before assem
 ```rust
 let tracking = Tracking::new((model.encoder_source()?, imu)).await?;
 let localization = LocalizationBuilder::new().build(&tracking)?;
-let drivetrain = Drivetrain { model, tracking, localization };
+let drivetrain = Drivetrain::new(model, tracking, localization);
 ```
 
 Store the bundle on your robot. Register it once with `Runtime::new(robot).with_drivetrain(|r| &mut r.drivetrain)`. The runtime starts the configured estimator and handles mode changes. Normal cleanup coasts by default. Set `.with_stop_mode(BrakeMode::Hold)` to change it. Faults and driver handoff use active braking.

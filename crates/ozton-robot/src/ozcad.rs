@@ -6,8 +6,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DescriptionError, Device, DeviceKind, Geometry, MotorKind, Mount, Robot};
 
+mod differential;
 mod geometry;
+mod setup;
+pub use differential::{DifferentialHardware, DriveMotor, TrackingSensor};
 pub use geometry::{Frame, wheel_center};
+pub use setup::{DriveMode, DriveSetup, FirmwareHardware};
 
 pub const OZCAD_SCHEMA_VERSION: u32 = 2;
 pub const OZCAD_MODEL_FILE: &str = "bundle.json";
@@ -16,6 +20,8 @@ pub const OZCAD_MODEL_FILE: &str = "bundle.json";
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CadHardware {
+    #[serde(default, skip_serializing_if = "DriveSetup::is_default")]
+    pub drivetrain: DriveSetup,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geometry: Option<Geometry>,
     #[serde(default)]
@@ -92,54 +98,69 @@ pub enum Attachment {
     Unmodeled,
 }
 
-/// Read the hardware section for typed firmware initialization. Generated accessors are named
-/// by Smart Port. CAD occurrence IDs are independent from firmware field names.
-pub fn read_firmware_model(path: &Path) -> Result<Robot, DescriptionError> {
-    #[derive(Deserialize)]
-    struct FirmwareModel {
-        schema_version: u32,
-        name: String,
-        hardware: CadHardware,
-        constraints: Option<geometry::Bounds>,
-        #[serde(default)]
-        configuration: geometry::Configuration,
-    }
+#[derive(Deserialize)]
+struct FirmwareModel {
+    schema_version: u32,
+    name: String,
+    hardware: CadHardware,
+    constraints: Option<geometry::Bounds>,
+    #[serde(default)]
+    configuration: geometry::Configuration,
+}
 
-    let bytes = fs::read(path).map_err(|source| DescriptionError::Io {
-        path: path.to_owned(),
-        source,
-    })?;
-    let document: FirmwareModel = serde_json::from_slice(&bytes)?;
-    if document.schema_version != OZCAD_SCHEMA_VERSION {
-        return Err(DescriptionError::Validation(format!(
-            "firmware requires .ozcad schema version {OZCAD_SCHEMA_VERSION}"
-        )));
+impl FirmwareModel {
+    fn read(path: &Path) -> Result<Self, DescriptionError> {
+        let bytes = fs::read(path).map_err(|source| DescriptionError::Io {
+            path: path.to_owned(),
+            source,
+        })?;
+        let document: FirmwareModel = serde_json::from_slice(&bytes)?;
+        if document.schema_version != OZCAD_SCHEMA_VERSION {
+            return Err(DescriptionError::Validation(format!(
+                "firmware requires .ozcad schema version {OZCAD_SCHEMA_VERSION}"
+            )));
+        }
+        Ok(document)
     }
-    let mut robot = Robot::draft(document.name);
-    robot.geometry = document
-        .constraints
-        .map(|bounds| bounds.project(&document.configuration, document.hardware.geometry))
-        .or(document.hardware.geometry)
-        .ok_or_else(|| {
-            DescriptionError::Validation("missing CAD constraints and hardware geometry".into())
-        })?;
-    robot.devices = document
-        .hardware
-        .components
-        .into_values()
-        .filter_map(|part| {
-            let device = part.device()?;
-            Some((format!("port_{}", device.port), device))
-        })
-        .try_fold(BTreeMap::new(), |mut devices, (field, device)| {
-            if devices.insert(field, device).is_some() {
-                Err(DescriptionError::Validation(
-                    "two components use the same Smart Port".into(),
-                ))
-            } else {
-                Ok(devices)
-            }
-        })?;
-    robot.validate_model()?;
-    Ok(robot)
+    fn robot(&self) -> Result<Robot, DescriptionError> {
+        let document = self;
+        let mut robot = Robot::draft(document.name.clone());
+        robot.geometry = document
+            .constraints
+            .as_ref()
+            .map(|bounds| bounds.project(&document.configuration, document.hardware.geometry))
+            .or(document.hardware.geometry)
+            .ok_or_else(|| {
+                DescriptionError::Validation("missing CAD constraints and hardware geometry".into())
+            })?;
+        robot.devices = document
+            .hardware
+            .components
+            .values()
+            .filter_map(|part| {
+                let device = part.device()?;
+                Some((format!("port_{}", device.port), device))
+            })
+            .try_fold(BTreeMap::new(), |mut devices, (field, device)| {
+                if devices.insert(field, device).is_some() {
+                    Err(DescriptionError::Validation(
+                        "two components use the same Smart Port".into(),
+                    ))
+                } else {
+                    Ok(devices)
+                }
+            })?;
+        robot.validate_model()?;
+        Ok(robot)
+    }
+}
+
+/// Read typed Smart Port wiring without claiming any devices for a drive.
+pub fn read_firmware_model(path: &Path) -> Result<Robot, DescriptionError> {
+    FirmwareModel::read(path)?.robot()
+}
+
+/// Hub's contact tolerance for inferring the wheels on the floor.
+pub fn ground_wheel(center_z: f64, radius: f64, ground: f64) -> bool {
+    center_z - radius <= ground + 0.001
 }

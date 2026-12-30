@@ -65,10 +65,14 @@ pub fn wheel_center(wheels: impl Iterator<Item = ([f64; 3], f64)>) -> Option<[f6
 }
 
 #[derive(Deserialize)]
-struct Wheel {
-    occurrence: Vec<String>,
-    center_onshape_m: [f64; 3],
-    radius_m: f64,
+pub(super) struct Wheel {
+    #[serde(default)]
+    pub body_id: String,
+    #[serde(default)]
+    pub spin_axis_onshape: [f64; 3],
+    pub occurrence: Vec<String>,
+    pub center_onshape_m: [f64; 3],
+    pub radius_m: f64,
 }
 
 #[derive(Deserialize)]
@@ -76,18 +80,24 @@ pub(super) struct Bounds {
     default_drivetrain_origin: Frame,
     cad_bounds_min_onshape_m: [f64; 3],
     cad_bounds_max_onshape_m: [f64; 3],
-    wheels: Vec<Wheel>,
+    pub wheels: Vec<Wheel>,
+    #[serde(default)]
+    pub wheel_contact_z_onshape_m: Option<f64>,
+    #[serde(flatten)]
+    pub mechanism: super::differential::Mechanism,
 }
 
 #[derive(Default, Deserialize)]
 pub(super) struct Configuration {
+    #[serde(flatten)]
+    pub assignments: super::differential::Assignments,
     drivetrain_origin: Option<Frame>,
-    drive_wheels: Option<BTreeSet<Vec<String>>>,
+    pub drive_wheels: Option<BTreeSet<Vec<String>>>,
 }
 
 impl Bounds {
-    pub(super) fn project(&self, config: &Configuration, saved: Option<Geometry>) -> Geometry {
-        let frame = config.drivetrain_origin.unwrap_or_else(|| {
+    pub(super) fn frame(&self, config: &Configuration) -> Frame {
+        config.drivetrain_origin.unwrap_or_else(|| {
             let mut frame = self.default_drivetrain_origin;
             if let Some(point) = config.drive_wheels.as_ref().and_then(|paths| {
                 wheel_center(
@@ -100,8 +110,10 @@ impl Bounds {
                 frame.position_in_onshape_m = point;
             }
             frame
-        });
-        frame.geometry(
+        })
+    }
+    pub(super) fn project(&self, config: &Configuration, saved: Option<Geometry>) -> Geometry {
+        self.frame(config).geometry(
             self.cad_bounds_min_onshape_m,
             self.cad_bounds_max_onshape_m,
             saved.map_or([Length::ZERO; 3], |g| g.tracking_origin),

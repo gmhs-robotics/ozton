@@ -10,6 +10,18 @@ Keeping them separate means you can upgrade from odometry to wall localization l
 
 ## Wire up your sensors
 
+For a detected differential drive, choose sensors in **Robot → Drivetrain → Tracking sources**. The `hw.tracking` tuple includes shared drive encoders and the mounted sensors you selected.
+
+```rust
+let tracking = Tracking::new(hw.tracking).await?;
+let localization = LocalizationBuilder::new()
+    .with_velocity_estimator(hw.velocity)
+    .build(&tracking)?;
+let drivetrain = Drivetrain::new(hw.model, tracking, localization);
+```
+
+For manual wiring, assemble the tuple yourself.
+
 ```rust
 use ozton::prelude::*;
 
@@ -18,11 +30,7 @@ let localization = LocalizationBuilder::new()
     .with_surface_map(field)
     .build(&tracking)?;
 
-let drivetrain = Drivetrain {
-    model: model.with_footprint(footprint),
-    tracking,
-    localization,
-};
+let drivetrain = Drivetrain::new(model.with_footprint(footprint), tracking, localization);
 ```
 
 - Start with `DifferentialTracking::from_shared` so motors and encoders share the exact same ports.

@@ -192,6 +192,8 @@ impl Drop for Startup {
 /// Failures while constructing the competition application.
 #[derive(thiserror::Error)]
 pub enum StartupError {
+    #[error("Invalid drivetrain configuration: {0}")]
+    Drive(#[from] ozton_drivetrain::DriveConfigError),
     /// The generated hardware constructor delegates logging to the runtime.
     #[error("invalid chassis footprint or tracking_origin in robot model")]
     InvalidChassis,

@@ -96,7 +96,10 @@ impl App {
         match self.robot_ui.section {
             RobotSection::Drivetrain => {
                 for (i, w) in bundle.constraints.wheels.iter().enumerate() {
-                    if !bundle.drive_wheels().any(|x| x.occurrence == w.occurrence) {
+                    if !self.sim_config.selected_wheels().map_or_else(
+                        || bundle.drive_wheels().any(|x| x.occurrence == w.occurrence),
+                        |wheels| wheels.contains(&w.occurrence),
+                    ) {
                         continue;
                     }
                     let v = placed(&w.occurrence, w.center_onshape_m);

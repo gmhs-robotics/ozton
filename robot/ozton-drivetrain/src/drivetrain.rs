@@ -10,3 +10,14 @@ pub struct Drivetrain<M, T = (), L = ()> {
     pub tracking: T,
     pub localization: L,
 }
+
+impl<M, T, L> Drivetrain<M, T, L> {
+    /// Bundle the configured hardware and estimator without starting a task.
+    pub const fn new(model: M, tracking: T, localization: L) -> Self {
+        Self {
+            model,
+            tracking,
+            localization,
+        }
+    }
+}

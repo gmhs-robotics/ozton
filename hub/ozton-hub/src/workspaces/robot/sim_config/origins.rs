@@ -9,7 +9,12 @@ use crate::{
     Form,
 };
 
-pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bool {
+pub(super) fn show(
+    ui: &mut Form,
+    bundle: &mut RobotCadBundle,
+    p: Palette,
+    resolved: Option<&std::collections::BTreeSet<Vec<String>>>,
+) -> bool {
     let mut edited = false;
     let auto = bundle.wheel_origin();
     let mut active = bundle.effective_drivetrain_origin();
@@ -49,15 +54,20 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bo
             edited = true;
         }
     });
-    let mut selected: std::collections::BTreeSet<_> = bundle
-        .drive_wheels()
-        .map(|w| w.occurrence.clone())
-        .collect();
+    let mut selected = resolved.cloned().unwrap_or_else(|| {
+        bundle
+            .drive_wheels()
+            .map(|w| w.occurrence.clone())
+            .collect()
+    });
     ui.panel(|ui| {
         let manual = bundle.overrides.drive_wheels.is_some();
         let count = selected.len();
         let left = bundle
-            .drive_wheels()
+            .constraints
+            .wheels
+            .iter()
+            .filter(|w| selected.contains(&w.occurrence))
             .filter(|w| active.point_to_drivetrain(w.center_onshape_m)[0] < 0.)
             .count();
         ui.strong(format!("Drive wheels · {count}"));

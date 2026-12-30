@@ -21,6 +21,7 @@ mod calibration;
 mod compile;
 pub use compile::CadCompiler;
 mod devices;
+mod drivetrain;
 mod geometry;
 mod hardware;
 mod joints;
@@ -258,8 +259,11 @@ impl RobotCadBundle {
         self.constraints.wheels.iter().filter(|w| {
             self.overrides.drive_wheels.as_ref().map_or_else(
                 || {
-                    w.center_onshape_m[2] - w.radius_m
-                        <= self.constraints.wheel_contact_z_onshape_m + 0.001
+                    ozton_robot::ozcad::ground_wheel(
+                        w.center_onshape_m[2],
+                        w.radius_m,
+                        self.constraints.wheel_contact_z_onshape_m,
+                    )
                 },
                 |paths| paths.contains(&w.occurrence),
             )

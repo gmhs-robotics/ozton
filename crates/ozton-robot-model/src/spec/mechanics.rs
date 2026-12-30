@@ -159,12 +159,9 @@ impl ConnectionKind {
             Self::GearRelation {
                 ratio_b_per_a,
                 reverse_direction,
-            } => (ratio_b_per_a.is_finite() && ratio_b_per_a.abs() > 1e-9).then(|| {
-                let sign = if reverse_direction { 1.0 } else { -1.0 };
-                sign * ratio_b_per_a
-            }),
+            } => ozton_robot::shafts::signed_ratio(ratio_b_per_a, reverse_direction),
             Self::Chain { ratio_b_per_a, .. } => {
-                (ratio_b_per_a.is_finite() && ratio_b_per_a.abs() > 1e-9).then_some(ratio_b_per_a)
+                ozton_robot::shafts::signed_ratio(ratio_b_per_a, true)
             }
         }
     }
