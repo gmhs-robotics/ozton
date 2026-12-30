@@ -8,9 +8,9 @@ For CAD-backed robots, keep the model in the `cad/robot.ozcad/` folder. `bundle.
 
 ## Wiring and grouping in the CAD model
 
-In Hub, import an assembly under **Robot setup → Simulation**. Use **Brain Smart Ports** to assign a port directly to a recognized CAD occurrence, then click **Save Robot Model**. The **Hardware** tab edits survey measurements and device settings in the same model. Component IDs stay stable when labels or ports change. Each robot has its own Brain and Smart Ports.
+Import an assembly under **Robot → Model → Onshape assembly**. Open **Wiring** to assign ports to recognized motors and sensors. Use **Additional devices** for hardware outside the assembly. Both lists share one set of ports. Choose **Save** in the project toolbar. Component IDs stay stable when labels or ports change. Each robot has its own Brain and Smart Ports.
 
-To assign a port from CAD, create a part-owned mate connector in the Onshape **Assembly** on a recognized V5 motor or sensor. Name it `OZTON_PORT_7` to assign Brain Smart Port 7. Use any port from 1 through 21. You can also name an assembly mate if exactly one of its endpoints is a recognized device. Import fills in new assignments and reports conflicts. Saved assignments take precedence on reimport, so use **Brain Smart Ports** to change a port already saved in the project.
+To assign a port from CAD, create a part-owned mate connector in the Onshape **Assembly** on a recognized V5 motor or sensor. Name it `OZTON_PORT_7` to assign Brain Smart Port 7. Use any port from 1 through 21. You can also name an assembly mate if exactly one of its endpoints is a recognized device. Import fills in new assignments and reports conflicts. Saved assignments take precedence on reimport, so use **Wiring** to change a port already saved in the project.
 
 This excerpt shows a CAD motor, a surveyed IMU attached to the chassis, and an organizational group. Use IDs from your own model.
 
@@ -47,9 +47,9 @@ This excerpt shows a CAD motor, a surveyed IMU attached to the chassis, and an o
 
 Components can also be `unmodeled` when the wiring is known and the physical attachment still needs to be defined. Omit `smart_port` to leave hardware unwired. A surveyed motor or rotation sensor requires an explicit joint on the stated body. Group members can reference components, bodies, connectors, joints, gear relations, or rubber bands. Groups organize the model. The mechanical graph controls simulation.
 
-For typed firmware initialization, use `#[ozton::main("cad/robot.ozcad")]` once `hardware.geometry` has been surveyed and saved. The generated `Hardware` provides typed Smart Port fields such as `hw.port_3`. An authored sensor mount supplies a `Mounted<T>` field. A Vexide program can also take `Peripherals` and use the same simulated hardware.
+For typed firmware initialization, use `#[ozton::main("cad/robot.ozcad")]` with a saved CAD bundle. The model derives the footprint from CAD relative to the drivetrain origin. Previous footprint measurements remain available for reference and tracking retains its surveyed offset. The generated `Hardware` provides typed Smart Port fields such as `hw.port_3`. An authored sensor mount supplies a `Mounted<T>` field. A Vexide program can also take `Peripherals` and use the same simulated hardware.
 
-Older split CAD projects are read with their original `robot.yaml` and written in v2 when you save the robot model. Review ports after migration. Previously inferred ports remain unwired until you assign them. A standalone `robot.yaml` remains available for projects without CAD.
+Older split CAD projects are read with their original `robot.yaml` and written in v2 when you save the project. Review ports after migration. Previously inferred ports remain unwired until you assign them. A standalone `robot.yaml` remains available for projects without CAD.
 
 ## Example `robot.yaml`
 

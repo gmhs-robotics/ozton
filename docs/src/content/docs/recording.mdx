@@ -16,9 +16,9 @@ Ozton writes CRC-checked **OZLOG v5** (`.log`) files. Select the data to record 
 
 ## Choose firmware channels
 
-In **Firmware → Project build settings**, clear **Project logging preset** and choose individual **Logging channels**. Save the project and rebuild. Hub reads the available channels from the local or bundled Ozton dependency. For other dependencies, expose the choices as Cargo features in your application.
+In **Firmware → Next build**, choose **Custom** to select individual logging channels. Leave the project preset unchecked for just those channels, or choose **Preset** to use the project's `logging` feature alone. **Off** clears explicit logging requests. Save the project and rebuild. Hub reads the available channels from the local or bundled Ozton dependency. For other dependencies, expose the choices as Cargo features in your application.
 
-With no logging channels selected, Ozton compiles out its recorder, log calls and diagnostic sampling. Keep the game and other core features your robot requires. Cargo combines all enabled features, including features requested by dependencies or presets. Check the staged build's feature list if an unexpected channel is present.
+With no logging channels compiled, Ozton compiles out its recorder, log calls and diagnostic sampling. Keep the game and other core features your robot requires. Cargo combines all enabled features, including features requested by dependencies or presets. Check the staged build's feature list if an unexpected channel is present.
 
 ```toml
 [features]
@@ -90,6 +90,8 @@ Hub displays validated motion samples as they arrive. The timeline and inspector
 - `JOINT_POSITION` — named mechanism travel (metres or radians) for 3D CAD animation
 - `COMPETITION_STATUS` — `disabled`, `autonomous`, or `driver_control`
 - `BUILD` & `PROFILE` — git commit provenance and per-stage timing summaries
+
+Profile rows summarize windows of samples. A percentile of window maxima describes those windows. It cannot recover a per-tick percentile. Check the producer's budget alongside the nominal 10 ms interval and the 15 ms diagnostic alert threshold. Motor command requests, output limits and temperature readings are separate observations.
 
 ## Compare independently recorded poses
 

@@ -16,7 +16,9 @@ icon = "robot"
 compress = true
 ```
 
-When your `Cargo.toml` defines a `logging` feature, Ozton Hub automatically shows an **Enable logging** toggle in **Firmware**.
+In **Firmware → Next build**, choose **Off** to clear explicit logging requests, **Preset** to use the project's `logging` feature, or **Custom** to choose channels and optionally include the preset. Other Cargo features can enable logging transitively. V5 builds use `--no-default-features` unless you select **Default features**.
+
+Save the project before building. **Build** stages a local copy. **Build & upload** compiles the saved sources and sends the result to the displayed slot. **Build, upload & run** also requests a start. Check **Brain programs** for the last reported running program.
 
 ## Staged builds
 
@@ -25,13 +27,13 @@ Every Hub build saves to `.ozton/builds/<id>/` inside your robot folder:
 - `firmware.bin` — the exact compiled binary
 - `artifact.json` — SHA-256 checksum, size, build profile, and git revisions
 
-Because building and uploading are separate steps, Hub always verifies the checksum of the exact artifact you selected before flashing.
+In **Firmware → Staged builds**, select a build and check its ID, recorded features, destination Brain and slot. The selected build stays visible at the upload action when filters hide its row. **Upload to slot** verifies the checksum and sends that binary without rebuilding. Changes to the next build leave staged binaries intact.
 
 ## Differential uploads
 
 With `upload-strategy = "differential"`, only the changed bytes relative to the cached base image for that slot are sent—making wireless updates much faster.
 
-Check **Refresh differential base** in Hub whenever you want to replace the full base image from scratch.
+**Always refresh differential base** sends a new full base image on every differential upload while enabled. The label indicates whether the setting comes from the project or the app default.
 
 > [!NOTE]
-> Use **Run slot** and **Stop slot** inside **Firmware** to launch or stop a program over USB when live telemetry capture is disconnected.
+> Use **Run** and **Stop** inside **Firmware → Brain programs** to launch or stop a program over USB when live telemetry capture is disconnected.

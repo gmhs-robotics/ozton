@@ -40,9 +40,9 @@ During driver control, the sticks and buttons go to the robot. Press **Menu/Star
 
 ### Two controllers
 
-Use **Devices → Driving inputs** to assign **Primary** and **Partner** for each simulation. **Automatic** keeps connected gamepads in their slots and fills vacant slots from available devices. On-screen controls share an automatic Primary slot unless assigned elsewhere. Choose a specific gamepad to reserve its slot across disconnects.
+Use **Devices → Gamepads** to assign **Primary** and **Partner** for each simulation. **Automatic** keeps connected gamepads in their slots and fills vacant slots from available devices. On-screen controls share an automatic Primary slot unless assigned elsewhere. Choose a specific gamepad to reserve its slot across disconnects.
 
-A V5 Controller must appear as a USB HID gamepad to drive. Use **Robot connections** for serial communication through a Brain or Controller, and **Tracking** for iPhone pose streams.
+A V5 Controller must appear as a USB HID gamepad to drive. Use **Devices → V5 Brain** for serial communication through a Brain or Controller, and **Camera tracking** for iPhone pose streams.
 
 Close **Devices** to drive. In a split, click a pane to give it both controller slots. The controller icon marks the selected simulation. Selecting a recording, leaving Field, or moving focus away from the main Hub window releases the controls. For a detached simulation, select it in **Devices** and keep the main window focused.
 
@@ -71,7 +71,7 @@ Call `sim_run` with the project directory and a fixed seed. To replay the includ
 
 Open the returned `log_path` in **Field → + Source → Replay recording…** to watch it back in 3D.
 
-Hub and MCP build the simulated robot with `cargo build --release` for the local CPU. They enable `ozton/logging-all` for Ozton robots. [Show MCL particles](/docs/recording/#show-the-mcl-distribution) in Gizmos during a run or later in replay. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
+Hub and MCP build the simulated robot with `cargo build --release` for the local CPU. Host builds use Cargo defaults. For a required Ozton dependency they also request `ozton/logging-all` and the application's `logging` feature when defined. Check `host_features` in the run report to see which features Cargo selected. The V5 release has its own feature settings. [Show MCL particles](/docs/recording/#show-the-mcl-distribution) in Gizmos during a run or later in replay. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
 
 ## Start with a preload
 
@@ -161,7 +161,7 @@ The simulated Brain’s calendar date and time use the host’s current UTC cloc
 
 ## Referee and field actions
 
-Choose the project game in **Robot → Model → Field defaults**. Hub lists the games compiled into this build. Override is the current game (`game: "override"` in `ozton.json`) and the default for older projects. Each run can use **Perimeter only**, **Override Match**, or **Override Skills**. Set the physical layout before starting a simulation. For USB and replay, the layout picker in **Field → Display** controls the field shown.
+Choose the project game in **Robot → Project settings**. Hub lists the games compiled into this build. Override is the current game (`game: "override"` in `ozton.json`) and the default for older projects. Each run can use **Perimeter only**, **Override Match**, or **Override Skills**. Set the physical layout before starting a simulation. For USB and replay, the layout picker in **Field → Display** controls the field shown.
 
 With **Scoring** enabled in **Field → Display**, **Field → Control → Game referee** shows the simulator's running score and rule findings. Scrubbing a simulator recording shows the score and findings available at that time. After the run, the referee reports the settled score or flags an uncertain end state for review. Scoring requires simulator physics and a matching game layout. Open **Robot → Inspection** for model dimensions and motor checks.
 
@@ -297,16 +297,26 @@ With the `simulation` feature enabled, implement `CompetitionField` to connect t
 
 Run `cargo check --locked -p ozton-game --features simulation` from the repository root to compile the simulation integration.
 
+## Interpret simulation metrics
+
+- `metrics.raw_distance` counts device readings and those in the 20–2000 mm range. The legacy `dsr_samples` counts only in-range readings.
+- `metrics.localization_range` groups localization decisions. The maximum absolute accepted residual is null without accepted residuals. The out-of-field count uses a 30 mm margin and is null without projected hits.
+- `metrics.stationary_resets` counts reported reset statuses. A raw reading or an accepted range update alone does not establish that a reset occurred.
+- `yaw_reversals` counts changes in yaw-rate sign while field Y velocity exceeds 0.25 m/s and yaw-rate magnitude exceeds 0.45 rad/s. The remembered sign clears when absolute Y velocity drops below 0.08 m/s.
+- `max_step_jump_mm` measures excess displacement over intervals shorter than 100 ms. The allowance uses the faster endpoint speed plus 0.5 m/s, multiplied by elapsed time.
+
 ## Import your own Onshape robot
 
 1. Save your Onshape API keys (`access_key` and `secret_key`) in `~/.config/ozton/onshape.json` with `chmod 600`. *(Or set `ONSHAPE_ACCESS_KEY` and `ONSHAPE_SECRET_KEY`.)*
-2. Open your robot project in Hub and go to **Robot → Simulation**.
+2. Open your robot project in Hub and go to **Robot → Model → Onshape assembly**.
 3. Paste your Onshape assembly URL and click **Fetch from Onshape**.
 4. Review the Brain & Battery (add mocks if not in CAD yet), direct Smart Port assignments, drivetrain origin, and motor-to-joint assignments.
-5. Click **Save Robot Model** and launch **Field → + Source → Simulation**.
+5. Choose **Save** and launch **Field → + Source → Simulation**.
 
 > [!NOTE]
-> Assign Smart Ports to individual components under **Simulation → Brain Smart Ports**. Hub saves the wiring, mechanical constraints, and physics settings in `cad/robot.ozcad/bundle.json`.
+> **Robot → Physics → Send live tuning to running simulations** queues supported tuning changes. Save the project and restart simulations for changes to mass, wiring or gear relations.
+>
+> Assign Smart Ports to individual components under **Robot → Wiring**. Hub saves the wiring, mechanical constraints, and physics settings in `cad/robot.ozcad/bundle.json`.
 
 > [!WARNING]
 > Simulation catches logic, gearing, and control bugs early, but it does **not** replace physical calibration or field testing on the real robot.
