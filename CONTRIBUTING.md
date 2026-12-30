@@ -122,7 +122,7 @@ xcodebuild -project "ios/Ozton Hub.xcodeproj" \
 ## Guidelines
 
 - **Keep robot-specific values out of Ozton.** Ports, dimensions, and tuned gains belong in your robot project, not in library defaults.
-- **Keep files focused.** Split files approaching ~200 lines into sibling modules when they take on distinct responsibilities.
+- **Keep files focused.** Prefer implementing functionality in existing files unless it is a new logical component; avoid creating many small files.
 - **Use conventional commit messages** (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`).
 - **Keep docs welcoming and concise.** Lead with working examples and keep deep implementation math in `<details>` blocks.
 - **Be clear about verification.** State explicitly in your PR if real V5 hardware, iPhone camera, or field testing has not yet been run.

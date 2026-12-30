@@ -10,9 +10,7 @@ cargo run --release --locked -p ozton-hub
 
 Use the launcher to open a project or go directly to **Field sessions**. Field tabs support independent USB captures, replays, simulations, and camera feeds. Turn on **Tile** and pin the sessions you want to see together. Standard field meshes ship inside the Hub, and projects can supply their own assets.
 
-Under **Settings → Controls**, use **Controller (UI)** for [gamepad navigation](../../docs/src/content/docs/hub.mdx#controller-navigation) and **Keyboard** for shortcuts. Bumpers cycle workspaces, Field tabs and settings sections. Robot driving controls remain specific to the selected robot.
-
-See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls and private companion setup.
+Under **Settings → Controls**, use **Controller (UI)** for gamepad navigation and **Keyboard** for shortcuts. Bumpers cycle workspaces, Field tabs and settings sections. Robot driving controls remain specific to the selected robot.
 
 ## Simulation performance
 
@@ -20,11 +18,11 @@ In Field control, add behavior profiles to the selected route and drag them into
 
 Open **Simulation settings** for five physics presets, independent solver passes, speed and the SD card. Adjust physics during practice or before starting a timed run. **Custom** indicates an override. Low minimizes solver work. Standard enables chain tension. High and Ultra also enable individual link collisions. The CPU impact bar is a qualitative estimate.
 
-Hub creates a persistent `sd/` folder in the project on simulation launch. Eject or change cards before starting. See the [simulation guide](../../docs/src/content/docs/simulator.mdx) for details.
+Hub creates a persistent `sd/` folder in the project on simulation launch. Eject or change cards before starting.
 
 ## Agent access
 
-Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by default. Use `ozton --mcp` for headless hosting. See [Connect an agent](../../docs/src/content/docs/hub.mdx#connect-an-agent) for access, standalone mode and read-only settings.
+Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by default. Use `ozton --mcp` for headless hosting. Configure access, standalone mode, and read-only permissions under **Settings → Agent & MCP**.
 
 ## Robot projects
 
@@ -36,7 +34,7 @@ The manifest records geometry, pivot offset, range mounts, drive gearing and por
 - `step`: observed rise time, overshoot, settling.
 - `query`, `series`, `decode`: paginated records/series for agent analysis.
 
-See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery.
+See [AGENTS.md](../../AGENTS.md) for workspace invariants, MCP rules, and checks.
 
 
 ## Building from source
@@ -91,10 +89,6 @@ Use the `LOCALIZATION_RANGE` index for the scene's sensor key. `override_goals` 
 - Untimed records are visible as metadata, not placed at fabricated timestamps. The raw t_ms values are retained. When at least two TRACKING_UPDATE pairs establish a consistent tracking/logger clock offset, snapshot-derived localization telemetry is aligned to the logger clock and sample_ms is converted using the same offset. Otherwise original timestamps are used. Rows and channels from unknown kinds are retained automatically.
 - Use a known real run to verify coordinate orientation, sensor mounts, decoding, and performance before relying on replay for tuning.
 
-## Vsim reference audit
-
-The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340,784-byte stylesheet. The HTML identifies Three.js r186; the entry point references dynamically loaded boot, state, store, GLTFLoader, and ModelLoader modules not present in the archive. The stylesheet contains replay transport, camera selection, event rail, speed controls, and autonomous editor/inspector selectors. It does not contain field or robot meshes, field textures, replay logic, or physics implementation. The independent replay UI uses the useful interaction concepts (camera modes, timeline, event navigation, inspector), not their proprietary implementation. A subsequent HAR and boot module supplied the 23 captured models; the user states redistribution is authorized. The field pack retains the original mesh attribution and only the parts used by Override.
-
 ## Scene assets
 
 The shared scene library loads field geometry and layout from `crates/ozton-game/fields/override/` and assigns CAD finishes from `hub/ozton-scene/catalog/vex.toml` and `crates/ozton-game/catalog/finishes.toml`. Robot geometry stays in the project CAD bundle. See [ozton-scene](../ozton-scene/README.md) for the asset format.
@@ -103,9 +97,9 @@ Click a cube face, edge, or corner to align the view. Drag the cube to orbit. Do
 
 Use **Settings → Graphics** for antialiasing, shadows, reflections, full CAD, frame pacing, render statistics and FSR 1 upscaling. Linux and FreeBSD also offer VSync and discrete GPU selection. Choose Gym, Studio, Arena, Daylight, Sunset, Violet or the theme background in **Settings → Theme → World lighting**. [ozton-graphics](../ozton-graphics/) supplies pacing and upscaling.
 
-Choose **Export → Render MP4 in Blender…** on a Field recording and save a new `.blend` file. Hub opens Blender and starts a 1080p60 H.264 movie beside the scene. It uses the full run and automatically cuts between whole-field, follow and scoring cameras. Install Blender 4.5 or later on the system path or set `OZTON_BLENDER` to the executable. The Cycles setup uses Persistent Data, Khronos PBR Neutral, adaptive sampling, denoising and the selected viewport light rig. Gym is the default. Enable your GPU in Blender’s **Preferences → System → Cycles Render Devices**. Hub benchmarks CPU and configured GPU rendering on reduced frames, selects the fastest tested combination of rendering and denoising devices, and caches the timings locally. See [Recording](../../docs/src/content/docs/recording.mdx) for animation and delivery settings.
+Choose **Export → Render MP4 in Blender…** on a Field recording and save a new `.blend` file. Hub opens Blender and starts a 1080p60 H.264 movie beside the scene. It uses the full run and automatically cuts between whole-field, follow and scoring cameras. Install Blender 4.5 or later on the system path or set `OZTON_BLENDER` to the executable. The Cycles setup uses Persistent Data, Khronos PBR Neutral, adaptive sampling, denoising and the selected viewport light rig. Gym is the default. Enable your GPU in Blender’s **Preferences → System → Cycles Render Devices**. Hub benchmarks CPU and configured GPU rendering on reduced frames, selects the fastest tested combination of rendering and denoising devices, and caches the timings locally.
 
-In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. The **Simulation** tab imports the Onshape model into `cad/robot.ozcad/` and assigns Smart Ports directly to recognized CAD components. Hub saves wiring, geometry, and simulation settings in the same `bundle.json`. Projects without CAD can use `robot.yaml`. Use **Model & field** to bind replay joints to Onshape occurrences.
+In the **Robot** workspace, import an Onshape assembly URL into `cad/robot.ozcad/`, assign Smart Ports directly to recognized CAD components, and configure drivetrains, wiring, bands, strings, and manual AprilTag mounts in the contextual properties panel. Hub saves CAD wiring, geometry, and simulation settings in `cad/robot.ozcad/bundle.json`. Projects without CAD describe their hardware in `robot.yaml`.
 
 Use **AprilTag** to survey an optional flat tag36h11 on the robot. Enter the ID (200–255), black-square side, height above the field floor, center offset from the tracking origin, and orientation of the tag top. **Save project settings** records the tag and model configuration in `ozton.json`.
 
@@ -127,17 +121,17 @@ Without robot CAD, the robot is a solid cuboid aligned with the logged heading. 
 
 ## Desktop visual design
 
-The [HTML design reference](../../docs/public/branding/ozton-hub.html) shows the launcher and Field workspace. GPUI renders the native app. Field places sources on the left, session tabs above the scene, the inspector on the right and the timeline below. Panels and the split viewport are resizable by dragging their borders (double-click to reset). The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI. `wgpu` draws the 3D views.
+GPUI renders the native app and `wgpu` draws the 3D views. Field places sources on the left, session tabs above the scene, the inspector on the right and the timeline below. Panels and the split viewport are resizable by dragging their borders (double-click to reset). The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI.
 
 ## Rust project IDE and deployment
 
-Open the Rust application directory containing `Cargo.toml`, such as `override/`. `ozton.json` stores Hub metadata, CAD references, and the tag survey. `robot.yaml` stores hardware configuration. `Cargo.toml` owns the firmware package, binary, and V5 deployment metadata. Robot behavior stays in application Rust.
+Open a Rust application directory containing `Cargo.toml`. `ozton.json` stores Hub metadata, CAD references, and the tag survey. `robot.yaml` stores non-CAD hardware configuration. `Cargo.toml` owns the firmware package, binary, and V5 deployment metadata. Robot behavior stays in application Rust.
 
 Open **Behaviors** to create simulated teammate profiles for autonomous and driver runs. Press **Shift+A** on the canvas to add nodes, drag between sockets to connect them, and right-click an input to disconnect it. Assign a profile to a route and save it to the project’s `behaviors.json`. **Field → Simulation** shows assignments, stress tests, and run events.
 
 Use the top-right **Build**, **Upload**, and **Run** buttons from any workspace. **Build** stages a checksum-verified firmware binary and its provenance in `.ozton/builds/<id>/`. **Upload** builds and uploads to the selected Brain slot without starting it. **Run** builds, uploads, and starts the selected Brain slot. In **Firmware**, choose the logging profile, manage staged builds, or click **Upload selected** to transfer a previously staged artifact. USB capture must be stopped before the Hub can upload.
 
-Agents can inspect staged artifacts through `project_info`, `builds` and `verify_build`. Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying. Real hardware transfer should be verified before retiring Override's existing upload script.
+Agents can inspect staged artifacts through `project_info`, `builds` and `verify_build`. Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying.
 
 ## Toolchain
 The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code generation. When `rustup` is installed, the Hub invokes the pinned compiler for firmware builds; otherwise it uses `cargo` on `PATH`. An application's own pin must match Ozton's; incompatible pins are rejected. The Vexide release is locked to 0.9.0-beta.1. CI reads the same root toolchain file rather than maintaining a second compiler pin.
