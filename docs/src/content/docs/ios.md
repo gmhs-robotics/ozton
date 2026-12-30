@@ -46,4 +46,6 @@ Enable **Robot tag pose** in **Field scan**. Keep both wall strips and the tag v
 
 In Hub choose **Field → Add source → Phone camera**, select the publisher and choose **Start recording**. Finish with **Stop & review**. The phone sends timestamped observations without camera frames. Expect gaps if detection or connectivity drops.
 
-For remote viewing, **iPhone 60 FPS mode** uses a cached mesh and local Metal rendering. This display rate is independent of camera measurement frequency. Under **Settings → Agent & MCP**, replay controls and job cancellation require **iPhone playback and jobs**. Enable it only for a pairing that should have those controls.
+For remote viewing, **iPhone 60 FPS mode** is on by default for HTTPS pairings. The phone caches the display mesh and uses Metal to draw pose updates at up to 60 Hz. This display rate is independent of camera measurement frequency. Turn the mode off to keep meshes on the desktop and stream JPEG images instead. The phone also switches to JPEG if a mesh is too large. Robot inspection and surface picking use separate requests in either mode.
+
+Under **Settings → Agent & MCP**, replay controls and job cancellation require **iPhone playback and jobs**. Enable it only for a pairing that should have those controls.

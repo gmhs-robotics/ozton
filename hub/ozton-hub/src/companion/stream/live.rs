@@ -29,8 +29,7 @@ pub(in crate::companion) async fn live(
     if !view.valid() || view.pick.is_some() || view.job.is_some() == view.session.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let local = view.motion;
-    let subscription = Subscription::select(&headers, local)?;
+    let subscription = Subscription::select(&headers, view.motion)?;
     let session = subscription.session(&state, &view)?;
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -47,22 +46,22 @@ pub(in crate::companion) async fn live(
         viewers.retain(|_, v| v.strong_count() > 0);
         viewers.insert(stream_id.clone(), Arc::downgrade(&viewer));
     }
-    let period = if local {
+    let period = if subscription.motion() {
         Duration::from_secs_f64(1. / 60.)
     } else {
         VIEW_INTERVAL
     };
-    let gzip = local && wire::accepts_gzip(&headers);
+    let gzip = subscription.motion() && wire::accepts_gzip(&headers);
     let feed = Live {
         state,
         viewer,
         stream_id,
         revision,
-        local,
+        subscription,
         timer: clock(period),
         previous: None,
-        layout: motion::Layout::default(),
-        wire: wire::Wire::new(gzip, subscription),
+        mesh: motion::MeshCache::default(),
+        wire: wire::Wire::new(gzip),
     };
     let mut reply = response(stream::unfold(Some(feed), |feed| async {
         let mut feed = feed?;
@@ -92,19 +91,20 @@ struct Live {
     viewer: Arc<Mutex<Viewer>>,
     stream_id: String,
     revision: u64,
-    local: bool,
+    subscription: Subscription,
     timer: Interval,
     previous: Option<(crate::companion::FieldSnapshot, ViewRequest)>,
-    layout: motion::Layout,
+    mesh: motion::MeshCache,
     wire: wire::Wire,
 }
 
 impl Live {
     async fn next(&mut self) -> Option<Vec<u8>> {
         let start = tokio::time::Instant::now();
+        let subscription = self.subscription;
         loop {
             self.timer.tick().await;
-            if self.local && !self.state.data.lock().ok()?.motion {
+            if subscription.motion() && !self.state.data.lock().ok()?.motion {
                 return None;
             }
             let view = {
@@ -117,19 +117,14 @@ impl Live {
                 }
                 active.view.clone()
             };
-            let local = self.local;
-            let Some(sample) = sample(&self.state, self.revision, &view) else {
+            let Some(sample) = sample(&self.state, self.revision, &view)
+                .filter(|sample| subscription != Subscription::Telemetry || sample.live.is_some())
+            else {
                 if start.elapsed() >= HEARTBEAT {
                     return None;
                 }
                 continue;
             };
-            if self.wire.subscription == Subscription::Telemetry && sample.live.is_none() {
-                if start.elapsed() >= HEARTBEAT {
-                    return None;
-                }
-                continue;
-            }
             let frame = sample.frame;
             if self
                 .previous
@@ -141,34 +136,33 @@ impl Live {
             }
             let sequence = self.viewer.lock().ok()?.sent + 1;
             let id = self.stream_id.clone();
-            let mut camera = view.clone();
-            camera.pose = frame.pose;
-            let slots = if local {
+            let camera = view.clone();
+            let slots = if subscription.motion() {
                 &self.state.motion
             } else {
                 &self.state.renders
             };
             let permit = slots.clone().acquire_owned().await.ok()?;
-            let mut layout = std::mem::take(&mut self.layout);
+            let mut mesh = std::mem::take(&mut self.mesh);
             let mut wire = std::mem::take(&mut self.wire);
             let (bytes, next, encoder, install) = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                let (bytes, install) = if wire.subscription == Subscription::Telemetry {
-                    (
+                let (bytes, install) = match subscription {
+                    Subscription::Render(format) => {
+                        mesh.encode(sample, &id, sequence, &camera, format, &mut wire)?
+                    }
+                    Subscription::Telemetry => (
                         wire.telemetry(sample.live.as_deref()?, &id, sequence)
                             .ok()?,
                         false,
-                    )
-                } else if local {
-                    motion::encode(sample, &id, sequence, &camera, &mut layout, &mut wire)?
-                } else {
-                    (sample.encode(camera, sequence, id)?, false)
+                    ),
+                    Subscription::Jpeg => (sample.jpeg(camera, sequence, &id, &mut wire)?, false),
                 };
-                Some((bytes, layout, wire, install))
+                Some((bytes, mesh, wire, install))
             })
             .await
             .ok()??;
-            if local && !self.state.data.lock().ok()?.motion {
+            if subscription.motion() && !self.state.data.lock().ok()?.motion {
                 return None;
             }
             let mut active = self.viewer.lock().ok()?;
@@ -176,7 +170,7 @@ impl Live {
             if install {
                 active.installing = sequence;
             }
-            self.layout = next;
+            self.mesh = next;
             self.wire = encoder;
             self.previous = Some((frame, view));
             return Some(bytes);

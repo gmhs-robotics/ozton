@@ -122,19 +122,30 @@ pub(in crate::companion) fn watch_session(phone: &Listener, revision: u64, model
         .header("Content-Type", "application/json")
         .send(view.to_string())
         .unwrap();
+    assert!(!response.headers().contains_key("Ozton-Subscription"));
+    assert!(!response.headers().contains_key("Content-Encoding"));
     let mut reader = response.body_mut().as_reader();
     let (initial, jpeg) = read_packet(&mut reader);
     assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), 512);
     let start = Instant::now();
     for sequence in 2..=9 {
-        publish(f64::from(sequence));
-        view["yaw"] = json!(sequence as f32 * 0.1);
+        // Publishing and changing the camera independently can produce two valid frames.
+        if sequence % 2 == 0 {
+            view["yaw"] = json!(sequence as f32 * 0.1);
+        } else {
+            publish(f64::from(sequence));
+        }
         let mut feedback = json!({"stream":initial["stream"],"sequence":sequence-1,"view":view});
         assert_eq!(post(phone, "feedback", feedback.clone()), 204);
         feedback["view"]["session"] = json!(4);
         assert_eq!(post(phone, "feedback", feedback), 400);
         let (meta, image) = read_packet(&mut reader);
         assert_eq!(meta["sequence"], sequence);
+        if sequence % 2 == 0 {
+            assert_ne!(meta["projection"], initial["projection"]);
+        } else {
+            assert_eq!(meta["frame"]["seconds"], f64::from(sequence));
+        }
         assert!(!image.is_empty());
     }
     eprintln!("eight loopback 3D updates: {:?}", start.elapsed());
