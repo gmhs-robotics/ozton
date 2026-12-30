@@ -1,8 +1,6 @@
 //! Project hardware configuration, mechanics, AprilTags, and model setup.
 use std::path::Path;
 
-use ozton_robot_model::SimRobotSpec;
-
 use crate::{project, App, Form};
 
 pub(crate) mod description;
@@ -96,11 +94,10 @@ impl App {
             self.sim_config.discard_motion();
         }
         if let Some(root) = self.root().map(Path::to_path_buf) {
-            if let Some(spec) = self.sim_config.poll(&root, &mut self.feedback) {
+            if self.sim_config.poll(&root, &mut self.feedback).is_some() {
                 self.robot_ui.clear_selection();
                 self.robot_ui.clear_modes();
-                let sim_running = self.field.sims().any(|sim| sim.running());
-                self.refresh_robot_sim(&root, spec, sim_running);
+                self.refresh_robot_sim(&root, true);
             }
         }
     }
@@ -124,6 +121,7 @@ impl App {
             return;
         }
         let sim_running = self.field.sims().any(|sim| sim.running());
+        let mut restart = false;
         let mut saved_any = false;
 
         if self.sim_config.bundle().is_some()
@@ -134,13 +132,11 @@ impl App {
                 .has_changes()
                 .then(|| self.description.draft().cloned())
                 .flatten();
-            match self
-                .sim_config
-                .save_bundle(&root, desc_override.as_ref(), sim_running)
-            {
-                Ok(Some((spec, hot_push))) => {
+            match self.sim_config.save_bundle(&root, desc_override.as_ref()) {
+                Ok(Some(structure_changed)) => {
                     self.description.open(&root);
-                    self.refresh_robot_sim(&root, spec, hot_push);
+                    restart = structure_changed && sim_running;
+                    self.refresh_robot_sim(&root, restart);
                     saved_any = true;
                 }
                 Ok(None) => {}
@@ -177,7 +173,13 @@ impl App {
         }
 
         if saved_any {
-            self.succeed("Robot configuration saved");
+            self.succeed(if restart {
+                "Saved. Restart running simulations to load the new model."
+            } else if sim_running {
+                "Saved. Send live tuning or restart to update simulations."
+            } else {
+                "Project saved"
+            });
         }
     }
 
@@ -220,9 +222,22 @@ impl App {
         }
 
         match self.robot_ui.section {
+            RobotSection::Project => {
+                if let Some(project) = &mut self.project {
+                    ui.label("Project name");
+                    self.dirty |= ui.text(&mut project.name, "Project name");
+                    self.description.identity_ui(ui);
+                    ui.separator();
+                    let running = self.field.sims().any(|sim| sim.running());
+                    self.dirty |= editor::metadata_ui(ui, project, !running);
+                    self.dirty |= editor::cad_ui(ui, project);
+                }
+            }
             RobotSection::Chassis => {
                 self.sim_config.cad_import_ui(ui, &root);
-                if self.description.active() {
+                if let Some(bundle) = self.sim_config.bundle() {
+                    editor::bounds(ui, bundle)
+                } else if self.description.active() {
                     self.description.geometry_ui(ui);
                 } else {
                     self.no_description_banner(ui, &root);
@@ -235,13 +250,13 @@ impl App {
                 self.sim_config.devices_ui(ui, &root, &mut self.robot_ui);
                 if self.description.active() {
                     let title = if self.description.is_cad() {
-                        "Extra / Surveyed Devices"
+                        "Additional devices"
                     } else {
                         "Smart Port Devices"
                     };
                     let open = !self.description.is_cad() || self.description.editing_device();
                     ui.card_section(title, open, |ui| {
-                        self.description.devices_ui(ui);
+                        self.description.devices_ui(ui, &mut self.sim_config);
                     });
                 } else {
                     self.no_description_banner(ui, &root);
@@ -258,6 +273,15 @@ impl App {
                 ) {
                     self.robot_ui.context.controls(ui);
                 }
+                if matches!(
+                    self.robot_ui.selection,
+                    Some(RobotSelection::RubberBand(_) | RobotSelection::RubberBandNet(_))
+                ) && ui.button("Back to attachments")
+                {
+                    self.robot_ui.inventory = false;
+                    self.robot_ui.set_section(RobotSection::Parts);
+                    return;
+                }
                 self.sim_config.object_ui(ui, &mut self.robot_ui)
             }
             RobotSection::AprilTags => {
@@ -272,15 +296,20 @@ impl App {
                 }
             }
             RobotSection::Parts => {
-                self.sim_config.additions_ui(ui, &mut self.robot_ui);
-                if self.robot_ui.adding.is_none()
-                    && !self.sim_config.editing_route()
-                    && self.sim_config.parts_ui(
-                        ui,
-                        self.preview_geometry.robot(),
-                        &mut self.prefs.part_prices_usd_cents,
-                    )
-                {
+                let browsing = self.robot_ui.adding.is_none() && !self.sim_config.editing_route();
+                if browsing {
+                    ui.segmented(|ui| {
+                        ui.seg(&mut self.robot_ui.inventory, false, "Attachments");
+                        ui.seg(&mut self.robot_ui.inventory, true, "Inventory");
+                    });
+                }
+                if !browsing || !self.robot_ui.inventory {
+                    self.sim_config.additions_ui(ui, &mut self.robot_ui);
+                } else if self.sim_config.parts_ui(
+                    ui,
+                    self.preview_geometry.robot(),
+                    &mut self.prefs.part_prices_usd_cents,
+                ) {
                     self.persist_preferences();
                 }
             }
@@ -320,12 +349,6 @@ impl App {
                 }
                 let sim_running = self.field.sims().any(|sim| sim.running());
                 self.sim_config.physics_ui(ui, &root, sim_running);
-                if let Some(project) = &mut self.project {
-                    self.dirty |= editor::cad_ui(ui, project);
-                    ui.card_section("Field defaults", false, |ui| {
-                        self.dirty |= editor::metadata_ui(ui, project, !sim_running);
-                    });
-                }
             }
         }
     }
@@ -349,20 +372,24 @@ impl App {
     }
 
     pub(crate) fn apply_running_simulation_physics(&mut self) {
-        if !self.field.sims().any(|sim| sim.running()) {
+        let Some(params) = self.sim_config.live_tuning() else {
             return;
+        };
+        let mut total = 0;
+        let mut queued = 0;
+        for sim in self.field.sims().filter(|s| s.running()) {
+            total += 1;
+            queued += usize::from(sim.queue_tuning(params));
         }
-        let Some(root) = self.root().map(Path::to_path_buf) else {
-            return;
-        };
-        let Some(spec) = self.sim_config.running_spec() else {
-            return;
-        };
-        self.refresh_robot_sim(&root, Some(spec), true);
-        self.succeed("Sent parameters to running simulations");
+        let message = format!("Live tuning queued for {queued} of {total} simulations");
+        if queued == total && total > 0 {
+            self.succeed(message);
+        } else {
+            self.fail(message);
+        }
     }
 
-    fn refresh_robot_sim(&mut self, root: &Path, spec: Option<SimRobotSpec>, hot_push: bool) {
+    fn refresh_robot_sim(&mut self, root: &Path, restart: bool) {
         if !self.description.has_changes() {
             self.description.open(root);
         }
@@ -376,9 +403,7 @@ impl App {
         }
         for sim in self.field.sims() {
             sim.force_refresh_routes(Some(root));
-            if let Some(spec) = spec.as_ref().filter(|_| hot_push) {
-                sim.load_params(spec.physics);
-            }
+            sim.model_restart_pending |= restart && sim.running();
         }
     }
 }

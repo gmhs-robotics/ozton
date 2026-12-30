@@ -18,6 +18,7 @@ pub struct DescriptionEditor {
     baseline: String,
     reserved_component_ids: std::collections::BTreeSet<String>,
     cad: bool,
+    wiring_revision: Option<u64>,
     draft: Option<Robot>,
     pub dirty: bool,
     wizard: Option<devices::Wizard>,
@@ -32,6 +33,16 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), crate::HubError> {
     temp.as_file().sync_all()?;
     temp.persist(path)?;
     Ok(())
+}
+
+fn cad_ids(bundle: &ozton_robot_model::RobotCadBundle) -> std::collections::BTreeSet<String> {
+    bundle
+        .constraints
+        .motors
+        .iter()
+        .map(|m| m.id.clone())
+        .chain(bundle.constraints.sensors.iter().map(|s| s.id.clone()))
+        .collect()
 }
 
 impl DescriptionEditor {
@@ -52,8 +63,7 @@ impl DescriptionEditor {
                         &ozton_robot_model::RobotCadBundle::bundle_dir_for_project(root),
                         Some(root),
                     )?;
-                    self.reserved_component_ids =
-                        bundle.hardware.components.keys().cloned().collect();
+                    self.reserved_component_ids = cad_ids(&bundle);
                     bundle.description()
                 } else {
                     Robot::parse(&source)?
@@ -137,7 +147,7 @@ impl DescriptionEditor {
             let robot = bundle.description();
             self.baseline = fs::read_to_string(path)?;
             self.draft = Some(robot.clone());
-            self.reserved_component_ids = bundle.hardware.components.keys().cloned().collect();
+            self.reserved_component_ids = cad_ids(&bundle);
             self.dirty = false;
             self.message.clear();
             return Ok(robot);
@@ -155,16 +165,19 @@ impl DescriptionEditor {
         Ok(draft.clone())
     }
 
-    /// Clean, compact chassis footprint & `(X, Y, Z)` tracking origin editor.
+    pub fn identity_ui(&mut self, ui: &mut Form) {
+        if let Some(robot) = &mut self.draft {
+            ui.label("Robot name");
+            self.dirty |= ui.text(&mut robot.name, "Robot name");
+        }
+    }
+
     pub fn geometry_ui(&mut self, ui: &mut Form) {
-        let Some(r) = &mut self.draft else {
+        if self.cad {
             return;
-        };
+        }
+        let Some(r) = &mut self.draft else { return };
         let mut changed = false;
-        ui.panel(|ui| {
-            ui.strong("Robot name");
-            changed |= ui.text(&mut r.name, "Robot name");
-        });
         ui.panel(|ui| {
             ui.strong("Chassis footprint");
             changed |= ui.length_pair("Left", &mut r.geometry.left, "Right", &mut r.geometry.right);
@@ -194,6 +207,9 @@ impl DescriptionEditor {
         if changed {
             self.dirty = true;
         }
+        if !self.message.is_empty() {
+            ui.colored_label(ui.p.red, self.message.clone());
+        }
         if let Some(err) = self.validation_error() {
             ui.colored_label(ui.p.red, err);
         }
@@ -203,10 +219,18 @@ impl DescriptionEditor {
     }
 
     /// Surveyed / `robot.yaml` devices list and compact add/edit wizard.
-    pub fn devices_ui(&mut self, ui: &mut Form) {
+    pub fn devices_ui(&mut self, ui: &mut Form, config: &mut super::sim_config::SimConfigPanel) {
         let Some(r) = &mut self.draft else {
             return;
         };
+        // Rebase the port picker on current wiring, including unsaved CAD edits.
+        if self.cad && self.wiring_revision != Some(config.revision) {
+            if let Some(bundle) = config.bundle() {
+                r.devices = bundle.description().devices;
+                self.wiring_revision = Some(config.revision);
+                self.reserved_component_ids = cad_ids(bundle);
+            }
+        }
         let changed = devices::devices_ui(
             ui,
             r,
@@ -214,7 +238,16 @@ impl DescriptionEditor {
             self.cad.then_some(&self.reserved_component_ids),
         );
         if changed {
-            self.dirty = true;
+            if self.cad {
+                self.wiring_revision = None;
+                self.message = config
+                    .update_devices(r)
+                    .err()
+                    .map(|e| e.to_string())
+                    .unwrap_or_default();
+            } else {
+                self.dirty = true
+            }
         }
         if let Some(err) = self.validation_error() {
             ui.colored_label(ui.p.red, err);

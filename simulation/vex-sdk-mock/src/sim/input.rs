@@ -137,7 +137,8 @@ impl SimWorld {
                     self.apply_controller_input(input);
                 }
                 HubCommand::LoadParams(params) => {
-                    self.physics.set_physics_params(*params);
+                    let tuning = self.physics.robot.physics.with_live_tuning(*params);
+                    self.physics.set_physics_params(tuning);
                 }
                 HubCommand::LoadBehaviors(doc) => {
                     if let Some(session) = &mut self.behavior

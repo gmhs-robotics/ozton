@@ -91,7 +91,11 @@ pub(super) fn devices_ui(
     if ui.primary("Add device") {
         *wizard = Some(Wizard::PickKind)
     }
-    let mut devices: Vec<_> = r.devices.iter().collect();
+    let mut devices: Vec<_> = r
+        .devices
+        .iter()
+        .filter(|(key, _)| !reserved.is_some_and(|ids| ids.contains(*key)))
+        .collect();
     devices.sort_by_key(|(_, d)| d.port);
     for (key, device) in devices {
         ui.row(|ui| {

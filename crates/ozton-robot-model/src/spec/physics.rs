@@ -44,6 +44,19 @@ pub struct PhysicsParams {
     pub fidelity: SimFidelity,
 }
 
+impl PhysicsParams {
+    /// Keep the loaded body's mass properties and the session's fidelity.
+    pub fn with_live_tuning(self, tuning: Self) -> Self {
+        Self {
+            mass_kg: self.mass_kg,
+            com_offset_m: self.com_offset_m,
+            inertia_diag_kg_m2: self.inertia_diag_kg_m2,
+            fidelity: self.fidelity,
+            ..tuning
+        }
+    }
+}
+
 impl Default for PhysicsParams {
     fn default() -> Self {
         Self {

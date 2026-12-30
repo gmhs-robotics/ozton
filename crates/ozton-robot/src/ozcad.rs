@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DescriptionError, Device, DeviceKind, Geometry, MotorKind, Mount, Robot};
 
+mod geometry;
+pub use geometry::{Frame, wheel_center};
+
 pub const OZCAD_SCHEMA_VERSION: u32 = 2;
 pub const OZCAD_MODEL_FILE: &str = "bundle.json";
 
@@ -97,6 +100,9 @@ pub fn read_firmware_model(path: &Path) -> Result<Robot, DescriptionError> {
         schema_version: u32,
         name: String,
         hardware: CadHardware,
+        constraints: Option<geometry::Bounds>,
+        #[serde(default)]
+        configuration: geometry::Configuration,
     }
 
     let bytes = fs::read(path).map_err(|source| DescriptionError::Io {
@@ -110,11 +116,13 @@ pub fn read_firmware_model(path: &Path) -> Result<Robot, DescriptionError> {
         )));
     }
     let mut robot = Robot::draft(document.name);
-    robot.geometry = document.hardware.geometry.ok_or_else(|| {
-        DescriptionError::Validation(
-            "set hardware.geometry before generating firmware accessors".into(),
-        )
-    })?;
+    robot.geometry = document
+        .constraints
+        .map(|bounds| bounds.project(&document.configuration, document.hardware.geometry))
+        .or(document.hardware.geometry)
+        .ok_or_else(|| {
+            DescriptionError::Validation("missing CAD constraints and hardware geometry".into())
+        })?;
     robot.devices = document
         .hardware
         .components

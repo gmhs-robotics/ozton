@@ -117,8 +117,12 @@ impl IpcBridge {
         })
     }
 
+    pub fn try_send(&self, cmd: SimCommand) -> bool {
+        self.cmd_tx.send(cmd).is_ok()
+    }
+
     pub fn send(&self, cmd: SimCommand) {
-        let _ = self.cmd_tx.send(cmd);
+        self.try_send(cmd);
     }
 }
 

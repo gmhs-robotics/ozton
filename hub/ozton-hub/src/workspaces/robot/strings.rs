@@ -135,7 +135,19 @@ impl App {
         if self.robot_ui.section != RobotSection::Parts || self.robot_ui.adding.is_some() {
             return None;
         }
-        let (_, cable) = self.sim_config.draft_string()?;
+        let cable = if let Some((_, line)) = self.sim_config.draft_string() {
+            line
+        } else {
+            if self.robot_ui.inventory {
+                return None;
+            }
+            self.sim_config
+                .bundle()?
+                .overrides
+                .components
+                .cables
+                .get(self.robot_ui.hovered_string.as_ref()?)?
+        };
         let mut preview = Preview {
             diameter: cable.rope.properties().0 as f32,
             segments: Vec::new(),

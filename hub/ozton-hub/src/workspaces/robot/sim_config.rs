@@ -35,7 +35,7 @@ mod rubber_bands;
 #[derive(Default)]
 pub struct SimConfigPanel {
     loaded_root: Option<PathBuf>,
-    revision: u64,
+    pub(super) revision: u64,
     bundle: Option<RobotCadBundle>,
     spec: Option<SimRobotSpec>,
     inspection: Option<(ProjectGame, Vec<Finding>)>,
@@ -344,6 +344,17 @@ impl SimConfigPanel {
         }
     }
 
+    pub(super) fn update_devices(&mut self, draft: &Robot) -> Result<(), crate::HubError> {
+        let bundle = self.bundle.as_mut().ok_or("No CAD assembly loaded")?;
+        let mut next = bundle.description();
+        next.devices.clone_from(&draft.devices);
+        bundle.update_description(&next)?;
+        self.dirty = true;
+        self.revision += 1;
+        let snapshot = bundle.clone();
+        self.recompile(&snapshot);
+        Ok(())
+    }
     pub fn devices_ui(&mut self, ui: &mut Form, root: &Path, interaction: &mut RobotInteraction) {
         self.ensure_loaded(root);
         let p = ui.p;
@@ -376,7 +387,10 @@ impl SimConfigPanel {
             if let Some(err) = &self.compile_error {
                 ui.colored_label(ui.p.yellow, format!("Bundle validation: {err}"));
             }
-            if physics_ui::show(ui, bundle) | assignments::gear_relations_ui(ui, bundle) {
+            ui.weak("Restart simulations after changing mass, wiring or gear relations.");
+            if physics_ui::show(ui, bundle, self.spec.as_ref().map(|s| s.physics))
+                | assignments::gear_relations_ui(ui, bundle)
+            {
                 self.dirty = true;
                 let snapshot = bundle.clone();
                 self.recompile(&snapshot);
@@ -385,17 +399,18 @@ impl SimConfigPanel {
                 ui.command_button(
                     true,
                     false,
-                    "Apply physics to running simulations",
+                    "Send live tuning to running simulations",
                     crate::shell::commands::Command::ApplySimulationPhysics,
                 );
             }
         }
     }
 
-    pub(crate) fn running_spec(&mut self) -> Option<SimRobotSpec> {
-        let spec = self.spec.clone().filter(|_| self.import_rx.is_none())?;
-        self.status_msg = Some((true, "Sent parameters to running simulations".into()));
-        Some(spec)
+    pub(crate) fn live_tuning(&self) -> Option<ozton_robot_model::PhysicsParams> {
+        self.spec
+            .as_ref()
+            .filter(|_| self.import_rx.is_none())
+            .map(|s| s.physics)
     }
 
     /// Unified atomic save for CAD bundle (optionally merging geometry/surveyed edits from `DescriptionEditor`).
@@ -403,50 +418,15 @@ impl SimConfigPanel {
         &mut self,
         root: &Path,
         description_override: Option<&Robot>,
-        sim_running: bool,
-    ) -> Result<Option<(Option<SimRobotSpec>, bool)>, crate::HubError> {
+    ) -> Result<Option<bool>, crate::HubError> {
         let Some(mut bundle) = self.bundle.clone() else {
             return Ok(None);
         };
         if let Some(desc) = description_override {
-            // Merge chassis geometry & non-CAD surveyed devices without clobbering live CAD port edits!
-            bundle.manifest.name.clone_from(&desc.name);
-            bundle.hardware.geometry = Some(desc.geometry);
-            for (id, device) in &desc.devices {
-                let is_cad_part = bundle.constraints.component_kind(id).is_some();
-                if !is_cad_part {
-                    let attachment = bundle
-                        .hardware
-                        .components
-                        .get(id)
-                        .map(|part| part.attachment.clone())
-                        .unwrap_or_else(|| match device.kind {
-                            ozton_robot::DeviceKind::Motor | ozton_robot::DeviceKind::Rotation => {
-                                ozton_robot::ozcad::Attachment::Unmodeled
-                            }
-                            _ => bundle.constraints.chassis_id().map_or(
-                                ozton_robot::ozcad::Attachment::Unmodeled,
-                                |cid| ozton_robot::ozcad::Attachment::Surveyed {
-                                    body: cid.into(),
-                                    joint: None,
-                                },
-                            ),
-                        });
-                    bundle.hardware.components.insert(
-                        id.clone(),
-                        ozton_robot_model::HardwareComponent::from_device(
-                            attachment,
-                            device.clone(),
-                        ),
-                    );
-                }
-            }
-            // Remove surveyed (non-CAD) devices that were deleted in DescriptionEditor.
-            bundle.hardware.components.retain(|id, part| {
-                part.attachment == ozton_robot::ozcad::Attachment::Cad
-                    || desc.devices.contains_key(id)
-            });
-            bundle.validate_hardware()?;
+            let mut merged = bundle.description();
+            merged.name.clone_from(&desc.name);
+            merged.geometry.tracking_origin = desc.geometry.tracking_origin;
+            bundle.update_description(&merged)?;
         }
 
         let disk = RobotCadBundle::load_from_dir(&bundle.bundle_dir, Some(root))?;
@@ -460,7 +440,15 @@ impl SimConfigPanel {
         self.dirty = false;
         self.recompile(&bundle);
         self.status_msg = Some((true, "Saved robot model".into()));
-        Ok(Some((self.spec.clone(), sim_running)))
+        let needs_restart = match (disk.compile(), &self.spec) {
+            (Ok(mut previous), Some(next)) => {
+                previous.physics = previous.physics.with_live_tuning(next.physics);
+                previous.name.clone_from(&next.name);
+                previous != *next
+            }
+            _ => true,
+        };
+        Ok(Some(needs_restart))
     }
 }
 

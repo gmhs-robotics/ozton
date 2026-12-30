@@ -15,11 +15,14 @@ pub struct DrivetrainOrigin {
 impl DrivetrainOrigin {
     /// Map a point from Onshape assembly origin `(0, 0, 0)` into drivetrain origin coordinates.
     pub fn point_to_drivetrain(self, p_onshape: [f64; 3]) -> [f64; 3] {
-        let dx = p_onshape[0] - self.position_in_onshape_m[0];
-        let dy = p_onshape[1] - self.position_in_onshape_m[1];
-        let dz = p_onshape[2] - self.position_in_onshape_m[2];
-        let (s, c) = self.yaw_in_onshape_rad.sin_cos();
-        [c * dx + s * dy, -s * dx + c * dy, dz]
+        self.frame().point(p_onshape)
+    }
+
+    pub(super) fn frame(self) -> ozton_robot::ozcad::Frame {
+        ozton_robot::ozcad::Frame {
+            position_in_onshape_m: self.position_in_onshape_m,
+            yaw_in_onshape_rad: self.yaw_in_onshape_rad,
+        }
     }
 
     /// Map a point from drivetrain origin coordinates back to Onshape origin `(0, 0, 0)`.

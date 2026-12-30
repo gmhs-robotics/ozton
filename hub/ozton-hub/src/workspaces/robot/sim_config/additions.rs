@@ -1,5 +1,5 @@
 use super::{materials, Form, RobotInteraction, SimConfigPanel};
-use crate::workspaces::robot::{Addition, RobotSection, RobotSelection};
+use crate::workspaces::robot::{Addition, RobotSection};
 impl SimConfigPanel {
     pub(crate) fn additions_ui(&mut self, ui: &mut Form, interaction: &mut RobotInteraction) {
         let Some(bundle) = self.bundle.as_mut() else {
@@ -132,8 +132,7 @@ impl SimConfigPanel {
                 interaction.clear_modes();
             }
         } else if !self.cable_editor.active() {
-            ui.heading("Attachments");
-            ui.row(|ui| {
+            ui.menu("Add attachment", |ui| {
                 for kind in [
                     Addition::String,
                     Addition::Band,
@@ -143,32 +142,11 @@ impl SimConfigPanel {
                     ui.command_button(
                         true,
                         false,
-                        format!("+ {}", kind.title()),
+                        kind.title(),
                         crate::shell::commands::Command::AddRobot(kind),
                     );
                 }
             });
-            let mut pick = None;
-            let properties = &bundle.overrides.components;
-            for (id, legacy) in properties
-                .rubber_bands
-                .keys()
-                .map(|id| (id, false))
-                .chain(properties.rubber_band_nets.keys().map(|id| (id, true)))
-            {
-                if ui.button(id) {
-                    pick = Some((id.clone(), legacy));
-                }
-            }
-            if let Some((id, legacy)) = pick {
-                interaction.selection = Some(if legacy {
-                    RobotSelection::RubberBandNet(id)
-                } else {
-                    self.band_editor.select_band(&id, bundle);
-                    RobotSelection::RubberBand(id)
-                });
-                interaction.set_section(RobotSection::Part);
-            }
             let count = bundle.pending_ozton_band_pairs();
             if count > 0 && ui.button(format!("Connect {count} named anchor pairs")) {
                 let report = bundle.auto_connect_ozton_bands();
@@ -187,6 +165,13 @@ impl SimConfigPanel {
             edited |= self
                 .cable_editor
                 .show(ui, bundle, self.spec.as_ref(), interaction);
+        }
+        if interaction.section == RobotSection::Part {
+            if let Some(crate::workspaces::robot::RobotSelection::RubberBand(id)) =
+                &interaction.selection
+            {
+                self.band_editor.select_band(id, bundle);
+            }
         }
         if edited {
             self.dirty = true;

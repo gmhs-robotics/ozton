@@ -49,15 +49,19 @@ fn sq_dist(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl RobotCadBundle {
+    pub fn onshape_mass_scale(&self) -> Option<f64> {
+        let total = self.constraints.total_mass_kg;
+        self.constraints
+            .mass_breakdown
+            .onshape_reported_kg
+            .filter(|&m| m.is_finite() && total.is_finite() && m > 0.05 && total > 0.05)
+            .map(|m| m / total)
+    }
+
     pub(super) fn compile_bodies(&self, origin: DrivetrainOrigin) -> Vec<BodySpec> {
         let mass_scale = match self.overrides.mass_mode {
             MassMode::VexAndOnshapeHybrid => 1.0,
-            MassMode::OnshapeReported => self
-                .constraints
-                .mass_breakdown
-                .onshape_reported_kg
-                .filter(|&m| m > 0.05 && self.constraints.total_mass_kg > 0.05)
-                .map_or(1.0, |reported| reported / self.constraints.total_mass_kg),
+            MassMode::OnshapeReported => self.onshape_mass_scale().unwrap_or(1.0),
         };
         let additional_mass_kg = if self.overrides.include_device_mass {
             let brain_m =
@@ -219,7 +223,11 @@ impl RobotCadBundle {
         origin: DrivetrainOrigin,
         bodies: &[BodySpec],
     ) -> PhysicsParams {
-        if let Some(physics) = self.overrides.physics {
+        if let Some(physics) = self
+            .overrides
+            .physics
+            .filter(|_| !self.overrides.derive_mass)
+        {
             return physics;
         }
         let compiled_total_mass_kg: f64 = bodies.iter().map(|b| b.mass_kg).sum();
@@ -231,7 +239,7 @@ impl RobotCadBundle {
                 .constraints
                 .inertia_diag_kg_m2
                 .map(|i| (i * inertia_scale).max(1e-4)),
-            ..PhysicsParams::default()
+            ..self.overrides.physics.unwrap_or_default()
         }
     }
 }

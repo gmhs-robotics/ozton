@@ -270,20 +270,12 @@ impl RobotCadBundle {
         if self.overrides.drive_wheels.is_none() {
             return fallback;
         }
-        let mut lo = [f64::INFINITY; 3];
-        let mut hi = [f64::NEG_INFINITY; 2];
-        for w in self.drive_wheels() {
-            for i in 0..2 {
-                lo[i] = lo[i].min(w.center_onshape_m[i]);
-                hi[i] = hi[i].max(w.center_onshape_m[i]);
-            }
-            lo[2] = lo[2].min(w.center_onshape_m[2] - w.radius_m);
-        }
-        if !lo[2].is_finite() {
-            return fallback;
-        }
+        let center = ozton_robot::ozcad::wheel_center(
+            self.drive_wheels()
+                .map(|w| (w.center_onshape_m, w.radius_m)),
+        );
         DrivetrainOrigin {
-            position_in_onshape_m: [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, lo[2]],
+            position_in_onshape_m: center.unwrap_or(fallback.position_in_onshape_m),
             ..fallback
         }
     }

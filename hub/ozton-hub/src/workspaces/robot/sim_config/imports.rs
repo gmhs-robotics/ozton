@@ -22,8 +22,10 @@ impl SimConfigPanel {
     pub(in crate::workspaces::robot) fn cad_import_ui(&mut self, ui: &mut Form, root: &Path) {
         self.ensure_loaded(root);
         let p = ui.p;
-        ui.panel(|ui| {
-            ui.strong("Onshape CAD assembly");
+        let expanded = self.bundle.is_none()
+            || self.importing()
+            || self.status_msg.as_ref().is_some_and(|(ok, _)| !*ok);
+        ui.section("Onshape assembly", expanded, |ui| {
             if let Some((ok, msg)) = &self.status_msg {
                 ui.colored_label(if *ok { p.green } else { p.red }, msg);
             }

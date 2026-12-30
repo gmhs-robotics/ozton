@@ -144,6 +144,9 @@ pub struct CadOverrides {
     pub battery_model: BatteryModelSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physics: Option<PhysicsParams>,
+    /// Contact tuning follows the compiled bodies. Older full overrides retain measured inertia.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub derive_mass: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub start_poses: BTreeMap<String, StartPoseSpec>,
 }
@@ -169,6 +172,7 @@ impl Default for CadOverrides {
             mass_mode: MassMode::VexAndOnshapeHybrid,
             battery_model: BatteryModelSpec::default(),
             physics: None,
+            derive_mass: false,
             start_poses: BTreeMap::new(),
         }
     }
