@@ -161,3 +161,45 @@ fn invoke(
         Err(error) => CallToolResult::error(vec![ContentBlock::text(error.to_string())]),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_definitions_expose_shared_sim_tools_and_enforce_read_only() {
+        let names = |settings| {
+            definitions(settings)
+                .into_iter()
+                .map(|tool| tool.name.into_owned())
+                .collect::<Vec<_>>()
+        };
+
+        let writable = names(Settings::default());
+        for expected in [
+            "sim_routes",
+            "sim_job_submit",
+            "sim_job_status",
+            "sim_job_cancel",
+            "sim_run",
+            "sim_batch",
+        ] {
+            assert!(writable.iter().any(|name| name == expected));
+        }
+
+        let read_only = names(Settings {
+            read_only: true,
+            ..Settings::default()
+        });
+        assert!(read_only.iter().any(|name| name == "sim_job_status"));
+        for write_only in [
+            "sim_routes",
+            "sim_job_submit",
+            "sim_job_cancel",
+            "sim_run",
+            "sim_batch",
+        ] {
+            assert!(!read_only.iter().any(|name| name == write_only));
+        }
+    }
+}

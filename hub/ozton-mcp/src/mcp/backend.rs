@@ -42,15 +42,7 @@ impl Backend {
         if settings.standalone
             && !self.embedded
             && self.hub.is_none()
-            && matches!(
-                request.name.as_str(),
-                "sim_routes"
-                    | "sim_job_submit"
-                    | "sim_job_status"
-                    | "sim_job_cancel"
-                    | "sim_run"
-                    | "sim_batch"
-            )
+            && uses_shared_scheduler(&request.name)
         {
             self.hub = Connection::connect(client, settings.read_only, true)?;
         }
@@ -64,5 +56,39 @@ impl Backend {
             return result;
         }
         ozton_workspace::execute(request, None, settings.read_only)
+    }
+}
+
+fn uses_shared_scheduler(name: &str) -> bool {
+    matches!(
+        name,
+        "sim_routes"
+            | "sim_job_submit"
+            | "sim_job_status"
+            | "sim_job_cancel"
+            | "sim_run"
+            | "sim_batch"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::uses_shared_scheduler;
+
+    #[test]
+    fn standalone_hub_forwarding_covers_shared_sim_tools() {
+        for name in [
+            "sim_routes",
+            "sim_job_submit",
+            "sim_job_status",
+            "sim_job_cancel",
+            "sim_run",
+            "sim_batch",
+        ] {
+            assert!(uses_shared_scheduler(name), "{name} should route to Hub");
+        }
+        for name in ["sim_fields", "workspace_state", "project_info"] {
+            assert!(!uses_shared_scheduler(name), "{name} should not route");
+        }
     }
 }

@@ -37,6 +37,7 @@ onshape-api.opt-level = 0
 ozton-analysis.opt-level = 0
 ozton-diagnostics.opt-level = 0
 ozton-game.opt-level = 0
+ozton-graphics.opt-level = 0
 ozton-hub = { opt-level = 0, incremental = true }
 ozton-log.opt-level = 0
 ozton-math.opt-level = 0

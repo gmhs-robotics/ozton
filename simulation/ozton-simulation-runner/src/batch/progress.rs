@@ -1,5 +1,16 @@
-//! Process-local progress for Hub and embedded workspace clients. Keep summaries
-//! separate from full reports so watching a sweep never retains its recordings.
+//! Process-local batch progress for the companion v1 contract (`GET /v1/status`
+//! `batches` and paginated `GET /v1/batches/{id}/{offset}`).
+//!
+//! Kept separate from `batch::jobs::HISTORY` because companion v1 requires
+//! distinct semantics that cannot safely share the general job queue:
+//! - Independent 8-batch retention (`RECENT_BATCHES`) so non-batch jobs
+//!   (`single`, `optimize_auton`, multi-route) never evict recent batch results.
+//! - Post-prepare `"running" | "finished" | "error"` lifecycle in start order
+//!   (never `"queued"` or reordered on completion).
+//! - Verdict-only `passed`/`failed` counts (`success == Some(true/false)`),
+//!   leaving `success: None` ungraded even when `!completed`.
+//! - Typed `Summary` and 32-item finish-order paginated `Run` payloads without
+//!   retaining full recordings.
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
