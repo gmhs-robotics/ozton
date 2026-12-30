@@ -7,31 +7,22 @@ use ozton_scene::{
 
 use super::*;
 
-pub(crate) type Recorded = Motion<'static>;
-
 impl RobotModel {
     pub(crate) fn report_motion_error(&self, error: &str) {
         self.motion_error
             .get_or_init(|| crate::app::journal::event("ERROR", "reconstruction", error));
     }
 
-    pub(crate) fn sample_recording(
-        &self,
-        frame: Frame<'_>,
-        clockwise: bool,
-        _wait: bool,
-    ) -> Result<Option<Recorded>, String> {
+    pub(crate) fn sample_recording<'a>(
+        &'a self,
+        frame: Frame<'a>,
+    ) -> Result<Option<Motion<'a>>, String> {
         let query = Query {
             model: Some(&self.reconstruction),
-            clockwise,
             ..frame.query()
         };
         match query.motion() {
-            Ok(sample) => Ok(Some(Motion {
-                to_chassis: sample.value.to_chassis,
-                bodies: std::borrow::Cow::Owned(sample.value.bodies.into_owned()),
-                axes: sample.value.axes,
-            })),
+            Ok(sample) => Ok(Some(sample.value)),
             Err(ozton_scene::resolution::Missing::Invalid) => Err("Invalid recorded motion".into()),
             Err(_) => Ok(None),
         }
@@ -41,11 +32,11 @@ impl RobotModel {
         &'a self,
         world: Mat4,
         frame: Frame<'_>,
-        sample: &Option<Recorded>,
+        sample: Option<&Motion<'_>>,
         flexible: bool,
         rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
     ) {
-        self.visit_motion(world, Some(frame), sample.as_ref(), flexible, rigid);
+        self.visit_motion(world, Some(frame), sample, flexible, rigid);
     }
 
     fn visit_motion<'a>(
@@ -65,9 +56,7 @@ impl RobotModel {
                 flexible,
                 rigid,
             );
-        } else if let Some(frame) = frame.filter(|f| {
-            f.policy != Policy::Observed && f.joints().any(|j| self.articulation.matches(&j))
-        }) {
+        } else if let Some(frame) = frame.filter(|frame| frame.policy != Policy::Observed) {
             // Legacy hand-authored coordinates may have no physical CAD axis.
             self.visit_legacy(world, frame.joints(), flexible, rigid);
         } else {
@@ -100,25 +89,10 @@ impl RobotModel {
         });
     }
 
-    pub(crate) fn motion_inspector(&self, ui: &mut crate::Form, frame: Frame<'_>, clockwise: bool) {
-        if frame
-            .session()
-            .streams
-            .contains_key(ozton_scene::simulation::BODY_POSES)
-        {
-            return;
-        }
-        match self
-            .reconstruction
-            .kinematics(frame.session(), frame.seconds, clockwise)
-        {
-            Err(e) => ui.colored_label(ui.p.yellow, e),
-            Ok(Some(state)) => {
-                if let Some(e) = state.issue {
-                    ui.colored_label(ui.p.yellow, e);
-                } else if self.reconstruction.pending(frame.session(), frame.seconds) {
-                    ui.weak("Reconstructing motion…");
-                }
+    pub(crate) fn motion_inspector(&self, ui: &mut crate::Form, frame: Frame<'_>) {
+        match self.sample_recording(frame) {
+            Err(error) => ui.colored_label(ui.p.yellow, error),
+            Ok(Some(sample)) if !sample.axes.is_empty() => {
                 ui.collapsing("Reconstructed motion", |ui| {
                     let streams = &frame.session().streams;
                     if !streams.contains_key(ozton_log::shaft::KIND)
@@ -131,10 +105,10 @@ impl RobotModel {
                              positions. Encoder resets can shift the result.",
                         );
                     }
-                    self.motion_groups(ui, state.sources);
+                    self.motion_groups(ui, sample.axes);
                 });
             }
-            Ok(None) => {}
+            _ => {}
         }
     }
     fn motion_groups(

@@ -5,6 +5,7 @@ use ozton_log::{Value, shaft};
 use ozton_robot_model::RobotCadBundle;
 
 use super::*;
+use crate::resolution::{Motion, Query};
 
 mod physics;
 mod policy;
@@ -92,10 +93,20 @@ fn measured_turns_survive_seeking_and_win_over_pose() {
         encoder(200, m.port, 9.),
     ]);
     let cache = Reconstruction::new(&robot).unwrap();
-    let sample = |t| cache.sample(&log, t, false, false).unwrap().unwrap();
+    let sample = |seconds| {
+        Query {
+            session: Some(&log),
+            seconds,
+            model: Some(&cache),
+            ..Default::default()
+        }
+        .motion()
+        .unwrap()
+        .value
+    };
     let a = sample(0.1);
-    assert_eq!(a.sources[id], Origin::Measured);
-    let orientation = |s: &Frame| s.bodies[&j.child_body].rotation_xyzw;
+    assert_eq!(a.axes[id], Origin::Measured);
+    let orientation = |s: &Motion| s.bodies[&j.child_body].rotation_xyzw;
     assert_ne!(orientation(&a), orientation(&sample(0.)));
     assert_eq!(orientation(&a), orientation(&sample(0.1)));
     let b = sample(0.05);
@@ -105,30 +116,22 @@ fn measured_turns_survive_seeking_and_win_over_pose() {
 }
 
 #[test]
-fn wheel_rotation_uses_displacement_but_skips_registration_jumps() {
+fn live_wheel_rotation_uses_displacement_but_skips_lock_jumps() {
     let robot = drivetrain();
     let cache = Reconstruction::new(&robot).unwrap();
-    let pose = |t, y| {
-        record(
-            t,
-            "MOTION_STEP",
-            &[
-                ("x_m", Value::Number(0.)),
-                ("y_m", Value::Number(y)),
-                ("heading_rad", Value::Number(0.)),
-            ],
-        )
+    let mut live = LivePose::default();
+    let mut sample = |y, lock| {
+        cache
+            .observe_pose(
+                &mut live,
+                crate::poses::Pose { x: 0., y, h: 0. },
+                Some((lock, 1)),
+            )
+            .unwrap()
     };
-    let log = session([
-        pose(0, 0.),
-        pose(100, 0.04),
-        record(110, "LOCALIZATION_REGISTER", &[]),
-        pose(120, 2.),
-    ]);
-    let sample = |t| cache.sample(&log, t, false, true).unwrap().unwrap();
-    let start = sample(0.);
-    let moved = sample(0.1);
-    let reset = sample(0.12);
+    let start = sample(0., "first");
+    let moved = sample(0.04, "first");
+    let reset = sample(2., "second");
     assert!(moved.sources.values().any(|s| *s == Origin::Predicted));
     assert!(
         moved

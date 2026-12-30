@@ -24,7 +24,10 @@ impl Replay {
                 integrity.rejected_frame_candidates
             ));
         }
-        super::joints::show(ui, s, self.t);
+        super::joints::show(
+            ui,
+            ozton_scene::replay::Frame::at(s, self.t).with_policy(self.policy),
+        );
         ui.row(|ui| {
             if let Some(status) = s.latest(s.competition_stream(), self.t) {
                 let mode = match status.text("mode") {

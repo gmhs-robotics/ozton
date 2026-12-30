@@ -1,13 +1,12 @@
 use super::*;
 
 pub(super) fn build_mechanisms_section(
-    s: &Session,
-    t: f64,
+    frame: Frame<'_>,
     query: &str,
     p: Palette,
 ) -> (String, Vec<AnyElement>) {
     let mut rows: Vec<AnyElement> = Vec::new();
-    for sample in mechanism_playback::at(s, t) {
+    for sample in frame.joints() {
         let (scale, unit) = match sample.unit {
             JointUnit::Metres => (1000.0, "mm"),
             JointUnit::Radians => (180.0 / std::f64::consts::PI, "°"),
