@@ -98,7 +98,7 @@ impl TriangleMesh {
     pub fn convex_points(&self) -> ColliderShape {
         let mut points_m = Vec::new();
         for n in 0..27 {
-            let d = [n % 3, n / 3 % 3, n / 9].map(|i| i as f64 - 1.);
+            let d = [n % 3, n / 3 % 3, n / 9].map(|i| f64::from(i) - 1.);
             if n != 13
                 && let Some(p) = self
                     .vertices

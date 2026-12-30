@@ -19,20 +19,5 @@ process-wrap = { version = "11.1", features = ["tokio1"] }
 tokio-util = "0.7"
 vex-v5-serial = { version = "0.5.2", default-features = false, features = ["serial"] }
 
-[lints.rust]
-warnings = "deny"
-
-[lints.clippy]
-all = { level = "deny", priority = -1 }
-dbg_macro = "deny"
-todo = "deny"
-unimplemented = "deny"
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-unchecked_time_subtraction = "deny"
-manual_let_else = "deny"
-match_same_arms = "deny"
-cast_lossless = "deny"
-uninlined_format_args = "deny"
-semicolon_if_nothing_returned = "deny"
+[lints]
+workspace = true

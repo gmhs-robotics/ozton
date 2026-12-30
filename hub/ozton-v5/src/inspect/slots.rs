@@ -188,7 +188,7 @@ pub(super) async fn query_slot_files(
         if ini_meta.size == 0 || ini_meta.size > MAX_INI_BYTES {
             continue;
         }
-        match read_user_file_bytes(conn, ini_fixed, ini_meta.size).await {
+        match read_user_file_bytes(conn, ini_fixed, &ini_name, ini_meta.size, warnings).await {
             Ok(bytes) => {
                 let parsed = parse_slot_ini(&String::from_utf8_lossy(&bytes));
                 if slot.name.is_none() {
@@ -241,10 +241,37 @@ pub fn parse_slot_ini(text: &str) -> ParsedIni {
     parsed
 }
 
+async fn exit_file_transfer(
+    conn: &mut SerialConnection,
+    file_label: &str,
+    context: &str,
+    warnings: &mut Vec<String>,
+) {
+    let result = conn
+        .handshake::<FileTransferExitReplyPacket>(
+            SLOT_TIMEOUT,
+            1,
+            FileTransferExitPacket::new(FileExitAction::DoNothing),
+        )
+        .await
+        .map_err(crate::error::V5Error::from)
+        .and_then(|reply| {
+            reply
+                .payload
+                .map(|_| ())
+                .map_err(crate::error::V5Error::from)
+        });
+    if let Err(err) = result {
+        warnings.push(format!("{file_label} {context}: {err}"));
+    }
+}
+
 async fn read_user_file_bytes(
     conn: &mut SerialConnection,
     file_name: vex_v5_serial::protocol::FixedString<23>,
+    file_label: &str,
     expected_size: u32,
+    warnings: &mut Vec<String>,
 ) -> V5Result<Vec<u8>> {
     let init = conn
         .handshake::<FileTransferInitializeReplyPacket>(
@@ -284,13 +311,7 @@ async fn read_user_file_bytes(
         let chunk = match reply.payload.contents {
             FileDataReadReplyContents::Ack { data, .. } => data,
             FileDataReadReplyContents::Nack(ack) => {
-                let _ = conn
-                    .handshake::<FileTransferExitReplyPacket>(
-                        SLOT_TIMEOUT,
-                        1,
-                        FileTransferExitPacket::new(FileExitAction::DoNothing),
-                    )
-                    .await;
+                exit_file_transfer(conn, file_label, "exit after nack", warnings).await;
                 return Err(crate::error::V5Error::Nack(ack));
             }
         };
@@ -303,13 +324,7 @@ async fn read_user_file_bytes(
         offset = offset.saturating_add(chunk.len() as u32);
     }
 
-    let _ = conn
-        .handshake::<FileTransferExitReplyPacket>(
-            SLOT_TIMEOUT,
-            1,
-            FileTransferExitPacket::new(FileExitAction::DoNothing),
-        )
-        .await;
+    exit_file_transfer(conn, file_label, "exit", warnings).await;
 
     Ok(out)
 }
