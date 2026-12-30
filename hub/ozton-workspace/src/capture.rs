@@ -180,6 +180,25 @@ impl SessionOwner {
         Ok(())
     }
 
+    /// Follow an existing project recording up to a durable native byte checkpoint.
+    /// The worker reads the source file, independent of retained UI history.
+    pub fn follow(
+        &mut self,
+        handle: &InputHandle,
+        path: &Path,
+        end: Option<u64>,
+    ) -> Result<(), WorkspaceError> {
+        let index = self.index(handle)?;
+        let path = path.canonicalize()?;
+        if !path.starts_with(&self.project) {
+            return Err("Source recording is outside this project".into());
+        }
+        self.recording
+            .as_mut()
+            .ok_or("No recording in progress")?
+            .follow(index, path, end)
+    }
+
     /// Request a readable prefix without blocking a producer. After acknowledgement
     /// a replay worker can open the path returned by start(). Disconnection signals
     /// failure, with the underlying storage error available from stop().

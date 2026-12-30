@@ -129,6 +129,10 @@ impl Camera {
         sample.value.robot_reference.as_ref()
     }
 
+    pub(crate) fn recording_checkpoint(&self) -> Option<u64> {
+        self.recording.as_ref()?.native_bytes()
+    }
+
     pub fn recording_session(&self) -> Option<Arc<ozton_analysis::log::Session>> {
         self.recording.as_ref()?.session()
     }

@@ -6,22 +6,25 @@ use crate::{shell::commands::Command, App, Form};
 
 impl App {
     pub(crate) fn session_controls(&mut self, ui: &mut Form, id: u64) {
+        let root = self.root().map(std::path::Path::to_owned);
         let field = &mut self.field;
         let Some(primary) = field.tabs.iter().find(|t| t.id == id) else {
             return;
         };
         let selected = primary.input;
         let base = field.sessions.inputs[&selected];
-        let time = base
-            .clock
-            .and_then(|c| c.session_us(micros(primary.cursor())));
-        let observed = primary.history().and_then(|s| pose(&s, primary.cursor()));
+        let time = base.clock.and_then(|c| primary.session_time(c));
+        let observed = primary
+            .history()
+            .and_then(|s| pose(&s, primary.cursor(), primary.replay.policy));
         let count = field
             .sessions
             .inputs
             .values()
             .filter(|i| i.session == base.session)
             .count();
+        let recording = field.sessions.captures.contains_key(&base.session);
+        let mut capture = false;
         let mut focus = None;
         let mut toggle = None;
         ui.card_section(
@@ -31,6 +34,30 @@ impl App {
             ),
             count > 1,
             |ui| {
+                if count > 1 || recording {
+                    let live = field.tabs.iter().any(|t| {
+                        field.sessions.inputs[&t.input].session == base.session
+                            && t.source.streaming()
+                            && !field.sessions.excluded.contains(&t.input)
+                    });
+                    capture = ui.action(
+                        recording || root.is_some(),
+                        recording,
+                        if recording {
+                            "Finish session recording"
+                        } else if live {
+                            "Record session"
+                        } else {
+                            "Save session recording"
+                        },
+                    );
+                    if root.is_none() {
+                        ui.weak("Open a project to save a session.");
+                    }
+                    if recording {
+                        ui.weak("Recording selected inputs using their starting alignment.");
+                    }
+                }
                 ui.menu("Add source", |ui| {
                     ui.command_button(true, false, "Recording…", Command::AttachRecording(id));
                     ui.command_button(true, false, "USB robot", Command::AddUsb);
@@ -91,6 +118,16 @@ impl App {
                         } else {
                             ui.weak("No history available");
                         }
+                        if count > 1 && !recording {
+                            let mut include = !field.sessions.excluded.contains(&key);
+                            if ui.toggle(&mut include, "Include in recording") {
+                                if include {
+                                    field.sessions.excluded.remove(&key);
+                                } else {
+                                    field.sessions.excluded.insert(key);
+                                }
+                            }
+                        }
                         if key == selected {
                             if matches!(primary.source, Source::Shared { .. })
                                 && ui.button("Show control view")
@@ -110,9 +147,18 @@ impl App {
                             let offset =
                                 clock.first.session_us as f64 - clock.first.elapsed_us as f64;
                             ui.readout("Clock offset", format!("{:+.3} s", offset / 1e6));
+                            let bound = clock.uncertainty_us(micros(other.cursor()));
+                            ui.readout(
+                                "Uncertainty",
+                                bound.map_or_else(
+                                    || "Unknown".to_string(),
+                                    |us| format!("±{us} µs"),
+                                ),
+                            );
                             if let Some(t) = time {
                                 let sample = history.as_ref().and_then(|s| {
-                                    in_range(clock, t, s.duration).and_then(|at| pose(s, at))
+                                    in_range(clock, t, s)
+                                        .and_then(|at| pose(s, at, primary.replay.policy))
                                 });
                                 if let Some((p, origin)) = sample.filter(|_| compatible) {
                                     if let Some((q, _)) = observed {
@@ -145,9 +191,8 @@ impl App {
                                     field.sessions.inputs.get_mut(&key).unwrap().clock =
                                         Some(anchor(micros(other.cursor()), t));
                                 }
-                            } else if let Some(t) = input
-                                .clock
-                                .and_then(|clock| clock.session_us(micros(other.cursor())))
+                            } else if let Some(t) =
+                                input.clock.and_then(|clock| other.session_time(clock))
                             {
                                 if ui.action(
                                     history.is_some() && primary.history().is_some(),
@@ -204,6 +249,16 @@ impl App {
             let hidden = &mut field.tab_mut(id).unwrap().hidden;
             if !hidden.remove(&key) {
                 hidden.insert(key);
+            }
+        }
+        if capture {
+            if recording {
+                field.finish_capture(base.session, None);
+            } else if let Some(root) = root {
+                if let Err(error) = field.start_capture(base.session, &root) {
+                    self.fail(error);
+                    return;
+                }
             }
         }
         match focus {

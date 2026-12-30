@@ -13,9 +13,13 @@ fn attach_is_explicit_and_does_not_stretch_or_extrapolate_history() {
     assert_ne!(sessions.inputs[&1].entity, other.entity);
     assert!(other.clock.is_none());
     let map = anchor(500_000, 2_000_000);
-    assert_eq!(alignment::in_range(map, 1_499_999, 1.), None);
-    assert_eq!(alignment::in_range(map, 2_000_000, 1.), Some(0.5));
-    assert_eq!(alignment::in_range(map, 2_500_001, 1.), None);
+    let history = crate::log::Session {
+        duration: 1.,
+        ..Default::default()
+    };
+    assert_eq!(alignment::in_range(map, 1_499_999, &history), None);
+    assert_eq!(alignment::in_range(map, 2_000_000, &history), Some(0.5));
+    assert_eq!(alignment::in_range(map, 2_500_001, &history), None);
     sessions.remove(1);
     assert!(sessions.inputs[&2].clock.is_some());
 }

@@ -22,6 +22,7 @@ enum Batch {
     Include(Box<Initial>),
     Observation(usize, Row),
     Align(usize, ozton_analysis::synchronized::ClockSegment),
+    Follow(usize, std::path::PathBuf, Option<u64>),
     Flush(mpsc::Sender<()>),
 }
 
@@ -97,6 +98,18 @@ impl Worker {
         Ok(())
     }
 
+    pub(super) fn follow(
+        &mut self,
+        index: usize,
+        path: std::path::PathBuf,
+        end: Option<u64>,
+    ) -> Result<(), WorkspaceError> {
+        if self.last.get(&index) != Some(&None) {
+            return Err("File capture needs an empty attached input".into());
+        }
+        self.enqueue(Batch::Follow(index, path, end))
+    }
+
     fn enqueue(&mut self, batch: Batch) -> Result<(), WorkspaceError> {
         if let Some(message) = self.failure {
             return Err(message.into());
@@ -144,6 +157,7 @@ fn run(
     rx: mpsc::Receiver<Batch>,
 ) -> Result<(), WorkspaceError> {
     let mut inputs = BTreeMap::new();
+    let mut readers = BTreeMap::new();
     for batch in initial
         .into_iter()
         .map(|input| Batch::Include(Box::new(input)))
@@ -159,6 +173,25 @@ fn run(
                     session: &session,
                 })?;
                 inputs.insert(index, slot);
+                file.flush()?;
+            }
+            Batch::Follow(index, path, end) => {
+                let slot = *inputs.get(&index).ok_or("Unknown capture input")?;
+                if let std::collections::btree_map::Entry::Vacant(e) = readers.entry(index) {
+                    e.insert((
+                        path.clone(),
+                        ozton_analysis::log::Follower::open(std::fs::File::open(&path)?)?,
+                        0usize,
+                    ));
+                }
+                let (opened, reader, line) = readers.get_mut(&index).unwrap();
+                if *opened != path {
+                    return Err("Capture input changed file during an epoch".into());
+                }
+                reader.through(end, |packet| {
+                    *line += 1;
+                    file.append(slot, &Row::from_packet(packet, *line))
+                })?;
                 file.flush()?;
             }
             Batch::Flush(ready) => {

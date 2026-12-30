@@ -67,7 +67,7 @@ impl App {
                         }
                     }
                     Source::Replay { run, index, .. } => {
-                        if run.sessions.len() > 1 {
+                        if run.sessions.len() > 1 && run.sessions[0].input.is_none() {
                             ui.menu(format!("Session {}", *index + 1), |ui| {
                                 for i in 0..run.sessions.len() {
                                     ui.command_button(

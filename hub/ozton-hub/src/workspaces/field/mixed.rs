@@ -1,6 +1,8 @@
 //! Input identities survive changes of view, split, and the handoff from capture to review.
 mod alignment;
+mod capture;
 mod inspector;
+mod reopen;
 #[cfg(test)]
 mod tests;
 mod views;
@@ -22,6 +24,9 @@ struct Input {
 #[derive(Default)]
 pub(super) struct Sessions {
     inputs: BTreeMap<u64, Input>,
+    captures: BTreeMap<u64, capture::Capture>,
+    excluded: std::collections::BTreeSet<u64>,
+    finishing: Vec<capture::Finished>,
     next: u64,
 }
 
@@ -50,6 +55,7 @@ impl Sessions {
     }
 
     pub(super) fn remove(&mut self, id: u64) {
+        self.excluded.remove(&id);
         if let Some(input) = self.inputs.remove(&id) {
             self.ensure_origin(input.session);
         }
@@ -93,10 +99,11 @@ impl Workspace {
         };
         let input = tab.input;
         let session = self.sessions.inputs[&input].session;
-        if !self
-            .tabs
-            .iter()
-            .any(|t| t.id != id && self.sessions.inputs[&t.input].session == session)
+        if !self.sessions.captures.contains_key(&session)
+            && !self
+                .tabs
+                .iter()
+                .any(|t| t.id != id && self.sessions.inputs[&t.input].session == session)
         {
             return false;
         }
