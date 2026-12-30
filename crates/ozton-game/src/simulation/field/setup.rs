@@ -151,6 +151,9 @@ struct ConfiguredField {
     components: FieldComponents,
 }
 impl CompetitionField for ConfiguredField {
+    fn preload(&self, item: &str) -> Option<GamePieceSpec> {
+        self.base.preload(item)
+    }
     fn id(&self) -> &str {
         self.base.id()
     }
@@ -179,5 +182,25 @@ impl CompetitionField for ConfiguredField {
     ) -> Option<ScoreRecord> {
         self.base
             .evaluate_score(spec, pieces, toggles, robots, auton_phase)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_preserves_the_layout_preload() {
+        let setup = Setup {
+            layout: "override_match".into(),
+            components: FieldComponents {
+                placement_jitter_m: 0.005,
+                ..Default::default()
+            },
+        };
+        let (field, _) = setup.resolve().unwrap();
+        let pin = field.preload("blue_yellow_pin").unwrap();
+        assert_eq!(pin.pos_m, [0.; 3]);
+        assert!(field.preload("unknown").is_none());
     }
 }
