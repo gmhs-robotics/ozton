@@ -222,12 +222,10 @@ pub(super) fn build_field_loader_menu(
     id: u64,
     loader_id: LoaderId,
     status: Option<&Status>,
-    sim_live: bool,
+    draft: Option<DropPlan>,
 ) -> Vec<MenuItem> {
     let (is_west, loader) = loader_parts(loader_id);
-    let controls = status
-        .and_then(|s| s.controls.as_ref())
-        .filter(|c| sim_live && c.west == is_west);
+    let controls = draft.and_then(|_| status?.controls_for(loader_id).ok());
 
     let mut items = vec![header(loader_header(loader_id))];
     if let Some(status) = status {
@@ -239,104 +237,63 @@ pub(super) fn build_field_loader_menu(
         items.push(header(detail));
     }
 
-    let can_control = controls.is_some();
-    let current_lift = controls.map(|c| c.lifts[loader as usize]);
-    let pending = controls.map_or(0, |c| c.pending[loader as usize]);
-    let quick_plan = controls.and_then(|c| quick_drop_plan(loader, c));
-
-    if can_control {
-        items.push(command(
-            "Toggle Lift",
-            Some("switch"),
-            Some(ShortcutAction::ToggleLoaderLift),
-            Command::SimField(id, SimFieldCommand::ToggleLift(loader)),
-        ));
+    let send = |plan| Command::SimField(id, SimFieldCommand::SendPlan(loader_id, plan));
+    let lift = |target| controls.and_then(|c| c.lift(loader, target).ok());
+    if controls.is_some() {
+        let toggle = status.and_then(|s| s.toggle(loader).ok());
+        items.push(
+            command(
+                "Toggle Lift",
+                Some("switch"),
+                Some(ShortcutAction::ToggleLoaderLift),
+                send(toggle),
+            )
+            .enabled(toggle.is_some()),
+        );
     }
-
-    items.push(
-        command(
-            "Raise Loader",
-            Some("chevron_up"),
-            None,
-            Command::SimField(
-                id,
-                SimFieldCommand::SendPlan(
-                    loader_id,
-                    Some(DropPlan {
-                        loader,
-                        lift: Some(Lift::Up),
-                        ..Default::default()
-                    }),
-                ),
-            ),
-        )
-        .enabled(can_control),
-    );
-    items.push(
-        command(
-            "Lower Loader",
-            Some("arrow_down"),
-            None,
-            Command::SimField(
-                id,
-                SimFieldCommand::SendPlan(
-                    loader_id,
-                    Some(DropPlan {
-                        loader,
-                        lift: Some(Lift::Down),
-                        ..Default::default()
-                    }),
-                ),
-            ),
-        )
-        .enabled(can_control),
-    );
+    for (target, label, icon) in [
+        (Lift::Up, "Raise Loader", "chevron_up"),
+        (Lift::Down, "Lower Loader", "arrow_down"),
+    ] {
+        let plan = lift(target);
+        items.push(command(label, Some(icon), None, send(plan)).enabled(plan.is_some()));
+    }
+    let auto = lift(Lift::Auto);
     items.push(
         toggle_command(
             "Auto Lift",
-            current_lift == Some(Lift::Auto),
-            Command::SimField(
-                id,
-                SimFieldCommand::SendPlan(
-                    loader_id,
-                    Some(DropPlan {
-                        loader,
-                        lift: Some(Lift::Auto),
-                        ..Default::default()
-                    }),
-                ),
-            ),
+            controls.is_some_and(|c| c.lifts[loader as usize] == Lift::Auto),
+            send(auto),
         )
-        .enabled(can_control)
+        .enabled(auto.is_some())
         .with_shortcut(ShortcutAction::AutoLoaderLift),
     );
     items.push(UiMenuItem::Separator);
 
-    if pending > 0 {
-        items.push(command(
-            format!("Cancel Pending ({pending})"),
-            Some("close"),
-            Some(ShortcutAction::CancelLoaderDrop),
-            Command::SimField(id, SimFieldCommand::CancelPending(loader)),
-        ));
-    } else {
-        if can_control {
+    if let Some(c) = controls {
+        if let Ok(cancel) = c.cancel(loader) {
             items.push(command(
-                "Drop Current Plan",
-                Some("play"),
-                Some(ShortcutAction::DropLoaderPlan),
-                Command::SimField(id, SimFieldCommand::Drop(loader)),
+                format!("Cancel Pending ({})", c.pending[loader as usize]),
+                Some("close"),
+                Some(ShortcutAction::CancelLoaderDrop),
+                send(Some(cancel)),
             ));
+        } else {
+            let current = draft.and_then(|plan| c.evaluate(DropPlan { loader, ..plan }).ok());
+            items.push(
+                command(
+                    "Drop Current Plan",
+                    Some("play"),
+                    Some(ShortcutAction::DropLoaderPlan),
+                    send(current),
+                )
+                .enabled(current.is_some()),
+            );
+            let quick = quick_drop_plan(loader, c);
+            items.push(
+                command("Quick Drop", Some("zap"), None, send(quick)).enabled(quick.is_some()),
+            );
         }
-        items.push(
-            command(
-                "Quick Drop",
-                Some("zap"),
-                None,
-                Command::SimField(id, SimFieldCommand::SendPlan(loader_id, quick_plan)),
-            )
-            .enabled(quick_plan.is_some()),
-        );
     }
 
     let [cx, cy] = loader_id.center_m().map(|v| v as f32);
@@ -529,15 +486,17 @@ impl Hub {
             }
             FieldHitTarget::Loader { id: loader_id } => {
                 let details = tab.and_then(override_details);
-                let sim_live = tab.is_some_and(|t| {
-                    matches!(&t.source, Source::Simulation(sim) if sim.running())
-                        && t.replay.follow_live
+                let draft = tab.and_then(|t| match &t.source {
+                    Source::Simulation(sim) if sim.running() && t.replay.follow_live => {
+                        Some(sim.current_override_plan())
+                    }
+                    _ => None,
                 });
                 build_field_loader_menu(
                     id,
                     loader_id,
                     details.as_ref().and_then(|d| d.loaders.as_ref()),
-                    sim_live,
+                    draft,
                 )
             }
             FieldHitTarget::Goal { goal } => {

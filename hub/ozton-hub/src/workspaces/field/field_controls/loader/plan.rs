@@ -89,7 +89,9 @@ pub(super) fn editor(
         );
     }
 
-    let blocker = drop_blocker(&plan, controls);
+    let request = controls.evaluate(plan);
+    let blocker = request.as_ref().err().map(ToString::to_string);
+    let request = request.ok();
     let enabled = blocker.is_none();
     let label = if plan.pin.is_some() || plan.cup {
         format!("Drop {} × {}", plan_summary(&plan), plan.quantity)
@@ -147,7 +149,7 @@ pub(super) fn editor(
                     el.on_click(cx.listener(move |hub, _, window, cx| {
                         cx.stop_propagation();
                         hub.dispatch(
-                            Command::SimField(id, SimFieldCommand::Drop(end)),
+                            Command::SimField(id, SimFieldCommand::SendPlan(station, request)),
                             window,
                             cx,
                         );

@@ -5,7 +5,6 @@ mod scoring;
 
 use gpui::{prelude::*, *};
 use ozton_simulator::games::override_game::{
-    controls::drop_blocker,
     loaders::{Controls, DropPlan, Lift, Loader, Pin, Status},
     wire::{Details, ToggleState},
     Goal, GoalKind, LoaderId, ToggleId,
@@ -107,6 +106,7 @@ pub(crate) fn overlay(
         let is_hovered =
             loader_id.is_some_and(|lid| pane.sim_hover == Some(FieldPickTarget::Loader(lid)));
         let key = control.id;
+        let toggle = loader_id.and_then(|_| serde_json::from_str(&control.payload).ok());
         let tip = if loader_id.is_some() {
             "Click for loader controls · Shift+Click to toggle lift · Ctrl+Drag any movable body"
                 .to_owned()
@@ -168,13 +168,13 @@ pub(crate) fn overlay(
                         cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
                             cx.stop_propagation();
                             if let Some(lid) = loader_id {
-                                let end = FieldPickTarget::Loader(lid)
-                                    .loader_end()
-                                    .unwrap_or(Loader::North);
                                 let instant_toggle = e.modifiers.shift || e.click_count >= 2;
                                 if instant_toggle {
                                     hub.dispatch(
-                                        Command::SimField(id, SimFieldCommand::ToggleLift(end)),
+                                        Command::SimField(
+                                            id,
+                                            SimFieldCommand::SendPlan(lid, toggle),
+                                        ),
                                         w,
                                         cx,
                                     );

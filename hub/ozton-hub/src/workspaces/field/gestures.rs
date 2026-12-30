@@ -344,9 +344,12 @@ impl Hub {
                     .target
                     .loader_end()
                     .unwrap_or(ozton_simulator::games::override_game::loaders::Loader::North);
-                if controllable && (event.click_count >= 2 || event.modifiers.shift) {
+                let toggle = status
+                    .filter(|_| controllable)
+                    .and_then(|s| s.toggle(end).ok());
+                if toggle.is_some() && (event.click_count >= 2 || event.modifiers.shift) {
                     self.dispatch(
-                        Command::SimField(id, SimFieldCommand::ToggleLift(end)),
+                        Command::SimField(id, SimFieldCommand::SendPlan(loader_id, toggle)),
                         window,
                         cx,
                     );

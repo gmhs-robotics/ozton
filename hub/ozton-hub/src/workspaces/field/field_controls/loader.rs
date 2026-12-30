@@ -59,7 +59,7 @@ pub(super) fn loader_popover(
         );
     };
 
-    if c.west != west {
+    if status.is_none_or(|s| s.controls_for(loader_id).is_err()) {
         let own_loader = loader_id_for(end, c.west);
         let own_name = station_name(end, c.west);
         return div()
@@ -121,18 +121,25 @@ pub(super) fn loader_popover(
         .into_iter()
         .enumerate()
         .map(|(i, (lift, label, tip, kbd))| {
-            segment(("field-lift", id * 8 + i as u64), active_lift == lift, true)
-                .flex_1()
-                .child(label)
-                .tooltip(crate::ui::shortcut_hint(tip, keybindings.display_for(kbd)))
-                .on_click(cx.listener(move |hub, _, window, cx| {
+            let request = c.lift(end, lift).ok();
+            segment(
+                ("field-lift", id * 8 + i as u64),
+                active_lift == lift,
+                request.is_some(),
+            )
+            .flex_1()
+            .child(label)
+            .tooltip(crate::ui::shortcut_hint(tip, keybindings.display_for(kbd)))
+            .when_some(request, |el, plan| {
+                el.on_click(cx.listener(move |hub, _, window, cx| {
                     cx.stop_propagation();
                     hub.dispatch(
-                        Command::SimField(id, SimFieldCommand::SetLift(end, lift)),
+                        Command::SimField(id, SimFieldCommand::SendPlan(loader_id, Some(plan))),
                         window,
                         cx,
                     );
                 }))
+            })
         }),
     );
 
@@ -189,7 +196,7 @@ pub(super) fn loader_popover(
                 .child("Ctrl+drag any movable body."),
         );
 
-    if pending > 0 {
+    if let Ok(cancel) = c.cancel(end) {
         content = content.child(
             Button::Destructive
                 .component_sized(("field-cancel-pending", id), ButtonSize::Sm, true, p)
@@ -202,7 +209,7 @@ pub(super) fn loader_popover(
                 .on_click(cx.listener(move |hub, _, window, cx| {
                     cx.stop_propagation();
                     hub.dispatch(
-                        Command::SimField(id, SimFieldCommand::CancelPending(end)),
+                        Command::SimField(id, SimFieldCommand::SendPlan(loader_id, Some(cancel))),
                         window,
                         cx,
                     );
