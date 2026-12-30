@@ -8,7 +8,7 @@ pub(super) struct Launch {
     pub trace: Option<PathBuf>,
 }
 
-pub(super) fn prepare(
+fn build_settings(
     req: &SingleRolloutRequest<'_>,
     profiles: &Library,
     socket_dir: &Path,
@@ -16,7 +16,7 @@ pub(super) fn prepare(
     project_card: Option<&Path>,
     monitor: Option<&jobs::live::Monitor<'_>>,
     duration_s: f64,
-) -> Result<Launch, RunError> {
+) -> Result<(ozton_simulator::launch::Settings, Option<PathBuf>), RunError> {
     let socket_path = socket_dir.join("ipc.sock");
     let params_file_path: Option<PathBuf> = if let Some(p) = req.params_file {
         Some(p.to_path_buf())
@@ -78,6 +78,27 @@ pub(super) fn prepare(
     } else {
         settings.remove("OZTON_SIM_SD_DIRECTORY");
     }
+    Ok((settings, assigned.then_some(trace)))
+}
+
+pub(super) fn prepare(
+    req: &SingleRolloutRequest<'_>,
+    profiles: &Library,
+    socket_dir: &Path,
+    draft_start: Option<ozton_simulator::launch::Start>,
+    project_card: Option<&Path>,
+    monitor: Option<&jobs::live::Monitor<'_>>,
+    duration_s: f64,
+) -> Result<Launch, RunError> {
+    let (mut settings, trace) = build_settings(
+        req,
+        profiles,
+        socket_dir,
+        draft_start,
+        project_card,
+        monitor,
+        duration_s,
+    )?;
     let mut cmd = Command::new(req.binary);
     if let Some(m) = monitor {
         jobs::check(m.cancel)?;
@@ -105,6 +126,78 @@ pub(super) fn prepare(
             .get("OZTON_SIM_FIELD")
             .unwrap_or(req.field_id)
             .into(),
-        trace: assigned.then_some(trace),
+        trace,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_run_mounts_project_sd_while_isolated_workers_strip_it() {
+        let project = tempfile::tempdir().unwrap();
+        let socket_dir = tempfile::tempdir().unwrap();
+        let log_path = project.path().join("runs/sim-1.log");
+        let binary = project.path().join("robot");
+        let profiles = Library::default();
+        let env = BTreeMap::new();
+        let req = SingleRolloutRequest {
+            binary: &binary,
+            project_root: project.path(),
+            field_id: "empty",
+            route: "default",
+            duration_s: 5.0,
+            seed: 42,
+            pose_jitter: None,
+            physics_params: None,
+            params_file: None,
+            save_log_path: Some(&log_path),
+            env_overrides: &env,
+            robot_spec: None,
+        };
+        let (single, _) = build_settings(
+            &req,
+            &profiles,
+            socket_dir.path(),
+            None,
+            Some(project.path()),
+            None,
+            5.0,
+        )
+        .unwrap();
+        let expected_sd = std::path::absolute(project.path().join("sd")).unwrap();
+        assert_eq!(single.get("OZTON_SIM_SD_DIRECTORY"), expected_sd.to_str());
+        assert!(expected_sd.is_dir());
+        assert_eq!(single.get("OZTON_SIM_SCENE"), Some("1"));
+        assert_eq!(single.get("OZTON_SIM_DISPLAY"), Some("1"));
+
+        let isolated_project = tempfile::tempdir().unwrap();
+        let mut override_env = BTreeMap::new();
+        override_env.insert(
+            "OZTON_SIM_SD_DIRECTORY".into(),
+            isolated_project.path().join("sd").display().to_string(),
+        );
+        override_env.insert("OZTON_SIM_DISPLAY".into(), "0".into());
+        let batch_req = SingleRolloutRequest {
+            project_root: isolated_project.path(),
+            save_log_path: None,
+            env_overrides: &override_env,
+            ..req
+        };
+        let (isolated, _) = build_settings(
+            &batch_req,
+            &profiles,
+            socket_dir.path(),
+            None,
+            None,
+            None,
+            5.0,
+        )
+        .unwrap();
+        assert_eq!(isolated.get("OZTON_SIM_SD_DIRECTORY"), None);
+        assert!(!isolated_project.path().join("sd").exists());
+        assert_eq!(isolated.get("OZTON_SIM_SCENE"), Some("0"));
+        assert_eq!(isolated.get("OZTON_SIM_DISPLAY"), Some("0"));
+    }
 }

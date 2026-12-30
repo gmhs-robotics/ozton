@@ -113,7 +113,7 @@ impl Context<'_> {
             &req,
             &frozen.inputs,
             plan.draft.map(|(_, s)| s),
-            plan.single_log.as_ref().map(|_| job.root.as_path()),
+            plan.project_card(job.root.as_path()),
             Some(&monitor),
         );
         job.data.lock().unwrap().workers.remove(&index);

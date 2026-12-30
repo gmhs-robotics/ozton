@@ -48,31 +48,6 @@ pub(super) const COMMANDS: &[Command] = &[
         ),
     },
     Command {
-        name: "sim-run",
-        tool: tool!("Run a single headless 3D physics simulation. Modes include auton, driver, match, coding_skills and driver_skills. Use 63 seconds for timed skills.", false, false;
-            directory: Option<String>,
-            route: Option<String>,
-            field: Option<String>,
-            duration_s: Option<f64>,
-            seed: Option<u64>,
-            mode: Option<String>,
-        ),
-    },
-    Command {
-        name: "sim-batch",
-        tool: tool!("Wait for a capped batch of headless simulations. Prefer sim_job_submit for multiple routes or asynchronous progress. Use mode coding_skills or driver_skills for 63 seconds. Each assigned run saves a replay.", false, false;
-            directory: Option<String>,
-            route: Option<String>,
-            field: Option<String>,
-            count: Option<usize>,
-            duration_s: Option<f64>,
-            jitter_mm: Option<f64>,
-            workers: Option<usize>,
-            heading_jitter_deg: Option<f64>,
-            mode: Option<String>,
-        ),
-    },
-    Command {
         name: "robot-import-onshape",
         tool: tool!("Import an Onshape assembly URL into a project's canonical cad/robot.ozcad/ bundle (meshes + explicit mates & gear relations).", false, false;
             url: String,

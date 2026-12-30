@@ -62,3 +62,10 @@ Keep Hub running with the starter open. From a second terminal in the Ozton chec
 ```
 
 Pass a job ID after `sim-job-status` for details or after `sim-job-cancel` to stop it. Asynchronous CLI jobs need the desktop process to own the workers. If Hub is in standalone mode, pass the project directory to `sim-routes` and add a `directory` field to the submission.
+
+For synchronous scripts without Hub running, use `sim-run` or `sim-batch` with an explicit `"directory"` field. Both execute through the same simulation runner and wait for completion: `sim-run` saves a replay log and mounts the project `sd/` directory (serialized with the workspace writer lock), while `sim-batch` and asynchronous `sim-job-*` workers keep isolated storage.
+
+```sh
+./target/debug/ozton sim-run '{"directory":"examples/drivetrain-28002a","duration_s":10,"seed":42}'
+./target/debug/ozton sim-batch '{"directory":"examples/drivetrain-28002a","count":4,"duration_s":10,"jitter_mm":10,"heading_jitter_deg":2}'
+```
