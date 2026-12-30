@@ -20,5 +20,5 @@ gltf = { version = "1.4", default-features = false, features = ["utils", "names"
 hex.workspace = true
 sha2.workspace = true
 
-[lints.rust]
-warnings = "deny"
+[lints]
+workspace = true
