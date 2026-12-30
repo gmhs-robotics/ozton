@@ -929,6 +929,9 @@ final class CompanionStore {
             liveFrame = nil
             overlay.clear()
             lastLocalizedAt = nil
+        case .rateChanged(let profile):
+            captureProfile = profile
+            companionDiagnostics.record(.info, .capture, "Adjusted capture to \(profile.label)")
         case .conditionChanged(let issue):
             if issue == .calibration, isTripodTrackingLocked {
                 invalidateTripodCalibration(.intrinsicsUnavailable)

@@ -19,7 +19,7 @@ struct CaptureSettingsView: View {
                 Text(store.cameraAvailability.detailMessage)
             }
             Section {
-                modeRow(.highestSupported, title: "Auto", detail: store.captureSupport.highestSupported?.label)
+                modeRow(.automatic, title: "Auto", detail: store.captureSupport.automatic?.label)
                 ForEach(store.captureSupport.availableModes) { mode in
                     modeRow(.explicit(mode), title: mode.label)
                 }
@@ -33,7 +33,7 @@ struct CaptureSettingsView: View {
             } header: {
                 Text("Capture mode")
             } footer: {
-                Text("Auto picks the highest supported mode. The resolution and frame rate stay fixed during each scan.")
+                Text("Auto prefers 1080p at 60 fps. Choose 4K for distant tags. Heat and Low Power Mode can temporarily reduce the frame rate in any mode. Resolution stays fixed.")
             }
             if let profile = store.captureProfile {
                 LabeledContent("Active format", value: profile.label)

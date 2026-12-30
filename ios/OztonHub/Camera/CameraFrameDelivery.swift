@@ -21,7 +21,7 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
     private let analysisSlot = DispatchSemaphore(value: 1)
     private struct ActiveCapture: Sendable {
         let generation: UInt64
-        let profile: CameraCaptureProfile
+        var profile: CameraCaptureProfile
         let onFrame: @Sendable (LiveCameraFrame) -> Void
         let onSummary: @Sendable (String) -> Void
         let onCondition: @Sendable (CameraCaptureIssue?, UInt64) -> Void
@@ -58,6 +58,15 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
     }
 
     var activeGeneration: UInt64? { active.withLock { $0?.generation } }
+
+    var activeProfile: CameraCaptureProfile? { active.withLock { $0?.profile } }
+
+    func updateProfile(_ profile: CameraCaptureProfile) {
+        outputQueue.sync {
+            active.withLock { $0?.profile = profile }
+            cadence = CameraCadence()
+        }
+    }
 
     func begin(
         generation: UInt64, profile: CameraCaptureProfile, resetCounters: Bool,
