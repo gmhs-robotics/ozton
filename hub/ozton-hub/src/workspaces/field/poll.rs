@@ -243,11 +243,21 @@ impl Workspace {
         robot_tags: Vec<ozton_analysis::project::RobotTag>,
     ) {
         if let Some(listener) = &self.listener {
-            // The phone samples at 5 Hz. Avoid requesting live viewport data
-            // at the desktop render rate or while nobody is connected.
+            // Live streams sample their viewport independently of the UI thread.
             let now = std::time::Instant::now();
             if self.last_snapshot.is_some_and(|last| {
-                now.duration_since(last) < std::time::Duration::from_millis(100)
+                now.duration_since(last)
+                    < std::time::Duration::from_millis(
+                        if self
+                            .tabs
+                            .iter()
+                            .any(|t| t.replay.is_playing() || t.source.streaming())
+                        {
+                            40
+                        } else {
+                            100
+                        },
+                    )
             }) {
                 return;
             }

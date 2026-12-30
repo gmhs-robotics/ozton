@@ -14,6 +14,9 @@ fn private_monitor_routes_require_the_listener_bearer() {
             id: 9,
             title: "Demo".into(),
             kind: "replay",
+            viewport: None,
+            recording: None,
+            playing: false,
             frame: Some(FieldSnapshot {
                 seconds: 1.25,
                 duration: 10.0,
@@ -44,6 +47,10 @@ fn private_monitor_routes_require_the_listener_bearer() {
     for url in [
         "robot/1",
         "status",
+        "events",
+        "control",
+        "live/1",
+        "feedback",
         "sessions/9",
         "batches/1/0",
         "jobs",
@@ -58,6 +65,8 @@ fn private_monitor_routes_require_the_listener_bearer() {
     };
     assert!(get("robot/1", &phone.token).starts_with("HTTP/1.1 405"));
     let status = read("status");
+    assert_eq!(status["streaming"], true);
+    assert_eq!(status["controls"], false);
     assert_eq!(status["jobs"], serde_json::json!([]));
     assert_eq!(read("jobs"), serde_json::json!([]));
     assert!(get("jobs/1", &phone.token).starts_with("HTTP/1.1 404"));
@@ -147,6 +156,7 @@ fn published_robot_follows_the_loaded_assembly() {
     assert!(bad.starts_with(b"HTTP/1.1 400"));
     listener.publish(Some(view.clone()), vec![], vec![]);
     assert_eq!(status()["robot_revision"], revision);
+    super::stream::tests::watch_session(&listener, revision, &view);
     let mut next = view;
     next.effects.reflections = !next.effects.reflections;
     listener.publish(Some(next), vec![], vec![]);

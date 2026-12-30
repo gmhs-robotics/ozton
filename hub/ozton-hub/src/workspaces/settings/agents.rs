@@ -119,6 +119,19 @@ impl Hub {
                 }
             },
         );
+        let controls = toggle_switch(
+            "phone-controls",
+            listener.is_some_and(|l| l.controls_enabled()),
+            listener.is_some(),
+            cx,
+            |hub, _, _| {
+                if let Some(listener) = hub.model.field.listener() {
+                    if let Err(error) = listener.set_controls(!listener.controls_enabled()) {
+                        hub.model.fail(error);
+                    }
+                }
+            },
+        );
         let rows = vec![
             setting_row(
                 "Local MCP server",
@@ -161,6 +174,14 @@ impl Hub {
                 },
                 hi == Some("agent-phone-approvals"),
                 remote,
+                p,
+            )
+            .into_any_element(),
+            setting_row(
+                "iPhone playback and jobs",
+                "Allow devices with this HTTPS pairing to control replay and cancel simulation jobs in this project.",
+                false,
+                controls,
                 p,
             )
             .into_any_element(),

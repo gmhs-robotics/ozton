@@ -5297,6 +5297,7 @@ dependencies = [
  "gilrs",
  "glam 0.29.3",
  "gltf",
+ "futures-util",
  "gpui",
  "gpui-base",
  "gpui-component",

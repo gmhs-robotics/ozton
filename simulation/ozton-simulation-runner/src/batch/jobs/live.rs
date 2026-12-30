@@ -27,16 +27,19 @@ pub(crate) struct Monitor<'a> {
 
 /// Only request expensive CAD frames while the companion is following this worker.
 #[derive(Default)]
-pub(crate) struct Sampler(Option<Instant>);
+pub(crate) struct Sampler {
+    last: Option<Instant>,
+    watched: bool,
+}
 
 impl Sampler {
     pub fn tick(&mut self, truth: TruthSnapshot, monitor: &Monitor<'_>, stream: &mut impl Write) {
-        if self
-            .0
-            .is_none_or(|t| t.elapsed() >= Duration::from_millis(150))
-        {
-            self.0 = Some(Instant::now());
-            if (monitor.sample)(truth, None) {
+        if self.last.is_none_or(|t| {
+            t.elapsed() >= Duration::from_millis(if self.watched { 40 } else { 150 })
+        }) {
+            self.last = Some(Instant::now());
+            self.watched = (monitor.sample)(truth, None);
+            if self.watched {
                 let _ = stream.write_all(&encode_frame(CMD_SAMPLE_SCENE, &[]));
             }
         }
