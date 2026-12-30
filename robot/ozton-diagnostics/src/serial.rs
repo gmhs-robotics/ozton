@@ -109,6 +109,11 @@ fn formatted(
 #[cfg(feature = "logging")]
 pub use levels::{flush_usb, joint_position, robot_pose};
 
+/// Unlogged builds retain the typed call site without linking a recorder.
+#[cfg(not(feature = "logging"))]
+#[inline(always)]
+pub fn joint_position(_: Duration, _: ozton_log::JointPosition<'_>) {}
+
 /// An informational event independent of periodic sampling.
 pub fn event(time: Duration, fields: fmt::Arguments<'_>) {
     #[cfg(feature = "logging")]
