@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use ozton_analysis::recording::{SceneEncoder, SceneFrame, SimulationClock};
+use ozton_analysis::recording::{SceneDecoder, SceneFrame, SimulationClock};
 use ozton_log::Decoder;
 use ozton_simulator::protocol::MSG_OZLOG;
 
@@ -45,14 +45,14 @@ pub(super) fn record(
 
 pub(super) struct Telemetry {
     receiver: Decoder,
-    scene: SceneEncoder,
+    scene: SceneDecoder,
 }
 
 impl Telemetry {
     pub fn new() -> Self {
         Self {
             receiver: Decoder::default(),
-            scene: SceneEncoder::default(),
+            scene: SceneDecoder::default(),
         }
     }
 
@@ -78,10 +78,13 @@ impl Telemetry {
             }
             return;
         }
-        let Some(frame) = SceneFrame::decode(kind, body) else {
-            return;
+        let group = match self.scene.receive(kind, body) {
+            Ok(Some(group)) => group,
+            Ok(None) => return,
+            Err(error) => return record(capture, |_| Err(error)),
         };
-        record(capture, |cap| cap.file.append(self.scene.encode(&frame)?));
+        record(capture, |cap| cap.file.append(group.records));
+        let Some(frame) = group.frame else { return };
         match frame {
             SceneFrame::Hardware(stats) => {
                 if let Ok(mut st) = status.lock() {

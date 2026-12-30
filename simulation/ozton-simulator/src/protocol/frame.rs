@@ -42,6 +42,20 @@ impl FrameDecoder {
         self.bytes.extend_from_slice(bytes);
     }
 
+    /// Read only on the observation side. Launch commands can include much larger CAD.
+    pub fn next_telemetry(&mut self) -> std::io::Result<Option<(u8, &[u8])>> {
+        const MAX_GROUP: u32 = 48 * 1024 * 1024;
+        if let Some(header) = self.bytes[self.consumed..].get(..HEADER_LEN)
+            && u32::from_le_bytes(header[1..].try_into().unwrap()) > MAX_GROUP
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "oversized simulator telemetry frame",
+            ));
+        }
+        Ok(self.next_frame())
+    }
+
     pub fn next_frame(&mut self) -> Option<(u8, &[u8])> {
         let remaining = &self.bytes[self.consumed..];
         let header = remaining.get(..HEADER_LEN)?;
@@ -62,4 +76,13 @@ impl FrameDecoder {
             "Simulator disconnected during a telemetry frame",
         ))
     }
+}
+
+#[test]
+fn oversized_telemetry_fails_before_reassembly() {
+    let mut frames = FrameDecoder::with_capacity(5);
+    frames.push(&[super::MSG_OBSERVATIONS, 255, 255, 255]);
+    assert!(frames.next_telemetry().unwrap().is_none());
+    frames.push(&[255]);
+    assert!(frames.next_telemetry().is_err());
 }

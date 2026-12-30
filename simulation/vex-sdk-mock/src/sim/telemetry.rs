@@ -1,14 +1,27 @@
-use ozton_simulator::{PhysicsWorld, protocol::COMP_AUTONOMOUS};
+use ozton_simulator::{
+    PhysicsWorld, WirePiece,
+    protocol::{COMP_AUTONOMOUS, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH, encode_display_rgb565},
+    recording::SceneFrame,
+};
 
 use super::{SimWorld, ipc::IpcClient, stats};
 
 impl IpcClient {
     pub(super) fn publish_scene(&mut self, physics: &PhysicsWorld, time_us: u64, comp_status: u32) {
-        self.send_truth(physics.truth_snapshot(time_us, comp_status));
+        self.observe(SceneFrame::Truth(
+            physics.truth_snapshot(time_us, comp_status),
+        ));
         if self.streams_scene() {
-            self.send_bodies(physics);
-            self.send_pieces(&physics.wire_pieces());
-            self.send_joints(&physics.wire_joints());
+            if self.streams_display() {
+                match serde_json::to_vec(&physics.body_poses()) {
+                    Ok(bytes) => self.observe(SceneFrame::Bodies(&bytes)),
+                    Err(error) => return self.fail(error.into()),
+                }
+            }
+            self.observe(SceneFrame::Pieces(&WirePiece::encode_batch(
+                &physics.wire_pieces(),
+            )));
+            self.observe(SceneFrame::JointPositions(&physics.wire_joints()));
         }
     }
 }
@@ -30,7 +43,7 @@ impl SimWorld {
             self.last_score_ms = now_ms;
             let auton_phase = (self.comp_status & COMP_AUTONOMOUS) != 0;
             if let Some(score) = self.physics.evaluate_score(auton_phase) {
-                self.ipc.send_score(&score);
+                self.ipc.observe(SceneFrame::Score(score));
             }
         }
 
@@ -41,7 +54,7 @@ impl SimWorld {
                 self.stats_dirty = false;
                 let time_us = self.elapsed_us();
                 let hw = self.profiler.sample(wall_ns, time_us, &self.physics);
-                self.ipc.send_stats(&hw);
+                self.ipc.observe(SceneFrame::Hardware(hw));
             }
         }
 
@@ -54,7 +67,11 @@ impl SimWorld {
             )
         {
             self.last_display_ms = now_ms;
-            self.ipc.send_display(&frame);
+            self.ipc.observe(SceneFrame::Display(&encode_display_rgb565(
+                DISPLAY_WIDTH,
+                DISPLAY_LCD_HEIGHT,
+                &frame,
+            )));
         }
 
         if self.verbose && now_ms - self.last_verbose_ms >= 500.0 {

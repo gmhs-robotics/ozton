@@ -10,9 +10,9 @@ pub use ozton_simulator::protocol::{
     decode_command, encode_display_rgb565, encode_joints, encode_score, encode_stats,
 };
 use ozton_simulator::{
-    field::ScoreRecord,
     local_socket::UnixStream,
     protocol::{FrameDecoder, encode_frame_in},
+    recording::{SceneEncoder, SceneFrame},
 };
 
 pub struct IpcClient {
@@ -26,6 +26,7 @@ pub struct IpcClient {
     serial_buf: Vec<u8>,
     frames: FrameDecoder,
     tx_buf: Vec<u8>,
+    scene: SceneEncoder,
 }
 
 impl IpcClient {
@@ -62,6 +63,7 @@ impl IpcClient {
             serial_buf: Vec::with_capacity(4096),
             frames: FrameDecoder::with_capacity(256),
             tx_buf: Vec::new(),
+            scene: SceneEncoder::default(),
         }
     }
 
@@ -131,45 +133,22 @@ impl IpcClient {
         }
     }
 
-    pub fn send_truth(&mut self, snap: TruthSnapshot) {
-        self.flush_output();
+    pub(super) fn observe(&mut self, frame: SceneFrame<'_>) {
+        if matches!(frame, SceneFrame::Truth(_)) {
+            self.flush_output();
+        }
         if self.stream.is_none() {
             return;
         }
-        let payload = snap.encode();
-        self.send_frame(MSG_TRUTH, &payload);
-    }
-
-    pub fn send_pieces(&mut self, pieces: &[WirePiece]) {
-        if self.stream.is_none() {
-            return;
+        let mut encoder = std::mem::take(&mut self.scene);
+        match encoder.encode(&frame) {
+            Ok(bytes) if !bytes.is_empty() => {
+                self.send_frame(ozton_simulator::protocol::MSG_OBSERVATIONS, bytes)
+            }
+            Ok(_) => {}
+            Err(error) => self.fail(error),
         }
-        let payload = WirePiece::encode_batch(pieces);
-        self.send_frame(MSG_PIECES, &payload);
-    }
-
-    pub fn send_joints(&mut self, joints: &[WireJoint]) {
-        if self.stream.is_none() {
-            return;
-        }
-        let payload = encode_joints(joints);
-        self.send_frame(MSG_JOINTS, &payload);
-    }
-
-    pub fn send_score(&mut self, score: &ScoreRecord) {
-        if self.stream.is_none() {
-            return;
-        }
-        let payload = encode_score(score);
-        self.send_frame(MSG_SCORE, &payload);
-    }
-
-    pub fn send_stats(&mut self, stats: &SimHardwareStats) {
-        if self.stream.is_none() {
-            return;
-        }
-        let payload = encode_stats(stats);
-        self.send_frame(MSG_STATS, &payload);
+        self.scene = encoder;
     }
 
     pub fn send_live_scene(
@@ -178,24 +157,15 @@ impl IpcClient {
         truth: TruthSnapshot,
     ) {
         use ozton_simulator::protocol::{LiveScene, MSG_LIVE_SCENE};
-        let payload = LiveScene::encode(truth, &physics.wire_pieces(), &physics.body_poses());
-        self.send_frame(MSG_LIVE_SCENE, &payload.unwrap_or_default());
-    }
-
-    pub fn send_bodies(&mut self, physics: &ozton_simulator::PhysicsWorld) {
-        if self.streams_display()
-            && let Ok(payload) = serde_json::to_vec(&physics.body_poses())
-        {
-            self.send_frame(ozton_simulator::protocol::MSG_BODIES, &payload);
+        match LiveScene::encode(truth, &physics.wire_pieces(), &physics.body_poses()) {
+            Ok(bytes) => self.send_frame(MSG_LIVE_SCENE, &bytes),
+            Err(error) => self.fail(error),
         }
     }
 
-    pub fn send_display(&mut self, pixels_rgb565: &[u16]) {
-        if self.stream.is_none() {
-            return;
-        }
-        let payload = encode_display_rgb565(DISPLAY_WIDTH, DISPLAY_LCD_HEIGHT, pixels_rgb565);
-        self.send_frame(MSG_DISPLAY, &payload);
+    pub(super) fn fail(&mut self, error: std::io::Error) {
+        self.failure = Some(error);
+        self.stream = None;
     }
 
     fn send_frame(&mut self, kind: u8, payload: &[u8]) {
@@ -204,8 +174,7 @@ impl IpcClient {
         };
         encode_frame_in(&mut self.tx_buf, kind, payload);
         if let Err(error) = write_frame(stream, &self.tx_buf) {
-            self.failure = Some(error);
-            self.stream = None;
+            self.fail(error);
         }
     }
 

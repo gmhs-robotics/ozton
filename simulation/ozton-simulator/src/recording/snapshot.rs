@@ -1,9 +1,10 @@
 use std::{io, time::Duration};
 
 use ozton_log::{self, CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
-use ozton_simulator::{
-    protocol::{COMP_AUTONOMOUS, COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD},
+
+use crate::{
     TruthSnapshot,
+    protocol::{COMP_AUTONOMOUS, COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD},
 };
 
 /// Encode the pose on every sample and competition status only on changes.

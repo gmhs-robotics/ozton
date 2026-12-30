@@ -34,8 +34,8 @@ pub(super) fn receive(
     let mut completed_event: Option<String> = None;
     let mut stopped_event: Option<String> = None;
     let mut finish_us = None;
-    use crate::recording::{SceneEncoder, SceneFrame};
-    let mut scene = SceneEncoder::default();
+    use crate::recording::{SceneDecoder, SceneFrame};
+    let mut scene = SceneDecoder::default();
     let mut capture_result = Ok(());
     let mut sampler = jobs::live::Sampler::default();
     let mut selected = false;
@@ -70,7 +70,7 @@ pub(super) fn receive(
             }
         }
 
-        while let Some((kind, body)) = frames.next_frame() {
+        while let Some((kind, body)) = frames.next_telemetry()? {
             match kind {
                 ozton_simulator::protocol::MSG_BEHAVIOR_DRAFT_READY if body.is_empty() => {
                     draft_ready = true;
@@ -148,16 +148,21 @@ pub(super) fn receive(
                     }
                 }
                 _ => {
-                    if log_writer.is_none() && !matches!(kind, MSG_TRUTH | MSG_SCORE) {
+                    if log_writer.is_none()
+                        && !matches!(
+                            kind,
+                            MSG_TRUTH | MSG_SCORE | ozton_simulator::protocol::MSG_OBSERVATIONS
+                        )
+                    {
                         continue;
                     }
-                    let Some(frame) = SceneFrame::decode(kind, body) else {
+                    let Some(group) = scene.receive(kind, body)? else {
                         if kind == MSG_SCORE {
                             latest_score = None;
                         }
                         continue;
                     };
-                    if let SceneFrame::Truth(snap) = &frame {
+                    if let Some(SceneFrame::Truth(snap)) = &group.frame {
                         if draft_start.is_some() && !draft_ready {
                             break 'capture;
                         }
@@ -173,10 +178,9 @@ pub(super) fn receive(
                         truth.push(*snap);
                     }
                     if let Some(writer) = log_writer.as_mut() {
-                        capture_result =
-                            capture_result.and_then(|()| writer.append(scene.encode(&frame)?));
+                        capture_result = capture_result.and_then(|()| writer.append(group.records));
                     }
-                    if let SceneFrame::Score(score) = frame {
+                    if let Some(SceneFrame::Score(score)) = group.frame {
                         latest_score = Some(score);
                     }
                 }
