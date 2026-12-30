@@ -53,7 +53,16 @@ snapshot returns 404.
 
 When status includes `streaming: true`, use one foreground event stream and open a frame stream while viewing a source. Both return `application/vnd.ozton.stream`. Each packet starts with two unsigned 32-bit big-endian lengths for the UTF-8 JSON and binary payload, followed by those bytes in order. HTTP chunk boundaries are independent of packet boundaries. Event packets carry full status and no JPEG. Idle connections receive a heartbeat roughly once a second. Reconnect through status after a disconnect.
 
-Use the robot camera parameters below with either a numeric `session` or a `job` and `worker` pair. Omit `pick`. Frame metadata includes `projection`, `frame` (session snapshot), `stream` (opaque ID) and `sequence`. Consume only the newest complete frame. Acknowledge it with `{"stream":"…","sequence":1,"view":{"session":3,"yaw":0.65,"pitch":0.65,"zoom":1}}`. Use the same source and current camera. Acknowledgments are cumulative. Three outstanding images suspend rendering until feedback arrives. The stream closes on sustained backpressure or loss of the source. The JPEG mode has a 40 ms render interval. Network, GPU and simulator throughput determine actual delivery.
+Use the robot camera parameters below with either a numeric `session` or a `job` and `worker` pair. Omit `pick`. The opening request fixes the source and format for the lifetime of the stream.
+
+| `motion` | `Ozton-Subscription` | Binary payload |
+| --- | --- | --- |
+| `true` | `render/5` | Optional mesh batches followed by OZLOG v5 display poses. The iPhone requests this by default when motion is available. |
+| `true` | Omitted | Original count-prefixed Metal poses followed by optional mesh batches for older clients. |
+| `true` | `telemetry/5` | Original live simulator records for telemetry consumers. |
+| `false` or omitted | Omitted | JPEG when motion is disabled or a mesh cannot be installed. |
+
+For JPEG, metadata includes `projection`, `frame` (session snapshot), `stream` (opaque ID) and `sequence`. Consume only the newest complete frame. Acknowledge it with `{"stream":"…","sequence":1,"view":{"session":3,"yaw":0.65,"pitch":0.65,"zoom":1}}`. Use the same source and current camera. Acknowledgments are cumulative. Three outstanding images suspend rendering until feedback arrives. The stream closes on sustained backpressure or loss of the source. The JPEG mode has a 40 ms render interval. Network, GPU and simulator throughput determine actual delivery.
 
 ### Local Metal rendering
 
@@ -71,7 +80,7 @@ Hub waits up to 60 seconds for that acknowledgment. The binary payload is capped
 
 ### Negotiated OZLOG streams
 
-For a motion request, send one `Ozton-Subscription` header. Hub echoes the selected value and returns 406 for unsupported versions. If an older Hub omits the header, use the original layout above. The same authorization, source selection, gzip, frame limits and cumulative feedback apply throughout a stream. An image request uses no subscription header.
+To negotiate OZLOG, send one `Ozton-Subscription` header with `motion: true`. Hub echoes the selected value and returns 406 for unsupported versions. Duplicate headers or a subscription on an image request return 400. If an older Hub omits the echo, the iPhone decodes the original Metal layout above. It rejects any unexpected selection. A telemetry consumer must require the `telemetry/5` echo before interpreting the body as simulator records. The same authorization, source selection, gzip, frame limits and cumulative feedback apply throughout a stream.
 
 - `render/5` carries a resolved display snapshot. JSON includes `ozlog: 5`, `mesh` and `geometryBytes`. The first `geometryBytes` bytes are the optional batch section above, starting at the batch count. The rest are complete OZLOG v5 records without a file header. The hash still includes the original four-byte pose count. A reconnect can reuse the same cached geometry across versions.
 - `telemetry/5` carries a live simulation viewport sample from a session or job worker. Its entire binary payload consists of the original OZLOG v5 truth, object and body records for that sample. It does not include the periodic archive, firmware output or mesh assets. JSON carries `stream`, `sequence` and `ozlog: 5`. A replay without a live viewport returns 406.
