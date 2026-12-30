@@ -118,18 +118,7 @@ impl Hub {
                 );
             }
             if sim.mode != SimMode::Match {
-                let driving = sim.is_driver_active();
                 bar = bar
-                    .child(action(
-                        if driving { "Disable" } else { "Driver" },
-                        Button::Primary,
-                        true,
-                        SimAction::SetMode(if driving {
-                            SimMode::Disabled
-                        } else {
-                            SimMode::Driver
-                        }),
-                    ))
                     .child(action(
                         "Reset robot",
                         Button::Secondary,

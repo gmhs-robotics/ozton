@@ -13,6 +13,7 @@ pub enum SimCommand {
     PieceDrag(ozton_simulator::protocol::PieceDrag),
     GameAction(String),
     SetCompetition(u32),
+    RunMatch(ozton_simulator::competition::MatchTiming),
     Touch(i16, i16),
     ResetPose(f64, f64, f64),
     SetSpeed(SimSpeed),
@@ -32,6 +33,10 @@ impl SimCommand {
             SimCommand::SetCompetition(flags) => {
                 encode_frame(CMD_SET_COMP, &[(flags & 0xFF) as u8])
             }
+            SimCommand::RunMatch(timing) => encode_frame(
+                ozton_simulator::protocol::CMD_RUN_MATCH,
+                &serde_json::to_vec(&timing).ok()?,
+            ),
             SimCommand::PieceDrag(action) => encode_frame(
                 ozton_simulator::protocol::CMD_PIECE_DRAG,
                 &serde_json::to_vec(&action).ok()?,
@@ -88,4 +93,25 @@ pub(super) fn flush_frame(writer: &mut impl Write, pending: &mut Vec<u8>) -> std
         }
     }
     Ok(())
+}
+
+#[test]
+fn competition_sequence_round_trips_through_live_ipc() {
+    use ozton_simulator::{
+        competition::MatchTiming,
+        protocol::{decode_command, FrameDecoder, HubCommand},
+    };
+    let timing = MatchTiming {
+        ready_s: 0,
+        autonomous_s: 320,
+        intermission_s: 0,
+        driver_s: 0,
+    };
+    let frame = SimCommand::RunMatch(timing).frame().unwrap();
+    let mut decoder = FrameDecoder::with_capacity(frame.len());
+    decoder.push(&frame);
+    let (kind, body) = decoder.next_frame().unwrap();
+    assert!(
+        matches!(decode_command(kind, body), Some(HubCommand::RunMatch(decoded)) if timing == decoded)
+    );
 }

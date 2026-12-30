@@ -148,4 +148,6 @@ Hub automatically stores desktop events and connected iPhone diagnostics in a pe
 
 Adjust **Interface scale** in **Settings → General**. Hub saves your choice from 80% to 200%. Reset returns it to 100%.
 
-Controller USB captures tolerate temporary `USER_READ` packet timeouts, including while waiting for robot firmware to start. The Hub waits up to 900 ms per request, backs off from 100 ms to 2 s between missed replies, retains the same capture file, and records retry/recovery in the Hub diagnostic journal. Disconnect explicitly to stop recording; genuine serial errors still terminate the capture.
+Controller USB captures tolerate temporary `USER_READ` timeouts and negative replies while waiting for firmware. Hub keeps the same file open and records retry and recovery in the diagnostic journal. Serial errors end capture.
+
+The desktop **FC** bar shares the Controller USB connection with telemetry. **Start match** runs the game preset or the sequence edited in **Timing**. **Disabled**, **Auton** and **Driver** take over directly. Manual periods support unlimited time (∞), 15 seconds or an entered number of seconds. The simulator uses its own clock for the same sequence. A direct Brain cable supports monitoring only. See [recording and field control](../../docs/src/content/docs/recording.md) for the mixed-session workflow and USB loss limitations.

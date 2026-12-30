@@ -33,6 +33,18 @@ In **Firmware → Settings → Logging**, choose **Preset** for the project feat
 
 Use **Stop & review** for an active capture. Let saving finish before closing the project. To review a file later, use **Open recording…** and select the relevant session when offered.
 
+## Run field control from the PC
+
+Connect a paired **V5 Controller** as a USB source. The **FC** bar appears above live views in that session, including the phone view. Check the port label when several robots are connected. Direct Brain USB provides telemetry and mode readback. A running simulation has the same controls and uses simulation time.
+
+- **Start match** uses the game's competition sequence. Open **Timing** to change Ready, Auton, Break and Driver in seconds. Zero skips a phase. **Reset match** restores the preset.
+- For a single period, choose **∞** (zero seconds), **15 s** or type a duration under **Manual**, then click **Auton** or **Driver**. Timed periods finish in Disabled. Unlimited periods continue until you switch modes. Manual selections replace any running sequence. **Disabled** requests a stop without ending the recording.
+- Connecting alone sends no field commands. You can select any mode before the robot program starts. The Controller acknowledgement and the Brain's last reported mode are separate. A dash means Hub has no current robot report.
+
+For a supervised autonomous run, add the phone and start its capture. Choose **Disabled** on the Controller's FC bar and verify the Controller shows Pause. Start the program on the Brain and select the route. Check both live sources and choose **Record session**. Select **∞** and **Auton**. When the run ends, choose **Disabled**, verify the robot has stopped, then **Finish session recording**.
+
+The PC sends timed transitions over USB. A disconnected cable or a stopped PC can prevent the next command, including Disabled. Keep the field clear and the physical stop accessible. Verify the mode on the hardware if Hub reports a failed command.
+
 ## Record several inputs together
 
 With a project open, choose **Add source → New live session**. Attach the USB, phone, simulation or recorded sources you want. Check each source’s robot identity and **Include in recording** setting. If clocks are independent, align matching events in **Source options** first.

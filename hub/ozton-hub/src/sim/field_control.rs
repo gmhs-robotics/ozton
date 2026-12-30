@@ -33,6 +33,46 @@ pub(super) fn session(id: u64, command: SimulationCommand) -> Command {
 }
 
 impl Sim {
+    pub(crate) fn set_field(
+        &mut self,
+        action: crate::workspaces::field::competition::Action,
+    ) -> bool {
+        use ozton_log::CompetitionMode;
+
+        use crate::workspaces::field::competition::Action;
+        match action {
+            Action::Run(timing) => {
+                let Some(bridge) = &self.bridge else {
+                    return false;
+                };
+                self.practice.active = Some(timing);
+                self.mode = SimMode::Match;
+                bridge.send(ipc::SimCommand::RunMatch(timing));
+            }
+            Action::Set(mode) => self.set_mode(match mode {
+                CompetitionMode::Disabled => SimMode::Disabled,
+                CompetitionMode::Autonomous => SimMode::Autonomous,
+                CompetitionMode::DriverControl => SimMode::Driver,
+            }),
+        }
+        true
+    }
+
+    fn set_mode(&mut self, mode: SimMode) {
+        use ozton_simulator::competition;
+        let flags = match mode {
+            SimMode::Driver => competition::DRIVER,
+            SimMode::Autonomous => competition::AUTONOMOUS,
+            SimMode::Disabled => self.disabled_flags(),
+            SimMode::Match => return,
+        };
+        self.practice.active = None;
+        self.mode = mode;
+        if let Some(bridge) = &self.bridge {
+            bridge.send(ipc::SimCommand::SetCompetition(flags));
+        }
+    }
+
     pub fn toolbar(
         &mut self,
         ui: &mut Form,
@@ -167,8 +207,6 @@ impl Sim {
         root: Option<&Path>,
         build_blocked: bool,
     ) -> bool {
-        use ozton_simulator::competition;
-
         match command {
             SimulationCommand::Discover if !self.locked() && !build_blocked => {
                 let Some(root) = root else { return false };
@@ -211,28 +249,14 @@ impl Sim {
             SimulationCommand::SwitchToPractice
                 if self.running() && self.mode == SimMode::Match =>
             {
-                let disabled = self.disabled_flags();
-                self.practice.active = None;
-                self.mode = SimMode::Disabled;
-                if let Some(bridge) = &self.bridge {
-                    bridge.send(ipc::SimCommand::SetCompetition(disabled));
-                }
+                self.set_mode(SimMode::Disabled);
             }
             SimulationCommand::EjectSd if !self.locked() => self.sd_card = SdCard::Ejected,
             SimulationCommand::ProjectSd if !self.locked() => self.sd_card = SdCard::Project,
             SimulationCommand::SetMode(mode)
                 if !self.locked() || (self.running() && self.mode != SimMode::Match) =>
             {
-                let flags = match mode {
-                    SimMode::Driver => competition::DRIVER,
-                    SimMode::Autonomous => competition::AUTONOMOUS,
-                    SimMode::Disabled => self.disabled_flags(),
-                    SimMode::Match => return false,
-                };
-                self.mode = mode;
-                if let Some(bridge) = &self.bridge {
-                    bridge.send(ipc::SimCommand::SetCompetition(flags));
-                }
+                self.set_mode(mode);
             }
             SimulationCommand::ResetRobot | SimulationCommand::ResetField if self.running() => {
                 if let Some(bridge) = &self.bridge {
@@ -285,7 +309,6 @@ impl Sim {
 
     fn run_controls(&mut self, ui: &mut Form, id: u64) {
         if self.mode != SimMode::Match {
-            self.manual_switch(ui, id);
             self.reset_controls(ui, id);
         }
         let done = self

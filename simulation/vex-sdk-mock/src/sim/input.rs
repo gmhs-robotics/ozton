@@ -102,6 +102,13 @@ impl SimWorld {
         for cmd in cmds {
             match cmd {
                 HubCommand::SetCompetition(flags) => self.switch(flags),
+                HubCommand::RunMatch(timing) => {
+                    self.auto_start = Some((
+                        now_ms.round(),
+                        ozton_simulator::competition::RunMode::Match(timing),
+                    ));
+                    self.update_competition();
+                }
                 HubCommand::SampleScene => sample_scene = true,
                 HubCommand::PieceDrag(action) => self.physics.drag_piece(action),
                 HubCommand::GameAction(id) => self.game_action(&id),
