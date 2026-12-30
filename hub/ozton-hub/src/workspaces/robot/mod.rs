@@ -227,7 +227,6 @@ impl App {
                     ui.label("Project name");
                     self.dirty |= ui.text(&mut project.name, "Project name");
                     self.description.identity_ui(ui);
-                    ui.separator();
                     let running = self.field.sims().any(|sim| sim.running());
                     self.dirty |= editor::metadata_ui(ui, project, !running);
                     self.dirty |= editor::cad_ui(ui, project);

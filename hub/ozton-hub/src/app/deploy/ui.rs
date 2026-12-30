@@ -196,6 +196,10 @@ impl Hub {
                     v5_paused,
                     target_slot,
                     cold,
+                    self.model
+                        .project
+                        .as_ref()
+                        .is_some_and(|p| p.firmware.cold_upload.is_none()),
                     selected,
                     view == FirmwareView::Staged,
                     self.model.staged_upload_blocked(None),
@@ -208,7 +212,12 @@ impl Hub {
             });
         // Status footer
         let status_text = if self.model.deployment.status.is_empty() {
-            "Ready to build or deploy".to_owned()
+            match view {
+                FirmwareView::Build => self.model.build_blocked().unwrap_or("Ready to build"),
+                FirmwareView::Staged => "Uploads use the selected build as saved.",
+                FirmwareView::Programs => "Program controls use the selected Brain slot.",
+            }
+            .to_owned()
         } else {
             self.model.deployment.status.clone()
         };
@@ -306,6 +315,7 @@ fn render_slots_card(
     v5_paused: bool,
     target_slot: u8,
     cold: bool,
+    inherited: bool,
     selected: Option<&super::Artifact>,
     staged: bool,
     upload_reason: Option<&'static str>,
@@ -323,7 +333,7 @@ fn render_slots_card(
             .gap_1p5()
             .text_size(ui_px(13.))
             .text_color(p.yellow)
-            .child("Paused for active USB session")
+            .child("Serial port busy")
     } else if let Some(s) = snap {
         let name = s
             .brain_name
@@ -709,7 +719,11 @@ fn render_slots_card(
                             Checkbox::new("toggle-cold-upload")
                                 .disabled(busy)
                                 .checked(cold)
-                                .label("Always refresh differential base")
+                                .label(if inherited {
+                                    "Always refresh differential base · app default"
+                                } else {
+                                    "Always refresh differential base · project"
+                                })
                                 .on_change(cx.listener(|hub, _, window, cx| {
                                     hub.dispatch(Command::ToggleColdUpload, window, cx);
                                 })),

@@ -6,20 +6,25 @@ use crate::Form;
 /// Field layout metadata (independent of `robot.yaml` hardware).
 pub fn metadata_ui(ui: &mut Form, p: &mut Project, can_change_game: bool) -> bool {
     let mut changed = false;
-    ui.strong("Game");
-    ui.enabled(can_change_game, |ui| {
-        ui.row(|ui| {
-            for &game in ozton_simulator::games::GAMES {
-                changed |= ui.choice(&mut p.game, game, game.title());
-            }
-        })
-    });
+    ui.label("Game");
+    if ozton_simulator::games::GAMES.len() == 1 {
+        ui.weak(p.game.title());
+    } else {
+        ui.enabled(can_change_game, |ui| {
+            ui.row(|ui| {
+                for &game in ozton_simulator::games::GAMES {
+                    changed |= ui.choice(&mut p.game, game, game.title());
+                }
+            })
+        });
+    }
     if changed {
         p.scene.set_game(p.game);
     }
+    ui.separator();
+    ui.strong("Field display");
     ui.row(|ui| {
-        ui.strong("Field display");
-        ui.weak("Range ray lifetime");
+        ui.label("Range ray lifetime");
         changed |= ui.number(&mut p.scene.range_max_age_s, Some(0.01..=10.0), "s");
     });
     changed
