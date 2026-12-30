@@ -1,0 +1,49 @@
+---
+title: "Ozton for iPhone"
+description: "Use the camera to measure field position, share robot poses with Hub or follow a practice session remotely."
+---
+
+## Open the companion
+
+On a Mac with Xcode, open the project from the checkout root.
+
+```sh
+open "ios/Ozton Hub.xcodeproj"
+```
+
+Select the **Ozton Hub** scheme and run on an iPhone simulator to explore the interface. For live capture, select a physical iPhone and configure your team’s signing in Xcode. Allow camera access when prompted. You can scan the field offline.
+
+## Get a field fix
+
+Open **Tools → Field scan** and frame the stock VEX GPS wall strips. Solid lines indicate measured portions of a strip. Dashed extensions come from the field map. A recognizable strip can appear before the view constrains a camera pose.
+
+If you see **No fix**, bring more wall geometry into view, reduce glare and check that the camera has a calibrated format. Keep the strip edges visible. A brief overlay from a previous frame does not mean a new fix is available.
+
+## Pair with a desktop
+
+1. Open the robot project in Hub. In **Devices → iPhone**, choose a reachable Wi-Fi, USB tether or Tailscale interface and select **Start listener**.
+2. Select **Pair iPhone → QR code**. On the phone, open **Hub → Connect to Hub → Scan pairing QR**.
+3. For manual pairing, copy the displayed URL, token and certificate fingerprint. Use the desktop address shown for the chosen interface. A loopback address refers to the phone itself.
+4. Open **Hub → Watch sessions** to confirm the connection. **Simulation jobs** shows workers and completed seeds.
+
+Keep the QR code private. **Disconnect** keeps a saved pairing. **Forget Hub** removes it on the phone. **Stop and forget** on the desktop revokes that pairing for all connected phones.
+
+## Measure the robot
+
+In **Robot → Tracking**, add a tag manually. Enter its ID, black edge length, centre and orientation. Save the project. Use **Tools → Print tags** on the phone, print at actual size, and measure the black square. Preserve the white margin. For a vertical mount keep the printed top upright.
+
+The scanner supports `tag36h11` IDs 200–255. Valid project mounts take priority. For offline work, add or copy a local mount under **Tools → Robot & AprilTags**.
+
+### Fixed camera
+
+Place the phone on a tripod and tap **Scan & Lock GPS**. Hold the camera still while the app collects consistent fixes. After lock it switches to tag tracking and, when paired, begins sharing poses. Re-scan if the tripod moves. A slow slide without rotation can escape motion detection.
+
+### Moving camera
+
+Enable **Robot tag pose** in **Field scan**. Keep both wall strips and the tag visible. The app needs a GPS fix and a recognized mount in the same exposure. Choose **Send pose** for one fix or **Share live pose** for a stream.
+
+## Record and review
+
+In Hub choose **Field → Add source → Phone camera**, select the publisher and choose **Start recording**. Finish with **Stop & review**. The phone sends timestamped observations without camera frames. Expect gaps if detection or connectivity drops.
+
+For remote viewing, **iPhone 60 FPS mode** uses a cached mesh and local Metal rendering. This display rate is independent of camera measurement frequency. Under **Settings → Agent & MCP**, replay controls and job cancellation require **iPhone playback and jobs**. Enable it only for a pairing that should have those controls.

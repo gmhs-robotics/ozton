@@ -15,10 +15,10 @@ import example from "../../../examples/first_robot.rs?raw";
   <section class="hero">
     <div class="container hero-grid">
       <div>
-        <h1>The definitive robotics platform for <span>VEX V5.</span></h1>
+        <h1>Write Rust for <span>VEX V5.</span></h1>
         <p class="hero-lead">
-          Write reliable robot firmware, test it in a 3D simulator built from your Onshape CAD,
-          and inspect every run in one monorepo.
+          Drive a six-motor robot in simulation, build firmware for your own chassis,
+          and replay a run to see where a turn went wide.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="/docs/getting-started/">
@@ -39,7 +39,7 @@ import example from "../../../examples/first_robot.rs?raw";
           <span>·</span>
           <span>Rust 2024</span>
           <span>·</span>
-          <span>Linux · macOS · iOS</span>
+          <span>Linux · macOS · Windows · iOS</span>
         </div>
       </div>
 
@@ -50,7 +50,7 @@ import example from "../../../examples/first_robot.rs?raw";
   <section class="section">
     <div class="container overview">
       <div class="section-header">
-        <h2>Everything your team needs, in one repo.</h2>
+        <h2>Two motors, two sticks, one route.</h2>
         <p>
           Start with a two-motor robot and add tracking, simulation, or phone pose capture only
           when you need them.
@@ -120,7 +120,7 @@ import example from "../../../examples/first_robot.rs?raw";
           current and battery sag before field testing.
         </p>
         <ul class="check-list">
-          <li>Real Onshape mates, gear ratios, and omniwheel friction</li>
+          <li>Onshape mates, gear ratios and omniwheel friction</li>
           <li>Same binary <code>.log</code> format as physical V5 runs</li>
           <li>Headless MCP simulations for repeatable batch testing</li>
         </ul>
@@ -129,11 +129,11 @@ import example from "../../../examples/first_robot.rs?raw";
 
       <figure class="split-visual">
         <img
-          src="/diagrams/sim-telemetry.svg"
-          alt="Real wheel speed and battery voltage telemetry plotted from the 28002A drivetrain simulation run"
+          src="/diagrams/drive-sequence.svg"
+          alt="Five commanded inputs from Drivetrain Test with pauses between them"
         />
         <figcaption>
-          Real output plotted from examples/drivetrain-28002a/runs/.
+          Commanded inputs in Drivetrain Test. Compare these with wheel speeds in replay.
         </figcaption>
       </figure>
     </div>
@@ -144,14 +144,14 @@ import example from "../../../examples/first_robot.rs?raw";
       <div class="split-copy">
         <h2>One format from Brain to replay.</h2>
         <p>
-          When autonomous drifts, stop guessing. Turn on the <code>logging</code> feature to
+          Turn on the <code>logging</code> feature to
           record compact, CRC-checked binary logs to the SD card or stream them live over USB
           into Ozton Hub.
         </p>
         <ul class="check-list">
           <li>Compare firmware pose against simulation truth or iPhone camera</li>
-          <li>Click any diagnostic event to jump to that exact moment in 3D</li>
-          <li>Zero logging overhead in standard builds when disabled</li>
+          <li>Select a recorded event to inspect the robot at that moment</li>
+          <li>Choose individual channels for smaller recordings</li>
         </ul>
         <a class="btn btn-outline" href="/docs/recording/">See Recording &amp; Replay →</a>
       </div>
@@ -173,12 +173,12 @@ import example from "../../../examples/first_robot.rs?raw";
       <div class="split-copy">
         <h2>Check real-world drift with an iPhone.</h2>
         <p>
-          Mount an AprilTag on your robot and scan the field’s VEX GPS wall strips on-device.
-          The iOS companion calculates poses completely offline on the GPU and streams them to
-          Hub over a private local connection.
+          Mount an AprilTag on your robot and scan the field’s VEX GPS wall strips.
+          The phone estimates poses locally and shares them with Hub. Compare a turn
+          against the camera measurement to see when the estimates diverge.
         </p>
         <ul class="check-list">
-          <li>Private QR pairing over Wi-Fi, USB hotspot, or Tailscale</li>
+          <li>QR pairing over Wi-Fi, USB tethering or Tailscale</li>
           <li>Print project tags at actual size with AirPrint</li>
           <li>Record camera and robot poses for comparison in Hub</li>
         </ul>
@@ -192,7 +192,7 @@ import example from "../../../examples/first_robot.rs?raw";
     <div class="container">
       <div class="section-header">
         <h2>Ready to try it?</h2>
-        <p>Go from a fresh checkout to a moving robot or simulation in three steps.</p>
+        <p>Start with the simulator. You can leave the Brain unplugged.</p>
       </div>
 
       <div class="onboard-steps">
@@ -207,15 +207,15 @@ cd ozton</code></pre>
         <div class="onboard-step">
           <div class="step-num">STEP 02</div>
           <h3>Launch Ozton Hub</h3>
-          <p>Open the desktop workspace and load the included 28002A CAD simulation example.</p>
-          <pre><code>nix run github:gmhs-robotics/ozton</code></pre>
+          <p>Install the <a href="/docs/hub/">build prerequisites</a>, then start Hub from the checkout.</p>
+          <pre><code>cargo run --locked -p ozton-hub</code></pre>
         </div>
 
         <div class="onboard-step">
           <div class="step-num">STEP 03</div>
-          <h3>Write your first robot</h3>
-          <p>Follow the 5-minute guide to wire motors, add a route selector, and drive.</p>
-          <a class="btn btn-primary btn-sm" href="/docs/getting-started/">Start Tutorial →</a>
+          <h3>Drive the starter</h3>
+          <p>Create a project with the 28002A drivetrain and start a practice session.</p>
+          <a class="btn btn-primary btn-sm" href="/docs/simulator/">Start Tutorial →</a>
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 # Ozton releases
 
-Choose a version from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases). Each desktop download includes Ozton Hub, themes, firmware and simulator SDK sources, and licenses. Download the file matching your platform and `SHA256SUMS` from the same release.
+For the current source version, follow the [development setup](https://github.com/gmhs-robotics/ozton/blob/main/CONTRIBUTING.md#development-setup). The following instructions apply to versioned desktop packages when available on [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases). Each desktop download includes Ozton Hub, themes, firmware and simulator SDK sources, and licenses. Download the file matching your platform and `SHA256SUMS` from the same release.
 
 | Platform | Native download suffix | Portable download suffix |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Compare the SHA-256 hash with the line for your filename. Use `Get-FileHash <fil
 
 ## Install or upgrade
 
-Quit Hub and stop any MCP clients first. Find GitHub downloads in **Settings → About → View releases**. GitHub installs are updated manually. For a patch such as 1.0.1, repeat the installation with the new download. Keep your robot projects outside the installation directory.
+Quit Hub and stop any MCP clients first. Find GitHub downloads in **Settings → About → Releases**. GitHub installs are updated manually. For a patch such as 1.0.1, repeat the installation with the new download. Keep your robot projects outside the installation directory.
 
 - **Windows** — Run the setup executable. It installs for your account and adds Ozton Hub to Start. Keep the previous installation directory on upgrade. Check the version with `& "$env:LOCALAPPDATA\Programs\Ozton Hub\bin\ozton.exe" --version` in PowerShell. Remove Hub from **Settings → Apps → Installed apps**.
 - **Microsoft Store build** — Install Ozton Hub through the Store when available. The GitHub `.msix` is the submission artifact and needs a trusted publisher signature for direct installation. For direct downloads use the setup executable.
@@ -21,13 +21,13 @@ Quit Hub and stop any MCP clients first. Find GitHub downloads in **Settings →
 - **Ubuntu** — From the download directory run `sudo apt install ./ozton-1.0.0-x86_64-unknown-linux-gnu.deb`, substituting your version. Launch Ozton Hub from the applications menu or run `ozton`. Check `ozton --version`. Uninstall with `sudo apt remove ozton-hub`. The package installs local files and does not add a software repository.
 - **Flatpak (Steam Deck and x86-64 Linux)** — In Desktop Mode, use Discover to install from Flathub when available. To install a GitHub build, configure the [Flathub remote](https://flathub.org/setup) and run `flatpak install --user ./ozton-1.0.1-x86_64-linux.flatpak`, substituting the release version. Run `flatpak run best.eli.ozton.OztonHub` or open the app through your launcher.
 - **Portable** — Extract to a fresh directory and keep `bin/` and `share/` together. Launch `bin/ozton` or `bin\ozton.exe`. Linux archives require an Ubuntu 24.04-compatible runtime with graphics drivers and Wayland/X11, XKB, fontconfig, FreeType and udev libraries.
-- **Linux with Nix flakes** — Run `nix run github:gmhs-robotics/ozton/v1.0.0` with the desired tag to launch Hub.
+- **Linux with Nix flakes** — Run `nix run github:gmhs-robotics/ozton/<release-tag>` after replacing `<release-tag>` with the desired tag.
 
-Regular packages contain the drivetrain starter source and CAD for **New Project**. The prebuilt driver practice demo is available through separately packaged demo releases.
+Regular packages contain the drivetrain starter source and CAD for **New Project**.
 
-The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. Use **Settings → About → Install Rust** for the rustup installer. On Windows include the C++ desktop build tools, on macOS install Xcode Command Line Tools, and on Ubuntu install `build-essential`. Allow the first build to download the pinned toolchain and Cargo dependencies. For Flatpak, follow [the in-sandbox toolchain setup](#rust-in-flatpak).
+The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. Install Rust with [Rustup](https://rustup.rs/). On Windows include the C++ desktop build tools, on macOS install Xcode Command Line Tools, and on Ubuntu install `build-essential`. Allow the first build to download the pinned toolchain and Cargo dependencies. For Flatpak, follow [the in-sandbox toolchain setup](#rust-in-flatpak).
 
-Choose **New** and keep the drivetrain option checked to create a project with a working simulator model. Hub copies the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing copies in place. Use **Settings → Firmware → Project SDK** to apply a compatible upgrade when ready. Hub keeps the old SDK, refreshes an existing Cargo lockfile and updates the unmodified starter toolchain if needed. Review the changes and rebuild before uploading.
+Choose **New project…** and keep the drivetrain option checked to create a project with a working simulator model. Hub copies the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing copies in place. Use **Firmware → Settings → Project SDK** to apply a compatible upgrade when ready. Hub keeps the old SDK, refreshes an existing Cargo lockfile and updates the unmodified starter toolchain if needed. Review the changes and rebuild before uploading.
 
 Each release also includes a static documentation archive and a V5 example ELF built from `first_robot.rs`. Build your own robot application for deployment. The iOS simulator build is a CI check. The companion has a separate signing and distribution process.
 
@@ -50,7 +50,7 @@ Restart Hub, open a trusted project, and use **Settings → Firmware Defaults �
 1. In a release PR, set `[workspace.package].version` in the root `Cargo.toml`. Update the root lockfile with `cargo update --workspace` and review the diff. Hub, MCP and the Nix package share this version. Firmware and protocol versions have independent compatibility requirements.
 2. Use `X.Y.Z` for stable releases or `X.Y.Z-rc.N` with a positive candidate number. Increment the patch for compatible fixes, the minor for compatible features, and the major for breaking changes. For example, a fix after `1.0.0` can go through `1.0.1-rc.1` to `1.0.1`. Debian packages use `1.0.1~rc.1` so the final release sorts higher.
 3. Run **Actions → Release → Run workflow** on the release branch. Choose `all` for the full rehearsal. It checks the locked versions, builds the packages and compares the SDK and theme files in both Mac archives with the Linux archive. The default `macos` option builds just the Mac downloads. The rehearsal uploads Actions artifacts. A stable-version rehearsal also prepares the `flathub-submission` artifact.
-4. Download the artifacts. On each supported platform, check first launch, project creation, opening an existing project, and upgrading from the previous release. Create a drivetrain starter, confirm **Drive bundled demo** is absent, install the platform toolchain and simulate the starter. Verify icons, shortcuts, and removal. Separately exercise any affected hardware paths.
+4. Download the artifacts. On each supported platform, check first launch, project creation, opening an existing project, and upgrading from the previous release. Create a drivetrain starter, install the platform toolchain and simulate the starter. Verify icons, shortcuts, and removal. Separately exercise any affected hardware paths.
 5. Merge the PR. Tag the exact commit on `main` and push the matching annotated tag. For example, for the first patch run
 
    ```sh
@@ -145,9 +145,3 @@ flatpak build-bundle target/flatpak-repo "dist/ozton-$version-x86_64-linux.flatp
 ```
 
 To regenerate the Flathub review files from the corresponding published stable archive, pass `--remote` to `package_flatpak.py` and use a separate output directory.
-
-## Build a standalone demo release
-
-When the demo is ready, run **Actions → Release → demo** on the intended commit. It builds Windows, Linux, and both Mac desktop packages into the `demo-*` workflow artifacts. The archived packages have `-demo` in their names. This rehearsal builds the extra drivetrain executable and leaves publication to the maintainer.
-
-If the demo should be downloadable, create a single GitHub prerelease on a separate, non-`v` tag pointing to that same commit, such as `demo-<version>`. Attach the demo packages you want to offer and a `SHA256SUMS` generated from those exact files. Tell users to open `examples/drivetrain-28002a/Cargo.toml` from that tag and choose **Field → + Source → Simulation → Drive bundled demo**. Use the regular packages for store submissions.

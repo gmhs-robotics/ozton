@@ -8,15 +8,15 @@ From the repository root:
 cargo run --release --locked -p ozton-hub
 ```
 
-Use the launcher to open a project or go directly to **Field sessions**. Field tabs support independent USB captures, replays, simulations, and camera feeds. Turn on **Tile** and pin the sessions you want to see together. Standard field meshes ship inside the Hub, and projects can supply their own assets.
+Choose **Open project…** or **Open recording…** from the launcher. In Field, use **Add source** for USB, simulation and camera feeds. Select **Layout → Pin for tiling** on each session you want to see together, then **Tile pinned**. Standard field meshes ship inside the Hub, and projects can supply their own assets.
 
-Under **Settings → Controls**, use **Controller (UI)** for gamepad navigation and **Keyboard** for shortcuts. Bumpers cycle workspaces, Field tabs and settings sections. Robot driving controls remain specific to the selected robot.
+Under **Settings**, use **Controller (UI)** for gamepad navigation and **Keyboard** for shortcuts. Bumpers cycle workspaces, Field tabs and settings sections. Robot driving controls remain specific to the selected robot.
 
 ## Simulation performance
 
 In Field control, add behavior profiles to the selected route and drag them into update order. Use **Save Project** to keep the order. Profiles share the simulation clock.
 
-Open **Simulation settings** for five physics presets, independent solver passes, speed and the SD card. Adjust physics during practice or before starting a timed run. **Custom** indicates an override. Low minimizes solver work. Standard enables chain tension. High and Ultra also enable individual link collisions. The CPU impact bar is a qualitative estimate.
+Open **Simulation settings** for five physics presets, independent solver passes, speed and the SD card. Adjust physics during practice or before starting a timed run. **Custom** indicates an override. Start with **Realtime**. Use **Performance** for screening larger batches or **High** and **Ultra** to inspect fast mechanisms.
 
 Hub creates a persistent `sd/` folder in the project on simulation launch. Eject or change cards before starting.
 
@@ -129,7 +129,7 @@ Open a Rust application directory containing `Cargo.toml`. `ozton.json` stores H
 
 Open **Behaviors** to create simulated teammate profiles for autonomous and driver runs. Press **Shift+A** on the canvas to add nodes, drag between sockets to connect them, and right-click an input to disconnect it. Assign a profile to a route and save it to the project’s `behaviors.json`. **Field → Simulation** shows assignments, stress tests, and run events.
 
-Use the top-right **Build**, **Upload**, and **Run** buttons from any workspace. **Build** stages a checksum-verified firmware binary and its provenance in `.ozton/builds/<id>/`. **Upload** builds and uploads to the selected Brain slot without starting it. **Run** builds, uploads, and starts the selected Brain slot. In **Firmware**, choose the logging profile, manage staged builds, or click **Upload selected** to transfer a previously staged artifact. USB capture must be stopped before the Hub can upload.
+Use the top-right **Build**, **Upload**, and **Run** buttons from any workspace. **Build** stages a checksum-verified firmware binary and its provenance in `.ozton/builds/<id>/`. **Upload** builds and uploads to the selected Brain slot without starting it. **Run** builds, uploads, and starts the selected Brain slot. In **Firmware**, choose the logging profile, manage staged builds, or click **Upload to slot N** to transfer a previously staged artifact. USB capture must be stopped before the Hub can upload.
 
 Agents can inspect staged artifacts through `project_info`, `builds` and `verify_build`. Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying.
 
@@ -138,7 +138,7 @@ The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code 
 
 ## USB captures
 
-In the **Field** workspace's Sessions list, choose **Source → USB robot**, then select a Brain or paired controller port. Firmware must expose telemetry via the `logging` feature. Each project capture writes a unique `usb-*.log` in `runs/`. Without a project, choose the capture path in the save dialog. **Review capture** opens the complete records available so far. **Stop & review** finalizes the capture before opening it. **Save copy…** is available after capture ends.
+In **Field**, choose **Add source → USB robot**, then select a Brain or paired controller port. Firmware must expose telemetry via the `logging` feature. Each project capture writes a unique `usb-*.log` in `runs/`. Without a project, choose the capture path in the save dialog. **Stop & review** finalizes the capture before opening it.
 
 ## Workspace terminal and diagnostics
 

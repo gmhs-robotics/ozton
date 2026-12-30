@@ -1,16 +1,11 @@
-# Drive the 28002A drivetrain in Ozton Hub
+# Drive the 28002A drivetrain
 
-Drive a six-motor VEX V5 drivetrain in a 3D practice field. Ozton runs the Rust robot program against its simulator, using the drivetrain model's motor assignments, gearing and wheel contacts.
+This project pairs a six-motor omniwheel chassis with a Rust program. The assembly and Smart Port assignments are included. You can run it without a Brain or an Onshape account.
 
-1. Download and install Ozton Hub for your OS from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases). Start with the [installation guide](../../docs/releases.md) if you need help choosing an asset.
-2. Clone the release tag that matches your download. Replace `<release-tag>` with the tag on the download page, including the leading `v`. You can also extract the **Source code (zip)** asset from that page.
+1. Install the [build prerequisites](../../CONTRIBUTING.md#development-setup) and run `cargo run --locked -p ozton-hub` from the repository root.
+2. Choose **Open project…** and select `examples/drivetrain-28002a/Cargo.toml`. To experiment in a separate folder, choose **New project…** and enable **Include the 28002A drivetrain** instead.
+3. In **Field**, choose **Add source → Simulation**. Select **Practice → Driver** and **Start practice**. Let the first host build finish.
+4. Use a gamepad or expand **On-screen primary controller**. The left stick moves forward and back. The right stick steers.
+5. Choose **Stop & review**. In the next run, select **Practice → Auton** and **Drivetrain Test**. Look for a forward drive, reverse, two opposite turns and a final forward drive.
 
-   ```sh
-   git clone --branch <release-tag> https://github.com/gmhs-robotics/ozton.git
-   ```
-
-3. In Hub, choose **Open** and select `ozton/examples/drivetrain-28002a/Cargo.toml`.
-4. Choose **Field → + Source → Simulation → Drive bundled demo**. The release includes the executable for this example. Rust, Xcode, Visual Studio build tools, Onshape credentials and a physical robot are optional for this demo.
-5. Drive with a V5 Controller or USB/Bluetooth gamepad, or expand **On-screen primary controller** in Driver Control. Choose **Stop & review** to save the run and open its replay.
-
-To try changes to the Rust program, install the [build prerequisites](../../docs/releases.md#install-or-upgrade) and use **Start practice** to compile and run your project. **Drive bundled demo** uses the stock firmware supplied with your Hub download.
+Compare the timing in [src/main.rs](src/main.rs) with the recording. The four pauses separate commanded inputs. The wheels may still be moving during a pause.

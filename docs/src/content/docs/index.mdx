@@ -1,0 +1,33 @@
+---
+title: "Ozton for VEX V5"
+description: "Write your robot in Rust, drive it on a simulated field, and compare what the program estimated with what happened."
+---
+
+import IntroCards from "../../components/IntroCards.astro";
+
+<IntroCards />
+
+## Start with a run you can repeat
+
+The [28002A drivetrain](/docs/simulator/) gives you a working robot, a field and a short autonomous routine. You can try it without a Brain, an Onshape account or a phone. Build [Hub](/docs/hub/), create a project with the drivetrain included, and run **Drivetrain Test** twice. Change one duration in the second run. Compare the two recordings at the first turn.
+
+If you already have a V5 project, open its `Cargo.toml` in Hub. You can also [inspect a recording](/docs/recording/) before you set up a project.
+
+## Pick a hardware description
+
+| What you have | Where to start |
+| --- | --- |
+| A port list and a few motors | [Wire two motors in Rust](/docs/getting-started/) |
+| Chassis measurements and sensor offsets | [Describe hardware in YAML](/docs/robot-yaml/) |
+| An Onshape assembly | [Import CAD, wire components and check joints](/docs/sim-components/) |
+
+All three use the same [competition runtime](/docs/routes/). CAD supplies the physical model for 3D simulation. You can build firmware without one.
+
+## Find an answer during practice
+
+- **Drives backward or spins** — check [motor direction and the mixer](/docs/drivetrain/).
+- **Turns the wrong way** — check [heading and sensor frames](/docs/coordinates/).
+- **Drifts during autonomous** — separate [tracking error](/docs/localization/) from [motion tuning](/docs/motion/) with an independent [phone observation](/docs/ios/).
+- **Worked yesterday** — compare the [staged build](/docs/deploy/), route, start pose and recorded inputs before changing gains.
+
+Press **Ctrl+K**, **⌘K** or **/** to search for a control, error or Rust type. For offline reading, save the [complete Markdown edition](/llms-full.txt). The [guide index](/llms.txt) links to individual chapters.

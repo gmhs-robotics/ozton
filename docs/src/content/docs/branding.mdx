@@ -1,0 +1,38 @@
+---
+title: "Ozton brand assets"
+description: "Choose a mark for a robot project, a presentation or a link to the documentation."
+---
+
+import Figure from "../../components/Figure.astro";
+
+## Choose an asset
+
+<Figure src="/assets/mark.svg" alt="Gold Ozton symbol" caption="The compact mark fits square spaces where a full name would be hard to read." />
+
+| Placement | Asset |
+| --- | --- |
+| Dark header or presentation slide | [Light lettering on a transparent background](/assets/lockup.svg) |
+| White page or light toolbar | [Dark lettering on a transparent background](/assets/lockup-light.svg) |
+| Square icon or compact navigation | [Gold mark](/assets/mark.svg) |
+| Browser tab | [Favicon](/favicon.svg) |
+
+Save the SVG from the link and place it at its original aspect ratio. Use the full lockup where a reader first encounters the name. A small mark works well beside a visible **Ozton** label.
+
+## Put it on a project page
+
+For a page that follows the reader’s system theme, copy both lockups into your site’s `assets` directory and use a picture element.
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/assets/lockup.svg">
+  <img src="/assets/lockup-light.svg" width="180" alt="Ozton">
+</picture>
+```
+
+If the site has its own theme switch, use that theme to choose the asset. Check the contrast after switching. When adjacent text already names Ozton, use an empty image alt attribute to avoid reading the name twice.
+
+## Name the tool precisely
+
+Use **Ozton** for the framework, **Ozton Hub** for the desktop application and **Ozton for iPhone** for the companion. In commands and Rust examples keep the executable and crate names lowercase, such as `ozton --mcp` and `ozton::prelude`.
+
+See the [design reference](/docs/design-system/) for the colors, type and interaction patterns used by the site and applications.

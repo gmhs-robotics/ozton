@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 405" role="img" aria-labelledby="title desc">
+  <title id="title">Robot coordinates viewed from above</title>
+  <desc id="desc">The robot faces positive Y. The positive X axis points to the right. Counterclockwise rotation through ninety degrees points left.</desc>
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse" y="20">
+      <path d="M40 0H0V40" fill="none" stroke="#303742"/>
+    </pattern>
+  </defs>
+  <rect width="640" height="405" rx="14" fill="#16181d"/>
+  <rect width="640" height="405" fill="url(#grid)"/>
+  <g font-family="system-ui,sans-serif" fill="#ececee" text-anchor="middle" font-size="21">
+    <rect x="248" y="115" width="144" height="170" rx="18" fill="#222832" stroke="#848894" stroke-width="2"/>
+    <path d="M248 137v41m0 44v41m144-126v41m0 44v41" stroke="#a2aabb" stroke-linecap="round" stroke-width="16"/>
+    <path d="M104 200H547M320 337V200" stroke="#8b94a3" stroke-width="2" stroke-dasharray="6 5"/>
+    <path d="M320 200H548" stroke="#53cce9" stroke-width="4"/>
+    <path d="M565 200l-22-9v18z" fill="#53cce9"/>
+    <path d="M320 200V65" stroke="#f5c518" stroke-width="5"/>
+    <path d="M320 48l-10 23h20z" fill="#f5c518"/>
+    <circle cx="320" cy="200" r="7" fill="#ececee"/>
+    <path d="M297 69A134 134 0 0 0 188 180" stroke="#f5c518" stroke-width="3" fill="none"/>
+    <path d="M185 198l-6-23 19 4z" fill="#f5c518"/>
+    <text x="320" y="32" fill="#f5c518">+Y · forward · 0°</text>
+    <text x="155" y="92" fill="#f5c518">+90°</text>
+    <text x="507" y="179" fill="#53cce9">+X · right</text>
+    <text x="112" y="230">−X · left</text>
+    <text x="320" y="373">−Y · rear</text>
+    <text x="320" y="239" font-size="16" fill="#b7bac4">origin</text>
+  </g>
+</svg>

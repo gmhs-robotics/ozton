@@ -1,34 +1,20 @@
 import type { APIRoute } from "astro";
-import { getCollection } from "astro:content";
-import { SIDEBAR } from "../config";
+import { guideMarkdown, guideSections } from "../markdown";
 
 export const GET: APIRoute = async () => {
-  const docs = await getCollection("docs");
-  const sectionBySlug = new Map<string, string>();
-  for (const group of SIDEBAR) {
-    for (const item of group.items) {
-      sectionBySlug.set(item.slug, group.title);
-    }
-  }
-
-  const items = docs.map((entry) => {
-    const slug = entry.id.replace(/\.(md|mdx)$/, "");
-    const href = slug === "index" ? "/docs/" : `/docs/${slug}/`;
-    const body = (entry.body ?? "")
-      .replace(/```[\s\S]*?```/g, " ")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/[#>*_`|[\]()]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 1800);
-    return {
+  const sections = await guideSections();
+  const items = sections.flatMap(({ title, guides }) =>
+    guides.map((entry) => ({
       title: entry.data.title,
       description: entry.data.description,
-      section: sectionBySlug.get(slug) ?? entry.data.section ?? "Docs",
-      href,
-      body,
-    };
-  });
+      section: title,
+      href: entry.id === "index" ? "/docs/" : `/docs/${entry.id}/`,
+      body: guideMarkdown(entry)
+        .replace(/\]\([^)]+\)/g, "]")
+        .replace(/\s+/g, " ")
+        .trim(),
+    }))
+  );
 
   return new Response(JSON.stringify(items), {
     headers: { "Content-Type": "application/json" },
