@@ -49,8 +49,9 @@ impl SceneEncoder {
             }
             SceneFrame::Hardware(stats) => {
                 power::encode_hardware(out, stats)?;
+                let mut packet = Vec::new();
                 ozton_log::encode_in(
-                    out,
+                    &mut packet,
                     super::PHYSICS_STREAM,
                     "SIM_PERFORMANCE",
                     Some(std::time::Duration::from_micros(stats.time_us)),
@@ -69,11 +70,11 @@ impl SceneEncoder {
                         ),
                     ],
                 )?;
+                out.extend_from_slice(&packet);
                 if self.fidelity != Some(stats.fidelity) {
                     let json = serde_json::to_string(&stats.fidelity)?;
-                    let mut settings = Vec::new();
                     ozton_log::encode_in(
-                        &mut settings,
+                        &mut packet,
                         super::PHYSICS_STREAM,
                         "SIM_SETTINGS",
                         Some(std::time::Duration::from_micros(stats.time_us)),
@@ -82,7 +83,7 @@ impl SceneEncoder {
                             ("fidelity", ozton_log::Value::Text(&json)),
                         ],
                     )?;
-                    out.extend_from_slice(&settings);
+                    out.extend_from_slice(&packet);
                     self.fidelity = Some(stats.fidelity);
                 }
             }
@@ -141,6 +142,7 @@ mod tests {
             ..Default::default()
         });
         decoder.push(encoder.encode(&frame).unwrap());
+        assert_eq!(decoder.next().unwrap().kind(), "POWER_STATE");
         let sample = decoder
             .find(|packet| packet.kind() == "SIM_PERFORMANCE")
             .unwrap();

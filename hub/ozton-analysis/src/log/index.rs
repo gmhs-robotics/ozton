@@ -2,7 +2,7 @@ use std::{cmp::Ordering, collections::BTreeMap};
 
 use ozton_log as wire;
 
-use super::{clock, PoseSample, Row, Session};
+use super::{PoseSample, Row};
 
 pub(super) const SKIPPED_SERIES_FIELDS: [&str; 9] = [
     "t_ms",
@@ -15,75 +15,6 @@ pub(super) const SKIPPED_SERIES_FIELDS: [&str; 9] = [
     "path_id",
     "sample_index",
 ];
-
-impl Session {
-    /// Build the same indexed view used for recordings from a bounded live window.
-    pub fn from_rows(rows: Vec<Row>, skipped: usize) -> Self {
-        let mut session = Self {
-            rows,
-            skipped,
-            ..Self::default()
-        };
-        session.finish();
-        session
-    }
-
-    pub(super) fn finish(&mut self) {
-        for row in &self.rows {
-            record_stream_source(&mut self.stream_sources, row);
-        }
-        self.tracking_offset_ms = if self.shared_tracking_clock().is_some() {
-            Some(0.0)
-        } else {
-            clock::infer_tracking_offset(&self.rows)
-        };
-        if let Some(offset) = self.tracking_offset_ms.filter(|offset| *offset != 0.0) {
-            for row in &mut self.rows {
-                if is_tracking_row(row) {
-                    row.time = row.time.map(|v| v + offset);
-                }
-            }
-        }
-        self.origin = self
-            .rows
-            .iter()
-            .filter_map(|r| r.time)
-            .min_by(f64::total_cmp)
-            .unwrap_or(0.0);
-        // Keep untimed metadata accessible without assigning it a fabricated clock.
-        self.rows.sort_by(|a, b| cmp_opt_time(a.time, b.time));
-        self.event_indices.clear();
-        self.port_streams.clear();
-        // Reuse the scratch key across every row. Only distinct channels own
-        // a key in the index, even for long high-frequency simulations.
-        let mut id = String::new();
-        for i in 0..self.rows.len() {
-            if let Some(raw_time) = self.rows[i].time {
-                let time = (raw_time - self.origin) / 1000.0;
-                self.rows[i].time = Some(time);
-                self.duration = self.duration.max(time);
-            }
-            let planned = &mut self.planned_paths;
-            index_row(
-                &self.rows,
-                &mut self.event_indices,
-                &mut self.pose_tracks,
-                &mut self.port_streams,
-                &mut self.streams,
-                &mut self.series,
-                i,
-                &mut id,
-                |path_id, row_index| {
-                    planned.entry(path_id).or_default().push(row_index);
-                },
-            );
-        }
-        // Pre-sort and deduplicate planned path samples once so per-frame reads are O(k).
-        for indices in self.planned_paths.values_mut() {
-            sort_dedup_path(&self.rows, indices);
-        }
-    }
-}
 
 pub(super) fn record_stream_source(
     stream_sources: &mut BTreeMap<wire::StreamId, Option<wire::Source>>,
