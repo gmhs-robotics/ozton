@@ -63,13 +63,22 @@ Check the leaderboard and failure reasons, then open a finished run for its verd
 1. Open **Tools → Print tags**. Choose **Hub project** or **On device** when both sources are available. Check the selected IDs and black edge lengths.
 2. Choose **AirPrint** or select A4 or US Letter and tap **Preview PDF** or **Share PDF**. Tags share a sheet at actual size. Extra sheets are added when needed. AirPrint uses the printer’s printable area.
 3. Print at 100% scale. Choose larger paper if the marker and margin do not fit. Measure the outer edge of the black square after printing. Cut along the light outlines, keeping the white margin on all four sides.
-4. Mount the tag flat, facing up, with the printed top pointing in the configured direction. Check that all four corners are visible from the camera.
+4. Mount the tag on a rigid part of the chassis. For a top mount, point the printed top in the configured direction. For a vertical mount, point it straight up. Keep all four corners visible to the camera.
 
 ## Scan the field
 
 Open **Tools → Field scan**, allow camera access, and frame the VEX GPS wall strips. Solid lines mark observed sections. Dashed lines show the mapped outline once the scanner has a fix. If you see **No fix**, bring more of the wall strips into view and check for glare or obstructions.
 
-To track a robot, turn on **Robot tag pose**. The scanner needs a valid GPS camera pose and a unique match for a configured tag in the same frame. Check **Matched tag** before using the robot position. If the tag leaves the frame, camera tracking can continue.
+### Use a tripod
+
+1. [Pair with Hub](/docs/hub/#pair-an-iphone) and open the robot project on the desktop. Check the project tag measurements. Select the capture format in **Settings → Camera**.
+2. Mount the phone above tag height, with the wall strips and driving area in view. Open **Tools → Field scan** and tap **Scan & Lock GPS**. Hold the camera still while Ozton checks repeated field poses for agreement.
+3. Once locked, the phone stops scanning wall strips, starts AprilTag detection and automatically shares pose data with the connected Hub. Check **Matched tag** before using the robot position. A lock alone establishes the camera position.
+4. Keep Field scan open. Tap **Re-scan** whenever you move the phone, even if it stayed level. Rotation can clear the lock automatically. Moving the tripod sideways without rotating it may go undetected.
+
+### Scan continuously
+
+For a moving camera, leave GPS unlocked and turn on **Robot tag pose**. This mode needs a valid GPS camera pose and a configured tag in the same frame.
 
 To [record in Hub](/docs/hub/#record-an-iphone-pose-stream), tap **Share live pose** and keep the scanner in the foreground. **Send pose** sends a single fresh fix. Camera images stay on the phone.
 
