@@ -250,27 +250,7 @@ impl Hub {
                 .gap_5()
                 .w_full()
                 .child(header)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(navigation)
-                        .child(
-                            Button::Secondary
-                                .component(
-                                    "firmware-save-project",
-                                    Action::Save.enabled(&self.model),
-                                    p,
-                                )
-                                .label("Save project")
-                                .on_click(cx.listener(|hub, _, window, cx| {
-                                    hub.dispatch(Command::Action(Action::Save), window, cx);
-                                })),
-                        ),
-                )
+                .child(navigation)
                 .child(content)
                 .child(footer),
         )

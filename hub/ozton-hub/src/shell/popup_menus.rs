@@ -120,20 +120,7 @@ impl Hub {
         } else {
             Command::Navigate(Page::Robot)
         };
-        let home = command("Return to Start Screen", Some("home"), None, home);
-        if self.model.project.is_none() {
-            return vec![home];
-        }
-        vec![
-            command(
-                "Save Project",
-                Some("save"),
-                None,
-                Command::Action(Action::Save),
-            ),
-            MenuItem::Separator,
-            home,
-        ]
+        vec![command("Return to Start Screen", Some("home"), None, home)]
     }
 
     pub(crate) fn navigation_menu_items(&self) -> Vec<MenuItem> {
