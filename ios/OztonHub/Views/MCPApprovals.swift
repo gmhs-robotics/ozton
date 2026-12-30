@@ -49,19 +49,15 @@ private struct ConnectionRequest: View {
                     ? AnyLayout(VStackLayout(spacing: 8))
                     : AnyLayout(HStackLayout(spacing: 12))
                 layout {
-                    Button(role: .destructive) {
+                    Button("Deny") {
                         submit(false)
-                    } label: {
-                        Text("Deny").frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
                     .accessibilityLabel("Deny \(request.client)")
-                    Button {
+                    Button("Allow…") {
                         confirming = true
-                    } label: {
-                        Text("Allow…").frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
                     .accessibilityLabel("Allow \(request.client)")
                 }
                 .disabled(store.decidingRequest != nil)
