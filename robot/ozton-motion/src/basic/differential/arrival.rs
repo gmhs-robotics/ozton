@@ -13,6 +13,7 @@ impl DifferentialFeedback {
         let angle = options.heading_tolerance.value;
         let facing = |heading| wrap_heading(heading - pose.heading).value.abs() <= angle;
         match target {
+            DifferentialTarget::TurnBy { sweep, .. } => self.remaining_turn(sweep).abs() <= angle,
             DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
                 facing(heading)
             }

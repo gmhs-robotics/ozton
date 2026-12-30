@@ -105,7 +105,13 @@ impl<'path> ProfiledFollower<'path> {
         }
     }
 
-    pub fn command(&mut self, pose: Pose, reverse: bool, dt: core::time::Duration) -> [f64; 2] {
+    pub fn command(
+        &mut self,
+        pose: Pose,
+        reverse: bool,
+        dt: core::time::Duration,
+        rate: f64,
+    ) -> [f64; 2] {
         let path = self.progress.path();
         let facing = ozton_math::qty!((if reverse { PI } else { 0.0 }) rad);
         let limits = path.limits();
@@ -141,8 +147,8 @@ impl<'path> ProfiledFollower<'path> {
                 reference.speed
             };
             let twist = [
-                velocity * scale,
-                reference.speed * reference.curvature * scale,
+                velocity * scale * rate,
+                reference.speed * reference.curvature * scale * rate,
             ];
             let error = [local.y, -local.x, heading];
             let command = match self.guidance {
@@ -153,7 +159,7 @@ impl<'path> ProfiledFollower<'path> {
                     .map_or([0.0; 2], |schedule| schedule.calculate(t, error, twist)),
                 Guidance::PurePursuit => [0.0; 2],
             };
-            self.elapsed += dt.as_secs_f64();
+            self.elapsed += dt.as_secs_f64() * rate;
             (command[0], command[1])
         };
         wheel_speeds(
@@ -162,5 +168,32 @@ impl<'path> ProfiledFollower<'path> {
             limits.track_width,
         )
         .map(|speed| speed.value)
+    }
+}
+
+#[cfg(all(test, not(target_os = "vexos")))]
+#[test]
+fn timed_guidance_obeys_the_assist_reference_rate() {
+    use ozton_math::{geometry::DVec2, path::PathBuilder, qty};
+    for config in [
+        crate::Ramsete::new().config(),
+        crate::LtvLqr::new().config(),
+    ] {
+        let path = PathBuilder::new(DVec2::ZERO, qty!(0.02 m))
+            .line_to(DVec2::Y)
+            .build(config.path_limits(qty!(0.3 m)))
+            .unwrap();
+        let dt = config.timing.period;
+        let mut follower = ProfiledFollower::new(&path, config.path.lookahead.nominal())
+            .with_config(config.path)
+            .unwrap()
+            .prepare(dt, false)
+            .unwrap();
+        let pose = path.start().pose;
+        follower.command(pose, false, dt, 0.5);
+        follower.command(pose, false, dt, 0.5);
+        assert_eq!(follower.elapsed, dt.as_secs_f64());
+        follower.command(pose, false, dt, 1.);
+        assert_eq!(follower.elapsed, 2. * dt.as_secs_f64());
     }
 }

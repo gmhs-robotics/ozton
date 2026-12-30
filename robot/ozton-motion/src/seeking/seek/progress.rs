@@ -50,6 +50,7 @@ pub(super) fn target_objective(
     heading_weight: f64,
 ) -> Option<f64> {
     match target {
+        DifferentialTarget::TurnBy { sweep, .. } => Some(controller.remaining_turn(*sweep).abs()),
         DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
             Some(wrap_heading(*heading - feedback.pose.heading).value.abs())
         }
@@ -81,6 +82,7 @@ pub(super) fn target_objective(
 pub(super) fn target_progress_threshold(target: &DifferentialTarget, config: MotionConfig) -> f64 {
     match target {
         DifferentialTarget::Turn { .. }
+        | DifferentialTarget::TurnBy { .. }
         | DifferentialTarget::TurnToPoint { .. }
         | DifferentialTarget::Swing { .. } => config.path.progress_heading.value,
         _ => config.path.progress_distance.value,

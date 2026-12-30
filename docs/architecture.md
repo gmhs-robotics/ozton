@@ -7,7 +7,7 @@ Start at the owner of the behavior. The root Cargo workspace covers `hub/`, `cra
 | Change | Start in | Keep separate |
 | --- | --- | --- |
 | Wire a program or route | [First robot](../examples/first_robot.rs), `robot/ozton-runtime/src/competition/` | Application hardware, gains and mechanism sequences belong in the robot project. |
-| Change a driver input | `robot/ozton-motion/src/drive/` | Controllers construct commands, assists modify inputs, and steps send commands to the drive model. |
+| Change a driver input | `robot/ozton-motion/src/drive/` | Controllers bind inputs to motions. The executor in `motion/executor.rs` schedules ticks, applies scoped assists and sends commands. Runtime owns mode transitions and chassis stops. |
 | Change chassis output or a sensor conversion | `robot/ozton-drivetrain/src/model/` or `robot/ozton-tracking/src/` | Convert hardware units once. Localization consumes timestamped observations. |
 | Change pose updates or motion | `robot/ozton-localization/src/localization/` or `robot/ozton-motion/src/` | Pure algorithms live in `ozton-math`. Keep cancellation, braking, and fault handling on the production path. |
 | Change telemetry | `crates/ozton-log/` and `robot/ozton-diagnostics/` | Edit the schema at its source. Check decoding in `hub/ozton-analysis/src/log/` and preserve existing recordings. |

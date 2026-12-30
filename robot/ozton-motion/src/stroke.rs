@@ -1,182 +1,168 @@
-//! Open-loop distance-monitored strokes that chain seamlessly with zero dead stops.
-use std::time::{Duration, Instant};
+//! Bounded, distance-monitored effort. Select the travel source before starting.
+use std::time::Duration;
 
-use ozton_drivetrain::{BrakeMode, ChassisCommand, Drive, Drivetrain, HasBraking};
+use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking};
 use ozton_game::FieldTransform;
 use ozton_localization::LocalizationEstimate;
 use ozton_math::uom::si::f64::Length;
 use ozton_tracking::ProvidesDriveEncoders;
 
 use crate::{
-    Handoff, Mirrorable, Motion, MotionContext, MotionDrive, MotionError, MotionStep, StepStatus,
+    Decision, Demand, Handoff, Mirrorable, Motion, MotionContext, MotionController, MotionError,
+    Tick, TravelDirection,
 };
 
-/// Bounded open-loop effort drive until measured forward travel reaches `distance`.
-/// Uses `Handoff::Continuous` so consecutive toggle strokes fuse seamlessly.
 #[derive(Clone, Copy, Debug)]
-pub struct Stroke {
+pub struct Stroke<S = Localized> {
     effort: f64,
     distance: Length,
-    start_travel: Option<f64>,
+    timeout: Duration,
+    source: S,
 }
-
 impl Stroke {
     pub const fn effort(effort: f64, distance: Length) -> Self {
         Self {
             effort,
             distance,
-            start_travel: None,
+            timeout: crate::MotionTiming::DEFAULT.stage_timeout,
+            source: Localized,
         }
     }
-
-    /// Standard forward-then-reverse toggle stroke pair at safe 32% forward / 45% reverse effort.
+    /// Use only wheel travel. A missing encoder is a fault.
+    pub const fn encoder_only(self) -> Stroke<Encoders> {
+        Stroke {
+            effort: self.effort,
+            distance: self.distance,
+            timeout: self.timeout,
+            source: Encoders,
+        }
+    }
     pub const fn forward_back(advance: Length, reverse: Length) -> StrokePair {
         StrokePair::new(advance, reverse)
     }
 }
-
-impl Mirrorable for Stroke {
-    fn mirrored(self, _: FieldTransform) -> Self {
-        self
-    }
-}
-
-fn travel_m<M, T: ProvidesDriveEncoders, L: LocalizationEstimate>(
-    drive: &Drivetrain<M, T, L>,
-) -> Option<f64> {
-    if let Some(fb) = drive.localization.feedback().ok().flatten()
-        && fb.forward_travel.value.is_finite()
-    {
-        return Some(fb.forward_travel.value);
-    }
-    let [Some(l), Some(r)] = drive.tracking.read_drive_positions() else {
-        return None;
-    };
-    let avg = (l.value + r.value) * 0.5;
-    avg.is_finite().then_some(avg)
-}
-
-impl<M: Drive + HasBraking, T: ProvidesDriveEncoders, L: LocalizationEstimate>
-    MotionStep<Drivetrain<M, T, L>> for Stroke
-{
-    type Error = MotionError<M::Error>;
-
-    fn reset(&mut self) {
-        self.start_travel = None;
-    }
-
-    fn handoff(&self) -> Handoff {
-        Handoff::Continuous
-    }
-
-    fn step(
-        &mut self,
-        drive: &mut Drivetrain<M, T, L>,
-        _: Duration,
-    ) -> Result<StepStatus, Self::Error> {
-        if !self.effort.is_finite() || !self.distance.value.is_finite() {
-            return Err(MotionError::Configuration);
-        }
-        let now = travel_m(drive).ok_or(MotionError::InvalidFeedback)?;
-        let start = *self.start_travel.get_or_insert(now);
-        let delta = now - start;
-        let done = if self.distance.value >= 0.0 {
-            delta >= self.distance.value
-        } else {
-            delta <= self.distance.value
-        };
-        if done {
-            return Ok(StepStatus::Done);
-        }
-        drive
-            .model
-            .apply_command(ChassisCommand::effort(0.0, self.effort, 0.0))?;
-        Ok(StepStatus::Running)
-    }
-}
-
-impl crate::MotionOps for Stroke {}
-
-impl<M: Drive + HasBraking, T: ProvidesDriveEncoders, L: LocalizationEstimate>
-    Motion<Drivetrain<M, T, L>> for Stroke
-where
-    Drivetrain<M, T, L>: MotionDrive<Fault = M::Error>,
-{
-    type Error = MotionError<M::Error>;
-
-    fn handoff(&self) -> Handoff {
-        Handoff::Continuous
-    }
-
-    async fn execute<'c, 'a>(
-        self,
-        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
-    ) -> Result<(), Self::Error>
-    where
-        Self: 'c,
-        'c: 'a,
-    {
-        ctx.last_wheels = None;
-        ctx.run_step(self).await
-    }
-}
-
-/** A press/release cycle. Both endpoints refer to the same measured baseline. */
-#[derive(Clone, Copy, Debug)]
-pub struct StrokePair {
-    advance: Length,
-    reverse: Length,
-    forward_effort: f64,
-    reverse_effort: f64,
-    timeout: Duration,
-    settle: Duration,
-}
-impl StrokePair {
-    pub const fn new(advance: Length, reverse: Length) -> Self {
-        Self {
-            advance,
-            reverse,
-            forward_effort: 0.324,
-            reverse_effort: 0.45,
-            timeout: Duration::from_secs(1),
-            settle: Duration::from_millis(40),
-        }
-    }
-    pub fn displacement(self) -> Length {
-        self.advance - self.reverse
-    }
-
-    pub const fn with_effort(mut self, forward: f64, reverse: f64) -> Self {
-        self.forward_effort = forward;
-        self.reverse_effort = reverse;
-        self
-    }
-    pub const fn with_leg_timeout(mut self, timeout: Duration) -> Self {
+impl<S> Stroke<S> {
+    pub const fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
     }
-    pub const fn with_settle(mut self, settle: Duration) -> Self {
-        self.settle = settle;
-        self
-    }
 }
-impl crate::MotionOps for StrokePair {}
-impl Mirrorable for StrokePair {
+impl<S> Mirrorable for Stroke<S> {
     fn mirrored(self, _: FieldTransform) -> Self {
         self
     }
 }
-impl<M, T, L> Motion<Drivetrain<M, T, L>> for StrokePair
+impl<S> crate::MotionOps for Stroke<S> {}
+
+mod pair;
+pub use pair::StrokePair;
+
+#[derive(Default)]
+struct TravelState {
+    feedback: crate::motion::Freshness,
+    start: Option<f64>,
+    best: Option<f64>,
+    progressed: Duration,
+}
+struct Leg<F> {
+    effort: f64,
+    distance: f64,
+    timeout: Duration,
+    state: TravelState,
+    read: F,
+}
+fn localized<M, T, L: LocalizationEstimate, E>(
+    d: &Drivetrain<M, T, L>,
+    state: &mut TravelState,
+    elapsed: Duration,
+) -> Result<Option<f64>, MotionError<E>> {
+    Ok(state
+        .feedback
+        .read(&d.localization, elapsed)?
+        .map(|fb| fb.forward_travel.value))
+}
+impl<D: crate::MotionDrive, F> MotionController<D> for Leg<F>
 where
+    F: FnMut(&D, &mut TravelState, Duration) -> Result<Option<f64>, MotionError<D::Fault>>,
+{
+    fn update(&mut self, d: &D, tick: Tick<'_, '_>) -> Result<Decision, MotionError<D::Fault>> {
+        if tick.elapsed >= self.timeout {
+            return Err(MotionError::StageTimeout);
+        }
+        let Some(travel) = (self.read)(d, &mut self.state, tick.elapsed)? else {
+            return Ok(Decision::AwaitFeedback);
+        };
+        if !travel.is_finite() {
+            return Err(MotionError::InvalidFeedback);
+        }
+        let start = *self.state.start.get_or_insert(travel);
+        let progress = (travel - start) * self.effort.signum();
+        if progress >= self.distance * self.effort.signum() {
+            return Ok(Decision::Complete);
+        }
+        if self.state.best.is_none_or(|best| progress > best) {
+            self.state.best = Some(progress);
+            self.state.progressed = tick.elapsed;
+        }
+        if tick.elapsed.saturating_sub(self.state.progressed)
+            >= crate::MotionTiming::DEFAULT.progress_timeout
+        {
+            return Err(MotionError::NoProgress);
+        }
+        Ok(Decision::Drive(Demand::forward(self.effort)))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Localized;
+#[derive(Clone, Copy, Debug)]
+pub struct Encoders;
+
+trait Source<T, L> {
+    fn travel<M, E>(
+        &self,
+        drive: &Drivetrain<M, T, L>,
+        state: &mut TravelState,
+        elapsed: Duration,
+    ) -> Result<Option<f64>, MotionError<E>>;
+}
+impl<T, L: LocalizationEstimate> Source<T, L> for Localized {
+    fn travel<M, E>(
+        &self,
+        drive: &Drivetrain<M, T, L>,
+        state: &mut TravelState,
+        elapsed: Duration,
+    ) -> Result<Option<f64>, MotionError<E>> {
+        localized(drive, state, elapsed)
+    }
+}
+impl<T: ProvidesDriveEncoders, L> Source<T, L> for Encoders {
+    fn travel<M, E>(
+        &self,
+        drive: &Drivetrain<M, T, L>,
+        _: &mut TravelState,
+        _: Duration,
+    ) -> Result<Option<f64>, MotionError<E>> {
+        let [Some(left), Some(right)] = drive.tracking.read_drive_positions() else {
+            return Err(MotionError::InvalidFeedback);
+        };
+        Ok(Some((left.value + right.value) * 0.5))
+    }
+}
+impl<
     M: Drive + HasBraking<BrakeError = M::Error>,
-    L: LocalizationEstimate,
+    T,
+    L: ozton_localization::Travel,
+    S: Source<T, L>,
+> Motion<Drivetrain<M, T, L>> for Stroke<S>
 {
     type Error = MotionError<M::Error>;
-    fn handoff(&self) -> Handoff {
-        Handoff::Stop
-    }
-    fn entry_handoff(&self) -> Handoff {
-        Handoff::Stop
+    fn entry_direction(&self) -> Option<TravelDirection> {
+        Some(if self.effort < 0. {
+            TravelDirection::Backward
+        } else {
+            TravelDirection::Forward
+        })
     }
     async fn execute<'c, 'a>(
         self,
@@ -186,90 +172,56 @@ where
         Self: 'c,
         'c: 'a,
     {
-        if ![
-            self.advance.value,
-            self.reverse.value,
-            self.forward_effort,
-            self.reverse_effort,
-        ]
-        .into_iter()
-        .all(|v| v.is_finite() && v > 0.0)
-            || self.forward_effort > 1.0
-            || self.reverse_effort > 1.0
+        if !self.distance.value.is_finite()
+            || !self.effort.is_finite()
+            || self.effort.abs() > 1.
+            || self.effort == 0.
+            || self.distance.value * self.effort < 0.
             || self.timeout.is_zero()
         {
             return Err(MotionError::Configuration);
         }
-        ctx.reset_stage();
-        const MAX_FEEDBACK_GAP: Duration = Duration::from_millis(80);
-        ctx.last_wheels = None;
-        let wait_baseline = Instant::now();
-        let (baseline, mut last_time) = loop {
-            ctx.check_hooks()?;
-            if let Some(fb) = ctx.drive.localization.feedback()? {
-                if !fb.forward_travel.value.is_finite() {
-                    return Err(MotionError::InvalidFeedback);
-                }
-                break (fb.forward_travel.value, Some(fb.time));
-            }
-            if wait_baseline.elapsed() >= MAX_FEEDBACK_GAP {
-                return Err(MotionError::ControlGap);
-            }
-            ctx.wait_tick().await;
+        let read = |d: &Drivetrain<M, T, L>, state: &mut TravelState, elapsed| {
+            self.source.travel(d, state, elapsed)
         };
-        let mut last_fresh = Instant::now();
-        for (target, effort) in [
-            (baseline + self.advance.value, self.forward_effort),
-            (
-                baseline + self.advance.value - self.reverse.value,
-                -self.reverse_effort,
-            ),
-        ] {
-            let started = Instant::now();
-            loop {
-                ctx.check_hooks()?;
-                if started.elapsed() >= self.timeout {
-                    return Err(MotionError::StageTimeout);
-                }
-                let Some(fb) = ctx.drive.localization.feedback()? else {
-                    if last_fresh.elapsed() >= MAX_FEEDBACK_GAP {
-                        return Err(MotionError::ControlGap);
-                    }
-                    ctx.wait_tick().await;
-                    continue;
-                };
-                if !fb.forward_travel.value.is_finite() {
-                    return Err(MotionError::InvalidFeedback);
-                }
-                if last_time.is_some_and(|t| fb.time <= t) {
-                    if last_fresh.elapsed() >= MAX_FEEDBACK_GAP {
-                        return Err(MotionError::ControlGap);
-                    }
-                } else {
-                    last_time = Some(fb.time);
-                    last_fresh = Instant::now();
-                    let travel = fb.forward_travel.value;
-                    if (effort > 0.0 && travel >= target) || (effort < 0.0 && travel <= target) {
-                        break;
-                    }
-                }
-                ctx.drive
-                    .model
-                    .apply_command(ChassisCommand::effort(0.0, effort, 0.0))?;
-                ctx.wait_tick().await;
-            }
-            ctx.drive
-                .brake_drive(BrakeMode::Brake)
-                .map_err(MotionError::StopFailed)?;
-        }
-        ctx.drive
-            .brake_drive(BrakeMode::Coast)
-            .map_err(MotionError::StopFailed)?;
-        let started = Instant::now();
-        while started.elapsed() < self.settle {
-            ctx.check_hooks()?;
-            ctx.wait_tick().await;
+        ctx.run_controller(Leg {
+            effort: self.effort,
+            distance: self.distance.value,
+            timeout: self.timeout,
+            read,
+            state: Default::default(),
+        })
+        .await?;
+        if ctx.handoff == Handoff::Stop {
+            ctx.brake(ctx.end_brake_mode)?;
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn stroke_uses_only_the_selected_source() {
+    use crate::tests::Fake;
+    let drive = Drivetrain {
+        model: Fake::default(),
+        tracking: Fake::default(),
+        localization: Fake::default(),
+    };
+    let stroke = Stroke::effort(0.5, ozton_math::qty!(1 m));
+    let mut state = TravelState::default();
+    assert!(matches!(
+        stroke
+            .source
+            .travel::<_, ()>(&drive, &mut state, Duration::ZERO),
+        Err(MotionError::Tracking(ozton_localization::Fault::Time))
+    ));
+    assert_eq!(
+        stroke
+            .encoder_only()
+            .source
+            .travel::<_, ()>(&drive, &mut state, Duration::ZERO)
+            .unwrap(),
+        Some(0.)
+    );
 }

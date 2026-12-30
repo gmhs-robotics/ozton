@@ -3,6 +3,16 @@ use super::*;
 
 pub(super) fn log_motion_target(label: &'static str, start: Pose, target: &DifferentialTarget) {
     let (tx, ty, th, radius_m, sweep_rad) = match *target {
+        DifferentialTarget::TurnBy {
+            start: origin,
+            sweep,
+        } => (
+            start.position.x,
+            start.position.y,
+            wrap_heading(origin + sweep).value,
+            0.,
+            sweep.value,
+        ),
         DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
             (start.position.x, start.position.y, heading.value, 0.0, 0.0)
         }

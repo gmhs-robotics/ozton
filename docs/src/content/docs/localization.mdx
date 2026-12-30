@@ -18,7 +18,11 @@ let localization = LocalizationBuilder::new()
     .with_surface_map(field)
     .build(&tracking)?;
 
-let drivetrain = Drivetrain::new(model.with_footprint(footprint), tracking, localization);
+let drivetrain = Drivetrain {
+    model: model.with_footprint(footprint),
+    tracking,
+    localization,
+};
 ```
 
 - Start with `DifferentialTracking::from_shared` so motors and encoders share the exact same ports.

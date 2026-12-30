@@ -1,141 +1,122 @@
-use std::time::Duration;
+use std::{task::Context, time::Duration};
 
-use ozton_drivetrain::{ChassisCommand, Drive, Drivetrain, LateralDrive};
+use ozton_drivetrain::{Drivetrain, LateralDrive};
 use ozton_math::{
     control::controller::deadzone,
     geometry::{DVec2, rotation},
 };
 use ozton_tracking::ProvidesHeading;
 
-use super::{Arcade, Curvature, DriveAssist, DriveStep, Holonomic, Tank};
-use crate::{Handoff, MotionError, MotionStep, StepStatus};
+use super::controllers::*;
+use crate::{ControllerMotion, Decision, Demand, MotionController, MotionDrive, MotionError, Tick};
 
-fn clean_axes<const N: usize>(input: [f64; N], deadband: f64) -> Option<[f64; N]> {
-    if !deadband.is_finite()
-        || !(0.0..1.0).contains(&deadband)
-        || input.iter().any(|axis| !axis.is_finite())
-    {
+#[derive(Clone, Copy)]
+pub struct ArcadeInput {
+    pub forward: f64,
+    pub turn: f64,
+}
+#[derive(Clone, Copy)]
+pub struct TankInput {
+    pub left: f64,
+    pub right: f64,
+}
+#[derive(Clone, Copy)]
+pub struct CurvatureInput {
+    pub throttle: f64,
+    pub turn: f64,
+}
+#[derive(Clone, Copy)]
+pub struct HolonomicInput {
+    pub right: f64,
+    pub forward: f64,
+    pub turn: f64,
+}
+
+fn mix(right: f64, forward: f64, turn: f64, deadband: f64) -> Option<Demand> {
+    if !(0.0..1.0).contains(&deadband) || ![right, forward, turn].into_iter().all(f64::is_finite) {
         return None;
     }
-    Some(input.map(|axis| deadzone(axis.clamp(-1.0, 1.0), deadband)))
+    let [x, y, turn] = [right, forward, turn].map(|axis| deadzone(axis.clamp(-1., 1.), deadband));
+    Some(Demand {
+        translation: DVec2::new(x, y),
+        turn,
+        manual: true,
+    })
 }
-
-impl<M: Drive, T, L, A: DriveAssist<M, T, L>> MotionStep<Drivetrain<M, T, L>>
-    for DriveStep<'_, Arcade, A>
-{
-    type Error = MotionError<M::Error>;
-
-    fn step(
-        &mut self,
-        drive: &mut Drivetrain<M, T, L>,
-        dt: Duration,
-    ) -> Result<StepStatus, Self::Error> {
-        let [mut forward, mut turn] =
-            clean_axes([self.axes[1], self.axes[2]], self.controller.deadband)
-                .ok_or(MotionError::Configuration)?;
-        if let Some(assist) = self.assist.as_mut() {
-            assist.apply(&mut forward, &mut turn, drive, dt);
+trait Mixer<D> {
+    type Input;
+    fn mix(&self, input: Self::Input, drive: &D) -> Option<Demand>;
+}
+impl<D> Mixer<D> for Arcade {
+    type Input = ArcadeInput;
+    fn mix(&self, i: ArcadeInput, _: &D) -> Option<Demand> {
+        mix(0., i.forward, i.turn, self.deadband)
+    }
+}
+impl<D> Mixer<D> for Tank {
+    type Input = TankInput;
+    fn mix(&self, i: TankInput, _: &D) -> Option<Demand> {
+        mix(
+            0.,
+            (i.left + i.right) * 0.5,
+            (i.left - i.right) * 0.5,
+            self.deadband,
+        )
+    }
+}
+impl<D> Mixer<D> for Curvature {
+    type Input = CurvatureInput;
+    fn mix(&self, i: CurvatureInput, _: &D) -> Option<Demand> {
+        if !(0.0..=1.0).contains(&self.quick_turn_threshold) {
+            return None;
         }
-        drive
-            .model
-            .apply_command(ChassisCommand::effort(0.0, forward, -turn))?;
-        Ok(StepStatus::Done)
-    }
-
-    fn handoff(&self) -> Handoff {
-        Handoff::Continuous
-    }
-}
-
-impl<M: Drive, T, L, A: DriveAssist<M, T, L>> MotionStep<Drivetrain<M, T, L>>
-    for DriveStep<'_, Tank, A>
-{
-    type Error = MotionError<M::Error>;
-
-    fn step(
-        &mut self,
-        drive: &mut Drivetrain<M, T, L>,
-        dt: Duration,
-    ) -> Result<StepStatus, Self::Error> {
-        let [mut forward, mut turn] =
-            clean_axes([self.axes[1], self.axes[2]], self.controller.deadband)
-                .ok_or(MotionError::Configuration)?;
-        if let Some(assist) = self.assist.as_mut() {
-            assist.apply(&mut forward, &mut turn, drive, dt);
+        let mut r = mix(0., i.throttle, i.turn, self.deadband)?;
+        if r.translation.y.abs() > self.quick_turn_threshold {
+            r.turn *= r.translation.y.abs();
         }
-        drive
-            .model
-            .apply_command(ChassisCommand::effort(0.0, forward, -turn))?;
-        Ok(StepStatus::Done)
-    }
-
-    fn handoff(&self) -> Handoff {
-        Handoff::Continuous
+        Some(r)
     }
 }
-
-impl<M: Drive, T, L, A: DriveAssist<M, T, L>> MotionStep<Drivetrain<M, T, L>>
-    for DriveStep<'_, Curvature, A>
+impl<M: LateralDrive, T, L> Mixer<Drivetrain<M, T, L>> for Holonomic {
+    type Input = HolonomicInput;
+    fn mix(&self, i: HolonomicInput, _: &Drivetrain<M, T, L>) -> Option<Demand> {
+        mix(i.right, i.forward, i.turn, self.deadband)
+    }
+}
+impl<M: LateralDrive, T: ProvidesHeading, L> Mixer<Drivetrain<M, T, L>> for FieldCentric {
+    type Input = HolonomicInput;
+    fn mix(&self, i: HolonomicInput, d: &Drivetrain<M, T, L>) -> Option<Demand> {
+        let mut r = self.0.mix(i, d)?;
+        r.translation = rotation(-d.tracking.heading()?).rotate(r.translation);
+        Some(r)
+    }
+}
+pub struct Live<C, F>(pub(super) C, pub(super) F);
+pub type DriverMotion<C, F> = ControllerMotion<Live<C, F>>;
+impl<D: MotionDrive, C: Mixer<D>, F, E> MotionController<D> for Live<C, F>
+where
+    F: FnMut(&mut Context<'_>) -> Result<Option<C::Input>, E>,
+    E: std::error::Error + 'static,
 {
-    type Error = MotionError<M::Error>;
-
-    fn step(
-        &mut self,
-        drive: &mut Drivetrain<M, T, L>,
-        dt: Duration,
-    ) -> Result<StepStatus, Self::Error> {
-        let [mut forward, raw_turn] =
-            clean_axes([self.axes[1], self.axes[2]], self.controller.deadband)
-                .ok_or(MotionError::Configuration)?;
-        let mut turn = if forward.abs() > self.controller.quick_turn_threshold {
-            raw_turn * forward.abs()
-        } else {
-            raw_turn
+    fn update(&mut self, d: &D, tick: Tick<'_, '_>) -> Result<Decision, MotionError<D::Fault>> {
+        let Some(input) = (self.1)(tick.cx).map_err(|e| MotionError::Action(Box::new(e)))? else {
+            return Ok(Decision::Disconnected);
         };
-        if let Some(assist) = self.assist.as_mut() {
-            assist.apply(&mut forward, &mut turn, drive, dt);
-        }
-        drive
-            .model
-            .apply_command(ChassisCommand::effort(0.0, forward, -turn))?;
-        Ok(StepStatus::Done)
-    }
-
-    fn handoff(&self) -> Handoff {
-        Handoff::Continuous
+        self.0
+            .mix(input, d)
+            .map(Decision::Drive)
+            .ok_or(MotionError::InvalidFeedback)
     }
 }
-
-impl<M: LateralDrive, T: ProvidesHeading, L, A: DriveAssist<M, T, L>>
-    MotionStep<Drivetrain<M, T, L>> for DriveStep<'_, Holonomic, A>
-{
-    type Error = MotionError<M::Error>;
-
-    fn step(
-        &mut self,
-        drive: &mut Drivetrain<M, T, L>,
-        dt: Duration,
-    ) -> Result<StepStatus, Self::Error> {
-        let [right, mut forward, mut turn] =
-            clean_axes(self.axes, self.controller.deadband).ok_or(MotionError::Configuration)?;
-        if let Some(assist) = self.assist.as_mut() {
-            assist.apply(&mut forward, &mut turn, drive, dt);
+pub struct Held<C, I>(pub(super) C, pub(super) I, pub(super) Duration);
+impl<D: MotionDrive, C: Mixer<D, Input = I>, I: Copy> MotionController<D> for Held<C, I> {
+    fn update(&mut self, d: &D, tick: Tick<'_, '_>) -> Result<Decision, MotionError<D::Fault>> {
+        if tick.elapsed >= self.2 {
+            return Ok(Decision::Complete);
         }
-        let mut translation = DVec2::new(right, forward);
-        if self.controller.field_centric {
-            let heading = drive
-                .tracking
-                .heading()
-                .ok_or(MotionError::InvalidFeedback)?;
-            translation = rotation(-heading).rotate(translation);
-        }
-        drive
-            .model
-            .apply_command(ChassisCommand::effort(translation.x, translation.y, -turn))?;
-        Ok(StepStatus::Done)
-    }
-
-    fn handoff(&self) -> Handoff {
-        Handoff::Continuous
+        self.0
+            .mix(self.1, d)
+            .map(Decision::Drive)
+            .ok_or(MotionError::InvalidFeedback)
     }
 }

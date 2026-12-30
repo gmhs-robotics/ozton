@@ -29,16 +29,9 @@ impl<D: MotionDrive, M: Motion<D, Error = MotionError<D::Fault>>, P: FnMut() -> 
         Self: 'c,
         'c: 'a,
     {
-        let mut pred = self.predicate;
-        ctx.push_hook(Box::new(move |_, _, _| {
-            if pred() {
-                TickControl::Cancel
-            } else {
-                TickControl::Continue
-            }
-        }));
+        ctx.cancel.push(Box::new(self.predicate));
         let res = self.inner.execute(ctx).await;
-        ctx.pop_hook();
+        ctx.cancel.pop();
         res
     }
 }

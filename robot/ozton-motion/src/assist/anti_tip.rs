@@ -7,7 +7,7 @@ use ozton_math::{
 };
 use ozton_tracking::ProvidesTilt;
 
-use super::DriveAssist;
+use crate::{Demand, MotionAssist};
 
 /// Axis read for anti-tip stability control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,13 +17,14 @@ pub enum TiltAxis {
 }
 
 /// Independent tip-prevention assist: owns its own tilt PID and threshold.
+#[derive(Clone, Copy)]
 pub struct AntiTip {
     controller: AntiTipMath,
     axis: TiltAxis,
 }
 
 impl AntiTip {
-    pub fn new(pid: Pid, threshold: Angle, axis: TiltAxis, max_correction: f64) -> Self {
+    pub const fn new(pid: Pid, threshold: Angle, axis: TiltAxis, max_correction: f64) -> Self {
         Self {
             controller: AntiTipMath::new(pid, threshold, 1.0, max_correction),
             axis,
@@ -35,8 +36,9 @@ impl AntiTip {
     }
 }
 
-impl<M, T: ProvidesTilt, L> DriveAssist<M, T, L> for AntiTip {
-    fn apply(&mut self, forward: &mut f64, _: &mut f64, drive: &Drivetrain<M, T, L>, dt: Duration) {
+impl<M, T: ProvidesTilt, L> MotionAssist<Drivetrain<M, T, L>> for AntiTip {
+    fn adjust(&mut self, drive: &Drivetrain<M, T, L>, request: &mut Demand, dt: Duration) {
+        let forward = &mut request.translation.y;
         let Some([pitch, roll]) = drive.tracking.tilt() else {
             self.controller.reset();
             return;

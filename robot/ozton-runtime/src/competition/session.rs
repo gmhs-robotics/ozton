@@ -123,6 +123,10 @@ impl<R: 'static, E: Display + 'static> CompetitionSession<'_, R, E> {
     pub(super) async fn driver(&mut self) {
         let mut activation = super::activation::Activation::enter();
         self.enter(CompetitionMode::Driver);
+        if !self.0.stop_chassis(ozton_drivetrain::BrakeMode::Brake) {
+            self.0.fault_stop_robot();
+            return;
+        }
         self.0.selector.status("Driver control");
         let period = self.0.control_period;
         let ctx = self.0.driver_context();
@@ -141,7 +145,11 @@ impl<R: 'static, E: Display + 'static> CompetitionSession<'_, R, E> {
         };
         activation.renew();
         match result {
-            Ok(()) => self.0.stop_robot(),
+            Ok(()) => {
+                if !self.0.stop_robot() {
+                    self.0.fault_stop_robot();
+                }
+            }
             Err(error) => {
                 self.0.fault_stop_robot();
                 let _ = &error;
@@ -178,7 +186,10 @@ impl<R: 'static, E: Display + 'static> CompetitionSession<'_, R, E> {
             activation.renew();
             let completed = match result {
                 Ok(()) => {
-                    self.0.stop_robot();
+                    if !self.0.stop_robot() {
+                        self.0.fault_stop_robot();
+                        return;
+                    }
                     crate::log_event!(Info, "autonomous", "Completed route {:?}", route.label);
                     true
                 }

@@ -42,7 +42,11 @@ macro_rules! controller {
 
             #[must_use]
             pub const fn with_config(mut self, mut config: MotionConfig) -> Self {
-                config.path.guidance = self.engine.config.path.guidance;
+                if !matches!((self.engine.config.path.guidance, config.path.guidance),
+                    (PathGuidance::Ramsete {..}, PathGuidance::Ramsete {..}) |
+                    (PathGuidance::Lqr {..}, PathGuidance::Lqr {..})) {
+                    config.path.guidance = self.engine.config.path.guidance;
+                }
                 self.engine.config = config;
                 self
             }
@@ -136,6 +140,43 @@ controller!(
 );
 
 impl Basic {
+    pub fn forward(self, distance: Length) -> SeekMotion<'static> {
+        SeekMotion::new(
+            self.engine,
+            Command::Travel(distance, TravelDirection::Forward),
+        )
+    }
+    pub fn backward(self, distance: Length) -> SeekMotion<'static> {
+        SeekMotion::new(
+            self.engine,
+            Command::Travel(distance, TravelDirection::Backward),
+        )
+    }
+    pub fn turn_to(self, heading: Angle) -> SeekMotion<'static> {
+        self.to_heading(heading)
+    }
+    pub fn turn_by(self, sweep: Angle) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::Relative(sweep))
+    }
+    pub fn face(self, point: DVec2) -> SeekMotion<'static> {
+        self.toward(point)
+    }
+    pub fn go_to(self, point: DVec2) -> SeekMotion<'static> {
+        self.to_point(point)
+    }
+    pub fn go_to_pose(self, pose: Pose) -> SeekMotion<'static> {
+        self.to_pose(pose)
+    }
+    pub fn swing_to(self, heading: Angle) -> SeekMotion<'static> {
+        self.swing_to_heading(heading)
+    }
+    pub fn turn_then_drive_to(self, point: DVec2) -> SeekMotion<'static> {
+        self.straight_to(point)
+    }
+    pub fn drive_to_projection(self, point: DVec2) -> SeekMotion<'static> {
+        self.forward_to(point)
+    }
+
     pub fn distance(self, distance: Length) -> SeekMotion<'static> {
         SeekMotion::new(self.engine, Command::Distance(distance))
     }
@@ -182,6 +223,9 @@ impl Basic {
 }
 
 impl Boomerang {
+    pub fn go_to_pose(self, pose: Pose) -> SeekMotion<'static> {
+        self.to_pose(pose)
+    }
     pub fn to_pose(self, pose: Pose) -> SeekMotion<'static> {
         SeekMotion::new(self.engine, Command::Pose(pose))
     }

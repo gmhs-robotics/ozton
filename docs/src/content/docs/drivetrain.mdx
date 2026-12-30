@@ -10,7 +10,7 @@ Ozton splits driving into three clear pieces so you can upgrade sensors or tweak
 
 <Figure
   src="/diagrams/drivetrain-ownership.svg"
-  alt="Diagram showing Differential/Mecanum, Tracking, and Localization feeding Drivetrain::new, which powers Motion controllers and AssistedDriver"
+  alt="Diagram showing Differential/Mecanum, Tracking, and Localization feeding a Drivetrain used by driver and autonomous motions"
   caption="Swap tracking sensors or localization without changing how your motors are wired."
 />
 
@@ -22,9 +22,9 @@ Most VEX robots use left and right motor groups:
 
 ```rust
 use ozton::prelude::*;
-use vexide::prelude::*;
+use ozton::vexide::prelude::*;
 
-let mut drive = Differential::new(
+let model = Differential::new(
     [
         Motor::new(p.port_1, Gearset::Blue, Direction::Reverse),
         Motor::new(p.port_2, Gearset::Blue, Direction::Reverse),
@@ -43,55 +43,55 @@ let mut drive = Differential::new(
 
 ### Mecanum / X-drive
 
-For robots that strafe sideways, use `Mecanum`. It implements `LateralDrive`, so sideways commands flow smoothly through both driver control and autonomous.
+For robots that strafe sideways, use `Mecanum`. It implements `LateralDrive`, so you can use `Holonomic` for sideways motion. Field-centric driving also needs a heading source.
 
-## 2. Basic driver control
+## 2. Assemble the drivetrain
 
-Every drivetrain supports `drive_vector(DVec2::new(strafe, forward), turn)` using values from `-1.0` to `1.0`. On a `Differential` drive, `strafe` is simply ignored.
-
-```rust
-use ozton::prelude::*;
-
-let deadband = 0.05;
-let forward = deadzone(input.left_stick.y(), deadband);
-let turn = deadzone(input.right_stick.x(), deadband);
-
-drive.drive_vector(DVec2::new(0.0, forward), turn)?;
-```
-
-Always call `drive.stop_now()?` if the controller disconnects or a routine ends.
-
-## 3. Combine sensors into a full `Drivetrain`
-
-When you are ready for autonomous movement, plug your model, tracking sensors, and localization together:
+A `Drivetrain` holds three values. Start with `()` for any sensors and localization you have yet to install.
 
 ```rust
-let tracking = Tracking::new((drive_encoders, imu)).await?;
-let localization = LocalizationBuilder::new()
-    .with_surface_map(Field::PORTABLE.surface_map())
-    .build(&tracking)?;
-
-let mut drivetrain = Drivetrain::new(drive, tracking, localization);
+let drivetrain = Drivetrain { model, tracking: (), localization: () };
 ```
 
-## 4. Optional driver assists
-
-Create the driver once so the assist retains its state between ticks. Supply the heading PID and maximum turn for your robot.
+For a calibrated differential model, add the wheel encoders and IMU before assembling the same bundle. Configure the wheel diameter, track width and gearing for your robot.
 
 ```rust
-use ozton::prelude::*;
-
-let mut driver = Arcade::new()
-    .with_deadband(0.05)
-    .with_assist(HeadingHold::new(heading_pid, maximum_turn));
+let tracking = Tracking::new((model.encoder_source()?, imu)).await?;
+let localization = LocalizationBuilder::new().build(&tracking)?;
+let drivetrain = Drivetrain { model, tracking, localization };
 ```
 
-On each tick, pass the stick inputs and elapsed `Duration` to the driver.
+Store the bundle on your robot. Register it once with `Runtime::new(robot).with_drivetrain(|r| &mut r.drivetrain)`. The runtime starts the configured estimator and handles mode changes. Normal cleanup coasts by default. Set `.with_stop_mode(BrakeMode::Hold)` to change it. Faults and driver handoff use active braking.
+
+## 3. Map sticks to a motion
 
 ```rust
-driver.command(forward, turn).step(&mut drivetrain, dt)?;
+const ARCADE: Arcade = Arcade::new().with_deadband(0.03);
+
+ARCADE.drive(|| {
+    self.controller.state().map(|input| ArcadeInput {
+        forward: input.left_stick.y(),
+        turn: input.right_stick.x(),
+    })
+}).run(&mut self.drivetrain).await?;
 ```
 
-## Braking modes
+The closure reads once per tick. Positive turn steers right. Use `TankInput { left, right }` with `Tank` or `HolonomicInput { right, forward, turn }` with `Holonomic`. Select `Holonomic::new().field_centric()` to use the field frame.
 
-Use `BrakeMode::Coast`, `BrakeMode::Brake`, or `BrakeMode::Hold` to switch stopping behavior explicitly between autonomous and driver control.
+A read error brakes and ends the run. For a recoverable disconnect, use `drive_with_context`. Return `Ok(None)` to brake, reset assist state and keep polling. Resume with `Ok(Some(input))`. This closure receives the task context so you can poll a mechanism future using the same waker. Stop any affected mechanisms on disconnect and rearm button edges from the first live sample.
+
+## 4. Add assists to the motion
+
+```rust
+const SLOWDOWN: LiftSlowdown = LiftSlowdown::new(0.5);
+
+ARCADE.drive(read_sticks)
+    .with_assist(HeadingHold::new(heading_pid, maximum_turn))
+    .with_assist(SLOWDOWN.using(read_lift_extension))
+    .run(&mut self.drivetrain)
+    .await?;
+```
+
+`read_lift_extension` returns `Option<f64>` from zero to one. Missing feedback selects the slowest setting. Bind `SpeedToggle` to a button with `.using(read_button)`. After a disconnect the driver must release the button before pressing it again to boost. Heading hold yields to autonomous steering. Anti-tip resets its correction if tilt is unavailable.
+
+See [motion](/docs/motion) for sharing assists across autonomous stages. To request an explicit stationary state, use `Stop::brake()`, `Stop::coast()` or `Stop::hold()` followed by `.run(&mut self.drivetrain).await?`.

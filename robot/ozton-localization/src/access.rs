@@ -49,3 +49,21 @@ impl<B: Boundary> LocalizationEstimate for Localization<B> {
         Localization::cancel_distance_reset(self);
     }
 }
+
+/// Optional odometry for distance triggers. Manual driving can omit a localizer.
+pub trait Travel {
+    fn forward_meters(&self) -> Option<f64>;
+}
+impl Travel for () {
+    fn forward_meters(&self) -> Option<f64> {
+        None
+    }
+}
+impl<L: LocalizationEstimate> Travel for L {
+    fn forward_meters(&self) -> Option<f64> {
+        self.feedback()
+            .ok()
+            .flatten()
+            .map(|f| f.forward_travel.value)
+    }
+}

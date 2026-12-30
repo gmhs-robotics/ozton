@@ -1,10 +1,5 @@
-use std::time::Duration;
-
-use ozton_drivetrain::Drivetrain;
-
-use super::DriveAssist;
-
 /// Toggle between a normal driver effort limit and full output.
+#[derive(Clone, Copy)]
 pub struct SpeedToggle {
     normal_scale: f64,
     boosted: bool,
@@ -12,7 +7,7 @@ pub struct SpeedToggle {
 }
 
 impl SpeedToggle {
-    pub fn new(normal_scale: f64) -> Self {
+    pub const fn new(normal_scale: f64) -> Self {
         Self {
             normal_scale: if normal_scale.is_finite() {
                 normal_scale.clamp(0.0, 1.0)
@@ -46,17 +41,8 @@ impl SpeedToggle {
     }
 }
 
-impl<M, T, L> DriveAssist<M, T, L> for SpeedToggle {
-    fn apply(&mut self, forward: &mut f64, turn: &mut f64, _: &Drivetrain<M, T, L>, _: Duration) {
-        // Normalize mixed differential effort before scaling so full throttle
-        // plus steering cannot bypass the selected cap.
-        let peak = (forward.abs() + turn.abs()).max(1.0);
-        let scale = self.scale() / peak;
-        *forward *= scale;
-        *turn *= scale;
-    }
-
-    fn reset(&mut self) {
-        SpeedToggle::reset(self);
+impl SpeedToggle {
+    pub fn using<F: FnMut() -> bool>(self, read: F) -> super::Bound<Self, F> {
+        super::Bound(self, read)
     }
 }

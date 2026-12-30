@@ -2,7 +2,7 @@ use super::*;
 
 fn target_label(target: &DifferentialTarget) -> &'static str {
     match target {
-        DifferentialTarget::Turn { .. } => "turn",
+        DifferentialTarget::Turn { .. } | DifferentialTarget::TurnBy { .. } => "turn",
         DifferentialTarget::TurnToPoint { .. } => "turn_to_point",
         DifferentialTarget::Swing { .. } => "swing",
         DifferentialTarget::DriveToPoint { .. } => "drive_to_point",
@@ -38,7 +38,6 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
     let mut controller = DifferentialFeedback::new(config.tuning).with_config(config);
     controller.continuous_handoff = handoff == Handoff::Continuous;
 
-    let mut last_time = ctx.drive.localization.feedback()?.map(|f| f.time);
     let mut settled = Duration::ZERO;
     let mut released_brake: Option<BrakeMode> = None;
     let mut seed_slew = true;
@@ -49,15 +48,13 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
         target_progress_threshold(&target, config),
     );
 
-    let result: Result<(), MotionError<M::Error>> =
-        loop {
-            let (feedback, dt) =
-                match next_fresh_feedback(ctx, &mut last_time, timeout, config.timing.maximum_gap)
-                    .await
-                {
-                    Ok(sample) => sample,
-                    Err(error) => break Err(error),
-                };
+    let result = run_feedback(
+        ctx,
+        timeout,
+        config.timing.maximum_gap,
+        |ctx, feedback, dt, scale| {
+            let mut options = options;
+            options.maximum_wheel_speed *= scale;
             if seed_slew {
                 if let Some(wheels) = ctx.last_wheels {
                     controller.seed_wheels(wheels);
@@ -68,8 +65,17 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
             } else if released_brake.is_some() {
                 controller.seed_velocity(feedback, options);
             }
-            let (requested, wheels, ready) =
-                controller.step_with_desired(target, feedback, dt, options);
+            let (requested, ready) = controller.desired(target, feedback, dt, options);
+            let demand = if held.is_none() && !ready {
+                ctx.correct_wheels(requested, options.maximum_wheel_speed.value, dt)?
+            } else {
+                requested
+            };
+            let wheels = if held.is_some() {
+                controller.last_wheels()
+            } else {
+                controller.limit_step(demand, ready, dt, options).0
+            };
 
             #[cfg(feature = "logging")]
             {
@@ -126,7 +132,7 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
             if handoff == Handoff::Continuous
                 && (ready || controller.transit_reached(target, feedback, options))
             {
-                break Ok(());
+                return Ok(true);
             }
 
             if handoff == Handoff::Stop
@@ -140,10 +146,6 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
                     .settling
                     .release_brake_mode(rem, feedback.forward_velocity.value);
                 released_brake = Some(mode);
-                ctx.last_wheels = None;
-                if let Err(err) = ctx.drive.brake_drive(mode).map_err(MotionError::StopFailed) {
-                    break Err(err);
-                }
                 log_row!(
                     Debug,
                     "COAST_RELEASE",
@@ -164,14 +166,8 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
             if handoff == Handoff::Stop && ready && settled >= options.settle {
                 ctx.last_wheels = None;
                 ctx.end_brake_mode = released_brake.unwrap_or(config.settling.brake_mode);
-                if let Err(err) = ctx
-                    .drive
-                    .brake_drive(ctx.end_brake_mode)
-                    .map_err(MotionError::StopFailed)
-                {
-                    break Err(err);
-                }
-                break Ok(());
+                ctx.brake(ctx.end_brake_mode)?;
+                return Ok(true);
             }
 
             // A glide is not arrival. Resume feedback control if stopped outside tolerance.
@@ -179,35 +175,14 @@ pub(super) async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>
                 released_brake = None;
             }
             if released_brake.is_some() || (handoff == Handoff::Stop && ready) {
-                ctx.last_wheels = None;
-                if let Err(err) = ctx
-                    .drive
-                    .brake_drive(released_brake.unwrap_or(config.settling.brake_mode))
-                    .map_err(MotionError::StopFailed)
-                {
-                    break Err(err);
-                }
-            } else if let Some(held_side) = held {
-                let mut cmds =
-                    wheels.map(|s| WheelCommand::Velocity(Velocity::new::<meter_per_second>(s)));
-                cmds[held_side] = WheelCommand::Brake(BrakeMode::Hold);
-                if let Err(err) = ctx.drive.model.apply_command(ChassisCommand::Wheels(cmds)) {
-                    break Err(err.into());
-                }
-                let mut applied = wheels;
-                applied[held_side] = 0.0;
-                ctx.last_wheels = Some(applied);
+                ctx.brake(released_brake.unwrap_or(config.settling.brake_mode))?;
             } else {
-                if let Err(err) = ctx.drive.model.apply_command(ChassisCommand::Velocity {
-                    lateral: qty!(0 m/s),
-                    forward: qty!(((wheels[0] + wheels[1]) * 0.5) m/s),
-                    yaw: qty!(((wheels[1] - wheels[0]) / options.track_width.value) rad/s),
-                }) {
-                    break Err(err.into());
-                }
-                ctx.last_wheels = Some(wheels);
+                ctx.wheels(wheels, options.track_width.value, held)?;
             }
-        };
+            Ok(false)
+        },
+    )
+    .await;
 
     match &result {
         Ok(()) => log_row!(

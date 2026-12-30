@@ -8,7 +8,7 @@ pub use localizer::*;
 mod access;
 mod feedback;
 mod localization;
-pub use access::LocalizationEstimate;
+pub use access::{LocalizationEstimate, Travel};
 pub use feedback::{Feedback, RangeFeedback};
 pub use localization::{
     DriveEncoderUse, Localization, LocalizationBuilder, LocalizationError, OdometrySettings,

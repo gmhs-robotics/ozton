@@ -93,6 +93,7 @@ impl Default for HeadingLearningConfig {
 }
 
 /// Independent heading hold assist: owns its PID and optional drivetrain friction trim state.
+#[derive(Clone, Copy)]
 pub struct HeadingHold {
     target: Option<Angle>,
     controller: Pid,

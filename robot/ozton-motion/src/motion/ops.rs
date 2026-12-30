@@ -12,6 +12,18 @@ use super::{
 /// Supertrait of [`super::Motion`] so `.then()`, `.on_start()`, `.cancel_when()`, etc. never require
 /// explicit drivetrain annotations before `.run(&mut drivetrain)`.
 pub trait MotionOps: Sized {
+    /// Scope an independent assist to this motion or an entire chain.
+    fn with_assist<A>(self, assist: A) -> super::Assisted<Self, A> {
+        super::Assisted(self, assist)
+    }
+    /// Bound the entire operation, including all stage transitions.
+    fn within(self, duration: Duration) -> super::Within<Self> {
+        super::Within {
+            inner: self,
+            timeout: duration,
+        }
+    }
+
     fn then<N>(self, next: N) -> Chain<Self, N> {
         Chain {
             first: self,

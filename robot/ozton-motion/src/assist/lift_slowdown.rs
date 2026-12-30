@@ -1,17 +1,12 @@
-use std::time::Duration;
-
-use ozton_drivetrain::Drivetrain;
-
-use super::DriveAssist;
-
 /// Scales differential driver effort linearly with a measured mechanism extension.
+#[derive(Clone, Copy)]
 pub struct LiftSlowdown {
     minimum_scale: f64,
     scale: f64,
 }
 
 impl LiftSlowdown {
-    pub fn new(minimum_scale: f64) -> Self {
+    pub const fn new(minimum_scale: f64) -> Self {
         let minimum_scale = if minimum_scale.is_finite() {
             minimum_scale.clamp(0.0, 1.0)
         } else {
@@ -36,9 +31,8 @@ impl LiftSlowdown {
     }
 }
 
-impl<M, T, L> DriveAssist<M, T, L> for LiftSlowdown {
-    fn apply(&mut self, forward: &mut f64, turn: &mut f64, _: &Drivetrain<M, T, L>, _: Duration) {
-        *forward *= self.scale;
-        *turn *= self.scale;
+impl LiftSlowdown {
+    pub fn using<F: FnMut() -> Option<f64>>(self, read: F) -> super::Bound<Self, F> {
+        super::Bound(self, read)
     }
 }

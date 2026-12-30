@@ -28,11 +28,13 @@ mod options;
 pub use options::DriveOptions;
 mod target;
 pub use target::DifferentialTarget;
+use target::TurnProgress;
 mod arrival;
 mod output;
 /// The differential controller and initial measurements for a single target.
 #[derive(Default)]
 pub struct DifferentialFeedback {
+    turn: TurnProgress,
     pid: MotionPid,
     start_travel: Option<f64>,
     start_heading: Option<Angle>,
@@ -46,6 +48,10 @@ pub struct DifferentialFeedback {
 impl DifferentialFeedback {
     pub const fn new(tuning: DriveTuning) -> Self {
         Self {
+            turn: TurnProgress {
+                previous: None,
+                swept: 0.0,
+            },
             pid: MotionPid::new(tuning),
             start_travel: None,
             start_heading: None,
@@ -66,6 +72,13 @@ impl DifferentialFeedback {
         self
     }
 
+    pub(crate) fn remaining_turn(&self, sweep: Angle) -> f64 {
+        sweep.value - self.turn.swept
+    }
+
+    pub(crate) fn last_wheels(&self) -> [f64; 2] {
+        self.last_wheels
+    }
     pub(crate) fn seed_wheels(&mut self, wheels: [f64; 2]) {
         self.last_wheels = wheels;
     }
@@ -99,25 +112,13 @@ impl DifferentialFeedback {
         }
     }
 
-    /// Returns `(desired_wheels, applied_wheels, ready)` so callers can log
-    /// pre-slew requests alongside the slew-limited output.
-    pub(crate) fn step_with_desired(
+    pub(crate) fn desired(
         &mut self,
         target: DifferentialTarget,
         feedback: Feedback,
         dt: Duration,
         options: DriveOptions,
-    ) -> ([f64; 2], [f64; 2], bool) {
-        self.step_inner(target, feedback, dt, options)
-    }
-
-    fn step_inner(
-        &mut self,
-        target: DifferentialTarget,
-        feedback: Feedback,
-        dt: Duration,
-        options: DriveOptions,
-    ) -> ([f64; 2], [f64; 2], bool) {
+    ) -> ([f64; 2], bool) {
         let linear_rate_squared = feedback.forward_velocity.value * feedback.forward_velocity.value
             + feedback.lateral_velocity.value * feedback.lateral_velocity.value;
         let slow = linear_rate_squared <= options.speed_tolerance.value.powi(2)
@@ -167,8 +168,13 @@ impl DifferentialFeedback {
         let angular =
             |pid: &mut MotionPid, error: f64| pid.yaw(error, yaw_rate, 0.0, yaw_limit, dt);
         let (wheels, ready) = match &target {
-            DifferentialTarget::Turn { heading } => {
-                let error = error_at(*heading);
+            DifferentialTarget::Turn { heading }
+            | DifferentialTarget::TurnBy { start: heading, .. } => {
+                let error = if let DifferentialTarget::TurnBy { sweep, .. } = target {
+                    self.turn.update(*heading, sweep, feedback.pose.heading)
+                } else {
+                    error_at(*heading)
+                };
                 let ready = error.abs() <= options.heading_tolerance.value;
                 (
                     drive(
@@ -223,7 +229,7 @@ impl DifferentialFeedback {
                     wheels[active] = previous + (speed - previous).clamp(-step, step);
                 }
                 self.last_wheels = wheels;
-                return (desired, wheels, ready);
+                return (desired, ready);
             }
             DifferentialTarget::TurnToPoint { target } => {
                 let delta = *target - feedback.pose.position;
@@ -262,8 +268,7 @@ impl DifferentialFeedback {
                             angular(&mut self.pid, 0.0),
                         )
                     };
-                    let (wheels, ready) = self.limit_step(desired, slow, dt, options);
-                    return (desired, wheels, ready);
+                    return (desired, slow);
                 }
                 let bearing = ozton_math::geometry::bearing(delta);
                 let opposite = ozton_math::qty!(180 deg);
@@ -396,8 +401,7 @@ impl DifferentialFeedback {
                         (drive(speed, turn), false)
                     } else {
                         let Some(guidance) = Boomerang::new(config.approach.boomerang_lead) else {
-                            let (wheels, ready) = self.limit_step([0.0; 2], false, dt, options);
-                            return ([0.0; 2], wheels, ready);
+                            return ([0.0; 2], false);
                         };
                         let carrot = guidance.carrot(feedback.pose.position, *target, *reverse);
                         let bearing =
@@ -509,7 +513,6 @@ impl DifferentialFeedback {
                 (drive(speed, turning), reached && facing && slow)
             }
         };
-        let (limited, ready) = self.limit_step(wheels, ready, dt, options);
-        (wheels, limited, ready)
+        (wheels, ready)
     }
 }

@@ -4,7 +4,7 @@
 mod controllers;
 mod seek;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub use controllers::{Basic, Boomerang, LtvLqr, PurePursuit, Ramsete};
 use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking, MotionGeometry, WheelActuation};
@@ -15,7 +15,7 @@ use ozton_math::{
 };
 pub use seek::SeekMotion;
 
-use crate::{MotionConfig, MotionError, motion::MotionDrive};
+use crate::{Motion, MotionConfig, MotionContext, MotionError, MotionOps, Wait};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TravelDirection {
@@ -54,25 +54,13 @@ pub async fn settle<M: DifferentialModel, T, L: LocalizationEstimate>(
     if !config.valid() || !config.options(width).valid() {
         return Err(MotionError::Configuration);
     }
-    drive
-        .brake_drive(BrakeMode::Coast)
-        .map_err(MotionError::StopFailed)?;
-    let started = Instant::now();
+    let wait = Wait::new(duration);
     #[cfg(feature = "logging")]
-    let mut warned = false;
-    while started.elapsed() < duration {
-        if !drive.motion_active() {
-            return Err(MotionError::Cancelled);
-        }
-        #[cfg(feature = "logging")]
-        if !warned && !drive.localization.pose_trusted() {
-            warned = true;
-            ozton_diagnostics::log_event!(Warn, "localization", "Initial pose confidence is low");
-        }
-        let deadline = Instant::now() + config.timing.period;
-        vexide::time::sleep_until(deadline).await;
-    }
-    Ok(())
+    let wait = wait.when(
+        |d: &Drivetrain<M, T, L>| !d.localization.pose_trusted(),
+        || ozton_diagnostics::log_event!(Warn, "localization", "Initial pose confidence is low"),
+    );
+    wait.run_with(drive, config.timing.period).await
 }
 
 /// Validate host-generated path samples against the configured physical limits.
@@ -102,26 +90,57 @@ pub async fn try_distance_reset<M: DifferentialModel, T, L: LocalizationEstimate
     if !config.valid() || timeout.is_zero() {
         return Err(MotionError::Configuration);
     }
-    drive
-        .brake_drive(BrakeMode::Coast)
-        .map_err(MotionError::StopFailed)?;
-    drive.localization.request_distance_reset();
-    let started = Instant::now();
-    let result = loop {
-        if !drive.motion_active() {
-            break Err(MotionError::Cancelled);
+    let mut accepted = false;
+    DistanceReset {
+        timeout,
+        accepted: &mut accepted,
+    }
+    .run_with(drive, config.timing.period)
+    .await?;
+    Ok(accepted)
+}
+
+struct DistanceReset<'a> {
+    timeout: Duration,
+    accepted: &'a mut bool,
+}
+impl MotionOps for DistanceReset<'_> {}
+impl<M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, L>>
+    for DistanceReset<'_>
+{
+    type Error = MotionError<M::Error>;
+    async fn execute<'c, 'a>(
+        self,
+        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
+    ) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        ctx.reset_stage();
+        ctx.check_hooks()?;
+        ctx.brake(BrakeMode::Coast)?;
+        // Dropping the future must also withdraw the outstanding sensor request.
+        struct Request<'a, 'c, M: DifferentialModel, T, L: LocalizationEstimate>(
+            &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
+        );
+        impl<M: DifferentialModel, T, L: LocalizationEstimate> Drop for Request<'_, '_, M, T, L> {
+            fn drop(&mut self) {
+                self.0.observations().localization.cancel_distance_reset();
+            }
         }
-        if let Some(fb) = drive.localization.feedback()?
-            && fb.reset_accepted
-        {
-            break Ok(true);
-        }
-        if started.elapsed() >= timeout {
-            break Ok(false);
-        }
-        let deadline = Instant::now() + config.timing.period;
-        vexide::time::sleep_until(deadline).await;
-    };
-    drive.localization.cancel_distance_reset();
-    result
+        ctx.observations().localization.request_distance_reset();
+        let request = Request(ctx);
+        request
+            .0
+            .ticks(false, |ctx, tick| {
+                *self.accepted = ctx
+                    .observations()
+                    .localization
+                    .feedback()?
+                    .is_some_and(|fb| fb.reset_accepted);
+                Ok(*self.accepted || tick.elapsed >= self.timeout)
+            })
+            .await
+    }
 }
