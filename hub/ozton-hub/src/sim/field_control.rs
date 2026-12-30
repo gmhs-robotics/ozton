@@ -9,6 +9,7 @@ use crate::{
 
 #[derive(Clone, Copy)]
 pub(crate) enum SimulationCommand {
+    Discover,
     Start,
     StartDriver,
     DriveDemo,
@@ -84,6 +85,7 @@ impl Sim {
             }
         } else {
             self.setup(ui, id, gizmos.placement);
+            self.routine_controls(ui, id, !build_blocked && root.is_some());
             ui.collapsing("Simulation build",|ui|{
                 ui.weak("Host builds keep Cargo defaults. Projects requiring Ozton also request all SDK logs and the project logging feature when available. Firmware settings apply to V5 builds only.");
             });
@@ -168,12 +170,17 @@ impl Sim {
         use ozton_simulator::competition;
 
         match command {
+            SimulationCommand::Discover if !self.locked() && !build_blocked => {
+                let Some(root) = root else { return false };
+                self.start(root, None, true);
+            }
             SimulationCommand::Start | SimulationCommand::StartDriver
                 if !self.locked() && !build_blocked =>
             {
                 let Some(root) = root else {
                     return false;
                 };
+                self.refresh_routes(Some(root));
                 if matches!(command, SimulationCommand::StartDriver) {
                     self.select_event(ozton_simulator::MatchMode::Practice);
                 }
@@ -181,16 +188,17 @@ impl Sim {
                 if self.mode == SimMode::Match && timing.driver_s == 0 && timing.autonomous_s == 0 {
                     return false;
                 }
-                self.start(root, None);
+                self.start(root, None, false);
             }
             SimulationCommand::DriveDemo if !self.locked() && !build_blocked => {
                 let Some(root) = root else {
                     return false;
                 };
+                self.refresh_routes(Some(root));
                 match super::demo::binary(root) {
                     Ok(binary) => {
                         self.select_event(ozton_simulator::MatchMode::Practice);
-                        self.start(root, Some(binary));
+                        self.start(root, Some(binary), false);
                     }
                     Err(error) => self.last_error = Some(error.to_string()),
                 }

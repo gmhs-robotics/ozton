@@ -1,4 +1,4 @@
-use cargo_metadata::{Message, TargetKind};
+use ozton_v5::build::{compile, BuildOptions, CargoEvent};
 
 use super::*;
 
@@ -53,7 +53,7 @@ pub fn build_with_features(
     mut log: impl FnMut(&str),
 ) -> Result<Artifact, crate::AnalysisError> {
     let root = root.canonicalize()?;
-    let f = discover(&root)?;
+    let mut f = discover(&root)?;
     if logging && !f.logging_available {
         return Err("This Cargo package has no logging feature".into());
     }
@@ -95,93 +95,36 @@ pub fn build_with_features(
     let (mut cmd, pin) = firmware_command(&root)?;
     log(&format!("Building with Ozton toolchain {pin}"));
     ensure_lockfile(&root, cancel.as_ref(), &mut log)?;
-    cmd.current_dir(&root).args([
-        "build",
-        "--package",
-        &f.package,
-        "--bin",
-        &f.binary,
-        "--target",
-        "thumbv7a-vex-v5",
-        "--release",
-        "--locked",
-        "--no-default-features",
-        "--message-format=json-render-diagnostics",
-    ]);
+    let (metadata, _) = firmware_command(&root)?;
     cmd.env("CARGO_TERM_PROGRESS_WHEN", "always")
         .env("CARGO_TERM_PROGRESS_WIDTH", "100")
         .env("CARGO_TERM_COLOR", "never");
+    let mut opts = BuildOptions::release(&root);
+    opts.extra_args = vec!["--locked".into(), "--no-default-features".into()];
+    opts.features = features.to_vec();
     if logging {
-        cmd.args(["--features", "logging"]);
+        opts.features.push("logging".into());
     }
-    for feature in features {
-        cmd.args(["--features", feature]);
-    }
-    let mut elf = None;
-    let mut ambiguous = false;
-    let mut channels = Vec::new();
-    let ok = run(cmd, cancel.as_ref(), |err, line| {
-        if err {
-            log(line);
-            return;
-        }
-        match serde_json::from_str::<Message>(line) {
-            Ok(Message::CompilerArtifact(built)) => {
-                log(&format!(
-                    "Cargo artifact: {} ({})",
-                    built.package_id,
-                    if built.fresh { "cached" } else { "built" }
-                ));
-                // Record the dependency features Cargo actually unified, including
-                // channels selected through an application-defined preset.
-                if built.target.name == "ozton"
-                    && built.target.kind.contains(&TargetKind::Lib)
-                    && built
-                        .filenames
-                        .iter()
-                        .any(|path| path.components().any(|c| c.as_str() == "thumbv7a-vex-v5"))
-                {
-                    channels.extend(
-                        built
-                            .features
-                            .iter()
-                            .filter(|name| name.starts_with("log-"))
-                            .map(|name| format!("ozton/{name}")),
-                    );
-                }
-                if let Some(path) = built.executable.filter(|_| {
-                    built.target.name == f.binary && built.target.kind.contains(&TargetKind::Bin)
-                }) {
-                    let path = (path.into_std_path_buf(), built.features);
-                    if elf.as_ref().is_some_and(|old| old != &path) {
-                        ambiguous = true;
-                    }
-                    elf = Some(path);
-                }
-            }
-            Ok(Message::CompilerMessage(diagnostic)) => {
-                if let Some(rendered) = diagnostic.message.rendered {
-                    log(&rendered);
-                }
-            }
-            Ok(_) => {}
-            Err(_) => log(line),
-        }
-    })?;
-    if !ok {
-        return Err("Release build failed. No new upload artifact was staged.".into());
-    }
+    let elf = crate::io_runtime()?.block_on(compile(
+        &opts,
+        metadata.into(),
+        cmd.into(),
+        cancel.as_ref(),
+        |event| match event {
+            CargoEvent::Line(line) | CargoEvent::Diagnostic { rendered: line, .. } => log(line),
+            CargoEvent::Artifact { package_id, fresh } => log(&format!(
+                "Cargo artifact: {package_id} ({})",
+                if fresh { "cached" } else { "built" }
+            )),
+        },
+    ))?;
     log("Cargo build finished");
-    if ambiguous {
-        return Err("Multiple executable paths returned; refusing ambiguous build".into());
-    }
-    let (elf, mut enabled_features) = elf.ok_or("Cargo did not report the requested executable")?;
-    let logging =
-        !channels.is_empty() || enabled_features.iter().any(|feature| feature == "logging");
-    enabled_features.extend(channels);
-    enabled_features.sort_unstable();
-    enabled_features.dedup();
-    let bytes = ozton_v5::objcopy(&fs::read(elf)?)?;
+    f.binary = elf.binary;
+    let enabled_features = elf.features;
+    let logging = enabled_features
+        .iter()
+        .any(|f| f == "logging" || f.starts_with("ozton/log-"));
+    let bytes = ozton_v5::objcopy(&fs::read(elf.path)?)?;
     let sha256 = hash(&bytes);
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
     let base_id = make_build_id(time, logging, source_revision.as_deref(), &sha256);
@@ -214,6 +157,9 @@ pub fn build_with_features(
     let dest = cache(&root).join(&id);
     if dest.exists() {
         return Err("Artifact ID collision".into());
+    }
+    if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
+        return Err("Operation cancelled".into());
     }
     fs::rename(tmp.path(), &dest)?;
     log(&format!(

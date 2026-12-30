@@ -30,6 +30,39 @@ pub fn start_failure(directory: &std::path::Path) -> Option<String> {
 }
 
 impl Settings {
+    pub fn fidelity(
+        &self,
+        mut fidelity: crate::SimFidelity,
+    ) -> Result<crate::SimFidelity, serde_json::Error> {
+        // Apply individual physical-limitation overrides for fast headless runs.
+        let env_flag = |key: &str| {
+            self.get(key)
+                .is_some_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+        };
+        if env_flag("OZTON_SIM_NO_THERMAL") {
+            fidelity.thermal_simulation = false;
+        }
+        if env_flag("OZTON_SIM_NO_BATTERY_SAG") {
+            fidelity.battery_simulation = false;
+        }
+        if env_flag("OZTON_SIM_NO_WHEEL_SLIP") {
+            fidelity.wheel_slip = false;
+        }
+        if env_flag("OZTON_SIM_NO_SENSOR_NOISE") {
+            fidelity.sensor_noise = false;
+        }
+        if env_flag("OZTON_SIM_NO_CURRENT_LIMIT") {
+            fidelity.motor_current_limit = false;
+        }
+        if env_flag("OZTON_SIM_NO_DRAG") {
+            fidelity.drag_and_stiction = false;
+        }
+        if let Some(raw) = self.get("OZTON_SIM_FIDELITY") {
+            fidelity = serde_json::from_str(raw)?;
+        }
+        Ok(fidelity)
+    }
+
     pub fn set_start(&mut self, start: Start) {
         self.remove("OZTON_SIM_POSE_JITTER");
         self.remove("OZTON_SIM_START_POSE");

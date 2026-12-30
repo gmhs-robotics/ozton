@@ -10,6 +10,8 @@ mod game_ui;
 pub(crate) mod gamepad;
 mod ipc;
 mod lifecycle;
+mod routines;
+use ozton_simulation_runner::batch::jobs::{self, Binary, Routine};
 use ozton_simulator::games::ProjectGame;
 mod practice;
 mod quality;
@@ -46,7 +48,6 @@ use crate::{
     Form,
 };
 
-const DEFAULT_ROUTES: [&str; 1] = ["default"];
 const CONTROLLER_SEND_INTERVAL: Duration = Duration::from_millis(33);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -121,7 +122,7 @@ impl SimSpeed {
 
 enum SimBuildMessage {
     Line(String),
-    Done(Result<(PathBuf, Option<ozton_simulation_runner::HostFeatures>), crate::HubError>),
+    Done(Result<routines::BuildResult, crate::HubError>),
 }
 
 struct SimBuild {
@@ -132,9 +133,9 @@ struct SimBuild {
 
 pub struct Sim {
     layout_id: &'static str,
-    route_layouts: std::collections::BTreeMap<String, &'static str>,
+    catalog: Option<Vec<Routine>>,
+    active_binary: Option<Binary>,
     pub route: String,
-    pub available_routes: Vec<String>,
     routes_root: Option<PathBuf>,
     pub mode: SimMode,
     pub speed: SimSpeed,
@@ -168,9 +169,9 @@ impl Default for Sim {
         Self {
             game: ProjectGame::default(),
             layout_id: ProjectGame::default().for_route("").id,
-            route_layouts: Default::default(),
+            catalog: None,
+            active_binary: None,
             route: "default".into(),
-            available_routes: DEFAULT_ROUTES.iter().map(|s| (*s).to_owned()).collect(),
             routes_root: None,
             mode: SimMode::Match,
             speed: SimSpeed::Realtime,
@@ -261,93 +262,6 @@ impl Sim {
 
     pub fn select_route(&mut self, route: &str) {
         self.route = route.to_owned();
-        self.practice.custom = false;
-        let layout = self.game.for_route(route);
-        self.layout_id = self.route_layouts.get(route).copied().unwrap_or(layout.id);
-        if let Some(layout) = ozton_simulator::FieldRegistry::builtin(self.layout_id) {
-            self.practice.format = layout.mode;
-            self.mode = if layout.mode == ozton_simulator::MatchMode::Practice {
-                SimMode::Driver
-            } else {
-                SimMode::Match
-            };
-            self.practice.timing =
-                ozton_simulator::competition::MatchTiming::preset(self.game, layout.mode);
-        }
-    }
-
-    pub fn refresh_routes(&mut self, root: Option<&Path>) {
-        let next_root = root.map(Path::to_path_buf);
-        if self.routes_root == next_root {
-            return;
-        }
-        self.force_refresh_routes(root);
-    }
-
-    pub fn force_refresh_routes(&mut self, root: Option<&Path>) {
-        let game = match root.map(ProjectGame::read).transpose() {
-            Ok(game) => game.unwrap_or_default(),
-            Err(error) => {
-                self.last_error = Some(error.to_string());
-                return;
-            }
-        };
-        let changed_project = self.routes_root.as_deref() != root || self.game != game;
-        if changed_project {
-            self.game = game;
-            self.load_plan = Default::default();
-            self.field_settings = Default::default();
-            self.behaviors = Default::default();
-            self.sd_card = SdCard::Project;
-            self.practice = Default::default();
-            self.return_to_setup = false;
-            // Dropping the guard cancels the worker and discards its result.
-            self.build = None;
-        }
-        if self.locked() {
-            return;
-        }
-        self.routes_root = root.map(Path::to_path_buf);
-        self.route_layouts.clear();
-        let discovered: Vec<String> = root
-            .and_then(|r| SimRobotSpec::discover(r).ok())
-            .map(|spec| {
-                if changed_project {
-                    self.practice.project_fidelity = spec.physics.fidelity;
-                }
-
-                let game = self.game;
-                for (name, sp) in &spec.start_poses {
-                    if let Ok(layout) = game.resolve(name, None, sp.field_id.as_deref()) {
-                        self.route_layouts.insert(name.clone(), layout.id);
-                    }
-                }
-                self.practice.starts = spec
-                    .start_poses
-                    .iter()
-                    .map(|(name, sp)| (name.clone(), [sp.x_m, sp.y_m, sp.heading_rad]))
-                    .collect();
-                self.practice.starts.keys().cloned().collect()
-            })
-            .unwrap_or_default();
-        self.available_routes = if discovered.is_empty() {
-            DEFAULT_ROUTES.iter().map(|s| (*s).to_owned()).collect()
-        } else {
-            discovered
-        };
-        if !self.available_routes.iter().any(|r| r == &self.route) {
-            if let Some(preferred) = ["default"]
-                .into_iter()
-                .find(|p| self.available_routes.iter().any(|r| r == p))
-            {
-                self.route = preferred.to_owned();
-            } else if let Some(first) = self.available_routes.first() {
-                self.route = first.clone();
-            }
-        }
-        if changed_project {
-            self.select_route(&self.route.clone());
-        }
     }
 
     pub fn capture_path(&self) -> Option<&Path> {
@@ -402,7 +316,7 @@ impl Sim {
         self.ui_controller = ControllerInput::default();
     }
 
-    fn start(&mut self, root: &Path, demo: Option<PathBuf>) {
+    fn start(&mut self, root: &Path, demo: Option<PathBuf>, discover: bool) {
         self.refresh_routes(Some(root));
         if let Err(error) = SimRobotSpec::discover(root) {
             let msg = error.to_string();
@@ -413,6 +327,10 @@ impl Sim {
         self.last_error = None;
         self.pending_error = None;
         let project_root = root.to_path_buf();
+        let query = discover || self.needs_routine();
+        if query {
+            self.catalog = None;
+        }
         let (tx, rx) = mpsc::channel();
         let cancel = CancellationToken::new();
         let cancel_worker = cancel.clone();
@@ -422,7 +340,9 @@ impl Sim {
             progress: BuildProgress::default(),
         });
         if let Some(binary) = demo {
-            let _ = tx.send(SimBuildMessage::Done(Ok((binary, None))));
+            let _ = tx.send(SimBuildMessage::Done(Ok(routines::BuildResult::Demo(
+                binary,
+            ))));
             return;
         }
         thread::spawn(move || {
@@ -431,25 +351,21 @@ impl Sim {
                 "build",
                 format!("start simulation build project={}", project_root.display()),
             );
-            let res = ozton_simulation_runner::build_host_with_features(
-                &project_root,
-                Some(cancel_worker),
-                |line| {
-                    crate::app::journal::event("INFO", "build", line);
-                    let _ = tx.send(SimBuildMessage::Line(line.to_owned()));
-                },
-            );
-            if let Ok((bin, _)) = &res {
-                crate::app::journal::event(
-                    "INFO",
-                    "build",
-                    format!("completed simulation binary {}", bin.display()),
-                );
-            }
-            let _ = tx.send(SimBuildMessage::Done(
-                res.map(|(path, features)| (path, Some(features)))
-                    .map_err(Into::into),
-            ));
+            let result = jobs::build(&project_root, &cancel_worker, |line| {
+                crate::app::journal::event("INFO", "build", line);
+                let _ = tx.send(SimBuildMessage::Line(line.to_owned()));
+            })
+            .and_then(|binary| {
+                let catalog = query
+                    .then(|| binary.catalog(&project_root, &cancel_worker))
+                    .transpose()?;
+                Ok(routines::BuildResult::Project {
+                    binary,
+                    catalog,
+                    discover,
+                })
+            });
+            let _ = tx.send(SimBuildMessage::Done(result.map_err(Into::into)));
         });
     }
 
@@ -493,19 +409,12 @@ impl Sim {
             return Some(match result {
                 // A queued success can arrive after the user pressed Cancel.
                 Ok(_) if cancelled => Err("Operation cancelled".into()),
-                Ok((bin, features)) => {
-                    self.host_features = features;
-                    if let Some(root) = root {
-                        match self.spawn_binary(root, &bin, draft) {
-                            Ok(()) => Ok("Simulation started"),
-                            Err(err) => {
-                                self.last_error = Some(err.to_string());
-                                Err(err)
-                            }
-                        }
-                    } else {
-                        Ok("Simulator binary built")
+                Ok(result) => {
+                    let result = self.finish_build(result, root, draft);
+                    if let Err(err) = &result {
+                        self.last_error = Some(err.to_string());
                     }
+                    result
                 }
                 Err(err) => {
                     let message = err.to_string();
@@ -596,6 +505,13 @@ impl Sim {
         binary: &Path,
         profiles: &ozton_simulator::behavior::Library,
     ) -> Result<(), crate::HubError> {
+        let mut selection = self.selection();
+        let spec = SimRobotSpec::discover(root).map_err(|e| e.to_string())?;
+        selection.resolve(
+            self.game,
+            &spec,
+            self.catalog.as_deref().unwrap_or_default(),
+        )?;
         profiles.validate_route(&self.route)?;
         let worker = ozton_simulation_runner::batch::jobs::try_worker()?
             .ok_or("All simulation workers are busy")?;
@@ -633,8 +549,6 @@ impl Sim {
         );
         settings.set_start(self.launch_start());
         settings.set("OZTON_SIM_SOCKET", socket_path.to_string_lossy());
-        settings.set("OZTON_SIM_FIELD", self.effective_field_id());
-        settings.set("OZTON_SIM_ROUTE", &self.route);
         settings.set("OZTON_SIM_MODE", self.mode.env_name());
         settings.set("OZTON_SIM_SPEED", self.speed.env_name());
         settings.set("OZTON_SIM_SEED", self.seed.to_string());
@@ -644,6 +558,7 @@ impl Sim {
             SdCard::Ejected => settings.remove("OZTON_SIM_SD_DIRECTORY"),
         }
         let mut cmd = Command::new(binary);
+        selection.configure(&mut settings, &mut cmd);
         settings.configure_child(&mut cmd)?;
         let output = ozton_simulator::launch::Output::redirect(&mut cmd)?;
         let bridge = ipc::IpcBridge::bind(

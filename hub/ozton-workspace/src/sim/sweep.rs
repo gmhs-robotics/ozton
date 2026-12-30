@@ -16,26 +16,7 @@ pub struct Axis {
     pub steps: usize,
 }
 
-// A submitted parameter must never change the executable, dynamic loader, SD mount or IPC.
-fn validate(params: &Parameters) -> Result<(), WorkspaceError> {
-    if params.len() > 32
-        || params.iter().any(|(key, v)| {
-            !key.starts_with("OZTON_PARAM_")
-                || key.len() <= 12
-                || key.len() > 80
-                || !key
-                    .bytes()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
-                || v.len() > 256
-                || v.contains('\0')
-        })
-    {
-        return Err(
-            "Use up to 32 OZTON_PARAM_NAME application variables (256 bytes per value)".into(),
-        );
-    }
-    Ok(())
-}
+use ozton_simulation_runner::batch::jobs::validate_parameters as validate;
 
 pub fn expand(
     base: Parameters,

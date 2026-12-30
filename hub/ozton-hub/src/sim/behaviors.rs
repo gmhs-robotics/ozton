@@ -100,7 +100,7 @@ impl Editor {
                     self.routes.extend(self.starts.keys().cloned());
                 }
                 if self.routes.is_empty() {
-                    self.routes.extend(super::DEFAULT_ROUTES.map(String::from))
+                    self.routes.push("default".into())
                 }
                 self.routes.extend(self.draft.routes.keys().cloned());
                 self.routes.sort();

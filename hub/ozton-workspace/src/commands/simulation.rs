@@ -13,9 +13,9 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "sim-job-submit",
-        tool: tool!("Queue single, batch or optimize_auton. Use sim_routes then pass routes as labels or bindings with optional start_pose [x_m,y_m,heading_rad]. Each route and candidate shares the seeds and one host build. Parameter names must start with OZTON_PARAM_. Save logs with none, failures or all. At most 512 runs.",false,false;
+        tool: tool!("Queue single, batch or optimize_auton. Use sim_routes then pass routes as labels or bindings with optional placement and start_pose [x_m,y_m,heading_rad]. Each route and candidate shares the seeds and one host build. Parameter names must start with OZTON_PARAM_. Save logs with none, failures or all. At most 512 runs.",false,false;
             directory:Option<String>, label:Option<String>, kind:Option<String>, route:Option<String>, routes:Option<Vec<Selection>>,
-            start_pose:Option<[f64;3]>,field:Option<String>, mode:Option<String>, duration_s:Option<f64>,
+            placement:Option<String>,start_pose:Option<[f64;3]>,field:Option<String>, mode:Option<String>, duration_s:Option<f64>,
             count:Option<usize>, seed:Option<u64>, seeds:Option<Vec<u64>>, workers:Option<usize>,
             jitter_mm:Option<f64>, heading_jitter_deg:Option<f64>, save_logs:Option<String>,
             candidates:Option<Vec<Parameters>>, axes:Option<Vec<Axis>>,env_overrides:Option<Parameters>,

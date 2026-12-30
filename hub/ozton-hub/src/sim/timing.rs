@@ -1,10 +1,10 @@
-//! The selected event owns its field and clock. A route supplies robot code and a start pose.
+//! Competition format and clock controls are independent of the selected routine.
 use ozton_simulator::{
     competition::{MatchStage, MatchTiming},
     MatchMode,
 };
 
-use super::{field_display_name, route_display_name, Form, Sim, SimMode};
+use super::{field_display_name, Form, Sim, SimMode};
 
 impl Sim {
     pub fn match_clock(&self, time_s: f64) -> Option<(MatchStage, u64)> {
@@ -17,39 +17,9 @@ impl Sim {
             self.mode = SimMode::Driver;
             return;
         }
-        let Some(layout) = self
-            .game
-            .layouts()
-            .iter()
-            .find(|l| l.mode == format)
-            .or_else(|| {
-                self.game
-                    .layouts()
-                    .iter()
-                    .find(|l| skills(format) && skills(l.mode))
-            })
-        else {
-            return;
-        };
         self.mode = SimMode::Match;
-        self.layout_id = layout.id;
         self.practice.format = format;
         self.practice.timing = MatchTiming::preset(self.game, format);
-        // Prefer a registered start on this field. A project with just one routine
-        // can run that routine in every format.
-        let matches_field = |route: &str| {
-            self.route_layouts
-                .get(route)
-                .copied()
-                .unwrap_or_else(|| self.game.for_route(route).id)
-                == layout.id
-        };
-        if !matches_field(&self.route) {
-            if let Some(route) = self.available_routes.iter().find(|r| matches_field(r)) {
-                self.route = route.clone();
-                self.practice.custom = false;
-            }
-        }
     }
 
     pub(super) fn setup(&mut self, ui: &mut Form, id: u64, placement: bool) {
@@ -94,35 +64,40 @@ impl Sim {
             self.clock_settings(ui);
         } else {
             self.manual_switch(ui, id);
-            ui.collapsing(field_display_name(self.layout_id), |ui| {
-                for layout in self.game.layouts() {
-                    ui.choice(&mut self.layout_id, layout.id, layout.label);
+        }
+        ui.collapsing(field_display_name(self.layout_id), |ui| {
+            for layout in self.game.layouts() {
+                ui.choice(&mut self.layout_id, layout.id, layout.label);
+            }
+        });
+        ui.weak("Alliance");
+        ui.segmented(|ui| {
+            ui.seg(&mut self.practice.alliance, Some("red"), "Red");
+            ui.seg(&mut self.practice.alliance, Some("blue"), "Blue");
+        });
+        let title = self.practice.placement.as_deref().unwrap_or("Custom");
+        ui.collapsing(format!("Placement   {title}"), |ui| {
+            for name in self.practice.starts.keys() {
+                if ui.choice(
+                    &mut self.practice.placement,
+                    Some(name.clone()),
+                    name.clone(),
+                ) {
+                    self.practice.custom = false;
                 }
-            });
-        }
-        if self
-            .game
-            .layouts()
-            .iter()
-            .any(|l| l.id == self.layout_id && l.mode == MatchMode::HeadToHead)
-        {
-            ui.weak("Alliance");
-            ui.segmented(|ui| {
-                ui.seg(&mut self.practice.alliance, None, "Auto");
-                ui.seg(&mut self.practice.alliance, Some("red"), "Red");
-                ui.seg(&mut self.practice.alliance, Some("blue"), "Blue");
-            });
-        }
-        if self.available_routes.len() > 1 {
-            let title = format!("Route   {}", route_display_name(&self.route));
-            ui.collapsing(title, |ui| {
-                for route in &self.available_routes {
-                    if ui.choice(&mut self.route, route.clone(), route_display_name(route)) {
-                        self.practice.custom = false;
-                    }
-                }
-            });
-        }
+            }
+        });
+        ui.collapsing("Start pose", |ui| {
+            let [mut x, mut y, h] = self.start_pose();
+            let mut degrees = h.to_degrees();
+            let [right, forward] = self.game.half_extents_m();
+            let mut edited = ui.number(&mut x, Some(-right..=right), "m right");
+            edited |= ui.number(&mut y, Some(-forward..=forward), "m forward");
+            edited |= ui.number(&mut degrees, None, "° heading");
+            if edited {
+                self.set_start_pose(x, y, degrees.to_radians());
+            }
+        });
         if self.practice.custom {
             if ui.button("Reset start position") {
                 self.practice.custom = false;

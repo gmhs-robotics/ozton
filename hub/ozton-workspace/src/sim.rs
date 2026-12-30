@@ -119,6 +119,7 @@ pub fn run_with_options(
     Ok(json!({
         "robot": spec.name,
         "host_features":report.host_features,
+        "inputs":report.inputs,
         "field_id": field_id,
         "route": route,
         "seed": outcome.seed,

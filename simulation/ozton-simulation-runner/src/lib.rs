@@ -116,6 +116,8 @@ pub struct RolloutOutcome {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BatchReport {
     #[serde(default)]
+    pub inputs: serde_json::Value,
+    #[serde(default)]
     pub host_features: Option<HostFeatures>,
     #[serde(default)]
     pub success_rate: Option<f64>,

@@ -1,7 +1,6 @@
 //! Interactive starting-pose manipulation and visual handle on the field.
 use super::*;
 
-pub(crate) const FIELD_HALF_M: f32 = 1.83;
 const HANDLE_GAP_M: f32 = 0.22;
 const HANDLE_RING_RADIUS_M: f32 = 0.062;
 const HANDLE_PICK_RADIUS_M: f32 = 0.105;

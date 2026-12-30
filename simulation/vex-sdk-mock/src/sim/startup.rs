@@ -79,7 +79,13 @@ impl SimWorld {
             .unwrap_or_else(|e| panic!("[ozton-sim] failed to load CAD robot spec: {e}"));
 
         let route = settings().get("OZTON_SIM_ROUTE").unwrap_or("blue_right");
-        let (mut start_pose, pose_spec) = resolve_start_pose(&robot, route);
+        // Direct launches supply the resolved pose. Only legacy launches use
+        // CAD touchscreen scripts, which could otherwise change the selection.
+        let placement = settings().get("OZTON_SIM_PLACEMENT");
+        let (mut start_pose, pose_spec) = match placement {
+            Some(name) => ((0., 0., 0.), robot.start_poses.get(name)),
+            None => resolve_start_pose(&robot, route),
+        };
         if let Some(custom_raw) = settings().get("OZTON_SIM_START_POSE")
             && !custom_raw.trim().is_empty()
         {
@@ -101,7 +107,9 @@ impl SimWorld {
         }
 
         let mut touch_queue = VecDeque::new();
-        if let Some(sp) = pose_spec {
+        if placement.is_none()
+            && let Some(sp) = pose_spec
+        {
             for &(at_ms, x, y) in &sp.startup_touches {
                 touch_queue.push_back(PendingTouch { at_ms, x, y });
             }
@@ -125,7 +133,10 @@ impl SimWorld {
 
         // A fallback pose may belong to a different route. Only an explicit
         // assignment requests a game piece, including during route discovery.
-        let preload = robot.start_poses.get(route).and_then(|p| p.preload.clone());
+        let preload = robot
+            .start_poses
+            .get(placement.unwrap_or(route))
+            .and_then(|p| p.preload.clone());
         let mut physics =
             PhysicsWorld::new_with_preload(robot, field_id, start_pose, seed, preload.as_ref())
                 .unwrap_or_else(|e| {
@@ -146,41 +157,24 @@ impl SimWorld {
 
         if let Some(params_path) = settings().get("OZTON_SIM_PARAMS_FILE")
             && !params_path.trim().is_empty()
-            && let Ok(text) = std::fs::read_to_string(params_path.trim())
-            && let Ok(params) = serde_json::from_str::<PhysicsParams>(&text)
         {
+            let params = std::fs::File::open(params_path.trim())
+                .map_err(|e| e.to_string())
+                .and_then(|file| {
+                    serde_json::from_reader::<_, PhysicsParams>(file).map_err(|e| e.to_string())
+                })
+                .unwrap_or_else(|e| {
+                    settings()
+                        .report_start_failure(&format!("Cannot read physics parameters: {e}"));
+                    std::process::exit(1)
+                });
             physics.set_physics_params(params);
         }
 
-        // Apply individual physical-limitation overrides for fast headless runs.
-        let env_flag = |key: &str| {
-            settings()
-                .get(key)
-                .is_some_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
-        };
         let auto_start = resolve_auto_start(game);
-        let mut fidelity = physics.robot.physics.fidelity;
-        if env_flag("OZTON_SIM_NO_THERMAL") {
-            fidelity.thermal_simulation = false;
-        }
-        if env_flag("OZTON_SIM_NO_BATTERY_SAG") {
-            fidelity.battery_simulation = false;
-        }
-        if env_flag("OZTON_SIM_NO_WHEEL_SLIP") {
-            fidelity.wheel_slip = false;
-        }
-        if env_flag("OZTON_SIM_NO_SENSOR_NOISE") {
-            fidelity.sensor_noise = false;
-        }
-        if env_flag("OZTON_SIM_NO_CURRENT_LIMIT") {
-            fidelity.motor_current_limit = false;
-        }
-        if env_flag("OZTON_SIM_NO_DRAG") {
-            fidelity.drag_and_stiction = false;
-        }
-        if let Some(raw) = settings().get("OZTON_SIM_FIDELITY") {
-            fidelity = serde_json::from_str(raw).expect("invalid OZTON_SIM_FIDELITY JSON");
-        }
+        let fidelity = settings()
+            .fidelity(physics.robot.physics.fidelity)
+            .expect("invalid OZTON_SIM_FIDELITY JSON");
         if fidelity != physics.robot.physics.fidelity {
             physics.set_fidelity(fidelity);
         }

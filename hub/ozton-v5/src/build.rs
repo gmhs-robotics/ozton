@@ -10,6 +10,10 @@ use crate::{
     error::{V5Error, V5Result},
 };
 
+mod compiler;
+mod selection;
+pub use compiler::{CargoEvent, FirmwareElf, compile};
+
 /// Default embedded target triple used by VEX V5 binaries.
 pub const V5_TARGET_TRIPLE: &str = "thumbv7a-vex-v5";
 
@@ -61,22 +65,6 @@ pub async fn build_project(
     mut on_event: impl FnMut(BuildEvent) + Send,
 ) -> V5Result<BuildOutput> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".to_owned().into());
-    let mut cmd = Command::new(cargo);
-    cmd.current_dir(&opts.project_dir)
-        .arg("build")
-        .arg("--target")
-        .arg(V5_TARGET_TRIPLE)
-        .arg("--message-format")
-        .arg("json-render-diagnostics");
-
-    if opts.release {
-        cmd.arg("--release");
-    }
-    if !opts.features.is_empty() {
-        cmd.arg("--features").arg(opts.features.join(","));
-    }
-    cmd.args(&opts.extra_args);
-
     on_event(BuildEvent::Started {
         command: format!(
             "cargo build --target {V5_TARGET_TRIPLE}{}{}",
@@ -89,59 +77,30 @@ pub async fn build_project(
         ),
     });
 
-    let mut stderr_text = String::new();
     let mut warnings = Vec::new();
-    let mut errors = String::new();
-    let mut artifact: Option<(String, PathBuf)> = None;
-
-    let status = crate::process::run(cmd, cancel.as_ref(), |stderr, line| {
-        if stderr {
-            stderr_text.push_str(line);
-            stderr_text.push('\n');
-            return;
-        }
-        match serde_json::from_str::<Message>(line) {
-            Ok(Message::CompilerArtifact(built)) => {
-                let package_id = built.package_id.repr;
-                on_event(BuildEvent::CompilerArtifact {
-                    package_id: package_id.clone(),
+    let elf = compile(
+        opts,
+        Command::new(&cargo),
+        Command::new(&cargo),
+        cancel.as_ref(),
+        |event| match event {
+            CargoEvent::Artifact { package_id, .. } => on_event(BuildEvent::CompilerArtifact {
+                package_id: package_id.into(),
+            }),
+            CargoEvent::Diagnostic { rendered, level } => {
+                if level == DiagnosticLevel::Warning {
+                    warnings.push(rendered.into());
+                }
+                on_event(BuildEvent::Diagnostic {
+                    rendered: rendered.into(),
+                    is_error: level == DiagnosticLevel::Error,
                 });
-                if let Some(executable) = built.executable {
-                    artifact = Some((package_id, executable.into_std_path_buf()));
-                }
             }
-            Ok(Message::CompilerMessage(diagnostic)) => {
-                if let Some(rendered) = diagnostic.message.rendered {
-                    let is_error = diagnostic.message.level == DiagnosticLevel::Error;
-                    if is_error {
-                        errors.push_str(&rendered);
-                    } else if diagnostic.message.level == DiagnosticLevel::Warning {
-                        warnings.push(rendered.clone());
-                    }
-                    on_event(BuildEvent::Diagnostic { rendered, is_error });
-                }
-            }
-            _ => {}
-        }
-    })
+            CargoEvent::Line(_) => {}
+        },
+    )
     .await?;
-    if !status.success() {
-        let diagnostics = if errors.trim().is_empty() {
-            stderr_text
-        } else {
-            errors
-        };
-        return Err(V5Error::BuildFailed {
-            code: status.code(),
-            diagnostics,
-        });
-    }
-
-    let Some((package_id, elf_path)) = artifact else {
-        return Err(V5Error::NoElfArtifact);
-    };
-
-    write_bin_from_elf(&elf_path, &mut on_event, package_id, warnings).await
+    write_bin_from_elf(&elf.path, &mut on_event, elf.package_id, warnings).await
 }
 
 async fn write_bin_from_elf(
@@ -191,7 +150,7 @@ pub fn objcopy(elf_bytes: &[u8]) -> V5Result<Vec<u8>> {
         .collect();
 
     if loadable.is_empty() {
-        return Ok(Vec::new());
+        return Err(V5Error::NoElfArtifact);
     }
     loadable.sort_by_key(|section| section.address());
 
