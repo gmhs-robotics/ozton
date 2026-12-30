@@ -261,6 +261,15 @@ impl Hub {
         {
             return None;
         }
+        Some(sim)
+    }
+
+    fn live_override_details(
+        &self,
+        id: u64,
+    ) -> Option<ozton_simulator::games::override_game::wire::Details> {
+        let sim = self.live_field_sim(id)?;
+        let tab = self.model.field.tabs.iter().find(|t| t.id == id)?;
         let layout = match &tab.data {
             Some(crate::workspaces::field::Data::Telemetry(data)) => {
                 tab.replay.field_layout(data.layout)
@@ -270,14 +279,6 @@ impl Hub {
         if layout == scene::FieldLayout::Empty {
             return None;
         }
-        Some(sim)
-    }
-
-    fn live_override_details(
-        &self,
-        id: u64,
-    ) -> Option<ozton_simulator::games::override_game::wire::Details> {
-        let sim = self.live_field_sim(id)?;
         self.views
             .get(&id)
             .and_then(|pane| pane.sim_score.as_ref())

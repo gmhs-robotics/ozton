@@ -1,7 +1,7 @@
 use rapier3d_f64::prelude::*;
 
-use super::{PhysicsWorld, contact_materials::tag, world::PIECE};
-use crate::{GamePieceKind, protocol::PieceDrag};
+use super::PhysicsWorld;
+use crate::protocol::PieceDrag;
 
 pub(super) struct Grab {
     anchor: RigidBodyHandle,
@@ -10,8 +10,8 @@ pub(super) struct Grab {
 }
 
 impl PhysicsWorld {
-    /// Manipulate a field piece with a colliderless pointer and a Rapier
-    /// spherical joint. Removing the pointer leaves the piece's velocity intact.
+    /// Manipulate any dynamic body with a colliderless pointer and a Rapier
+    /// spherical joint. Removing the pointer leaves the body's velocity intact.
     pub fn drag_piece(&mut self, action: PieceDrag) {
         if matches!(action, PieceDrag::Begin { .. } | PieceDrag::End)
             && let Some(grab) = self.engine.grab.take()
@@ -30,20 +30,13 @@ impl PhysicsWorld {
                 else {
                     return;
                 };
-                let collider = &sim.colliders[hit];
-                let Some(index) = tag(collider)
-                    .checked_sub(PIECE)
-                    .and_then(|i| usize::try_from(i).ok())
-                else {
+                // Check mobility after the hit so fixed surfaces still occlude a grab.
+                let Some(body) = sim.colliders[hit].parent() else {
                     return;
                 };
-                let Some(piece) = self.pieces.get(index) else {
-                    return;
-                };
-                if !matches!(piece.kind, GamePieceKind::Pin | GamePieceKind::Cup) {
+                if !sim.bodies[body].is_dynamic() {
                     return;
                 }
-                let body = self.engine.pieces[index];
                 let point = ray.point_at(distance);
                 let local_point = sim.bodies[body].position().inverse_transform_point(point);
                 let anchor = sim
@@ -84,6 +77,46 @@ fn pointer_ray(origin: [f64; 3], step: [f64; 3]) -> Option<Ray> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::GamePieceKind;
+
+    #[test]
+    fn untagged_bodies_are_grabbable_but_fixed_surfaces_occlude_them() {
+        let robot = super::super::setup_tests::drivetrain();
+        let mut world = PhysicsWorld::new(robot, "empty", (0., -1.2, 0.), 1).unwrap();
+        let sim = &mut world.engine.sim;
+        let body = sim.insert_body(RigidBodyBuilder::dynamic().translation(Vector::Z * 0.5));
+        sim.colliders
+            .insert_with_parent(ColliderBuilder::ball(0.1), body, &mut sim.bodies);
+        sim.colliders
+            .insert(ColliderBuilder::ball(0.1).translation(Vector::Z * 0.9));
+        world.step(0.004, true);
+        let down = |height| PieceDrag::Begin {
+            origin: [0., 0., height],
+            step: [0., 0., -1.],
+        };
+        world.drag_piece(down(0.75));
+        assert!(world.engine.grab.is_some());
+        assert!(
+            world
+                .engine
+                .sim
+                .impulse_joints
+                .attached_joints(body)
+                .next()
+                .is_some()
+        );
+        world.drag_piece(down(1.2));
+        assert!(world.engine.grab.is_none());
+        assert!(
+            world
+                .engine
+                .sim
+                .impulse_joints
+                .attached_joints(body)
+                .next()
+                .is_none()
+        );
+    }
 
     fn check_grab(world: &mut PhysicsWorld, index: usize) {
         let piece = world.engine.pieces[index];

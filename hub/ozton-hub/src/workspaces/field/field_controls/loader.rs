@@ -186,7 +186,7 @@ pub(super) fn loader_popover(
             div()
                 .text_size(ui_px(11.))
                 .text_color(p.muted)
-                .child("Ctrl+drag a pin or cup to clear a jam."),
+                .child("Ctrl+drag any movable body."),
         );
 
     if pending > 0 {
