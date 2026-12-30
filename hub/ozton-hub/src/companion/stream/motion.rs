@@ -17,6 +17,7 @@ use crate::{
 
 mod geometry;
 mod poses;
+mod records;
 
 const MAX_POSES: usize = 8192;
 
@@ -121,29 +122,50 @@ pub(super) fn encode(
     let mut snapshot = Snapshot::collect(&sample)?;
     let install = snapshot.layout != *layout;
     let (mut bytes, compact) = poses::encode(&snapshot.poses, view.compact && !install)?;
+    let pose_bytes = bytes.len();
     let mut geometry = install;
     let mut key = None;
     if install {
-        let start = bytes.len();
         snapshot.install(&sample, &mut bytes)?;
-        // The GPU buffer includes a pose prefix. Include its count in the
-        // identity so cached batch offsets cannot refer to a different prefix.
+        // Both formats use the original count + batch digest. The cache
+        // retains its own buffer offsets and can survive a protocol upgrade.
         let digest = Sha256::new()
             .chain_update(&bytes[..4])
-            .chain_update(&bytes[start..])
+            .chain_update(&bytes[pose_bytes..])
             .finalize();
         let mesh = hex::encode(digest);
         if sequence == 1 && view.reuse.as_ref() == Some(&mesh) {
-            bytes.truncate(start);
+            bytes.truncate(pose_bytes);
             geometry = false;
         }
         key = Some(mesh);
         *layout = snapshot.layout;
     }
+    let mut geometry_bytes = None;
+    if wire.subscription == super::subscription::Subscription::Render {
+        if install {
+            wire.mesh = key.take();
+        }
+        let mesh = wire.mesh.as_deref()?;
+        let records = records::encode(
+            &bytes[4..pose_bytes],
+            compact,
+            sample.model.revision,
+            mesh,
+            sample.frame,
+        )?;
+        // Batches start at an aligned offset in the Metal buffer. A length
+        // separates the optional asset from the independently decodable records.
+        bytes.drain(..pose_bytes);
+        geometry_bytes = Some(bytes.len());
+        bytes.extend_from_slice(&records);
+        key = Some(mesh.to_owned());
+    }
     let (min, max) = sample.model.model.bounds();
     let metadata = serde_json::to_vec(&json!({
         "stream":stream,"sequence":sequence,"frame":sample.frame,"geometry":geometry,
         "mesh":key, "compact": compact,
+        "geometryBytes": geometry_bytes, "ozlog": geometry_bytes.map(|_| ozton_log::SCHEMA),
         "center": ((min+max)*0.5).to_array(),"radius": min.distance(max)*0.5,
         "fieldRadius":crate::field_map::field_map().gps.inner_wall_m as f32 * std::f32::consts::SQRT_2
     })).ok()?;

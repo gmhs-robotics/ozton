@@ -12,6 +12,7 @@ enum MotionFeed {
         let packets = try await store.liveFrames(view)
         view.reuse = nil
         var renderer: MotionRenderer?
+        var installedKey: String?
         // A separate sender keeps receipt independent of network round trips.
         let (acks, output) = AsyncStream.makeStream(of: ViewFeedback.self, bufferingPolicy: .bufferingNewest(1))
         let sender = Task {
@@ -46,9 +47,11 @@ enum MotionFeed {
                 cached = nil
                 let scene = try MotionRenderer(packet: packet, mesh: mesh)
                 store.motionMesh = mesh.key == nil ? nil : mesh
+                installedKey = mesh.key
                 renderer = scene
                 install(scene)
             } else if let renderer {
+                guard info.ozlog == nil || info.mesh == installedKey else { throw CompanionError.invalidResponse }
                 try renderer.update(packet)
             } else {
                 throw CompanionError.invalidResponse
