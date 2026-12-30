@@ -82,3 +82,6 @@ nix = { version = "0.32", features = ["net", "user"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 gpui_renderer_wgpu = "=0.3.0"
+raw-window-handle = "0.6"
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
