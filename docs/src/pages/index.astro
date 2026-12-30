@@ -5,37 +5,7 @@ import "../styles/hero.css";
 import PageLayout from "../layouts/PageLayout.astro";
 import CodeWindow from "../components/CodeWindow.astro";
 
-const example = `use std::time::Duration;
-use ozton::prelude::*;
-use vexide::{prelude::*, smart::PortError};
-
-struct Robot {
-    drive: Differential,
-    controller: Controller,
-}
-
-impl Robot {
-    async fn forward(&mut self, _ctx: RunContext) -> Result<(), PortError> {
-        self.drive.drive_vector(DVec2::new(0.0, 0.25), 0.0)?;
-        sleep(Duration::from_millis(500)).await;
-        self.drive.stop_now()
-    }
-}
-
-#[ozton::main]
-async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
-    let robot = Robot {
-        drive: Differential::new(
-            [Motor::new(p.port_1, Gearset::Green, Direction::Reverse)],
-            [Motor::new(p.port_2, Gearset::Green, Direction::Forward)],
-        ),
-        controller: p.primary_controller,
-    };
-    let ui = Ui::builder(p.display).build();
-    Ok(Runtime::new(robot)
-        .with_ui(ui)
-        .routes([Route::new("Forward", Robot::forward)]))
-}`;
+import example from "../../../examples/first_robot.rs?raw";
 ---
 
 <PageLayout

@@ -27,8 +27,17 @@ impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for OnStart<M, F> {
         Self: 'c,
         'c: 'a,
     {
-        (self.callback)();
-        self.inner.execute(ctx).await
+        // Delay until inner cancellation/deadline scopes have been installed.
+        let mut callback = Some(self.callback);
+        ctx.push_hook(Box::new(move |_, _, _| {
+            if let Some(f) = callback.take() {
+                f();
+            }
+            TickControl::Continue
+        }));
+        let result = self.inner.execute(ctx).await;
+        ctx.pop_hook();
+        result
     }
 }
 
@@ -46,7 +55,9 @@ pub struct OnEnd<M, F> {
     pub(in crate::motion) callback: F,
 }
 
-impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for OnEnd<M, F> {
+impl<D: MotionDrive, M: Motion<D, Error = MotionError<D::Fault>>, F: FnOnce()> Motion<D>
+    for OnEnd<M, F>
+{
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff {
@@ -69,6 +80,7 @@ impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for OnEnd<M, F> {
         'c: 'a,
     {
         self.inner.execute(ctx).await?;
+        ctx.check_active()?;
         (self.callback)();
         Ok(())
     }

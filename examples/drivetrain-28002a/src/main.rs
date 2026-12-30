@@ -10,69 +10,54 @@
 
 use std::time::Duration;
 
-use ozton::{
-    prelude::*,
-    vexide::{prelude::*, smart::PortError},
-};
+use ozton::{prelude::*, vexide::prelude::*};
 
+const ARCADE: Arcade = Arcade::new();
 struct Drivetrain28002A {
-    drive: Differential,
-    tracking: Tracking<(DifferentialTracking, InertialSensorTracking)>,
-    localization: Localization,
+    drivetrain: Drivetrain<
+        Differential,
+        Tracking<(DifferentialTracking, InertialSensorTracking)>,
+        Localization,
+    >,
     controller: Controller,
 }
-
 impl Drivetrain28002A {
-    fn stop_all(&mut self) {
-        let _ = self.drive.stop_now();
-    }
-
-    async fn drivetrain_test(&mut self, _ctx: RunContext) -> Result<(), PortError> {
-        // 1. Drive straight forward via explicit gear relations and omniwheel traction.
-        self.drive.drive_vector(DVec2::new(0.0, 0.70), 0.0)?;
-        sleep(Duration::from_millis(1200)).await;
-        self.drive.stop_now()?;
-        sleep(Duration::from_millis(250)).await;
-
-        // 2. Drive straight in reverse.
-        self.drive.drive_vector(DVec2::new(0.0, -0.60), 0.0)?;
-        sleep(Duration::from_millis(900)).await;
-        self.drive.stop_now()?;
-        sleep(Duration::from_millis(250)).await;
-
-        // 3. Pivot left (omniwheel rollers glide laterally while traction generates yaw torque).
-        self.drive.drive_vector(DVec2::new(0.0, 0.0), -0.65)?;
-        sleep(Duration::from_millis(850)).await;
-        self.drive.stop_now()?;
-        sleep(Duration::from_millis(250)).await;
-
-        // 4. Pivot right back toward heading 0 and drive forward again.
-        self.drive.drive_vector(DVec2::new(0.0, 0.0), 0.65)?;
-        sleep(Duration::from_millis(850)).await;
-        self.drive.stop_now()?;
-        sleep(Duration::from_millis(200)).await;
-
-        self.drive.drive_vector(DVec2::new(0.0, 0.55), 0.0)?;
-        sleep(Duration::from_millis(900)).await;
-        self.stop_all();
+    async fn drivetrain_test(&mut self, _ctx: RunContext) -> ControlResult {
+        let dt = &mut self.drivetrain;
+        for (forward, turn, millis, settle) in [
+            (0.70, 0., 1200, 250),
+            (-0.60, 0., 900, 250),
+            (0., -0.65, 850, 250),
+            (0., 0.65, 850, 200),
+            (0.55, 0., 900, 0),
+        ] {
+            ARCADE
+                .hold(ArcadeInput { forward, turn }, Duration::from_millis(millis))
+                .run(dt)
+                .await?;
+            if settle != 0 {
+                Wait::new(Duration::from_millis(settle)).run(dt).await?;
+            }
+        }
         Ok(())
     }
 
-    async fn driver(&mut self, _ctx: RunContext) -> Result<(), PortError> {
-        loop {
-            if let Ok(input) = self.controller.state() {
-                self.drive
-                    .drive_vector(DVec2::new(0.0, input.left_stick.y()), input.right_stick.x())?;
-            } else {
-                self.stop_all();
-            }
-            sleep(Duration::from_millis(10)).await;
-        }
+    async fn driver(&mut self, _ctx: RunContext) -> ControlResult {
+        ARCADE
+            .drive(|| {
+                self.controller.state().map(|input| ArcadeInput {
+                    forward: input.left_stick.y(),
+                    turn: input.right_stick.x(),
+                })
+            })
+            .run(&mut self.drivetrain)
+            .await?;
+        Ok(())
     }
 }
 
 #[ozton::main("cad/robot.ozcad")]
-async fn main(hw: Hardware) -> InitResult<Runtime<Drivetrain28002A, PortError>> {
+async fn main(hw: Hardware) -> InitResult<Runtime<Drivetrain28002A>> {
     let left = shared_motors![hw.port_1, hw.port_2, hw.port_3];
     let right = shared_motors![hw.port_4, hw.port_5, hw.port_6];
     // CAD gear relations: 4:3 wheel turns per 11 W shaft turn. The 5.5 W
@@ -82,30 +67,29 @@ async fn main(hw: Hardware) -> InitResult<Runtime<Drivetrain28002A, PortError>> 
         WheelGearing::new(4, 3),
         WheelGearing::new(4, 1),
     ];
-    let encoders = DifferentialTracking::from_shared(
-        &left,
-        &right,
+    let model = Differential::from_shared(left, right).with_wheel_calibration(
         qty!(328.012 mm),
         qty!(2.75 in),
-        ratios,
-        ratios,
+        [&ratios, &ratios],
     )?;
+    let encoders = model.encoder_source()?;
     let imu = InertialSensorTracking::mounted(hw.port_10);
     let tracking = Tracking::new((encoders, imu)).await?;
     let localization = LocalizationBuilder::new().build(&tracking)?;
     // Match the CAD bundle’s default start, east of the midfield goal.
     localization.set_pose(Pose::new(DVec2::new(1.2, 0.0), qty!(0 deg)))?;
     let robot = Drivetrain28002A {
-        drive: Differential::from_shared(left, right),
-        tracking,
-        localization,
+        drivetrain: Drivetrain {
+            model,
+            tracking,
+            localization,
+        },
         controller: hw.controller,
     };
     let ui = Ui::builder(hw.display).build();
     Ok(Runtime::new(robot)
         .with_ui(ui)
-        .with_localization(|robot| (&robot.tracking, &robot.localization))
-        .on_stop(Drivetrain28002A::stop_all)
+        .with_drivetrain(|r| &mut r.drivetrain)
         .driver(Drivetrain28002A::driver)
         .routes([Route::new(
             "Drivetrain Test",

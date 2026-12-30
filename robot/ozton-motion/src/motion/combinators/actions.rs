@@ -56,10 +56,7 @@ where
     {
         ctx.reset_stage();
         ctx.check_hooks()?;
-        ctx.drive
-            .brake_drive(BrakeMode::Brake)
-            .map_err(MotionError::StopFailed)?;
-        ctx.last_wheels = None;
+        ctx.brake(BrakeMode::Brake)?;
         let mut action = std::pin::pin!((self.0)());
         loop {
             ctx.check_hooks()?;
@@ -102,6 +99,7 @@ where
         Self: 'c,
         'c: 'a,
     {
+        ctx.reset_stage();
         ctx.check_hooks()?;
         let next = (self.resolve)(ctx.drive, self.transform)?;
         next.execute(ctx).await
@@ -139,13 +137,52 @@ impl<D: MotionDrive> Motion<D> for Wait {
         ctx.reset_stage();
         ctx.last_wheels = None;
         ctx.check_hooks()?;
-        ctx.drive
-            .brake_drive(BrakeMode::Coast)
-            .map_err(MotionError::StopFailed)?;
+        ctx.end_brake_mode = BrakeMode::Coast;
+        ctx.brake(BrakeMode::Coast)?;
         while ctx.stage_elapsed() < self.0 {
             ctx.check_hooks()?;
             ctx.wait_tick().await;
         }
         ctx.check_hooks()
+    }
+}
+
+/// Explicit stationary handoff, including active motor position hold.
+#[derive(Clone, Copy)]
+pub struct Stop(BrakeMode);
+impl Stop {
+    pub const fn brake() -> Self {
+        Self(BrakeMode::Brake)
+    }
+    pub const fn hold() -> Self {
+        Self(BrakeMode::Hold)
+    }
+    pub const fn coast() -> Self {
+        Self(BrakeMode::Coast)
+    }
+}
+impl Mirrorable for Stop {
+    fn mirrored(self, _: FieldTransform) -> Self {
+        self
+    }
+}
+impl MotionOps for Stop {}
+impl<D: MotionDrive> Motion<D> for Stop {
+    type Error = MotionError<D::Fault>;
+    fn entry_handoff(&self) -> Handoff {
+        Handoff::Stop
+    }
+    fn handoff(&self) -> Handoff {
+        Handoff::Stop
+    }
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        ctx.reset_stage();
+        ctx.check_hooks()?;
+        ctx.end_brake_mode = self.0;
+        ctx.brake(self.0)
     }
 }

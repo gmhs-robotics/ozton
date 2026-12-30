@@ -4,13 +4,16 @@
 mod combinators;
 mod context;
 mod drive;
+mod executor;
 mod ops;
-
+pub use executor::{ControllerMotion, Decision, MotionController, Tick};
+mod assist;
 use std::{future::Future, time::Duration};
 
+pub use assist::{AssistSet, Assisted, Demand, Limits, MotionAssist};
 pub use combinators::{
-    Action, AsyncAction, AtDistance, AtTime, CancelWhen, Chain, Deferred, OnEnd, OnStart,
-    StopAfter, Wait, When, WithPeriod, WithTimeout,
+    Action, AsyncAction, AtDistance, AtTime, CancelWhen, Chain, Deferred, OnEnd, OnStart, Stop,
+    StopAfter, Wait, When, WithPeriod, WithTimeout, Within,
 };
 pub use context::{MotionContext, TickControl};
 pub use drive::MotionDrive;
@@ -20,13 +23,6 @@ use ozton_game::FieldTransform;
 
 use crate::MotionError;
 
-/// Single-tick outcome returned by any [`MotionStep`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StepStatus {
-    Running,
-    Done,
-}
-
 /// How a completed motion hands off to the next motion in a chain.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Handoff {
@@ -34,22 +30,6 @@ pub enum Handoff {
     Continuous,
     /// Come to a smooth coasting/settled stop before handing off.
     Stop,
-}
-
-/// Core single-tick controller interface.
-/// Implemented by BOTH single-update driver controllers (`Arcade`) and multi-tick autonomous controllers.
-pub trait MotionStep<D>: Sized {
-    type Error;
-
-    fn step(&mut self, drive: &mut D, dt: Duration) -> Result<StepStatus, Self::Error>;
-    fn reset(&mut self) {}
-    fn handoff(&self) -> Handoff {
-        Handoff::Continuous
-    }
-
-    fn into_motion(self) -> StepMotion<Self> {
-        StepMotion(self)
-    }
 }
 
 /// Mirror a motion, target, or chain across alliances/sides using a [`FieldTransform`].
@@ -65,8 +45,13 @@ struct RunGuard<'a, D: MotionDrive> {
 
 impl<D: MotionDrive> Drop for RunGuard<'_, D> {
     fn drop(&mut self) {
-        if !self.finished {
-            let _ = self.drive.brake_drive(BrakeMode::Brake);
+        if !self.finished && self.drive.brake_drive(BrakeMode::Brake).is_err() {
+            crate::activation::record_stop_failure();
+            ozton_diagnostics::log_event!(
+                Error,
+                "motion",
+                "Emergency brake failed during cancellation"
+            );
         }
     }
 }
@@ -113,10 +98,21 @@ pub trait Motion<D: MotionDrive>: MotionOps {
     where
         Self: Motion<D, Error = MotionError<D::Fault>>,
     {
-        self.run_with(drive, Duration::from_millis(10)).await
+        self.execute_guarded(drive, None).await
     }
 
     async fn run_with(self, drive: &mut D, period: Duration) -> Result<(), MotionError<D::Fault>>
+    where
+        Self: Motion<D, Error = MotionError<D::Fault>>,
+    {
+        self.execute_guarded(drive, Some(period)).await
+    }
+    #[doc(hidden)]
+    async fn execute_guarded(
+        self,
+        drive: &mut D,
+        period: Option<Duration>,
+    ) -> Result<(), MotionError<D::Fault>>
     where
         Self: Motion<D, Error = MotionError<D::Fault>>,
     {
@@ -125,15 +121,25 @@ pub trait Motion<D: MotionDrive>: MotionOps {
             finished: false,
         };
         let mut ctx = MotionContext::new(guard.drive);
-        ctx.period = period;
+        ctx.period_override = period;
+        if let Some(period) = period {
+            ctx.period = period;
+        }
         ctx.handoff = Handoff::Stop;
-        let result = self.execute(&mut ctx).await;
+        let result = match ctx.check_active() {
+            Ok(()) => self.execute(&mut ctx).await,
+            Err(error) => Err(error),
+        };
         let brake_mode = if result.is_ok() {
             ctx.end_brake_mode
         } else {
             BrakeMode::Brake
         };
-        let stop = ctx.drive.brake_drive(brake_mode);
+        let stop = if result.is_ok() && ctx.stopped == Some(brake_mode) {
+            Ok(())
+        } else {
+            ctx.drive.brake_drive(brake_mode)
+        };
         drop(ctx);
         guard.finished = stop.is_ok();
         match (result, stop) {
@@ -147,29 +153,4 @@ pub trait Motion<D: MotionDrive>: MotionOps {
     }
 }
 
-/// Adapter turning any [`MotionStep`] into a full composable [`Motion`].
-pub struct StepMotion<S>(pub S);
-
-impl<S> MotionOps for StepMotion<S> {}
-
-impl<D: MotionDrive, S: MotionStep<D, Error = MotionError<D::Fault>>> Motion<D> for StepMotion<S> {
-    type Error = MotionError<D::Fault>;
-
-    fn handoff(&self) -> Handoff {
-        self.0.handoff()
-    }
-
-    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
-    where
-        Self: 'c,
-        'c: 'a,
-    {
-        ctx.run_step(self.0).await
-    }
-}
-
-impl<S: Mirrorable> Mirrorable for StepMotion<S> {
-    fn mirrored(self, transform: FieldTransform) -> Self {
-        Self(self.0.mirrored(transform))
-    }
-}
+pub(crate) use executor::Freshness;

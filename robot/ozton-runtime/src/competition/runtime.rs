@@ -1,7 +1,9 @@
 //! Explicit builder-driven competition runtime.
 
+mod drivetrain;
 use std::{fmt::Display, time::Duration};
 
+use drivetrain::StartLocalization;
 use ozton_game::{Alliance, Setup, Side};
 use ozton_localization::{Localization, field::Boundary};
 use ozton_tracking::{ProvidesDriveEncoders, Tracking, TrackingSources, TrackingSystem};
@@ -20,6 +22,7 @@ type UiFactory =
     Box<dyn FnOnce(Vec<RouteChoice<Option<usize>>>) -> Box<dyn RouteSelector<Option<usize>>>>;
 
 type LocStarter = Box<dyn FnOnce(Duration) -> LocalizationWorker>;
+type ChassisStop<R> = Box<dyn Fn(&mut R, ozton_drivetrain::BrakeMode) -> Result<(), String>>;
 type StopHook<R> = Box<dyn FnMut(&mut R)>;
 type ModeHook<R> = Box<dyn FnMut(&mut R, CompetitionMode)>;
 
@@ -38,7 +41,9 @@ pub struct Runtime<R, E = crate::control_error::ControlError> {
     localization: Option<LocalizationWorker>,
     ports: Option<&'static [ExpectedPort]>,
     pub(super) driver_op: Option<OpFn<R, E>>,
-    pub(super) stop_hook: Option<StopHook<R>>,
+    chassis_stop: Option<ChassisStop<R>>,
+    stop_mode: ozton_drivetrain::BrakeMode,
+    stop_hook: Option<StopHook<R>>,
     pub(super) fault_stop_hook: Option<StopHook<R>>,
     pub(super) mode_hook: Option<ModeHook<R>>,
 }
@@ -59,6 +64,8 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
             localization: None,
             ports: None,
             driver_op: None,
+            chassis_stop: None,
+            stop_mode: ozton_drivetrain::BrakeMode::Coast,
             stop_hook: None,
             fault_stop_hook: None,
             mode_hook: None,
@@ -92,11 +99,7 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
         Tracking<S>: TrackingSystem + ProvidesDriveEncoders,
     {
         let (tracking, localization) = select(&self.robot);
-        let tracking = tracking.clone();
-        let localization = localization.clone();
-        self.localization_starter = Some(Box::new(move |period| {
-            LocalizationWorker::start(tracking, localization, period)
-        }));
+        self.localization_starter = localization.starter(tracking);
         self
     }
 
@@ -204,20 +207,6 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
             .action()
             .and_then(|id| self.bound_routes.get(id))
             .cloned()
-    }
-
-    pub(super) fn stop_robot(&mut self) {
-        if let Some(hook) = &mut self.stop_hook {
-            hook(&mut self.robot);
-        }
-    }
-
-    pub(super) fn fault_stop_robot(&mut self) {
-        if let Some(hook) = &mut self.fault_stop_hook {
-            hook(&mut self.robot);
-        } else {
-            self.stop_robot();
-        }
     }
 
     pub(super) fn mode_changed(&mut self, mode: CompetitionMode) {

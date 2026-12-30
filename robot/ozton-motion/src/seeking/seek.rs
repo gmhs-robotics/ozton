@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use ozton_diagnostics::{log_event, log_fields, log_row};
-use ozton_drivetrain::{BrakeMode, ChassisCommand, Drivetrain, WheelCommand};
+use ozton_drivetrain::{BrakeMode, Drivetrain};
 use ozton_game::FieldTransform;
 use ozton_localization::{Feedback, LocalizationEstimate};
 use ozton_log::Value;
@@ -11,17 +11,13 @@ use ozton_math::{
     geometry::{DVec2, Pose, bearing, direction, wrap_heading},
     path::Path,
     qty,
-    uom::si::{
-        f64::{Angle, Length, Velocity},
-        velocity::meter_per_second,
-    },
+    uom::si::f64::{Angle, Length},
 };
 
 use super::{DifferentialModel, Engine, TravelDirection};
 use crate::{
     Handoff, Mirrorable, Motion, MotionConfig, MotionContext, MotionError,
     basic::differential::{DifferentialFeedback, DifferentialTarget, DriveOptions},
-    motion::MotionDrive,
     pursuit::profiled::ProfiledFollower,
 };
 
@@ -29,6 +25,8 @@ use crate::{
 pub(super) enum Command<'a> {
     Path(&'a Path),
     Distance(Length),
+    Travel(Length, TravelDirection),
+    Relative(Angle),
     ForwardTo(DVec2),
     StraightPoint(DVec2),
     Heading(Angle),
@@ -61,6 +59,8 @@ impl<'a> SeekMotion<'a> {
             && match self.command {
                 Command::Path(_) => true,
                 Command::Distance(d) => d.value.is_finite(),
+                Command::Travel(d, _) => d.value.is_finite() && d.value >= 0.0,
+                Command::Relative(s) => s.value.is_finite(),
                 Command::Heading(h) | Command::Swing(h) => h.value.is_finite(),
                 Command::Point(p)
                 | Command::TurnPoint(p)
@@ -84,7 +84,8 @@ impl Mirrorable for SeekMotion<'_> {
                 self.path_transform = transform.compose(self.path_transform);
                 Command::Path(path)
             }
-            Command::Distance(d) => Command::Distance(d),
+            Command::Distance(_) | Command::Travel(..) => self.command,
+            Command::Relative(s) => Command::Relative(transform.sweep(s)),
             Command::ForwardTo(p) => Command::ForwardTo(transform.point(p)),
             Command::StraightPoint(p) => Command::StraightPoint(transform.point(p)),
             Command::Heading(h) => Command::Heading(transform.heading(h)),
@@ -113,6 +114,7 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
             | Command::Heading(_)
             | Command::TurnPoint(_)
             | Command::Swing(_)
+            | Command::Relative(_)
             | Command::ForwardTo(_) => Handoff::Stop,
             Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
             _ => Handoff::Continuous,
@@ -124,6 +126,7 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
             Command::Heading(_)
             | Command::TurnPoint(_)
             | Command::Swing(_)
+            | Command::Relative(_)
             | Command::StraightPose(_)
             | Command::ForwardTo(_) => Handoff::Stop,
             Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
@@ -133,6 +136,7 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
 
     fn entry_direction(&self) -> Option<TravelDirection> {
         match self.command {
+            Command::Travel(_, dir) => Some(dir),
             Command::Distance(d) if d.value > 0.0 => Some(TravelDirection::Forward),
             Command::Distance(d) if d.value < 0.0 => Some(TravelDirection::Backward),
             Command::StraightPoint(_) => {
@@ -162,6 +166,9 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
             .track_width()
             .ok_or(MotionError::Configuration)?;
         let config = self.engine.config;
+        ctx.reset_stage();
+        ctx.period = ctx.period_override.unwrap_or(config.timing.period);
+        ctx.check_hooks()?;
         let options = config.options(width);
         let timeout = ctx.stage_timeout.unwrap_or(config.timing.stage_timeout);
         let handoff = ctx.handoff;
@@ -202,7 +209,28 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
                 )
                 .await
             }
-            Command::Distance(meters) => {
+            Command::Relative(sweep) => {
+                run_target(
+                    ctx,
+                    DifferentialTarget::TurnBy {
+                        start: start.heading,
+                        sweep,
+                    },
+                    config,
+                    options,
+                    timeout,
+                    handoff,
+                    None,
+                )
+                .await
+            }
+            Command::Distance(meters) | Command::Travel(meters, _) => {
+                let meters =
+                    if matches!(self.command, Command::Travel(_, TravelDirection::Backward)) {
+                        -meters
+                    } else {
+                        meters
+                    };
                 run_target(
                     ctx,
                     DifferentialTarget::DriveDistance {
@@ -418,7 +446,7 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
 }
 
 mod feedback;
-use feedback::next_fresh_feedback;
+use feedback::run_feedback;
 #[cfg(feature = "logging")]
 mod warnings;
 #[cfg(feature = "logging")]

@@ -1,36 +1,8 @@
-//! Distinguish separate activations of the same competition mode.
-//! Dropping the callback invalidates its work even if a short intermediate
-//! mode never gets polled. No motor writes are performed by this guard.
+//! Mode lifetimes and SD logging policy.
+#[cfg(all(feature = "logging", target_os = "vexos"))]
+use std::sync::atomic::Ordering;
 
-#[cfg(target_os = "vexos")]
-use std::sync::atomic::{AtomicU32, Ordering};
-
-use vexide::competition::{self, CompetitionMode};
-#[cfg(target_os = "vexos")]
-static ACTIVATION: AtomicU32 = AtomicU32::new(0);
-
-#[cfg(not(target_os = "vexos"))]
-std::thread_local! {
-    static ACTIVATION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-pub(crate) fn current() -> u32 {
-    #[cfg(target_os = "vexos")]
-    {
-        ACTIVATION.load(Ordering::Relaxed)
-    }
-    #[cfg(not(target_os = "vexos"))]
-    {
-        ACTIVATION.get()
-    }
-}
-
-pub(crate) fn advance() {
-    #[cfg(target_os = "vexos")]
-    ACTIVATION.fetch_add(1, Ordering::Relaxed);
-    #[cfg(not(target_os = "vexos"))]
-    ACTIVATION.set(current().wrapping_add(1));
-}
+pub(crate) use ozton_motion::activation::{Token, advance, current};
 
 // Keep SD I/O out of route execution, not the entire autonomous mode.
 #[cfg(all(feature = "logging", target_os = "vexos"))]
@@ -83,26 +55,17 @@ impl Drop for Activation {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Token {
-    activation: u32,
-    mode: CompetitionMode,
-    connected: bool,
-}
-
-impl Token {
-    pub(crate) fn capture(mode: CompetitionMode) -> Self {
-        Self {
-            activation: current(),
-            mode,
-            connected: competition::is_connected(),
-        }
-    }
-
-    pub(crate) fn active(self) -> bool {
-        let status = competition::status();
-        current() == self.activation
-            && status.mode() == self.mode
-            && status.is_connected() == self.connected
-    }
+#[cfg(test)]
+#[test]
+fn stale_mode_exit_cannot_cancel_a_new_activation() {
+    let mut first = Activation::enter();
+    let start = current();
+    first.renew();
+    assert_ne!(current(), start);
+    let next = Activation::enter();
+    let active = current();
+    drop(first);
+    assert_eq!(current(), active);
+    drop(next);
+    assert_ne!(current(), active);
 }

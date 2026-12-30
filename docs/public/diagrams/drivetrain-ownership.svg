@@ -33,7 +33,7 @@
 
   <!-- Drivetrain hub -->
   <rect x="302" y="118" width="194" height="72" rx="6" fill="#22242A" stroke="#F5C518" stroke-width="1.6"/>
-  <text x="399" y="148" text-anchor="middle" fill="#F5C518" font-size="12.5" font-weight="600">Drivetrain::new</text>
+  <text x="399" y="148" text-anchor="middle" fill="#F5C518" font-size="12.5" font-weight="600">Drivetrain</text>
   <text x="399" y="168" text-anchor="middle" fill="#B7BAC4" font-size="9.5">Single owner of chassis state</text>
 
   <!-- Arrows out -->
@@ -42,10 +42,10 @@
 
   <!-- Outputs -->
   <rect x="580" y="84" width="212" height="58" rx="5" fill="#1B1D22" stroke="#3A3C43"/>
-  <text x="686" y="108" text-anchor="middle" fill="#ECECEE" font-size="11" font-weight="600">Motion controllers</text>
+  <text x="686" y="108" text-anchor="middle" fill="#ECECEE" font-size="11" font-weight="600">Autonomous motions</text>
   <text x="686" y="125" text-anchor="middle" fill="#8B8D95" font-size="9.5">Basic · Boomerang · Paths</text>
 
   <rect x="580" y="166" width="212" height="58" rx="5" fill="#1B1D22" stroke="#3A3C43"/>
-  <text x="686" y="190" text-anchor="middle" fill="#ECECEE" font-size="11" font-weight="600">AssistedDriver</text>
-  <text x="686" y="207" text-anchor="middle" fill="#8B8D95" font-size="9.5">HeadingHold · AntiTip · Arcade</text>
+  <text x="686" y="190" text-anchor="middle" fill="#ECECEE" font-size="11" font-weight="600">Driver motions</text>
+  <text x="686" y="207" text-anchor="middle" fill="#8B8D95" font-size="9.5">Arcade · Tank · Holonomic</text>
 </svg>

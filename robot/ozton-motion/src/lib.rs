@@ -1,5 +1,7 @@
 //! Unified motion control, drive assists, and coast-aware stopping.
 
+#[doc(hidden)]
+pub mod activation;
 mod basic;
 pub mod config;
 mod contact;
@@ -18,15 +20,19 @@ pub use config::{
     RateFilters, SettlingConfig,
 };
 pub use contact::Contact;
+pub mod assist;
+pub use assist::{
+    AntiTip, HeadingHold, HeadingLearningConfig, LiftSlowdown, SpeedToggle, TiltAxis,
+};
 pub use drive::{
-    AntiTip, Arcade, AssistedDriver, Curvature, DriveAssist, DriveStep, HeadingHold,
-    HeadingLearningConfig, Holonomic, Tank, TiltAxis,
+    Arcade, ArcadeInput, Curvature, CurvatureInput, FieldCentric, Holonomic, HolonomicInput, Tank,
+    TankInput,
 };
 pub use error::{MotionError, PoseMotionError};
 pub use lookahead::Lookahead;
 pub use motion::{
-    Handoff, Mirrorable, Motion, MotionContext, MotionDrive, MotionOps, MotionStep, StepMotion,
-    StepStatus, Wait,
+    AssistSet, ControllerMotion, Decision, Demand, Handoff, Limits, Mirrorable, Motion,
+    MotionAssist, MotionContext, MotionController, MotionDrive, MotionOps, Stop, Tick, Wait,
 };
 pub use seeking::{
     Basic, Boomerang, DifferentialModel, LtvLqr, PurePursuit, Ramsete, SeekMotion, TravelDirection,
@@ -34,3 +40,6 @@ pub use seeking::{
 };
 pub use stopping::StoppingConfig;
 pub use stroke::{Stroke, StrokePair};
+
+#[cfg(test)]
+mod tests;

@@ -4,43 +4,57 @@ description: "Drive straight, turn to headings, reach poses, and follow smooth p
 section: "Robot framework"
 ---
 
-Pick the simplest command that does the job:
-
-| Goal | Use |
-| --- | --- |
-| Drive forward or backward a set distance | `Basic::distance` |
-| Turn in place to a field angle | `Basic::to_heading` |
-| Drive to an `(x, y)` spot (any final angle) | `Basic::to_point` |
-| Arrive at `(x, y)` facing an exact angle | `Boomerang::to_pose` (smooth) or `Basic::to_pose` (turn-drive-turn) |
-| Follow a precomputed curved path | `PurePursuit`, `Ramsete`, or `LtvLqr` |
+Choose a controller, describe the action, then pass your drivetrain to `.run()`. Driver input, autonomous moves and custom motions all use this pattern. The run owns timing and cleanup for as long as it borrows the drivetrain.
 
 ## Your first autonomous moves
 
-Once your `drivetrain` has calibrated encoders, localization, and a registered start pose:
+Calibrate the drive and register your surveyed starting pose before using a field target.
 
 ```rust
 use ozton::prelude::*;
 
-let motion = Basic::new().with_stopping(
-    StoppingConfig::new()
-        .with_position_tolerance(qty!(0.75 in))
-        .with_heading_tolerance(qty!(2 deg)),
-);
+const BASIC: Basic = Basic::new();
+const PURSUIT: PurePursuit = PurePursuit::new();
 
-motion.distance(qty!(12 in)).run(&mut drivetrain).await?;
-motion.to_heading(qty!(90 deg)).run(&mut drivetrain).await?;
-motion.to_point(position_xy!(8 in, 12 in)).run(&mut drivetrain).await?;
-
-Boomerang::new()
-    .with_config(motion.config())
-    .to_pose(position_xyh!(0 in, 0 in, 0 deg))
-    .run(&mut drivetrain)
-    .await?;
+let dt = &mut self.drivetrain;
+BASIC.forward(qty!(12 in)).run(dt).await?;
+BASIC.turn_to(qty!(90 deg)).run(dt).await?;
+BASIC.face(goal.center).run(dt).await?;
+PURSUIT.follow(&opening).run(dt).await?;
+BASIC.backward(qty!(6 in)).run(dt).await?;
 ```
 
-- Pass a negative distance (like `qty!(-12 in)`) to drive backward.
-- Add `.with_travel(TravelDirection::Backward)` to approach a point or pose in reverse.
-- All headings are absolute field angles (`0°` forward, positive left).
+| Goal | Action |
+| --- | --- |
+| Travel a positive distance | `forward(distance)` or `backward(distance)` |
+| Use a signed distance from a calculation | `distance(signed_distance)` |
+| Turn to a field heading by the shortest route | `turn_to(heading)` |
+| Rotate relative to the current heading, including more than 180° | `turn_by(signed_angle)` |
+| Point at a field coordinate | `face(point)` |
+| Reach a point | `go_to(point)` or `turn_then_drive_to(point)` |
+| Travel along the current heading to the projection of a point | `drive_to_projection(point)` |
+| Reach a pose | `Basic::go_to_pose` for turn, drive, turn or `Boomerang::go_to_pose` for a curved approach |
+| Turn with one side held | `swing_to(heading)` |
+
+Zero degrees faces forward. Positive angles turn left. Use `.with_travel(TravelDirection::Backward)` to approach a point or pose in reverse.
+
+## Share an assist
+
+Attach an assist after `.then()` to keep its state across the chain. Attach it to an individual action to limit its scope to that action.
+
+```rust
+const LIFT: LiftSlowdown = LiftSlowdown::new(0.5);
+
+BASIC.forward(qty!(12 in))
+    .then(PURSUIT.follow(&path))
+    .with_assist(LIFT.using(read_lift_extension))
+    .within(std::time::Duration::from_secs(5))
+    .run(dt).await?;
+```
+
+Use the same `LIFT.using(read_lift_extension)` with `ARCADE.drive(read_sticks)`. Assists combine speed limits in declaration order. Corrections use normalized translation and turn. Velocity controllers convert back to wheel speeds before enforcing physical limits. A timed follower slows its reference clock with the speed limit. Deadlines continue in real time. Corrections cannot override a stationary wait or wheel hold.
+
+Separate runs stop at the end. A chain can roll through compatible junctions. Add `.stop()` to settle before moving on. `.with_timeout(duration)` sets a stage budget and `.within(duration)` caps the whole wrapped operation. Intentional pauses use `Wait::new(duration)`. A mode change, dropped future or error requests active braking.
 
 ## Define tuning once with `const`
 
@@ -64,7 +78,7 @@ const MOTION: MotionConfig = MotionConfig::new()
 const BASIC: Basic = Basic::new().with_config(MOTION);
 ```
 
-To slow down one delicate move, tweak a copy of `MOTION` for just that line—no global variables needed.
+These example gains require tuning on your robot. Use `BASIC.with_wheel_speed(speed)` for a single slower move. The constant stays unchanged.
 
 ## Following smooth paths
 
@@ -88,7 +102,7 @@ PurePursuit::new()
     .with_config(MOTION)
     .follow(&path_a)
     .then(Ramsete::new().with_config(MOTION).follow(&path_b))
-    .then(Boomerang::new().with_config(MOTION).to_pose(goal))
+    .then(Boomerang::new().with_config(MOTION).go_to_pose(goal))
     .run(&mut drivetrain)
     .await?;
 ```
@@ -105,6 +119,54 @@ Use `then_action` or `then_async` for mechanism actions between segments.
 - **Ramsete** and **LTV-LQR** track the timed path profile directly.
 - When building paths, Ozton runs a forward/backward wheel-acceleration pass so both left and right sides stay within `MotionLimits::with_wheel_acceleration` through turns.
 - `MotionConfig` groups settings cleanly into `DriveTuning`, `MotionLimits`, `RateFilters`, `StoppingConfig`, `MotionTiming`, `PathConfig`, and `ApproachConfig`.
-- `Swing` turns require both `MotionExecution` and `WheelActuation`.
+- Swing turns require a calibrated differential model with independent wheel actuation.
 
 </details>
+
+## Write a controller
+
+An action can wrap a per-run state object in `ControllerMotion`. Its `update` method reads observations and returns a decision. The executor checks cancellation and dispatches the output. This small example illustrates the extension point. For a fixed input you can use `Arcade::hold` directly.
+
+```rust
+use ozton::{motion::MotionDrive, prelude::*};
+use std::time::Duration;
+
+struct Nudge(f64);
+struct Pulse { effort: f64, duration: Duration }
+
+impl Nudge {
+    fn forward(&self, duration: Duration) -> ControllerMotion<Pulse> {
+        ControllerMotion(Pulse { effort: self.0, duration })
+    }
+}
+
+impl<D: MotionDrive> MotionController<D> for Pulse {
+    fn update(&mut self, _: &D, tick: Tick<'_, '_>)
+        -> Result<Decision, MotionError<D::Fault>>
+    {
+        if tick.elapsed >= self.duration {
+            return Ok(Decision::Complete);
+        }
+        Ok(Decision::Drive(Demand::forward(self.effort)))
+    }
+}
+
+const NUDGE: Nudge = Nudge(0.2);
+NUDGE.forward(Duration::from_millis(100)).run(dt).await?;
+```
+
+Keep configuration in the constant and put changing values in the action. Use `tick.dt` for control and `tick.elapsed` for the stage clock. Return `Decision::Disconnected` to brake and reset assists during input loss. Propagate hardware errors.
+
+## Migration guide
+
+| Previous pattern | Current pattern |
+| --- | --- |
+| Drivetrain constructor | `Drivetrain { model, tracking, localization }` |
+| Separate localization startup and motor stop callbacks | `.with_drivetrain(\|r\| &mut r.drivetrain)` and mechanism-only hooks |
+| Manual driver loop and single-tick command | `ARCADE.drive(read).run(dt).await?` |
+| Assist on the driver configuration | `ARCADE.drive(read).with_assist(assist).run(dt).await?` |
+| Raw voltage followed by a sleep | `ARCADE.hold(input, duration).run(dt).await?` |
+| Motor position hold | `Stop::hold().run(dt).await?` |
+| Signed stroke using only wheel encoders | `Stroke::effort(effort, distance).encoder_only().run(dt).await?` |
+
+A standard stroke uses localization throughout. Tracking errors end the motion. Selecting encoder travel explicitly requires both encoders.

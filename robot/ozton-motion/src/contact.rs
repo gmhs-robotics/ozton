@@ -1,11 +1,14 @@
 //! Bounded contact-seeking motion independent of game-specific geometry.
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use ozton_drivetrain::{BrakeMode, ChassisCommand, Drive, Drivetrain, HasBraking};
+use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking};
 use ozton_game::FieldTransform;
 use ozton_localization::LocalizationEstimate;
 
-use crate::{Handoff, Mirrorable, Motion, MotionContext, MotionDrive, MotionError, MotionOps};
+use crate::{
+    Decision, Demand, Handoff, Mirrorable, Motion, MotionContext, MotionController, MotionError,
+    MotionOps, Tick,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Contact {
@@ -63,66 +66,63 @@ where
         'c: 'a,
     {
         if !self.effort.is_finite()
-            || self.effort <= 0.0
-            || self.effort > 1.0
+            || self.effort <= 0.
+            || self.effort > 1.
             || self.timeout.is_zero()
             || self.dwell.is_zero()
         {
             return Err(MotionError::Configuration);
         }
-        ctx.reset_stage();
-        ctx.last_wheels = None;
-        let started = Instant::now();
-        let mut last_fresh = Instant::now();
-        let mut last_time = None;
-        let mut peak: f64 = 0.0;
-        let mut stopped_since = None;
-        loop {
-            ctx.check_hooks()?;
-            if started.elapsed() >= self.timeout {
-                return Err(MotionError::StageTimeout);
-            }
-            let Some(fb) = ctx.drive.localization.feedback()? else {
-                if last_fresh.elapsed() >= Duration::from_millis(80) {
-                    return Err(MotionError::ControlGap);
-                }
-                ctx.wait_tick().await;
-                continue;
-            };
-            if last_time.is_some_and(|t| fb.time <= t) {
-                if last_fresh.elapsed() >= Duration::from_millis(80) {
-                    return Err(MotionError::ControlGap);
-                }
-            } else {
-                last_time = Some(fb.time);
-                last_fresh = Instant::now();
-                let velocity = fb.forward_velocity.value;
-                if !velocity.is_finite() {
-                    return Err(MotionError::InvalidFeedback);
-                }
-                peak = peak.max(velocity);
-                // Detect sustained resistance from the fall in forward speed,
-                // independently of the estimated field position.
-                let threshold = (peak * 0.5).clamp(0.05, 0.28);
-                if peak >= 0.05 && velocity.abs() <= threshold {
-                    let since = stopped_since.get_or_insert(fb.time);
-                    if fb.time.saturating_sub(*since) >= self.dwell {
-                        ctx.drive
-                            .brake_drive(BrakeMode::Brake)
-                            .map_err(MotionError::StopFailed)?;
-                        return Ok(());
-                    }
-                } else {
-                    stopped_since = None;
-                }
-                if peak < 0.05 && started.elapsed() >= Duration::from_millis(400) {
-                    return Err(MotionError::NoProgress);
-                }
-            }
-            ctx.drive
-                .model
-                .apply_command(ChassisCommand::effort(0.0, self.effort, 0.0))?;
-            ctx.wait_tick().await;
+        ctx.run_controller(SeekContact {
+            settings: self,
+            feedback: Default::default(),
+            peak: 0.,
+            stopped_since: None,
+        })
+        .await?;
+        ctx.brake(BrakeMode::Brake)
+    }
+}
+struct SeekContact {
+    settings: Contact,
+    feedback: crate::motion::Freshness,
+    peak: f64,
+    stopped_since: Option<Duration>,
+}
+impl<M, T, L> MotionController<Drivetrain<M, T, L>> for SeekContact
+where
+    M: Drive + HasBraking<BrakeError = M::Error>,
+    L: LocalizationEstimate,
+{
+    fn update(
+        &mut self,
+        d: &Drivetrain<M, T, L>,
+        tick: Tick<'_, '_>,
+    ) -> Result<Decision, MotionError<M::Error>> {
+        if tick.elapsed >= self.settings.timeout {
+            return Err(MotionError::StageTimeout);
         }
+        let Some(fb) = self.feedback.read(&d.localization, tick.elapsed)? else {
+            return Ok(Decision::AwaitFeedback);
+        };
+        let velocity = fb.forward_velocity.value;
+        if !velocity.is_finite() {
+            return Err(MotionError::InvalidFeedback);
+        }
+        self.peak = self.peak.max(velocity);
+        // Sustained resistance after a measured approach, independent of field pose.
+        let threshold = (self.peak * 0.5).clamp(0.05, 0.28);
+        if self.peak >= 0.05 && velocity.abs() <= threshold {
+            let since = self.stopped_since.get_or_insert(fb.time);
+            if fb.time.saturating_sub(*since) >= self.settings.dwell {
+                return Ok(Decision::Complete);
+            }
+        } else {
+            self.stopped_since = None;
+        }
+        if self.peak < 0.05 && tick.elapsed >= Duration::from_millis(400) {
+            return Err(MotionError::NoProgress);
+        }
+        Ok(Decision::Drive(Demand::forward(self.settings.effort)))
     }
 }

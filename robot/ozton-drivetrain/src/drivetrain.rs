@@ -4,19 +4,9 @@
 pub(crate) mod vex;
 
 /// A drivetrain consists strictly of a model, a tracking system, and a localizer.
-/// Motion controllers coordinate them directly through their public fields.
+/// Pass this bundle to a motion with `.run(&mut drivetrain)`.
 pub struct Drivetrain<M, T = (), L = ()> {
     pub model: M,
     pub tracking: T,
     pub localization: L,
-}
-
-impl<M, T, L> Drivetrain<M, T, L> {
-    pub const fn new(model: M, tracking: T, localization: L) -> Self {
-        Self {
-            model,
-            tracking,
-            localization,
-        }
-    }
 }

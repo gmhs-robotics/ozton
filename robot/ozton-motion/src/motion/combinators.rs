@@ -125,9 +125,9 @@ pub use triggers::{AtDistance, AtTime, When};
 mod cancel;
 pub use cancel::CancelWhen;
 mod timing;
-pub use timing::{WithPeriod, WithTimeout};
+pub use timing::{WithPeriod, WithTimeout, Within};
 mod actions;
-pub use actions::{Action, AsyncAction, Deferred, Wait};
+pub use actions::{Action, AsyncAction, Deferred, Stop, Wait};
 impl<M> MotionOps for StopAfter<M> {}
 impl<M, F> MotionOps for OnStart<M, F> {}
 impl<M, F> MotionOps for OnEnd<M, F> {}
@@ -137,3 +137,4 @@ impl<M, P, F> MotionOps for When<M, P, F> {}
 impl<M, P> MotionOps for CancelWhen<M, P> {}
 impl<M> MotionOps for WithPeriod<M> {}
 impl<M> MotionOps for WithTimeout<M> {}
+impl<M> MotionOps for Within<M> {}
