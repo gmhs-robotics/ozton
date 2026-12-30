@@ -152,7 +152,7 @@ pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>
                             let Ok(next) = hub.update(cx, |hub: &mut Hub, cx| {
                                 cx.notify();
                                 if hub.model.field.tabs.iter().any(|t| {
-                                    t.replay.is_playing() || t.source.streaming() || t.is_loading()
+                                    t.replay.is_playing() || t.needs_live_frames() || t.is_loading()
                                 }) || hub.views.values().any(|v| v.dirty || v.pending())
                                     || hub.has_view_transitions()
                                     || hub.jobs.active()

@@ -182,6 +182,103 @@ impl Hub {
                     .absolute()
                     .size_full(),
             );
+        if ids.is_empty() && self.model.field.live_setup {
+            let mut sources = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .w(crate::theme::ui_px(340.))
+                .max_w_full();
+            for (key, glyph, title, hint, command) in [
+                (
+                    "empty-usb",
+                    "usb",
+                    "USB robot",
+                    "Connect a V5 Controller or Brain",
+                    Command::AddUsb,
+                ),
+                (
+                    "empty-phone",
+                    "camera",
+                    "iPhone",
+                    "Choose a streaming phone",
+                    Command::AddPhone,
+                ),
+                (
+                    "empty-sim",
+                    "sim",
+                    "Simulation",
+                    "Run a project in the simulator",
+                    Command::SetupSimulation,
+                ),
+            ] {
+                if command.enabled(self) {
+                    sources = sources.child(
+                        div()
+                            .id(key)
+                            .role(Role::Button)
+                            .aria_label(title)
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .p_3()
+                            .rounded_lg()
+                            .cursor_pointer()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.panel)
+                            .hover(|row| row.bg(p.raised).border_color(p.accent))
+                            .child(
+                                div()
+                                    .p_2()
+                                    .rounded_md()
+                                    .bg(p.bg)
+                                    .child(icons::icon_sized(glyph, p.accent, 20.)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                                    .child(
+                                        div()
+                                            .text_size(crate::theme::ui_px(12.))
+                                            .text_color(p.muted)
+                                            .child(hint),
+                                    ),
+                            )
+                            .child(icon("right", p.dim))
+                            .on_click(cx.listener(move |hub, _, window, cx| {
+                                hub.focus.focus(window, cx);
+                                hub.dispatch(command.clone(), window, cx);
+                            })),
+                    );
+                }
+            }
+            return host
+                .items_center()
+                .justify_center()
+                .bg(p.bg)
+                .flex_col()
+                .gap_2()
+                .px_3()
+                .child(
+                    div()
+                        .text_size(crate::theme::ui_px(21.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Live session"),
+                )
+                .child(
+                    div()
+                        .text_color(p.muted)
+                        .mb_2()
+                        .child("Add a source to preview live data."),
+                )
+                .child(sources);
+        }
         if ids.is_empty() {
             return host
                 .items_center()
@@ -199,30 +296,18 @@ impl Hub {
                 .child(
                     div()
                         .text_color(p.muted)
-                        .child(if self.model.field.live_setup {
-                            "Add a source to start a live session."
-                        } else {
-                            "Connect live sources or open a recorded session."
-                        }),
+                        .child("Connect live sources or open a recorded session."),
                 )
                 .child({
-                    let choices = if self.model.field.live_setup {
-                        vec![
-                            ("empty-usb", "usb", "USB robot", Command::AddUsb),
-                            ("empty-phone", "camera", "Phone camera", Command::AddPhone),
-                            ("empty-sim", "sim", "Simulation", Command::SetupSimulation),
-                        ]
-                    } else {
-                        vec![
-                            ("empty-live", "field", "Live", Command::StartLive),
-                            (
-                                "empty-recording",
-                                "record",
-                                "Recorded…",
-                                Command::Action(Action::OpenRecording),
-                            ),
-                        ]
-                    };
+                    let choices = [
+                        ("empty-live", "field", "Live", Command::StartLive),
+                        (
+                            "empty-recording",
+                            "record",
+                            "Recorded…",
+                            Command::Action(Action::OpenRecording),
+                        ),
+                    ];
                     let mut row = div().flex().items_center().gap_2();
                     for (key, icon, label, command) in choices {
                         if command.enabled(self) {
@@ -443,7 +528,7 @@ impl Hub {
                 }
                 _ => {}
             }
-            (&tab.geometry, tab.replay.t, tab.source.streaming())
+            (&tab.geometry, tab.replay.t, tab.needs_live_frames())
         };
         if let Some(old) = std::mem::replace(&mut pane.video, video.clone()) {
             if video.as_ref().is_none_or(|v| !Arc::ptr_eq(&old, v)) {

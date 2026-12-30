@@ -71,19 +71,23 @@ impl Tab {
                 if let Source::Simulation(sim) = &mut self.source {
                     sim.hardware_panel(ui, self.id);
                 } else if let Source::Usb(live) = &self.source {
-                    ui.panel(|ui| live.inspector(ui));
+                    live.inspector(ui);
                 }
             }
             Some(Data::Camera(camera)) => {
                 if let Source::Camera(view) = &mut self.source {
-                    view.controls(ui);
-                    ui.command_button(
-                        true,
-                        false,
-                        view.follow_label(),
-                        Command::Camera(self.id, CameraCommand::FollowPhone),
-                    );
-                    view.inspector(ui, camera);
+                    ui.row(|ui| {
+                        ui.command_button(
+                            true,
+                            false,
+                            view.follow_label(),
+                            Command::Camera(self.id, CameraCommand::FollowPhone),
+                        );
+                        if camera.frame.is_some() {
+                            view.controls(ui);
+                        }
+                    });
+                    ui.collapsing("Camera details", |ui| view.inspector(ui, camera));
                 }
             }
             None => {}

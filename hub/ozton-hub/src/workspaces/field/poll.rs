@@ -167,7 +167,7 @@ impl Workspace {
             if let (Source::Camera(view), Some(Data::Camera(camera))) = (&mut tab.source, &tab.data)
             {
                 view.path = camera.recording_path().map(Path::to_owned);
-                if !view.raw_preview {
+                if view.capture.started() && !view.raw_preview {
                     if let Some(session) = camera.recording_session() {
                         tab.data = Some(Data::Telemetry(super::Telemetry::camera(session)));
                     }
@@ -244,6 +244,7 @@ impl Workspace {
     }
 
     pub(super) fn stop_listener(&mut self) {
+        self.finish_phone_captures();
         let cameras: Vec<_> = self
             .tabs
             .iter()
@@ -276,7 +277,7 @@ impl Workspace {
                         if self
                             .tabs
                             .iter()
-                            .any(|t| t.replay.is_playing() || t.source.streaming())
+                            .any(|t| t.replay.is_playing() || t.needs_live_frames())
                         {
                             if listener.has_motion_sessions() {
                                 16

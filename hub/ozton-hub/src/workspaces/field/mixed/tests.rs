@@ -101,3 +101,151 @@ fn registered_layouts_are_required_to_agree() {
         field.sessions.inputs[&1].session
     );
 }
+
+fn publish_pose(field: &Workspace, publisher: &str, sequence: u64) {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream,
+        time::Duration,
+    };
+
+    use ozton_log::flat;
+
+    let listener = field.listener.as_ref().unwrap();
+    let map = &crate::field_map::field_map().identity;
+    let mut bytes = ozton_log::FILE_HEADER.to_vec();
+    let mut frame = Vec::new();
+    ozton_log::Source::ExternalObservation
+        .encode(&mut frame, 0)
+        .unwrap();
+    bytes.extend_from_slice(&frame);
+    ozton_log::encode_record(
+        &mut frame,
+        0,
+        Some(Duration::from_micros(sequence * 10_000)),
+        |builder| {
+            let id = builder.create_string(&map.id);
+            let field_map = flat::FieldMap::create(
+                builder,
+                &flat::FieldMapArgs {
+                    id: Some(id),
+                    revision: map.revision.into(),
+                },
+            );
+            let pose = flat::CameraPose::create(
+                builder,
+                &flat::CameraPoseArgs {
+                    sequence,
+                    position: Some(&flat::PlanarPose::new(1., 2., 3.)),
+                    field_map: Some(field_map),
+                    ..Default::default()
+                },
+            );
+            Ok((flat::Payload::CameraPose, pose.as_union_value()))
+        },
+    )
+    .unwrap();
+    bytes.extend_from_slice(&frame);
+    let mut stream = TcpStream::connect(listener.address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    write!(stream, "POST /v1/cameras/{publisher}/poses HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nContent-Type: application/vnd.ozton.ozlog\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", listener.token, bytes.len()).unwrap();
+    stream.write_all(&bytes).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 204"), "{response}");
+}
+
+#[test]
+fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
+    let root = tempfile::tempdir().unwrap();
+    let mut field = Workspace {
+        companion_project: Some(root.path().to_owned()),
+        listen_address: "127.0.0.1:0".into(),
+        ..Default::default()
+    };
+    field.start_companion_listener().unwrap();
+    let phones = ["first", "second"];
+    for name in phones {
+        publish_pose(&field, name, 1);
+        field.add_phone(name.to_owned());
+    }
+    let poll = |field: &mut Workspace| {
+        let notices = field.poll(Some(root.path()), 0., &Default::default());
+        assert!(notices.iter().all(Result::is_ok), "{notices:?}");
+    };
+    poll(&mut field);
+    let session = field.sessions.inputs[&field.tabs[0].input].session;
+    assert!(field.sessions.ready(&field.tabs, session));
+    assert!(field
+        .tabs
+        .iter()
+        .all(|tab| tab.needs_live_frames() && !tab.source.streaming()));
+    assert!(!field.recording_sessions());
+    assert!(field
+        .tabs
+        .iter()
+        .all(|tab| matches!(&tab.data, Some(Data::Camera(camera))
+        if camera.pose.is_some() && !camera.recording_enabled() && tab.history().is_none())));
+    assert_eq!(root.path().join("runs").read_dir().unwrap().count(), 0);
+
+    let first = field.tabs[0].id;
+    assert!(!field.last_live_view(first));
+    field.start_capture(session, root.path()).unwrap();
+    assert!(field.last_live_view(first));
+    assert!(field.recording_sessions());
+    for name in phones {
+        publish_pose(&field, name, 2);
+    }
+    poll(&mut field);
+    assert!(field
+        .tabs
+        .iter()
+        .all(|tab| matches!(&tab.data, Some(Data::Camera(camera)) if camera.recording_enabled())));
+    for name in phones {
+        publish_pose(&field, name, 3);
+    }
+    let wait_for_save = |field: &mut Workspace| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while field.recording_sessions() {
+            assert!(std::time::Instant::now() < deadline, "saving timed out");
+            std::thread::yield_now();
+            poll(field);
+        }
+    };
+    field.finish_capture(session, None);
+    wait_for_save(&mut field);
+    assert!(field.pending_recordings.is_empty());
+    let path = &field.sessions.saved[&session];
+    let saved = ozton_analysis::log::read(path).unwrap();
+    assert_eq!(saved.len(), 2);
+    for source in saved {
+        let poses = source
+            .rows
+            .iter()
+            .filter(|row| row.kind == "CAMERA_POSE")
+            .map(|row| row.timestamp_us)
+            .collect::<Vec<_>>();
+        assert_eq!(poses, [Some(20_000), Some(30_000)]);
+    }
+    poll(&mut field);
+    assert!(field
+        .publishers
+        .values()
+        .all(|camera| !camera.recording_enabled()));
+
+    field.start_capture(session, root.path()).unwrap();
+    for name in phones {
+        publish_pose(&field, name, 4);
+    }
+    field.close(first);
+    wait_for_save(&mut field);
+    assert_eq!(field.tabs.len(), 1);
+    let saved = ozton_analysis::log::read(&field.sessions.saved[&session]).unwrap();
+    assert_eq!(saved.len(), 2);
+    assert!(saved.iter().all(|source| source
+        .rows
+        .iter()
+        .any(|row| row.kind == "CAMERA_POSE" && row.timestamp_us == Some(40_000))));
+}

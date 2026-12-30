@@ -4,7 +4,8 @@ use super::{Data, Loaded, Source, StreamingRun, Workspace};
 impl Workspace {
     pub(crate) fn last_live_view(&self, id: u64) -> bool {
         self.tabs.iter().find(|t| t.id == id).is_some_and(|tab| {
-            tab.source.streaming() && !self.tabs.iter().any(|t| t.id != id && t.input == tab.input)
+            (tab.source.streaming() || self.phone_capture_session(id).is_some())
+                && !self.tabs.iter().any(|t| t.id != id && t.input == tab.input)
         })
     }
 
@@ -33,13 +34,38 @@ impl Workspace {
         self.set_split(None, super::super::SplitMode::Single);
         self.active = None;
         self.live_setup = true;
+        self.comparison.open = false;
+        self.inspector_tab = 0;
+    }
+
+    pub(in crate::workspaces::field) fn session_phone(&self, publisher: &str) -> Option<u64> {
+        let active = self.tabs.iter().find(|tab| Some(tab.id) == self.active)?;
+        let session = self.sessions.inputs.get(&active.input)?.session;
+        self.tabs.iter().find(|tab| {
+            matches!(&tab.source, Source::Camera(view) if !view.is_combined() && view.publisher == publisher)
+                && self.sessions.inputs.get(&tab.input).is_some_and(|input| input.session == session)
+        }).map(|tab| tab.id)
     }
 
     pub(crate) fn attach(&mut self, source: Source) -> u64 {
-        let parent = self.active.and_then(|id| self.tab_mut(id).map(|t| t.input));
+        let parent = self
+            .attached()
+            .find(|tab| Some(tab.id) == self.active)
+            .map(|tab| {
+                let pair = matches!(
+                    (&tab.source, &source),
+                    (Source::Camera(_), Source::Usb(_)) | (Source::Usb(_), Source::Camera(_))
+                );
+                (tab.id, tab.input, pair)
+            });
+        self.select_inspector(0);
         let id = self.add(source);
-        if let Some(parent) = parent {
-            self.sessions.join(parent, id);
+        if let Some((view, input, pair)) = parent {
+            self.sessions.join(input, id);
+            if pair && !self.tiled && self.split.is_none() {
+                self.focus(view);
+                self.set_split(Some(id), super::super::SplitMode::SplitRight);
+            }
         }
         id
     }

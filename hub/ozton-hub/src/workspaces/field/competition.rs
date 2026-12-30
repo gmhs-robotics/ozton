@@ -3,7 +3,7 @@ use gpui::{prelude::*, Context, Div, Window};
 use ozton_log::CompetitionMode as Mode;
 use ozton_simulator::{competition::MatchTiming, MatchMode};
 
-use super::Source;
+use super::{Source, Workspace};
 use crate::{
     shell::{
         commands::{Command, SessionCommand},
@@ -25,6 +25,7 @@ pub(super) struct Settings {
     timing: MatchTiming,
     manual_s: u32,
     edit: bool,
+    custom: bool,
 }
 
 impl Settings {
@@ -89,13 +90,26 @@ impl Settings {
         });
         ui.row(|ui| {
             ui.weak("Manual");
-            if ui.action(true, self.manual_s == 0, "∞") {
+            if ui.action(true, !self.custom && self.manual_s == 0, "∞") {
+                self.custom = false;
                 self.manual_s = 0;
             }
-            if ui.action(true, self.manual_s == 15, "15 s") {
+            if ui.action(true, !self.custom && self.manual_s == 15, "15 s") {
+                self.custom = false;
                 self.manual_s = 15;
             }
-            ui.number(&mut self.manual_s, None, "s");
+            if ui.action(true, self.custom, "Custom") {
+                self.custom = true;
+                if self.manual_s == 0 {
+                    self.manual_s = 15;
+                }
+            }
+            if self.custom {
+                ui.number(&mut self.manual_s, None, "s");
+                if self.manual_s == 0 {
+                    self.custom = false;
+                }
+            }
         });
         if self.edit {
             ui.row(|ui| {
@@ -143,14 +157,52 @@ impl Hub {
             .map(|project| project.game)
             .unwrap_or_default();
         let standard = MatchTiming::preset(game, MatchMode::HeadToHead);
+        let driver = self.driver_id().is_some();
         let field = &mut self.model.field;
-        let history = field
+        let targets = field.live_targets(view);
+        if targets.is_empty() {
+            return Vec::new();
+        }
+        let sidebar = self.panels.inspector_visible
+            && !driver
+            && field.visible_inspector_tab() == 0
+            && !field.comparing_poses()
+            && field.attached().any(|tab| tab.id == view)
+            && field
+                .active
+                .is_some_and(|active| active == view || field.live_targets(active) == targets);
+        if sidebar {
+            return Vec::new();
+        }
+        let mut ui = Form::new(("field-control", view), p, &mut self.fields, window, cx);
+        field.field_controls(&mut ui, view, standard, false);
+        vec![ui
+            .finish()
+            .flex_none()
+            .px_2()
+            .py_1()
+            .bg(p.panel)
+            .border_b_1()
+            .border_color(p.border)
+            .text_size(ui_px(12.))]
+    }
+}
+
+impl Workspace {
+    pub(super) fn field_controls(
+        &mut self,
+        ui: &mut Form,
+        view: u64,
+        standard: MatchTiming,
+        sidebar: bool,
+    ) {
+        let history = self
             .tabs
             .iter()
             .any(|v| v.id == view && v.inspecting_history());
-        let mut bars = Vec::new();
-        for target in field.live_targets(view) {
-            let Some(tab) = field.tab_mut(target) else {
+        let p = ui.p;
+        for target in self.live_targets(view) {
+            let Some(tab) = self.tab_mut(target) else {
                 continue;
             };
             let history = history || tab.inspecting_history();
@@ -205,40 +257,31 @@ impl Hub {
                 }
                 _ => continue,
             };
-            let mut ui = Form::new(
-                ("field-control", view, target),
-                p,
-                &mut self.fields,
-                window,
-                cx,
-            );
-            ui.row(|ui| {
-                ui.strong(format!("FC · {title}"));
-                if controllable {
-                    tab.controls
-                        .get_or_insert_with(|| Settings {
-                            timing: standard,
-                            ..Default::default()
-                        })
-                        .controls(ui, target, mode, history, standard);
-                }
-                ui.colored_label(if warning { p.yellow } else { p.muted }, detail);
-                if history {
-                    ui.weak("Viewing history · Go live to switch modes");
+            ui.scope(("fc", target), |ui| {
+                let controls = |ui: &mut Form| {
+                    if !sidebar {
+                        ui.strong(format!("FC · {title}"));
+                    }
+                    ui.colored_label(if warning { p.yellow } else { p.muted }, detail);
+                    if controllable {
+                        tab.controls
+                            .get_or_insert_with(|| Settings {
+                                timing: standard,
+                                ..Default::default()
+                            })
+                            .controls(ui, target, mode, history, standard);
+                    }
+                    if history {
+                        ui.weak("Viewing history · Go live to switch modes");
+                    }
+                };
+                if sidebar {
+                    ui.card_section(format!("Field control · {title}"), true, controls);
+                } else {
+                    ui.row(controls);
                 }
             });
-            bars.push(
-                ui.finish()
-                    .flex_none()
-                    .px_2()
-                    .py_1()
-                    .bg(p.panel)
-                    .border_b_1()
-                    .border_color(p.border)
-                    .text_size(ui_px(12.)),
-            );
         }
-        bars
     }
 }
 

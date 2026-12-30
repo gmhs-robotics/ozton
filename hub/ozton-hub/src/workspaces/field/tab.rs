@@ -228,6 +228,12 @@ impl Tab {
         }
     }
 
+    // Preview needs the live redraw cadence even when no writer owns this camera.
+    pub(crate) fn needs_live_frames(&self) -> bool {
+        self.source.streaming()
+            || matches!(&self.data, Some(Data::Camera(camera)) if camera.active())
+    }
+
     pub(crate) fn is_loading(&self) -> bool {
         self.load_progress().is_some()
     }

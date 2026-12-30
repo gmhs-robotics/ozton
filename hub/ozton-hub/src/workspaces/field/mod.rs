@@ -177,22 +177,10 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn select_phone_publisher(&mut self, id: u64, publisher: String) {
-        if !self.publishers.contains_key(&publisher) {
-            return;
-        }
-        if let Some(Tab {
-            source: Source::Camera(view),
-            ..
-        }) = self.tab_mut(id)
-        {
-            if matches!(view.capture, camera::Capture::Setup) {
-                view.publisher = publisher;
-            }
-        }
-    }
-
     pub(crate) fn start_phone_recording(&mut self, id: u64) -> Result<(), crate::HubError> {
+        if self.companion_project.is_none() {
+            return Err("Open a project to record iPhone poses".into());
+        }
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
             return Err("Camera session is no longer open".into());
         };
@@ -316,8 +304,12 @@ impl Workspace {
             .count()
     }
 
-    pub(crate) fn add_phone(&mut self) -> u64 {
-        self.attach(Source::Camera(camera::CameraView::new(String::new())))
+    pub(crate) fn add_phone(&mut self, publisher: String) -> u64 {
+        if let Some(id) = self.session_phone(&publisher) {
+            self.focus(id);
+            return id;
+        }
+        self.attach(Source::Camera(camera::CameraView::new(publisher)))
     }
 
     pub fn add(&mut self, source: Source) -> u64 {
@@ -365,6 +357,9 @@ impl Workspace {
     pub fn close(&mut self, id: u64) {
         if self.release_view(id) {
             return;
+        }
+        if let Some(session) = self.phone_capture_session(id) {
+            self.finish_capture(session, None);
         }
         let listener = self.listener.as_ref();
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
