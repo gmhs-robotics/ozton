@@ -22,10 +22,11 @@ pub(crate) enum TransitionCommand {
 
 impl App {
     pub(crate) fn recordings_active(&self) -> bool {
-        self.field.tabs.iter().any(|tab| {
-            tab.source.streaming()
-                || matches!(&tab.source, Source::Simulation(sim) if sim.finishing())
-        })
+        self.field.recording_sessions()
+            || self.field.tabs.iter().any(|tab| {
+                tab.source.streaming()
+                    || matches!(&tab.source, Source::Simulation(sim) if sim.finishing())
+            })
     }
 
     pub(crate) fn request(&mut self, target: Transition) {
@@ -158,6 +159,7 @@ impl App {
             TransitionCommand::Cancel => self.transition = None,
             TransitionCommand::Drain if !reload && active && !self.draining => {
                 self.draining = true;
+                self.field.finish_sessions();
                 let ids = self
                     .field
                     .tabs

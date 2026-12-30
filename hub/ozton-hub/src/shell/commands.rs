@@ -322,14 +322,37 @@ impl Hub {
                 self.model.field.begin_live();
             }
             Command::SetupSimulation => self.model.setup_simulation(),
-            Command::AddUsb | Command::AddPhone => {
-                if matches!(command, Command::AddUsb) {
-                    self.model.field.attach(Source::Usb(Default::default()));
-                } else {
-                    self.model.field.add_phone();
-                }
+            Command::AddUsb => {
+                let live = crate::app::live::Live::discover(
+                    !self.model.deployment.busy() && !self.model.terminal.busy(),
+                );
+                self.model.field.attach(Source::Usb(live));
                 self.model.page = Page::Field;
                 self.model.field.inspector_open = Some(true);
+            }
+            Command::AddPhone => {
+                use super::context_menus::{command, header};
+                let mut items = vec![header("Choose an iPhone")];
+                for (name, camera) in self.model.field.publishers() {
+                    if camera.active() {
+                        items.push(command(
+                            name,
+                            Some("camera"),
+                            None,
+                            Command::Device(DeviceCommand::AttachPhone(name.clone())),
+                        ));
+                    }
+                }
+                if items.len() == 1 {
+                    items.push(header("No phones streaming · Share live pose on iPhone"));
+                }
+                items.push(command(
+                    "Pair or manage iPhones…",
+                    Some("gear"),
+                    None,
+                    Command::Device(DeviceCommand::ShowPhones),
+                ));
+                self.open_context_menu(window.mouse_position(), items, window, cx);
             }
             Command::CopyTerminal => {
                 let text = self.model.terminal.snapshot().text();

@@ -87,7 +87,7 @@ impl Hub {
             ("New live session", "field", Command::StartLive),
             ("USB robot", "usb", Command::AddUsb),
             ("Simulation", "sim", Command::SetupSimulation),
-            ("Phone camera", "camera", Command::AddPhone),
+            ("iPhone…", "camera", Command::AddPhone),
         ]
         .into_iter()
         .map(|(label, glyph, value)| {
