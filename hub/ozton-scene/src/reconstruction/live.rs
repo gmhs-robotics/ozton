@@ -38,6 +38,6 @@ impl Reconstruction {
             .elapsed()
             .as_secs_f64();
         inputs.wheels.advance(pose, time, false, true);
-        self.model.resolve(inputs, time, None)
+        self.model.resolve(inputs, time, None, true)
     }
 }

@@ -56,7 +56,7 @@ pub struct SessionTruth {
     pub colliding: bool,
 }
 
-fn read_truth_row(r: &Row) -> Option<SessionTruth> {
+pub(crate) fn read_truth_row(r: &Row) -> Option<SessionTruth> {
     let pose = r.robot_pose()?;
     Some(SessionTruth {
         pose: TruthPose3D {
@@ -78,40 +78,9 @@ fn read_truth_row(r: &Row) -> Option<SessionTruth> {
 
 /// Interpolated 3D simulator truth at timestamp `t` (works for both live Simulation and saved Replay!).
 pub fn sim_truth_at(s: &Session, t: f64) -> Option<SessionTruth> {
-    let indices = s.streams.get(TRUTH_POSE_STREAM)?;
-    if indices.is_empty() {
-        return None;
-    }
-    let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|v| v <= t));
-    let before = end.checked_sub(1).and_then(|idx| {
-        let row = &s.rows[indices[idx]];
-        Some((row.time?, read_truth_row(row)?))
-    });
-    let after = indices.get(end).and_then(|&i| {
-        let row = &s.rows[i];
-        Some((row.time?, read_truth_row(row)?))
-    });
-    match (before, after) {
-        (Some((t0, a)), Some((t1, b))) if t1 > t0 + 1e-6 && t1 - t0 < 0.5 => {
-            let u = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32;
-            let dh = (b.pose.heading - a.pose.heading + std::f32::consts::PI)
-                .rem_euclid(std::f32::consts::TAU)
-                - std::f32::consts::PI;
-            Some(SessionTruth {
-                pose: TruthPose3D {
-                    x: a.pose.x + (b.pose.x - a.pose.x) * u,
-                    y: a.pose.y + (b.pose.y - a.pose.y) * u,
-                    z: a.pose.z + (b.pose.z - a.pose.z) * u,
-                    heading: a.pose.heading + dh * u,
-                    pitch: a.pose.pitch + (b.pose.pitch - a.pose.pitch) * u,
-                    roll: a.pose.roll + (b.pose.roll - a.pose.roll) * u,
-                },
-                ..a
-            })
-        }
-        (Some((_, a)), _) => Some(a),
-        (None, _) => None,
-    }
+    crate::resolution::pose::truth(s, t, Default::default())
+        .ok()
+        .map(|v| v.value)
 }
 
 pub fn screen_plane_at(s: &Session, t: f64) -> Option<ScreenPlane> {
@@ -154,11 +123,14 @@ fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&
 
 pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
     let chunks = chunks_at(s, FIELD_OBJECTS, t, usize::MAX)?;
-    let list = ozton_simulator::WirePiece::decode_batch(&decode_chunks(chunks)?);
-    if list.is_empty() {
+    let bytes = decode_chunks(chunks)?;
+    let count = u16::from_le_bytes(bytes.get(..2)?.try_into().ok()?);
+    if bytes.len() != ozton_simulator::WirePiece::batch_len(count) {
         return None;
     }
-    Some(pieces_from_wire(&list))
+    Some(pieces_from_wire(&ozton_simulator::WirePiece::decode_batch(
+        &bytes,
+    )))
 }
 
 pub fn pieces_from_wire(list: &[ozton_simulator::WirePiece]) -> Vec<DynamicPiece> {

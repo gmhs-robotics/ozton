@@ -71,7 +71,17 @@ impl Inputs {
     pub fn append(&mut self, robot: &SimRobotSpec, row: &Row, clockwise: bool) {
         let Some(time) = row.time else { return };
         match row.kind.as_str() {
-            "LOCALIZATION_REGISTER" | "TELEMETRY_GAP" => self.wheels.reset(),
+            "LOCALIZATION_REGISTER" => self.wheels.reset(),
+            "TELEMETRY_GAP" => {
+                self.wheels.reset();
+                for track in self.direct.iter_mut().chain(self.slides.values_mut()) {
+                    track.invalidate(time);
+                }
+                for port in &mut self.ports {
+                    port.encoder.invalidate(time);
+                    port.packed_at = None;
+                }
+            }
             "ROBOT_POSE" | "MOTION_STEP" | "PATH_TICK" => {
                 if self.pose.is_none() {
                     self.pose = Some(row.identity());
@@ -94,6 +104,7 @@ impl Inputs {
                     port.packed_at = Some(time);
                     port.encoder.legacy = false;
                     port.observe(time, s.position.into(), s.velocity.into(), s.reversed);
+                    port.encoder.mark(row);
                     if s.voltage.is_finite() && !s.rotation_sensor {
                         self.needs_drive |= !s.position.is_finite() && !s.velocity.is_finite();
                         port.encoder
@@ -114,6 +125,7 @@ impl Inputs {
                     }
                     self.start.get_or_insert(time);
                     port.legacy(time, row);
+                    port.encoder.mark(row);
                     self.needs_drive |= port.encoder.drive(time).is_some()
                         && port
                             .encoder
@@ -146,6 +158,7 @@ impl Inputs {
                         position: j.position,
                         origin: Origin::Measured,
                         segment: 0,
+                        records: [Some(crate::resolution::Record::from_row(row)), None],
                     });
                 }
             }
