@@ -84,7 +84,7 @@ pub(crate) enum Command {
     UploadFirmware,
     UploadStaged(Option<String>),
     ToggleColdUpload,
-    SetFirmwareLogging(bool),
+    SetFirmwareLogging(crate::app::deploy::LoggingChoice),
     SetFirmwareSlot(u8),
     OpenRobotSection(RobotSection),
     AddRobot(crate::workspaces::robot::Addition),
@@ -167,11 +167,13 @@ impl Command {
             Self::SetupSimulation => app.project.is_some(),
             Self::SetFirmwareLogging(logging) => {
                 !app.deployment.busy()
-                    && app
-                        .deployment
-                        .firmware
-                        .as_ref()
-                        .is_some_and(|firmware| !logging || firmware.logging_available)
+                    && app.deployment.firmware.as_ref().is_some_and(|firmware| {
+                        !matches!(
+                            logging,
+                            crate::app::deploy::LoggingChoice::Preset
+                                | crate::app::deploy::LoggingChoice::IncludePreset(true)
+                        ) || firmware.logging_available
+                    })
             }
             Self::ToggleColdUpload => app.project.is_some() && !app.deployment.busy(),
             Self::SetFirmwareSlot(slot) => {
@@ -180,7 +182,9 @@ impl Command {
             Self::ConfirmEraseSlot(slot) => {
                 *slot == app.deployment.target_slot() && app.slot_port().is_ok()
             }
-            Self::UploadStaged(artifact) => app.staged_upload_enabled(artifact.as_deref()),
+            Self::UploadStaged(artifact) => {
+                app.staged_upload_blocked(artifact.as_deref()).is_none()
+            }
             Self::UploadFirmware | Self::RunFirmware => app.pipeline_blocked().is_none(),
             Self::RunBrainSlot | Self::StopBrainSlot => app.slot_port().is_ok(),
             Self::RefreshV5 => !app.v5.paused_for_io,
@@ -319,13 +323,7 @@ impl Hub {
                     self.model.dirty = true;
                 }
             }
-            Command::SetFirmwareLogging(logging) => {
-                if let Some(project) = &mut self.model.project {
-                    self.model.deployment.logging = logging;
-                    project.firmware.logging = Some(logging);
-                    self.model.dirty = true;
-                }
-            }
+            Command::SetFirmwareLogging(choice) => self.model.set_logging_choice(choice),
             Command::SetFirmwareSlot(slot) => {
                 if let Some(project) = &mut self.model.project {
                     self.model.deployment.set_slot(slot);

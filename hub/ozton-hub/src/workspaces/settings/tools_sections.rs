@@ -20,7 +20,7 @@ impl Hub {
             vec![
                 setting_row(
                     "Default Brain slot",
-                    "Target V5 Brain program slot (1–8) used by Build, Upload, and Run.",
+                    "Target V5 Brain program slot (1–8) used for transfers and program controls.",
                     hi == Some("firmware-slot"),
                     stepper_control(
                         "fw-slot",
@@ -61,7 +61,7 @@ impl Hub {
                 .into_any_element(),
                 setting_row(
                     "Refresh differential upload base",
-                    "Upload the full cold image instead of an incremental patch on the next transfer.",
+                    "Use a full image for every differential upload in projects that inherit this default.",
                     hi == Some("firmware-cold"),
                     toggle_switch(
                         "fw-cold",

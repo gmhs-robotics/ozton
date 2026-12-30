@@ -110,7 +110,7 @@ pub fn upload_to_with_events(
         summary.elapsed.as_secs_f64(),
         summary.port,
         if after_action == AfterUpload::Run {
-            "; program started"
+            "; start requested"
         } else {
             ""
         }
