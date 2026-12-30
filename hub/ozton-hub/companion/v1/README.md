@@ -204,7 +204,7 @@ for at most five per second. Both forms expire after two seconds without updates
 
 ## Diagnostics
 
-The iPhone starts a new scanner summary window when its capture target changes. `requested_fps` identifies the selected mode and `target_fps` reflects the active camera duration, including power or thermal limits. Exposure timestamps and pose sequence rules stay the same.
+The scanner keeps its target frame rate fixed for each scan. `requested_fps` identifies the selected mode and `target_fps` reflects the configured camera duration, including fractional rates.
 
 Send an `events` array of 1–16 events. Each has `time_unix_ms`,
 `level` (INFO, WARN, ERROR), `component` (scanner, connection, capture) and a

@@ -101,13 +101,9 @@ struct TripodGPSCalibrator {
         lockedAt: Date = Date(),
         id: UUID = UUID()
     ) -> Outcome {
-        if let captureProfile {
-            if let activeProfile, captureProfile.width != activeProfile.width
-                || captureProfile.height != activeProfile.height
-                || captureProfile.pixelFormat != activeProfile.pixelFormat
-                || captureProfile.requestedFPS != activeProfile.requestedFPS {
-                reset(captureProfile: captureProfile, notice: "Camera format changed — restarting calibration.")
-            }
+        if let captureProfile, let activeProfile, captureProfile != activeProfile {
+            reset(captureProfile: captureProfile, notice: "Camera format changed — restarting calibration.")
+        } else if activeProfile == nil {
             activeProfile = captureProfile
         }
 

@@ -9,7 +9,6 @@ enum CameraCaptureEvent: Sendable {
     case interruptionEnded
     case runtimeError(String)
     case formatSelected(CameraCaptureProfile, preference: CameraCapturePreference, reconfigured: Bool)
-    case rateChanged(CameraCaptureProfile)
     case conditionChanged(CameraCaptureIssue?)
     case scannerSummary(String)
 }
@@ -29,8 +28,6 @@ final class CameraCaptureService: @unchecked Sendable {
     private var availableModes: [CameraCaptureMode] = [] // sessionQueue
     private var activePreference: CameraCapturePreference = .automatic // sessionQueue
     private var cadenceIssue: CameraCaptureIssue? // sessionQueue
-    private var nominalDuration: CMTime = .invalid // sessionQueue
-    private var recovery: (duration: CMTime, work: DispatchWorkItem)? // sessionQueue
     private var pressureLevel: AVCaptureDevice.SystemPressureState.Level = .nominal // sessionQueue
     private var activeCondition: CameraCaptureIssue? // sessionQueue
     private var notifications: [NSObjectProtocol] = []
@@ -142,8 +139,6 @@ final class CameraCaptureService: @unchecked Sendable {
     private func stopOnSessionQueue() {
         delivery.setVisionMode(.gps)
         delivery.end()
-        recovery?.work.cancel()
-        recovery = nil
         handlers.withLock { $0 = nil }
         cadenceIssue = nil
         activeCondition = nil
@@ -187,8 +182,6 @@ final class CameraCaptureService: @unchecked Sendable {
 
         delivery.setVisionMode(.gps)
         delivery.end()
-        recovery?.work.cancel()
-        recovery = nil
         if session.isRunning { session.stopRunning() }
 
         for mode in allowedModes {
@@ -196,7 +189,6 @@ final class CameraCaptureService: @unchecked Sendable {
             for candidate in matching {
                 if var profile = try candidate.apply(to: device, session: session, output: videoOutput) {
                     profile.requestedFPS = mode.fps
-                    nominalDuration = candidate.duration
                     beginDelivery(profile: profile, preference: preference, reconfigured: reconfigured)
                     return
                 }
@@ -238,7 +230,6 @@ final class CameraCaptureService: @unchecked Sendable {
         )
         handler.event(.formatSelected(profile, preference: preference, reconfigured: reconfigured))
         publishEffectiveConditionIfChanged(handler: handler.event)
-        refreshRate()
         session.startRunning()
     }
 
@@ -252,60 +243,14 @@ final class CameraCaptureService: @unchecked Sendable {
         }
     }
 
-    private func scheduleRateUpdate() {
-        sessionQueue.async { [weak self] in self?.refreshRate() }
-    }
-
-    private func refreshRate(recoveringTo approved: CMTime? = nil) {
-        guard let device, var profile = delivery.activeProfile,
-              let requested = profile.requestedFPS, let handler = handlers.withLock({ $0?.event }) else { return }
-        pressureLevel = device.systemPressureState.level
-        defer { publishEffectiveConditionIfChanged(handler: handler) }
-        let process = ProcessInfo.processInfo
-        let target = CameraRateLimit.target(
-            requested: requested, thermal: process.thermalState,
-            lowPower: process.isLowPowerModeEnabled, pressure: pressureLevel
-        )
-        let duration = target == requested ? nominalDuration : CameraRateLimit.duration(
-            target: target, nominal: nominalDuration,
-            ranges: device.activeFormat.videoSupportedFrameRateRanges.map { $0.minFrameDuration...$0.maxFrameDuration }
-        )
-        let current = device.activeVideoMinFrameDuration
-        if duration < current && approved == nil && recovery?.duration == duration { return }
-        recovery?.work.cancel()
-        recovery = nil
-        guard duration != current else { return }
-        // Repeated pressure notifications must neither shorten nor extend the recovery window.
-        if duration < current && approved != duration {
-            let work = DispatchWorkItem { [weak self] in self?.refreshRate(recoveringTo: duration) }
-            recovery = (duration, work)
-            sessionQueue.asyncAfter(deadline: .now() + 20, execute: work)
-            return
-        }
-        do {
-            try device.lockForConfiguration()
-            defer { device.unlockForConfiguration() }
-            // Widen the fixed interval before narrowing it to avoid inverted bounds.
-            if duration > current {
-                device.activeVideoMaxFrameDuration = duration
-                device.activeVideoMinFrameDuration = duration
-            } else {
-                device.activeVideoMinFrameDuration = duration
-                device.activeVideoMaxFrameDuration = duration
+    private func updateSystemPressure(_ level: AVCaptureDevice.SystemPressureState.Level) {
+        sessionQueue.async { [weak self] in
+            guard let self, self.delivery.activeGeneration != nil else { return }
+            self.pressureLevel = level
+            if let report = self.handlers.withLock({ $0?.event }) {
+                self.publishEffectiveConditionIfChanged(handler: report)
             }
-            let seconds = device.activeVideoMinFrameDuration.seconds
-            guard seconds.isFinite, seconds > 0 else {
-                logger.error("Camera reported an invalid frame duration")
-                return
-            }
-            profile.fps = 1 / seconds
-        } catch {
-            logger.error("Cannot adjust camera frame rate: \(error.localizedDescription, privacy: .public)")
-            return
         }
-        delivery.updateProfile(profile)
-        cadenceIssue = nil
-        handler(.rateChanged(profile))
     }
 
     private func publishEffectiveConditionIfChanged(handler: @Sendable (CameraCaptureEvent) -> Void) {
@@ -357,15 +302,10 @@ final class CameraCaptureService: @unchecked Sendable {
             self?.handlers.withLock { $0?.event }?(.runtimeError(message))
         }
 
-        let thermal = center.addObserver(
-            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil
-        ) { [weak self] _ in self?.scheduleRateUpdate() }
-        let power = center.addObserver(
-            forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: nil
-        ) { [weak self] _ in self?.scheduleRateUpdate() }
-        notifications = [interrupted, interruptionEnded, runtimeError, thermal, power]
-        pressure = device?.observe(\.systemPressureState, options: [.new]) { [weak self] _, _ in
-            self?.scheduleRateUpdate()
+        notifications = [interrupted, interruptionEnded, runtimeError]
+        pressure = device?.observe(\.systemPressureState, options: [.new]) { [weak self] _, change in
+            guard let self, let level = change.newValue?.level else { return }
+            self.updateSystemPressure(level)
         }
     }
 

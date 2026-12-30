@@ -33,7 +33,7 @@ struct CaptureSettingsView: View {
             } header: {
                 Text("Capture mode")
             } footer: {
-                Text("Auto prefers 1080p at 60 fps. Choose 4K for distant tags. Heat and Low Power Mode can temporarily reduce the frame rate in any mode. Resolution stays fixed.")
+                Text("Auto prefers 1080p at 60 fps. Choose 4K for distant tags. The resolution and target frame rate stay fixed during each scan.")
             }
             if let profile = store.captureProfile {
                 LabeledContent("Active format", value: profile.label)
