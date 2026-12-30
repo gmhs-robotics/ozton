@@ -13,6 +13,11 @@ pub(in crate::shell::command_palette::catalog) fn session(
     tab: &Tab,
 ) -> (Group, Vec<MenuItem>) {
     let id = tab.id;
+    if tab.inspecting_history() {
+        let mut items = replay(tab);
+        items.push(action("Go live", Command::Replay(id, R::GoLive)));
+        return (Group::Recordings, items);
+    }
     match &tab.source {
         Source::Simulation(sim) => {
             let mut items = simulation(hub, id, sim);
@@ -35,6 +40,7 @@ pub(in crate::shell::command_palette::catalog) fn session(
                     }),
                 );
             }
+            items.extend(replay(tab));
             (Group::Viewport, items)
         }
         Source::Replay { run, .. } => {
@@ -50,7 +56,7 @@ pub(in crate::shell::command_palette::catalog) fn session(
         Source::Usb(live) => {
             let idle = !live.active();
             let busy = hub.model.deployment.busy() || hub.model.terminal.busy();
-            let items = [
+            let items: Vec<_> = [
                 ("Refresh USB capture ports", U::Refresh, idle),
                 (
                     "Start USB capture",
@@ -68,9 +74,13 @@ pub(in crate::shell::command_palette::catalog) fn session(
                 action(label, Command::Session(id, SessionCommand::Usb(command))).enabled(enabled)
             })
             .collect();
-            (Group::Recordings, items)
+            (
+                Group::Recordings,
+                items.into_iter().chain(replay(tab)).collect(),
+            )
         }
-        Source::Camera(_) => (Group::Devices, Vec::new()),
+        Source::Shared { .. } => (Group::Recordings, replay(tab)),
+        Source::Camera(_) => (Group::Devices, replay(tab)),
     }
 }
 

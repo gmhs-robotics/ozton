@@ -68,6 +68,7 @@ struct FieldSceneState {
     gizmos: crate::scene::Gizmos,
     rows: usize,
     reconstructing: bool,
+    overlays: Vec<(String, [f64; 3])>,
 }
 
 impl Pane {
@@ -139,7 +140,7 @@ impl Pane {
 impl Model {
     pub(crate) fn setup_simulation(&mut self) {
         if self.project.is_some() {
-            self.field.add(Source::Simulation(Default::default()));
+            self.field.attach(Source::Simulation(Default::default()));
             self.page = Page::Field;
             self.field.inspector_open = Some(true);
         }
@@ -196,38 +197,40 @@ impl Hub {
                 .child(
                     div()
                         .text_color(p.muted)
-                        .child("Use + Source for a USB robot or phone camera."),
+                        .child(if self.model.field.live_setup {
+                            "Add a source to start a live session."
+                        } else {
+                            "Connect live sources or open a recorded session."
+                        }),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            navigator::button(
+                .child({
+                    let choices = if self.model.field.live_setup {
+                        vec![
+                            ("empty-usb", "usb", "USB robot", Command::AddUsb),
+                            ("empty-phone", "camera", "Phone camera", Command::AddPhone),
+                            ("empty-sim", "sim", "Simulation", Command::SetupSimulation),
+                        ]
+                    } else {
+                        vec![
+                            ("empty-live", "field", "Live", Command::StartLive),
+                            (
                                 "empty-recording",
                                 "record",
-                                "Open recording…",
-                                p,
-                                cx,
+                                "Recorded…",
                                 Command::Action(Action::OpenRecording),
-                            )
-                            .bg(p.raised),
-                        )
-                        .when(self.model.project.is_some(), |row| {
-                            row.child(
-                                navigator::button(
-                                    "empty-simulation",
-                                    "sim",
-                                    "Set up simulation",
-                                    p,
-                                    cx,
-                                    Command::SetupSimulation,
-                                )
-                                .bg(p.raised),
-                            )
-                        }),
-                );
+                            ),
+                        ]
+                    };
+                    let mut row = div().flex().items_center().gap_2();
+                    for (key, icon, label, command) in choices {
+                        if command.enabled(self) {
+                            row = row.child(
+                                navigator::button(key, icon, label, p, cx, command).bg(p.raised),
+                            );
+                        }
+                    }
+                    row
+                });
         }
         if ids.len() == 2 {
             let ratio = self.model.prefs.split_ratio();
@@ -382,11 +385,6 @@ impl Hub {
         };
         let mut video = None;
         let mut telemetry = None;
-        let controls_visible = !self.rules.visible(m)
-            && self.panels.inspector_visible
-            && m.field.active == Some(id)
-            && m.field.visible_inspector_tab() == 0
-            && !m.field.comparing_poses();
         let fps = m.prefs.graphics.fps;
         let mut scene_key = None;
         let (geometry, time, continuous) = if id == 0 {
@@ -408,6 +406,7 @@ impl Hub {
                         gizmos: tab.replay.gizmos(),
                         rows: 0,
                         reconstructing: false,
+                        overlays: Vec::new(),
                     });
                     video = view.sync(camera, &mut tab.replay);
                     if let Some(aspect) = view.aspect() {
@@ -432,6 +431,7 @@ impl Hub {
                         show_handle,
                         gizmos: tab.replay.gizmos(),
                         rows: data.session.as_ref().map_or(0, |s| s.rows.len()),
+                        overlays: tab.overlays.clone(),
                         reconstructing: tab
                             .geometry
                             .robot()
@@ -440,11 +440,7 @@ impl Hub {
                                 robot.reconstruction.pending(s, tab.replay.t)
                             }),
                     });
-                    // The live transport is the fallback when field control is out of view.
-                    let has_controls = controls_visible
-                        && !tab.detached
-                        && matches!(tab.source, Source::Simulation(_));
-                    if let Some(session) = data.session.as_ref().filter(|_| !has_controls) {
+                    if let Some(session) = data.session.as_ref() {
                         telemetry = Some((session.duration, data.streaming));
                     }
                 }

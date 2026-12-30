@@ -121,10 +121,10 @@ impl Hub {
                 Command::DetachFieldTab(id, false),
             ));
         } else {
-            if replay {
+            if tab.can_duplicate() {
                 items.push(
                     command(
-                        "Open Second View",
+                        "New view of session",
                         Some("split"),
                         None,
                         Command::DuplicateTab(id),

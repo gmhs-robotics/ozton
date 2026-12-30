@@ -9,7 +9,7 @@ use crate::{
     },
     theme::{ui_px, Palette},
     ui::{icons::icon, Button},
-    workspaces::field::{Data, Source},
+    workspaces::field::Data,
 };
 
 fn timestamp(t: f64) -> String {
@@ -30,6 +30,8 @@ impl Hub {
             f32::from(pane.bounds.get().size.width) < 370. * self.model.prefs.ui_scale()
         });
         let pane_focus = self.views.get(&id).and_then(|v| v.focus.clone());
+        let lanes = self.model.field.lanes(id, duration);
+        let can_stop = self.model.field.last_live_view(id);
         let tab = self.model.field.tab_mut(id).unwrap();
         let detached = tab.detached;
         let focus_pane = move |hub: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
@@ -64,35 +66,6 @@ impl Hub {
                     hub.dispatch(command.clone(), window, cx);
                 }))
         };
-        if !matches!(tab.source, Source::Replay { .. }) {
-            return div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_4()
-                .h(ui_px(56.))
-                .bg(p.panel)
-                .border_t_1()
-                .border_color(p.border)
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
-                        cx.stop_propagation();
-                        let items = hub.transport_menu_items(id, duration);
-                        hub.open_context_menu(e.position, items, w, cx);
-                    }),
-                )
-                .child(timestamp(duration))
-                .when(live, |el| {
-                    el.child(btn(
-                        ("stop-review", id),
-                        "stop",
-                        "Stop & review",
-                        Button::Quiet,
-                        Command::CloseTab(id),
-                    ))
-                });
-        }
         let load_progress = tab.load_progress();
         let loaded_fraction = load_progress.map(|(read, total)| {
             if total == 0 {
@@ -145,7 +118,11 @@ impl Hub {
             .child(
                 btn(
                     ("play", id),
-                    if r.is_playing() { "pause" } else { "play" },
+                    if r.is_playing() || live && r.follow_live {
+                        "pause"
+                    } else {
+                        "play"
+                    },
                     "",
                     Button::Primary,
                     Command::Replay(id, ReplayCommand::TogglePlay),
@@ -167,6 +144,24 @@ impl Hub {
             .flex()
             .gap_2()
             .items_center()
+            .when(live && !r.follow_live, |el| {
+                el.child(btn(
+                    ("go-live", id),
+                    "play",
+                    "Go live",
+                    Button::Quiet,
+                    Command::Replay(id, ReplayCommand::GoLive),
+                ))
+            })
+            .when(live && can_stop && r.follow_live, |el| {
+                el.child(btn(
+                    ("stop-live", id),
+                    "stop",
+                    if compact { "" } else { "Stop & review" },
+                    Button::Quiet,
+                    Command::StopAndReview(id),
+                ))
+            })
             .when(!compact, |el| {
                 el.child(clock(duration))
                     .when_some(loading_label, |el, label| {
@@ -217,6 +212,17 @@ impl Hub {
                                 Bounds::new(
                                     point(b.left(), y + px(4.)),
                                     size(b.size.width * loaded, px(2.)),
+                                ),
+                                p.dim,
+                            ));
+                        }
+                        let lane_height = (10.0 / lanes.len().max(1) as f32).min(3.);
+                        for (i, (start, end)) in lanes.into_iter().enumerate() {
+                            let left = b.left() + b.size.width * start;
+                            w.paint_quad(fill(
+                                Bounds::new(
+                                    point(left, y + px(6. + i as f32 * lane_height)),
+                                    size(b.size.width * (end - start), px(lane_height * 0.75)),
                                 ),
                                 p.dim,
                             ));

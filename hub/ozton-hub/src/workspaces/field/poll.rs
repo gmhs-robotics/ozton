@@ -48,6 +48,7 @@ impl Workspace {
         }
         for tab in &mut self.tabs {
             match &mut tab.source {
+                Source::Shared { .. } => continue,
                 Source::Usb(live) => {
                     let before = live.active_port().map(str::to_owned);
                     if let Some(result) = live.poll(root, &ports) {
@@ -159,6 +160,15 @@ impl Workspace {
             } else {
                 tab.data = tab.telemetry().map(Data::Telemetry);
             }
+            if let (Source::Camera(view), Some(Data::Camera(camera))) = (&mut tab.source, &tab.data)
+            {
+                view.path = camera.recording_path().map(Path::to_owned);
+                if !view.raw_preview {
+                    if let Some(session) = camera.recording_session() {
+                        tab.data = Some(Data::Telemetry(super::Telemetry::camera(session)));
+                    }
+                }
+            }
             if let Some(Data::Telemetry(data)) = &tab.data {
                 if let Some(session) = data.scene_session(tab.replay.follow_live) {
                     tab.replay.advance(session.duration, data.streaming, dt);
@@ -172,6 +182,7 @@ impl Workspace {
                 }
             }
         }
+        self.update_views(dt);
         for id in expired_cameras {
             self.close(id);
         }
@@ -180,6 +191,12 @@ impl Workspace {
             notices.push(Err(error.into()));
         }
         for (id, result) in completed {
+            if let Ok(Some(path)) = &result {
+                if self.review_in_place(id, path) {
+                    notices.push(Ok("Recording saved"));
+                    continue;
+                }
+            }
             self.remove_tab(id);
             match result {
                 Ok(Some(path)) => {

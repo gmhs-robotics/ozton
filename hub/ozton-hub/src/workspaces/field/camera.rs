@@ -14,6 +14,8 @@ use crate::{
 
 pub(crate) struct CameraView {
     motion: Box<std::cell::RefCell<ozton_scene::reconstruction::LivePose>>,
+    pub(super) path: Option<std::path::PathBuf>,
+    pub raw_preview: bool,
     pub publisher: String,
     pub publishers: Vec<String>,
     pub(super) capture: Capture,
@@ -28,6 +30,8 @@ impl CameraView {
     pub fn new(publisher: String) -> Self {
         Self {
             publisher,
+            path: None,
+            raw_preview: false,
             publishers: Vec::new(),
             motion: Default::default(),
             capture: Capture::Setup,
@@ -45,6 +49,8 @@ impl CameraView {
         Self {
             publisher: label,
             publishers,
+            path: None,
+            raw_preview: true,
             motion: Default::default(),
             capture: Capture::Setup,
             fused_pose: None,

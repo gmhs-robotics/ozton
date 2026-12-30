@@ -25,7 +25,14 @@ impl crate::App {
                 active_session = data.session.clone();
                 session_count = usize::from(active_session.is_some());
             }
-            match &tab.source {
+            let owner = self
+                .field
+                .tabs
+                .iter()
+                .find(|t| t.input == tab.input && !matches!(t.source, Source::Shared { .. }))
+                .unwrap_or(tab);
+            match &owner.source {
+                Source::Shared { .. } => {}
                 Source::Usb(live) => {
                     live_active = live.active();
                     live_connected = live.connected();

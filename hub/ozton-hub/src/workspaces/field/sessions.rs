@@ -44,7 +44,7 @@ impl Hub {
             if detached {
                 Some(tab.id) == selected
             } else {
-                !tab.detached && field.side(tab.id) == side
+                !tab.detached && !tab.background && field.side(tab.id) == side
             }
         });
         let strip = &mut self.session_strip.0[side];

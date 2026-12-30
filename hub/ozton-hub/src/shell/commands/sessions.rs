@@ -9,6 +9,19 @@ pub(crate) enum SessionCommand {
 
 impl Hub {
     pub(super) fn dispatch_session(&mut self, id: u64, command: SessionCommand) -> bool {
+        if self
+            .model
+            .field
+            .tab_mut(id)
+            .is_some_and(|t| t.inspecting_history())
+            && !matches!(
+                command,
+                SessionCommand::Simulation(SimulationCommand::Stop { .. })
+                    | SessionCommand::Usb(UsbCaptureCommand::Stop)
+            )
+        {
+            return false;
+        }
         let root = self.model.root().map(ToOwned::to_owned);
         if matches!(
             command,

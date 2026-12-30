@@ -22,6 +22,7 @@ pub(super) struct Candidate<'a> {
 impl<'a> Candidate<'a> {
     pub(super) fn new(tab: &'a Tab) -> Option<Self> {
         let (session, path, index, sources) = match &tab.source {
+            Source::Shared { .. } => return None,
             Source::Replay { run, index, .. } => (
                 Arc::clone(run.sessions.get(*index)?),
                 run.path.as_path(),
@@ -30,6 +31,9 @@ impl<'a> Candidate<'a> {
             ),
             Source::Usb(live) => Self::live(tab, live.capture_path()?)?,
             Source::Simulation(sim) => Self::live(tab, sim.capture_path()?)?,
+            Source::Camera(_) if matches!(tab.data, Some(Data::Telemetry(_))) => {
+                Self::live(tab, tab.recording_path()?)?
+            }
             Source::Camera(_) => {
                 let Data::Camera(camera) = tab.data.as_ref()? else {
                     return None;
