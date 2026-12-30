@@ -38,6 +38,7 @@ pub(super) struct Assembly {
     original: std::sync::Arc<[Mat4]>,
     pub meshes: std::sync::Arc<[Option<Mesh>]>,
     pub instances: Vec<Instance>,
+    pub hierarchy: std::sync::Arc<super::tree::Hierarchy>,
 }
 
 impl Assembly {
@@ -100,6 +101,7 @@ impl Assembly {
             return Err("GLB scene contains no triangle geometry".into());
         }
         Ok(Self {
+            hierarchy: std::sync::Arc::new(super::tree::Hierarchy::new(&gltf, &instances)),
             source,
             original: instances.iter().map(|i| i.transform).collect(),
             meshes: meshes.into(),

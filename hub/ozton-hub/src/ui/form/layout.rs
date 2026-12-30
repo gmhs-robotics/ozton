@@ -47,17 +47,6 @@ impl Form<'_, '_> {
 
     #[track_caller]
     pub fn item(&mut self, label: &str, value: &str, glyph: &'static str) -> bool {
-        self.item_with_hover(label, value, glyph, |row| row)
-    }
-
-    #[track_caller]
-    pub fn item_with_hover(
-        &mut self,
-        label: &str,
-        value: &str,
-        glyph: &'static str,
-        hover: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
-    ) -> bool {
         let p = self.p;
         self.custom_action((label, value), |id, enabled| {
             let row = div()
@@ -82,7 +71,7 @@ impl Form<'_, '_> {
                         .child(value.to_owned()),
                 );
             if enabled {
-                hover(crate::ui::interactive(row, p).hover(move |s| s.bg(p.raised)))
+                crate::ui::interactive(row, p).hover(move |s| s.bg(p.raised))
             } else {
                 row
             }

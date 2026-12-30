@@ -18,6 +18,7 @@ pub(crate) use sim_config::ImportCommand;
 pub(crate) mod state;
 pub(crate) mod strings;
 mod tag;
+pub(crate) mod tree;
 
 pub(crate) use state::{Addition, PickedCadPart, RobotInteraction, RobotSection, RobotSelection};
 
@@ -95,6 +96,7 @@ impl App {
         }
         if let Some(root) = self.root().map(Path::to_path_buf) {
             if self.sim_config.poll(&root, &mut self.feedback).is_some() {
+                self.robot_ui.tree = Default::default();
                 self.robot_ui.clear_selection();
                 self.robot_ui.clear_modes();
                 self.refresh_robot_sim(&root, true);
@@ -272,15 +274,6 @@ impl App {
                 ) {
                     self.robot_ui.context.controls(ui);
                 }
-                if matches!(
-                    self.robot_ui.selection,
-                    Some(RobotSelection::RubberBand(_) | RobotSelection::RubberBandNet(_))
-                ) && ui.button("Back to attachments")
-                {
-                    self.robot_ui.inventory = false;
-                    self.robot_ui.set_section(RobotSection::Parts);
-                    return;
-                }
                 self.sim_config.object_ui(ui, &mut self.robot_ui)
             }
             RobotSection::AprilTags => {
@@ -295,15 +288,10 @@ impl App {
                 }
             }
             RobotSection::Parts => {
-                let browsing = self.robot_ui.adding.is_none() && !self.sim_config.editing_route();
-                if browsing {
-                    ui.segmented(|ui| {
-                        ui.seg(&mut self.robot_ui.inventory, false, "Attachments");
-                        ui.seg(&mut self.robot_ui.inventory, true, "Inventory");
-                    });
-                }
-                if !browsing || !self.robot_ui.inventory {
+                if self.robot_ui.adding.is_some() || self.sim_config.editing_route() {
                     self.sim_config.additions_ui(ui, &mut self.robot_ui);
+                } else if let Some(feature) = &self.robot_ui.tree.detail {
+                    tree::properties(ui, &mut self.sim_config, feature);
                 } else if self.sim_config.parts_ui(
                     ui,
                     self.preview_geometry.robot(),

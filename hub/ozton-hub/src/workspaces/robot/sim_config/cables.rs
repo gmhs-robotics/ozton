@@ -6,7 +6,6 @@ use ozton_robot_model::{
 
 use crate::Form;
 
-mod browser;
 mod controls;
 mod draft;
 #[cfg(test)]
@@ -34,18 +33,15 @@ impl Editor {
         interaction: &mut crate::workspaces::robot::RobotInteraction,
     ) -> bool {
         ui.stack(|ui| {
-            if self.draft.is_none() {
-                self.list(ui, bundle, interaction);
-                // Allow stale connector references to be repaired after a CAD reimport.
-                if self.draft.is_some() && spec.is_none() {
-                    let mut geometry = bundle.clone();
-                    geometry.overrides.components.cables.clear();
-                    geometry.overrides.components.slides.clear();
-                    self.repair_spec = geometry.compile().ok();
-                }
+            let Some(draft) = &self.draft else {
                 return false;
+            };
+            if spec.is_none() && self.repair_spec.is_none() {
+                let mut geometry = bundle.clone();
+                geometry.overrides.components.cables.clear();
+                geometry.overrides.components.slides.clear();
+                self.repair_spec = geometry.compile().ok();
             }
-            let draft = self.draft.as_ref().unwrap();
             let profiles = &bundle.overrides.components;
             let (id, exists) = match draft {
                 Draft::Cable(id, _) => (id, profiles.cables.contains_key(id)),

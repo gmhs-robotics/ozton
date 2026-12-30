@@ -24,6 +24,7 @@ pub(crate) struct Preferences {
     pub(crate) nav_width: Option<f32>,
     pub(crate) inspector_width: Option<f32>,
     pub(crate) robot_inspector_width: Option<f32>,
+    pub(crate) robot_tree_height: Option<f32>,
     pub(crate) terminal_height: Option<f32>,
     pub(crate) split_ratio: Option<f32>,
     pub(crate) mouse_preset: super::mouse::MousePreset,
@@ -157,6 +158,7 @@ impl Preferences {
         self.nav_width = None;
         self.inspector_width = None;
         self.robot_inspector_width = None;
+        self.robot_tree_height = None;
         self.terminal_height = None;
         self.split_ratio = None;
     }
@@ -165,6 +167,7 @@ impl Preferences {
         self.nav_width.is_some()
             || self.inspector_width.is_some()
             || self.robot_inspector_width.is_some()
+            || self.robot_tree_height.is_some()
             || self.terminal_height.is_some()
             || self.split_ratio.is_some()
     }

@@ -8,6 +8,7 @@ pub(crate) use terminal::TerminalSize;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PanelTarget {
     Navigator,
+    RobotTree,
     Inspector { robot: bool },
     Terminal,
     SplitViewport { horizontal: bool },
@@ -31,6 +32,20 @@ impl PanelTarget {
 }
 
 impl Hub {
+    pub(crate) fn tree_height(&self, viewport: f32) -> f32 {
+        let terminal = if self.model.terminal.open {
+            TerminalSize::resolve(&self.model, viewport).height
+        } else {
+            0.
+        };
+        let available = viewport / self.model.prefs.ui_scale() - terminal;
+        self.model
+            .prefs
+            .robot_tree_height
+            .unwrap_or(available * 0.36)
+            .clamp(96., (available * 0.6).max(96.))
+    }
+
     pub(crate) fn begin_panel_drag(
         &mut self,
         target: PanelTarget,
@@ -39,6 +54,7 @@ impl Hub {
     ) {
         let (start_value, extent) = match target {
             PanelTarget::Navigator => (self.panels.nav, 0.0),
+            PanelTarget::RobotTree => (self.tree_height(f32::from(viewport.height)), 0.),
             PanelTarget::Inspector { .. } => (self.panels.inspector, 0.0),
             PanelTarget::Terminal => {
                 let start = if self.model.terminal.open {
@@ -70,6 +86,7 @@ impl Hub {
     pub(crate) fn reset_panel_size(&mut self, target: PanelTarget) {
         match target {
             PanelTarget::Navigator => self.model.prefs.nav_width = None,
+            PanelTarget::RobotTree => self.model.prefs.robot_tree_height = None,
             PanelTarget::Inspector { robot: true } => self.model.prefs.robot_inspector_width = None,
             PanelTarget::Inspector { robot: false } => self.model.prefs.inspector_width = None,
             PanelTarget::Terminal => {
@@ -97,6 +114,10 @@ impl Hub {
         let scale = self.model.prefs.ui_scale();
         let vh = f32::from(viewport.height);
         match drag.target {
+            PanelTarget::RobotTree => {
+                self.model.prefs.robot_tree_height =
+                    Some((drag.start_value + dy / scale).clamp(96., (vh / scale * 0.6).max(96.)))
+            }
             PanelTarget::Navigator => {
                 let max = self.panels.nav_limit;
                 self.model.prefs.nav_width =

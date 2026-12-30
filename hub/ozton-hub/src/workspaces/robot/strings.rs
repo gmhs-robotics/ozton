@@ -132,15 +132,15 @@ impl App {
         if let Some(drawing) = &self.robot_ui.drawing {
             return drawing.string_preview();
         }
-        if self.robot_ui.section != RobotSection::Parts || self.robot_ui.adding.is_some() {
+        if self.robot_ui.adding.is_some()
+            || (self.robot_ui.section != RobotSection::Parts
+                && self.robot_ui.hovered_string.is_none())
+        {
             return None;
         }
         let cable = if let Some((_, line)) = self.sim_config.draft_string() {
             line
         } else {
-            if self.robot_ui.inventory {
-                return None;
-            }
             self.sim_config
                 .bundle()?
                 .overrides

@@ -1,7 +1,7 @@
 //! Manual overrides for motor -> revolute mate assignments, explicit gear relations,
 //! and wheel / omniwheel roller friction surfaces.
 
-use ozton_robot_model::{GearRelationOverride, RobotCadBundle};
+use ozton_robot_model::RobotCadBundle;
 
 pub(super) mod treads;
 use super::compact_cad_label;
@@ -94,62 +94,52 @@ pub(super) fn shaft_ui(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) -> 
     changed
 }
 
-pub(super) fn gear_relations_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
-    let mut edited = false;
-    let header = format!(
-        "Explicit Gear Relations ({})",
-        bundle.constraints.gear_relations.len()
-    );
-    ui.section(header,false,|ui| {
-            ui.label(
-                "Imported verbatim from Onshape GEAR mate relations. Override ratio, direction, or active state below.",
-            );
-            ui.table("gear_relations_override_grid",|ui| {
-                    ui.strong("Relation");
-                    ui.strong("On");
-                    ui.strong("Ratio (B/A)");
-                    ui.strong("Reverse");
-                    ui.strong("");
-                    ui.end_row();
-
-                    for rel in &bundle.constraints.gear_relations {
-                        let ov = bundle.overrides.gear_relations.get(&rel.id).cloned();
-                        let mut active = !ov.as_ref().is_some_and(|o| o.disabled);
-                        let mut ratio = ov
-                            .as_ref()
-                            .and_then(|o| o.ratio_b_per_a)
-                            .unwrap_or(rel.ratio_b_per_a);
-                        let mut rev = ov
-                            .as_ref()
-                            .and_then(|o| o.reverse_direction)
-                            .unwrap_or(rel.reverse_direction);
-
-                        ui.label(compact_cad_label(&rel.name))
-                            ;
-                        let active_changed = ui.toggle(&mut active, "");
-                        let ratio_changed = ui.number(&mut ratio,Some(0.05..=20.0),"");
-                        let rev_changed = ui.toggle(&mut rev, "");
-
-                        if active_changed || ratio_changed || rev_changed {
-                            bundle.overrides.gear_relations.insert(
-                                rel.id.clone(),
-                                GearRelationOverride {
-                                    ratio_b_per_a: Some(ratio),
-                                    reverse_direction: Some(rev),
-                                    disabled: !active,
-                                },
-                            );
-                            edited = true;
-                        }
-                        let has_ov = bundle.overrides.gear_relations.contains_key(&rel.id);
-                        if ui.enabled_action(has_ov,"Reset")
-                        {
-                            bundle.overrides.gear_relations.remove(&rel.id);
-                            edited = true;
-                        }
-                        ui.end_row();
-                    }
-                });
-        });
-    edited
+impl super::SimConfigPanel {
+    pub(crate) fn gear_properties(&mut self, ui: &mut Form, index: usize) {
+        let Some(bundle) = self.bundle.as_mut() else {
+            return;
+        };
+        let Some(rel) = bundle.constraints.gear_relations.get(index) else {
+            return;
+        };
+        ui.heading("Gear relation");
+        ui.label(&rel.name);
+        let joint = |id: &str| {
+            bundle
+                .constraints
+                .joints
+                .iter()
+                .find(|j| j.id == id)
+                .map(|j| compact_cad_label(&j.name))
+                .unwrap_or_else(|| id.to_owned())
+        };
+        ui.readout("Mate A", joint(&rel.joint_a));
+        ui.readout("Mate B", joint(&rel.joint_b));
+        let ratio = |r: f64, reverse: bool| {
+            format!("{r:.4} · {}", if reverse { "Reversed" } else { "Forward" })
+        };
+        ui.readout(
+            "CAD ratio B/A",
+            ratio(rel.ratio_b_per_a, rel.reverse_direction),
+        );
+        if let Some(saved) = bundle.overrides.gear_relations.get(&rel.id) {
+            ui.weak("Saved simulation override");
+            ui.label(if saved.disabled {
+                "Disabled".to_owned()
+            } else {
+                ratio(
+                    saved.ratio_b_per_a.unwrap_or(rel.ratio_b_per_a),
+                    saved.reverse_direction.unwrap_or(rel.reverse_direction),
+                )
+            });
+            if ui.button("Restore CAD relation") {
+                bundle.overrides.gear_relations.remove(&rel.id);
+                self.dirty = true;
+                self.revision += 1;
+                let snapshot = bundle.clone();
+                self.recompile(&snapshot);
+            }
+        }
+        ui.weak("Restart running simulations after saving gear changes.");
+    }
 }

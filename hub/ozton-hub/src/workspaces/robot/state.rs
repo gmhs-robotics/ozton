@@ -52,7 +52,7 @@ impl RobotSection {
             Self::Model => "Physics",
             Self::Pose => "Starting pose",
             Self::Inspection => "Inspection",
-            Self::Parts => "Parts",
+            Self::Parts => "Inventory",
             Self::Object => "Object",
             Self::Part => "Properties",
         }
@@ -155,8 +155,7 @@ pub(crate) enum RobotSelection {
 #[derive(Default)]
 pub(crate) struct RobotInteraction {
     pub section: RobotSection,
-    pub inventory: bool,
-    pub attachment_query: String,
+    pub tree: super::tree::State,
     pub hovered_string: Option<String>,
     pub selection: Option<RobotSelection>,
     pub connectors: Vec<String>,
@@ -239,6 +238,7 @@ impl RobotInteraction {
     }
 
     pub(crate) fn clear_selection(&mut self) {
+        self.tree.detail = None;
         self.selection = None;
         self.connectors.clear();
         if matches!(self.section, RobotSection::Object | RobotSection::Part) {
@@ -248,6 +248,7 @@ impl RobotInteraction {
 
     pub(crate) fn set_section(&mut self, section: RobotSection) {
         if self.section != section {
+            self.tree.detail = None;
             self.section = section;
             self.hovered_string = None;
             self.hide_colliders = false;

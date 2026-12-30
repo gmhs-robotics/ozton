@@ -131,6 +131,19 @@ impl Hub {
                         el.absolute().right_0().top_0().bottom_0().occlude()
                     });
 
+                let tree = robot && !rule_open && self.model.sim_config.bundle().is_some();
+                let mut options = div().flex().flex_row().flex_1().min_h_0().min_w_0();
+                if tree {
+                    inspector = inspector.flex_col().child(self.robot_tree(p, w, cx));
+                    if !self.model.robot_ui.tree.collapsed {
+                        inspector = inspector.child(self.h_splitter(
+                            "tree-resize",
+                            resize::PanelTarget::RobotTree,
+                            p,
+                            cx,
+                        ));
+                    }
+                }
                 if scene {
                     let side_rail = if robot {
                         let has_unwired = self.model.sim_config.unwired_component_count() > 0;
@@ -175,7 +188,16 @@ impl Hub {
                             },
                         )
                     };
-                    inspector = inspector.child(side_rail);
+                    options = options.child(
+                        div()
+                            .id("inspector-tabs")
+                            .flex_none()
+                            .min_h_0()
+                            .w(ui_px(38.))
+                            .bg(p.bg)
+                            .overflow_y_scroll()
+                            .child(side_rail),
+                    );
                 }
 
                 let mut body_col = div().flex().flex_col().flex_1().min_h_0().min_w_0();
@@ -184,6 +206,15 @@ impl Hub {
                         "Game manual"
                     } else if robot {
                         match self.model.robot_ui.section {
+                            RobotSection::Parts
+                                if self.model.robot_ui.adding.is_some()
+                                    || self.model.sim_config.editing_route() =>
+                            {
+                                "Component"
+                            }
+                            RobotSection::Parts if self.model.robot_ui.tree.detail.is_some() => {
+                                "Feature properties"
+                            }
                             RobotSection::Part => self
                                 .model
                                 .robot_property_tab()
@@ -261,7 +292,7 @@ impl Hub {
                         el.child(self.robot_inspector_footer(p, cx))
                     });
 
-                inspector = inspector.child(body_col);
+                inspector = inspector.child(options.child(body_col));
 
                 if scene && !layout.inspector_overlay {
                     center = center.child(self.v_splitter(

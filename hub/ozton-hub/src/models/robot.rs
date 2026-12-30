@@ -13,6 +13,7 @@ mod rubber_bands;
 mod simplify;
 mod sprockets;
 pub(crate) mod tags;
+pub(crate) mod tree;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -440,6 +441,9 @@ impl RobotModel {
         self.part_at(idx).map(RobotGeometryHit::Cad)
     }
 
+    pub(crate) fn hierarchy(&self) -> &tree::Hierarchy {
+        &self.assembly.hierarchy
+    }
     pub(crate) fn cad_parts(&self) -> impl Iterator<Item = (&[String], &str, &'static str)> {
         self.assembly
             .instances

@@ -93,6 +93,32 @@ impl SimConfigPanel {
             _ => None,
         }
     }
+    pub(crate) fn route_key(&self) -> Option<(&str, bool)> {
+        self.cable_editor.draft.as_ref().map(|d| match d {
+            Draft::Cable(id, _) => (id.as_str(), false),
+            Draft::Slide(id, _) => (id.as_str(), true),
+        })
+    }
+    pub(crate) fn edit_guide(&mut self, id: &str) {
+        if let Some(s) = self
+            .bundle
+            .as_ref()
+            .and_then(|b| b.overrides.components.slides.get(id))
+        {
+            self.cable_editor.draft = Some(Draft::Slide(id.to_owned(), s.clone()));
+        }
+    }
+    pub(crate) fn route_modified(&self) -> bool {
+        let Some(bundle) = self.bundle.as_ref() else {
+            return false;
+        };
+        let p = &bundle.overrides.components;
+        match &self.cable_editor.draft {
+            Some(Draft::Cable(id, c)) => p.cables.get(id) != Some(c),
+            Some(Draft::Slide(id, s)) => p.slides.get(id) != Some(s),
+            None => false,
+        }
+    }
     pub(crate) fn edit_string(&mut self, id: &str) {
         if let Some(line) = self
             .bundle
