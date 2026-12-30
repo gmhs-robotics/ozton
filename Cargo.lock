@@ -5328,6 +5328,7 @@ dependencies = [
  "pdf_oxide",
  "pollster",
  "qrcode",
+ "raw-window-handle",
  "rcgen",
  "rfd",
  "rustls",
@@ -5348,6 +5349,8 @@ dependencies = [
  "ureq",
  "url",
  "vex-v5-serial",
+ "wayland-backend",
+ "wayland-client",
  "wgpu",
  "x509-parser",
 ]

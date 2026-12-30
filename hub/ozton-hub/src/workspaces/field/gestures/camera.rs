@@ -1,4 +1,4 @@
-//! Mouse camera navigation shared by Robot, Field and detached viewports.
+//! Pointer and gesture camera navigation shared by Robot, Field and detached viewports.
 use super::*;
 use crate::app::mouse::Motion;
 
@@ -174,6 +174,39 @@ impl Hub {
         cx.notify();
     }
 
+    pub(super) fn scroll_camera(&mut self, id: u64, event: &ScrollEvent, cx: &mut Context<Self>) {
+        let movement = delta(event.delta.pixel_delta(px(36.)));
+        if movement == emath::Vec2::ZERO || !movement.x.is_finite() || !movement.y.is_finite() {
+            return;
+        }
+        if event.source == ScrollSource::Touch || (event.delta.precise() && event.modifiers.alt) {
+            self.camera(id, |replay, bounds, field| {
+                replay.begin_navigation(bounds, field);
+                let mut pivot = replay.orbit_offset(None, field);
+                replay.orbit(movement * 0.009, &mut pivot);
+            });
+        } else if event.delta.precise() && !event.modifiers.control {
+            self.camera(id, |replay, bounds, field| {
+                replay.begin_navigation(bounds, field);
+                replay.pan_by(movement, bounds);
+            });
+        } else {
+            let direction = if self.model.prefs.reverse_wheel_zoom {
+                -1.
+            } else {
+                1.
+            };
+            self.zoom_at(
+                id,
+                event.position,
+                direction * movement.y / ZOOM_PIXELS_PER_STEP,
+                cx,
+            );
+            return;
+        }
+        cx.notify();
+    }
+
     pub(super) fn zoom_at(
         &mut self,
         id: u64,
@@ -184,7 +217,10 @@ impl Hub {
         if wheel == 0. || !wheel.is_finite() {
             return;
         }
-        let d = delta(position - self.views[&id].bounds.get().center());
+        let Some(pane) = self.views.get(&id) else {
+            return;
+        };
+        let d = delta(position - pane.bounds.get().center());
         self.camera(id, |r, b, f| r.zoom(d, b, wheel, f));
         cx.notify();
     }

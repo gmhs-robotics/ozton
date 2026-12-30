@@ -24,6 +24,8 @@ pub(crate) mod popup_menus;
 pub(crate) mod resize;
 pub(crate) mod shortcuts;
 pub(crate) mod titlebar;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod wayland_touch;
 pub(crate) mod window_controls;
 
 use std::{
@@ -127,6 +129,8 @@ pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>
             },
             move |window, cx| {
                 window.set_window_title("Ozton Hub");
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                wayland_touch::start(window, cx);
                 let hub = cx.new(|cx| {
                     let mut model = Model::new(prefs);
                     model.ipc = Some(ipc);
