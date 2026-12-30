@@ -31,7 +31,7 @@ impl Workspace {
         let mut owner = SessionOwner::new(root)?;
         let mut feeds = BTreeMap::new();
         let mut selected = Vec::new();
-        let mut names = std::collections::BTreeSet::new();
+        let mut names = super::identities::Identities::default();
         for (&key, input) in &self.sessions.inputs {
             if input.session != session || self.sessions.excluded.contains(&key) {
                 continue;
@@ -55,17 +55,11 @@ impl Workspace {
                     input.clock,
                 )
             });
-            let original = info.id.clone();
-            let mut suffix = 2;
-            while !names.insert((info.id.clone(), info.epoch)) {
-                info.id = format!("{original}-{suffix}");
-                suffix += 1;
-            }
+            names.assign(&mut info, input.entity);
             if info.clock != input.clock {
                 info.segments.clear();
             }
             info.clock = input.clock;
-            info.entity = format!("robot-{}", input.entity);
             info.references
                 .entry("title".into())
                 .or_insert_with(|| tab.title());
