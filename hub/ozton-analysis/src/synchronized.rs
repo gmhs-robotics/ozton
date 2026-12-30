@@ -1,83 +1,41 @@
 //! A common timeline over independent inputs. Packet timestamps and source files are preserved.
-use std::{
-    collections::BTreeMap,
-    fs::File,
-    io,
-    path::{Path, PathBuf},
-};
-
-use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use crate::{
-    log::{self, Row, Session},
+    log::{Row, Session},
     pose_comparison::Recording,
+    recording::InputInfo,
 };
 
 mod clock;
-pub use clock::{Anchor, ClockMap};
+pub use clock::{Anchor, ClockMap, ClockSegment};
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Manifest {
-    pub inputs: BTreeMap<String, Input>,
-}
+mod manifest;
+pub use manifest::{Input, Manifest};
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Input {
-    pub path: PathBuf,
-    #[serde(default)]
-    pub session: usize,
-    pub clock: ClockMap,
-}
-
+#[derive(Clone)]
 pub struct SynchronizedSession {
-    inputs: BTreeMap<String, Mounted>,
+    inputs: BTreeMap<(String, u64), Mounted>,
 }
 
+#[derive(Clone)]
 struct Mounted {
     path: String,
     index: usize,
-    clock: ClockMap,
-    session: Session,
+    info: InputInfo,
+    session: Arc<Session>,
 }
 
 pub struct TimedRow<'a> {
     pub input: &'a str,
+    pub entity: &'a str,
+    pub epoch: u64,
+    pub uncertainty_us: Option<u64>,
     pub session_us: i64,
     pub row: &'a Row,
 }
 
 impl SynchronizedSession {
-    /// Open a snapshot, including the committed prefix of any live recording.
-    /// Reopen the same manifest to refresh those inputs.
-    pub fn open(path: &Path) -> Result<Self, crate::AnalysisError> {
-        let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let manifest: Manifest = serde_json::from_reader(io::BufReader::new(file))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let root = path.parent().unwrap_or_else(|| Path::new("."));
-        let mut combined = Self::new();
-        for (id, input) in manifest.inputs {
-            let path = root.join(input.path);
-            let capture = log::read(&path)
-                .map_err(|e| format!("{}: {e}", path.display()))?
-                .into_iter()
-                .nth(input.session)
-                .ok_or_else(|| format!("{} has no session {}", path.display(), input.session))?;
-            combined.set_input(
-                id,
-                path.display().to_string(),
-                input.session,
-                input.clock,
-                capture,
-            )?;
-        }
-        if combined.inputs.is_empty() {
-            return Err("A synchronized session needs at least one input".into());
-        }
-        Ok(combined)
-    }
-
     pub fn new() -> Self {
         Self {
             inputs: BTreeMap::new(),
@@ -93,26 +51,75 @@ impl SynchronizedSession {
         clock: ClockMap,
         session: Session,
     ) -> Result<(), crate::AnalysisError> {
-        if id.trim().is_empty() {
-            return Err("A synchronized input needs a nonempty ID".into());
+        self.mount(
+            InputInfo::new(&id, &id, Some(clock)),
+            path,
+            index,
+            Arc::new(session),
+        )
+    }
+
+    /// Reuse already decoded inputs. A legacy single recording defines its own zero.
+    pub fn from_sessions(
+        path: &Path,
+        sessions: Vec<Session>,
+    ) -> Result<Self, crate::AnalysisError> {
+        let mut combined = Self::new();
+        let single = sessions.len() == 1;
+        for (index, session) in sessions.into_iter().enumerate() {
+            let info = session.input.clone().unwrap_or_else(|| {
+                let id = index.to_string();
+                InputInfo::new(&id, &id, single.then_some(ClockMap::identity()))
+            });
+            if combined.inputs.contains_key(&(info.id.clone(), info.epoch)) {
+                return Err("Duplicate synchronized input epoch".into());
+            }
+            combined.mount(info, path.display().to_string(), index, Arc::new(session))?;
         }
-        clock.validate()?;
+        if combined.inputs.is_empty() {
+            return Err("No recording inputs".into());
+        }
+        Ok(combined)
+    }
+
+    /// Refresh only one epoch. Older epochs stay independently addressable.
+    pub fn mount(
+        &mut self,
+        info: InputInfo,
+        path: String,
+        index: usize,
+        session: Arc<Session>,
+    ) -> Result<(), crate::AnalysisError> {
+        info.validate()?;
+        let mut associations = crate::recording::Associations::default();
+        associations.session(&info.entity, &session)?;
+        for (other, source) in self
+            .inputs()
+            .filter(|(other, _)| other.entity == info.entity)
+        {
+            associations.session(&other.entity, source)?;
+        }
         self.inputs.insert(
-            id,
+            (info.id.clone(), info.epoch),
             Mounted {
                 path,
                 index,
-                clock,
+                info,
                 session,
             },
         );
         Ok(())
     }
 
-    pub fn sources(&self) -> impl Iterator<Item = (&str, &Session, ClockMap)> {
+    pub fn inputs(&self) -> impl Iterator<Item = (&InputInfo, &Session)> {
         self.inputs
-            .iter()
-            .map(|(id, input)| (id.as_str(), &input.session, input.clock))
+            .values()
+            .map(|input| (&input.info, input.session.as_ref()))
+    }
+
+    pub fn sources(&self) -> impl Iterator<Item = (&str, &Session, ClockMap)> {
+        self.inputs()
+            .filter_map(|(info, session)| Some((info.id.as_str(), session, info.clock?)))
     }
 
     pub fn pose<'a>(
@@ -120,10 +127,13 @@ impl SynchronizedSession {
         id: &str,
         selector: &'a str,
     ) -> Result<(Recording<'a>, ClockMap), crate::AnalysisError> {
-        let input = self
-            .inputs
-            .get(id)
+        let mut matching = self.inputs.values().filter(|input| input.info.id == id);
+        let input = matching
+            .next()
             .ok_or_else(|| format!("No synchronized input {id}"))?;
+        if matching.next().is_some() || !input.info.segments.is_empty() {
+            return Err("Select a single continuous clock segment for pose comparison".into());
+        }
         Ok((
             Recording {
                 path: &input.path,
@@ -131,35 +141,48 @@ impl SynchronizedSession {
                 session: &input.session,
                 source: selector,
             },
-            input.clock,
+            input.info.clock.ok_or("Input has no session clock")?,
         ))
     }
 
     pub fn rows(&self, first_us: i64, last_us: i64) -> Vec<TimedRow<'_>> {
         let mut result = Vec::new();
-        for (id, input) in &self.inputs {
-            let rows = &input.session.rows;
-            let first = (input.clock.elapsed_us(first_us) - 1.0) / 1_000_000.0;
-            let start = rows.partition_point(|row| row.time.is_none_or(|time| time < first));
-            for row in &rows[start..] {
-                let Some(time) = row.time else { continue };
-                let Some(session_us) = input.clock.session_us((time * 1_000_000.0).round() as i64)
-                else {
+        for (info, session) in self.inputs() {
+            if info.clock.is_none() {
+                continue;
+            }
+            let mapped = |row: &Row| {
+                let elapsed = (row.time? * 1_000_000.0).round() as i64;
+                let clock = info.clock_at(elapsed)?;
+                Some((clock.session_us(elapsed)?, clock.uncertainty_us(elapsed)))
+            };
+            let start = session.rows.partition_point(|row| {
+                let Some(time) = row.time else { return true };
+                let elapsed = (time * 1_000_000.0).round() as i64;
+                info.clock_at(elapsed).is_some_and(|clock| {
+                    clock
+                        .session_us(elapsed)
+                        .map_or(elapsed < clock.first.elapsed_us, |at| at < first_us)
+                })
+            });
+            for row in &session.rows[start..] {
+                let Some((session_us, uncertainty_us)) = mapped(row) else {
                     continue;
                 };
                 if session_us > last_us {
                     break;
                 }
-                if session_us >= first_us {
-                    result.push(TimedRow {
-                        input: id,
-                        session_us,
-                        row,
-                    });
-                }
+                result.push(TimedRow {
+                    input: &info.id,
+                    entity: &info.entity,
+                    epoch: info.epoch,
+                    session_us,
+                    uncertainty_us,
+                    row,
+                });
             }
         }
-        result.sort_unstable_by_key(|row| (row.session_us, row.input, row.row.line));
+        result.sort_unstable_by_key(|row| (row.session_us, row.input, row.epoch, row.row.line));
         result
     }
 }
