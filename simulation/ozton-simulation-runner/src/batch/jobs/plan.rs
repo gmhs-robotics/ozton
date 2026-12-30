@@ -1,14 +1,15 @@
 use super::*;
 
-#[derive(Clone)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Route {
     pub label: String,
     pub field: String,
+    pub placement: Option<String>,
     pub binding: Option<Choice>,
     pub pose: Option<[f64; 3]>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Choice {
     pub setup: String,
     pub alliance: String,
@@ -29,7 +30,6 @@ pub struct Plan {
     pub cfg: BatchRolloutConfig,
     pub routes: Vec<Route>,
     pub candidates: Vec<BTreeMap<String, String>>,
-    pub(super) physics: Option<PhysicsParams>,
     pub physics_overrides: Option<serde_json::Map<String, Value>>,
     pub logs: Logs,
     pub label: String,
@@ -43,6 +43,7 @@ impl Plan {
         let route = Route {
             label: label.clone(),
             field: cfg.field_id.clone(),
+            placement: None,
             binding: None,
             pose: None,
         };
@@ -50,7 +51,6 @@ impl Plan {
             cfg,
             routes: vec![route],
             candidates: vec![BTreeMap::new()],
-            physics: None,
             physics_overrides: None,
             logs: Logs::Assigned,
             label,
@@ -68,9 +68,41 @@ impl Plan {
     }
     pub(super) fn validate(&self) -> Result<(), RunError> {
         rollout_duration(self.cfg.duration_s)?;
+        for parameters in &self.candidates {
+            validate_parameters(parameters)?;
+        }
+        if ![self.cfg.pose_jitter_m, self.cfg.heading_jitter_rad]
+            .into_iter()
+            .all(|v| v.is_finite() && v >= 0.)
+        {
+            return Err(RunError::Sim(
+                "Jitter must be finite and nonnegative".into(),
+            ));
+        }
         if !(1..=MAX_SEEDS).contains(&self.total()) {
             return Err(RunError::Sim(format!("Expected 1 to {MAX_SEEDS} rollouts")));
         }
         Ok(())
     }
+}
+
+// A submitted parameter must never change the executable, dynamic loader, SD mount or IPC.
+pub fn validate_parameters(params: &BTreeMap<String, String>) -> Result<(), RunError> {
+    if params.len() > 32
+        || params.iter().any(|(key, v)| {
+            !key.starts_with("OZTON_PARAM_")
+                || key.len() <= 12
+                || key.len() > 80
+                || !key
+                    .bytes()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
+                || v.len() > 256
+                || v.contains('\0')
+        })
+    {
+        return Err(RunError::Sim(
+            "Use up to 32 OZTON_PARAM_NAME application variables (256 bytes per value)".into(),
+        ));
+    }
+    Ok(())
 }

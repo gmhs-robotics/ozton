@@ -13,7 +13,6 @@ path = "src/lib.rs"
 nalgebra = "0.35"
 getrandom = "0.4"
 thiserror = "2"
-cargo_metadata = "0.23.1"
 ozton-robot-model = { path = "../../crates/ozton-robot-model" }
 ozton-simulator = { path = "../../simulation/ozton-simulator" }
 ozton-log = { path = "../../crates/ozton-log" }

@@ -45,6 +45,9 @@ pub enum V5Error {
         diagnostics: String,
     },
 
+    #[error("{0}")]
+    FirmwareSelection(String),
+
     #[error("no ELF executable produced by cargo build")]
     NoElfArtifact,
 

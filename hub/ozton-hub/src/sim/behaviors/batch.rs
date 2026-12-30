@@ -1,6 +1,6 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use ozton_simulation_runner::{batch::run_draft_batch, BatchReport, BatchRolloutConfig};
+use ozton_simulation_runner::{batch::jobs::Plan, BatchReport, BatchRolloutConfig};
 use ozton_simulator::competition::MatchTiming;
 
 use super::{
@@ -166,6 +166,7 @@ impl Sim {
         let field_id = self.effective_field_id().to_owned();
         let timing = (self.mode == SimMode::Match).then_some(self.practice.timing);
         let start = self.launch_start();
+        let selection = self.selection();
         let session_quality = self.fidelity();
         let sweep = &mut self.behaviors.batch;
         let duration_s = timing.map_or(sweep.seconds, match_duration);
@@ -192,7 +193,10 @@ impl Sim {
         sweep.running = Some(rx);
         sweep.report = None;
         std::thread::spawn(move || {
-            let _ = tx.send(run_draft_batch(&cfg, &profiles, fidelity, start).map_err(Into::into));
+            let mut plan = Plan::batch(cfg);
+            plan.routes = vec![selection];
+            plan.draft = Some((fidelity, start));
+            let _ = tx.send(plan.wait(Some(&profiles)).map_err(Into::into));
         });
         true
     }

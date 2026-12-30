@@ -1,7 +1,7 @@
 //! Route-owned acceptance criteria. Completion alone cannot establish task success.
 use super::*;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Goal {
     position: Option<Position>,
@@ -10,20 +10,20 @@ pub(super) struct Goal {
     deadline_s: Option<f64>,
     minimum_score: Option<Score>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Position {
     x_m: f64,
     y_m: f64,
     tolerance_m: f64,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Heading {
     deg: f64,
     tolerance_deg: f64,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Score {
     Red(i32),
@@ -32,16 +32,18 @@ enum Score {
 }
 
 impl Goal {
-    pub(super) fn load(root: &Path, route: &str) -> Result<Option<Self>, RunError> {
+    pub(super) fn read(root: &Path) -> Result<BTreeMap<String, Self>, RunError> {
         let path = root.join("sim-goals.json");
         if !path.try_exists()? {
-            return Ok(None);
+            return Ok(BTreeMap::new());
         }
-        let mut entries: BTreeMap<String, Self> = serde_json::from_slice(&std::fs::read(path)?)
+        let entries: BTreeMap<String, Self> = serde_json::from_slice(&std::fs::read(path)?)
             .map_err(|e| RunError::Sim(format!("sim-goals.json: {e}")))?;
-        let Some(g) = entries.remove(route) else {
-            return Ok(None);
-        };
+        Ok(entries)
+    }
+
+    pub(super) fn validate(&self, route: &str) -> Result<(), RunError> {
+        let g = self;
         if (g.position.is_none()
             && g.heading.is_none()
             && g.max_collision_s.is_none()
@@ -58,7 +60,7 @@ impl Goal {
                 "invalid acceptance criteria for {route}"
             )));
         }
-        Ok(Some(g))
+        Ok(())
     }
 
     pub(super) fn evaluate(&self, o: &mut RolloutOutcome) {

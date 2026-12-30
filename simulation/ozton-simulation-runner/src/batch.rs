@@ -16,6 +16,8 @@ mod completion;
 pub mod progress;
 pub use completion::rollout_duration;
 mod goal;
+mod inputs;
+use inputs::Inputs;
 use ozton_analysis::log;
 use ozton_log::Decoder;
 use ozton_simulator::{
@@ -86,6 +88,7 @@ pub fn run_draft_batch(
 
 fn summarize_batch(
     features: crate::HostFeatures,
+    inputs: serde_json::Value,
     outcomes: &[RolloutOutcome],
     field_id: &str,
     route: &str,
@@ -114,6 +117,7 @@ fn summarize_batch(
 
     BatchReport {
         host_features: Some(features),
+        inputs,
         success_rate: goal::success_rate(outcomes),
         total_runs,
         completed_runs,

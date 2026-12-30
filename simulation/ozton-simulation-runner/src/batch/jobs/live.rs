@@ -20,6 +20,7 @@ pub(super) struct Worker {
 
 pub(crate) struct Monitor<'a> {
     pub cancel: &'a CancellationToken,
+    pub route: &'a Route,
     pub binding: Option<&'a Choice>,
     pub parameters: &'a BTreeMap<String, String>,
     pub sample: &'a dyn Fn(TruthSnapshot, Option<Arc<LiveScene>>) -> bool,

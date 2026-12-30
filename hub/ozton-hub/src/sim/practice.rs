@@ -9,6 +9,9 @@ use crate::Form;
 
 #[derive(Default)]
 pub(super) struct Practice {
+    pub placement: Option<String>,
+    pub setup: Option<&'static str>,
+    pub side: Option<&'static str>,
     pub alliance: Option<&'static str>,
     pub starts: std::collections::BTreeMap<String, [f64; 3]>,
     pub format: MatchMode,
@@ -35,7 +38,7 @@ impl Sim {
         } else {
             self.practice
                 .starts
-                .get(&self.route)
+                .get(self.practice.placement.as_deref().unwrap_or_default())
                 .copied()
                 .unwrap_or_default()
         }
@@ -46,9 +49,9 @@ impl Sim {
         if self.locked() || !x_m.is_finite() || !y_m.is_finite() || !heading_rad.is_finite() {
             return false;
         }
-        let limit = f64::from(crate::scene::placement::FIELD_HALF_M);
-        let x = x_m.clamp(-limit, limit);
-        let y = y_m.clamp(-limit, limit);
+        let [right, forward] = self.game.half_extents_m();
+        let x = x_m.clamp(-right, right);
+        let y = y_m.clamp(-forward, forward);
         let mut h = heading_rad.rem_euclid(std::f64::consts::TAU);
         if h > std::f64::consts::PI {
             h -= std::f64::consts::TAU;

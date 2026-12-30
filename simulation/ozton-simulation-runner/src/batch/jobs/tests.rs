@@ -1,6 +1,8 @@
 use super::*;
 
-fn plan(root: &Path) -> Plan {
+mod frozen;
+
+pub(super) fn plan(root: &Path) -> Plan {
     Plan::batch(BatchRolloutConfig {
         project_root: root.into(),
         field_id: "empty".into(),

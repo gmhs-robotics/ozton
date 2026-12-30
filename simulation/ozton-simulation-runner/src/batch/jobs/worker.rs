@@ -3,9 +3,8 @@ use super::*;
 pub(super) struct Context<'a> {
     pub job: &'a Job,
     pub plan: &'a Plan,
-    pub profiles: &'a Library,
-    pub binary: &'a Path,
-    pub spec: &'a SimRobotSpec,
+    pub prepared: &'a prepare::Prepared,
+    pub binary: &'a Binary,
     pub progress: Option<progress::Progress>,
 }
 
@@ -13,6 +12,9 @@ impl Context<'_> {
     pub fn run(&self, index: usize) -> Result<RolloutOutcome, RunError> {
         let job = self.job;
         let _permit = budget::acquire(&job.cancel)?;
+        let frozen = self.prepared;
+        frozen.model.verify(self.binary)?;
+        check(&job.cancel)?;
         let plan = self.plan;
         let cfg = &plan.cfg;
         // Interleave routes and candidates within each common seed.
@@ -68,28 +70,14 @@ impl Context<'_> {
             };
         let monitor = live::Monitor {
             cancel: &job.cancel,
+            route,
             binding: route.binding.as_ref(),
             parameters,
             sample: &sample,
         };
-        let mut env = BTreeMap::new();
-        if let Some((f, _)) = plan.draft {
-            env.insert("OZTON_SIM_FIDELITY".into(), serde_json::to_string(&f)?);
-        }
-        if let Some(mode) = &cfg.mode {
-            env.insert("OZTON_SIM_MODE".into(), mode.clone());
-        }
-        if let Some(timing) = cfg.timing {
-            env.insert("OZTON_SIM_TIMING".into(), serde_json::to_string(&timing)?);
-        }
-        if let Some([x, y, h]) = route.pose {
-            env.insert("OZTON_SIM_START_POSE".into(), format!("{x},{y},{h}"));
-        }
-        if let Some(binding) = &route.binding {
-            env.insert("OZTON_SIM_ALLIANCE".into(), binding.alliance.clone());
-        }
+        let mut env = frozen.env.clone();
         let save = match plan.logs {
-            Logs::Assigned => !self.profiles.assigned(&route.label).is_empty(),
+            Logs::Assigned => !frozen.inputs.profiles.assigned(&route.label).is_empty(),
             Logs::None => false,
             _ => true,
         };
@@ -108,24 +96,24 @@ impl Context<'_> {
         let jitter = (cfg.pose_jitter_m > 0. || cfg.heading_jitter_rad > 0.)
             .then(|| pose_jitter_for_seed(seed, cfg.pose_jitter_m, cfg.heading_jitter_rad));
         let req = SingleRolloutRequest {
-            binary: self.binary,
-            project_root: &job.root,
+            binary: &self.binary.path,
+            project_root: frozen.model.root(),
             field_id: &route.field,
             route: &route.label,
             duration_s: cfg.duration_s,
             seed,
             pose_jitter: jitter,
-            physics_params: plan.physics.as_ref(),
+            physics_params: frozen.params.as_ref(),
             params_file: None,
             save_log_path: log.as_deref(),
             env_overrides: &env,
-            robot_spec: Some(self.spec),
+            robot_spec: Some(&frozen.model.spec),
         };
         let result = rollout::run_rollout(
             &req,
-            self.profiles,
+            &frozen.inputs,
             plan.draft.map(|(_, s)| s),
-            plan.single_log.is_some(),
+            plan.single_log.as_ref().map(|_| job.root.as_path()),
             Some(&monitor),
         );
         job.data.lock().unwrap().workers.remove(&index);

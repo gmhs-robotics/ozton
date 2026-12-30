@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Results {
+    pub inputs: Value,
     pub runs: Vec<Value>,
     pub passed: usize,
     pub failed: usize,
@@ -116,6 +117,7 @@ impl Results {
         })
     }
     pub fn detail(&self, v: &mut Value) {
+        v["inputs"] = self.inputs.clone();
         v["runs"] = json!(self.runs);
         v["leaderboard"] = json!(self.ranked());
         v["failure_counts"] = json!(self.reasons);

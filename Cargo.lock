@@ -5228,7 +5228,6 @@ dependencies = [
 name = "ozton-analysis"
 version = "1.0.0"
 dependencies = [
- "cargo_metadata",
  "dirs",
  "getrandom 0.4.4",
  "hex",
@@ -5468,12 +5467,14 @@ name = "ozton-simulation-runner"
 version = "0.1.0"
 dependencies = [
  "cargo_metadata",
+ "hex",
  "ozton-analysis",
  "ozton-log",
  "ozton-simulator",
  "rayon",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.26",
  "toml 1.2.3+spec-1.1.0",

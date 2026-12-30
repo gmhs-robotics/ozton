@@ -7,19 +7,24 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::*;
+mod binary;
 mod budget;
 mod catalog;
 mod history;
 pub(super) mod live;
+mod physics;
 mod plan;
 mod prepare;
+mod resolve;
 mod results;
+mod snapshot;
 mod worker;
+pub use binary::{Binary, build};
 pub use budget::{capacity, try_worker};
-pub use catalog::routes;
+pub use catalog::{Routine, routes};
 use history::Job;
 pub use history::{cancel, cancel_scoped, list, status, watch};
-pub use plan::{Choice, Logs, Plan, Route};
+pub use plan::{Choice, Logs, Plan, Route, validate_parameters};
 
 impl Plan {
     pub fn submit(self) -> Result<Value, RunError> {
@@ -63,19 +68,10 @@ impl Plan {
         retain: bool,
     ) -> Result<BatchReport, RunError> {
         check(&job.cancel)?;
-        let spec = self.prepare(&job.root)?;
+        let binary = build(&job.root, &job.cancel, |_| {})?;
+        let prepared = self.prepare(job, profiles, &binary)?;
         let cfg = &self.cfg;
-        let loaded;
-        let profiles = if let Some(lib) = profiles {
-            lib
-        } else {
-            loaded = Library::load(&job.root)?;
-            &loaded
-        };
-        for route in &self.routes {
-            profiles.validate_route(&route.label)?;
-        }
-        let binary = prepare::build(&job.root, &job.cancel)?;
+        job.data.lock().unwrap().results.inputs = prepared.metadata.clone();
         check(&job.cancel)?;
         let progress =
             (self.kind == "batch" && self.routes.len() == 1 && self.candidates.len() == 1)
@@ -89,9 +85,8 @@ impl Plan {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let worker = worker::Context {
             job,
-            profiles,
-            spec: &spec,
-            binary: &binary.path,
+            prepared: &prepared,
+            binary: &binary,
             plan: self,
             progress,
         };
@@ -121,6 +116,7 @@ impl Plan {
         runs.sort_unstable_by_key(|r| r.0);
         Ok(summarize_batch(
             binary.features,
+            prepared.metadata,
             &runs.into_iter().map(|r| r.1).collect::<Vec<_>>(),
             &cfg.field_id,
             &cfg.route,

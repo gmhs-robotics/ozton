@@ -28,6 +28,7 @@ pub struct Binding {
     setup: Option<String>,
     alliance: Option<String>,
     side: Option<String>,
+    placement: Option<String>,
     start_pose: Option<[f64; 3]>,
     field: Option<String>,
 }
@@ -81,11 +82,10 @@ pub fn submit(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
         return Err("single requires one run".into());
     }
     let mode = Options::parse(input["mode"].as_str().or(Some("auton")))?.mode;
-    let direct = explicit
-        && !matches!(
-            mode.as_deref(),
-            Some("driver" | "disabled" | "driver_skills")
-        );
+    let direct = !matches!(
+        mode.as_deref(),
+        Some("driver" | "disabled" | "driver_skills")
+    );
 
     let mut routes = vec![];
     for selection in selections {
@@ -112,8 +112,14 @@ pub fn submit(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
             return Err("Invalid route binding".into());
         }
         routes.push(Route {
-            label: b.label,
+            // Only the resolver can infer an omitted autonomous label.
+            label: if direct && !explicit {
+                String::new()
+            } else {
+                b.label
+            },
             field,
+            placement: b.placement.or(input.arg("placement")?),
             pose: b.start_pose.or(input.arg("start_pose")?),
             binding: direct.then(|| jobs::Choice {
                 setup: setup.into(),

@@ -34,37 +34,38 @@ pub(super) fn next_unique_tag() -> u64 {
 
 /// Run a single headless simulation rollout against a pre-built robot binary.
 pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, RunError> {
-    let profiles = Library::load(req.project_root)?;
+    let inputs = Inputs::load(
+        req.project_root,
+        ozton_simulator::games::ProjectGame::read(req.project_root)?,
+        None,
+        std::iter::once(req.route),
+        |key| {
+            req.env_overrides
+                .get(key)
+                .cloned()
+                .or_else(|| std::env::var(key).ok())
+        },
+    )?;
     let _permit = jobs::try_worker()?
         .ok_or_else(|| RunError::Sim("No simulation worker available".into()))?;
-    run_rollout(req, &profiles, None, true, None)
+    run_rollout(req, &inputs, None, Some(req.project_root), None)
 }
 
 pub(super) fn run_rollout(
     req: &SingleRolloutRequest<'_>,
-    profiles: &Library,
+    inputs: &Inputs,
     draft_start: Option<ozton_simulator::launch::Start>,
-    project_card: bool,
+    project_card: Option<&Path>,
     monitor: Option<&jobs::live::Monitor<'_>>,
 ) -> Result<RolloutOutcome, RunError> {
     use ozton_simulator::local_socket::{UnixListener, temp_root};
 
-    let game = ozton_simulator::games::ProjectGame::read(req.project_root)?;
+    let game = inputs.game;
     game.layout(req.field_id)?;
     let duration = rollout_duration(req.duration_s)?;
     let duration_s = duration.as_secs_f64();
-    let mode = RunMode::resolve(game, |key| {
-        req.env_overrides
-            .get(key)
-            .cloned()
-            .or_else(|| std::env::var(key).ok())
-    })
-    .map_err(|err| RunError::Sim(format!("Invalid OZTON_SIM_TIMING: {err}")))?;
-    let goal = if matches!(mode, RunMode::Autonomous) {
-        goal::Goal::load(req.project_root, req.route)?
-    } else {
-        None
-    };
+    let mode = inputs.mode;
+    let goal = inputs.goals.get(req.route);
     let cancelled = || monitor.is_some_and(|m| m.cancel.is_cancelled());
 
     let socket_dir = tempfile::Builder::new()
@@ -83,7 +84,7 @@ pub(super) fn run_rollout(
         trace,
     } = launch::prepare(
         req,
-        profiles,
+        &inputs.profiles,
         socket_dir.path(),
         draft_start,
         project_card,
