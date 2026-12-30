@@ -1,8 +1,7 @@
 use std::io;
 
-use ozton_simulator::{protocol::*, ScoreRecord};
-
 use super::{power, snapshot::SnapshotEncoder};
+use crate::{ScoreRecord, protocol::*};
 
 /// Decode once so capture and live consumers see the same sample.
 pub enum SceneFrame<'a> {
@@ -12,6 +11,7 @@ pub enum SceneFrame<'a> {
     Pieces(&'a [u8]),
     Bodies(&'a [u8]),
     Joints(&'a [u8]),
+    JointPositions(&'a [WireJoint]),
     Display(&'a [u8]),
 }
 
@@ -35,7 +35,7 @@ impl<'a> SceneFrame<'a> {
 pub struct SceneEncoder {
     time_us: u64,
     snapshots: SnapshotEncoder,
-    fidelity: Option<ozton_simulator::SimFidelity>,
+    fidelity: Option<crate::SimFidelity>,
     bytes: Vec<u8>,
 }
 
@@ -56,6 +56,10 @@ impl SceneEncoder {
                     "SIM_PERFORMANCE",
                     Some(std::time::Duration::from_micros(stats.time_us)),
                     [
+                        (
+                            "memory_rss_kib",
+                            ozton_log::Value::Unsigned(stats.memory_rss_kib),
+                        ),
                         (
                             "realtime_ratio",
                             ozton_log::Value::Number(f64::from(stats.realtime_ratio)),
@@ -94,6 +98,9 @@ impl SceneEncoder {
             SceneFrame::Bodies(body) => {
                 super::encode_chunked_frame(out, super::BODY_POSES, self.time_us, body)?
             }
+            SceneFrame::JointPositions(joints) => {
+                super::encode_joints_frame(out, self.time_us, joints)?
+            }
             SceneFrame::Joints(body) => {
                 super::encode_joints_frame(out, self.time_us, &decode_joints(body))?
             }
@@ -111,9 +118,9 @@ mod tests {
     fn recording_tracks_quality_changes_without_repeating_settings() {
         let mut encoder = SceneEncoder::default();
         for (fidelity, count) in [
-            (ozton_simulator::SimFidelity::performance(), 1),
-            (ozton_simulator::SimFidelity::performance(), 0),
-            (ozton_simulator::SimFidelity::ultra(), 1),
+            (crate::SimFidelity::performance(), 1),
+            (crate::SimFidelity::performance(), 0),
+            (crate::SimFidelity::ultra(), 1),
         ] {
             let mut decoder = ozton_log::Decoder::default();
             let frame = SceneFrame::Hardware(SimHardwareStats {

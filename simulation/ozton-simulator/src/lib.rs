@@ -11,6 +11,7 @@ pub use ozton_rigid_body::{materials, rng};
 
 pub mod physics;
 pub mod protocol;
+pub mod recording;
 
 pub use field::{
     Alliance, CompetitionField, DynamicPieceState, DynamicToggleState, FieldRegistry, FieldSpec,

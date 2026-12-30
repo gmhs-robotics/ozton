@@ -27,6 +27,8 @@ pub const MSG_OZLOG: u8 = 0x09;
 pub const MSG_STDOUT: u8 = 0x0a;
 pub const MSG_LIVE_SCENE: u8 = 0x0b;
 pub const MSG_BEHAVIOR_DRAFT_READY: u8 = 0x0c;
+/// One complete group of native physics records, independent of partial firmware output.
+pub const MSG_OBSERVATIONS: u8 = 0x0d;
 
 pub use ozton_log::observation::{BodyPose, ScreenPlane, TreadPatch};
 

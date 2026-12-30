@@ -174,7 +174,10 @@ fn run_bridge(
             Err(error) => break Err(error),
         };
 
-        while let Some((kind, body)) = frames.next_frame() {
+        while let Some((kind, body)) = match frames.next_telemetry() {
+            Ok(value) => value,
+            Err(error) => break 'transfer Err(error),
+        } {
             use ozton_simulator::protocol::{MSG_BEHAVIOR_DRAFT_READY, MSG_OZLOG, MSG_STDOUT};
             if kind == MSG_LIVE_SCENE {
                 viewport.receive(body);
