@@ -107,6 +107,13 @@ impl RobotCadBundle {
         robot.validate()?;
         self.manifest.name = robot.name;
         self.hardware.geometry = Some(robot.geometry);
+        self.hardware.wiring = robot.wiring;
+        let mut fields = self
+            .hardware
+            .wiring
+            .as_mut()
+            .map(|w| std::mem::take(&mut w.devices))
+            .unwrap_or_default();
         let mut used = BTreeSet::new();
         for (id, name) in bindings {
             let mut device = robot.devices.remove(&name).ok_or_else(|| {
@@ -114,6 +121,11 @@ impl RobotCadBundle {
             })?;
             if device.label.is_none() {
                 device.label = Some(device.display_label(&name));
+            }
+            if let Some(wiring) = &mut self.hardware.wiring
+                && let Some(field) = fields.remove(&name)
+            {
+                wiring.devices.insert(id.clone(), field);
             }
             used.insert(id.clone());
             self.hardware
@@ -133,6 +145,11 @@ impl RobotCadBundle {
                 device.label = Some(device.display_label(&name));
             }
             let id = format!("surveyed:{name}");
+            if let Some(wiring) = &mut self.hardware.wiring
+                && let Some(field) = fields.remove(&name)
+            {
+                wiring.devices.insert(id.clone(), field);
+            }
             if !used.insert(id.clone()) {
                 return Err(SpecError::Validation(format!(
                     "duplicate migrated component ID '{id}'"

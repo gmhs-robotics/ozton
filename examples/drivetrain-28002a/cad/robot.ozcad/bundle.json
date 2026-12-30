@@ -5281,6 +5281,31 @@
     "include_device_mass": true
   },
   "hardware": {
+    "wiring": {
+      "devices": {
+        "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MGyBYLfOW87k8Cion_MFxURNUdAQy7n0lbP": {
+          "name": "left_front_5_5w"
+        },
+        "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_MYi8nTbxUe8ZgTWmX_MP_nnnaCKjjaldGUG": {
+          "name": "left_rear_11w"
+        },
+        "motor_MjqCXfxNWu8VUst7C_ImH1dIsKSbxu2yzaG_Mqgxe0v8BmyU5jwKi_MP_nnnaCKjjaldGUG": {
+          "name": "left_mid_11w"
+        },
+        "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MGyBYLfOW87k8Cion_MFxURNUdAQy7n0lbP": {
+          "name": "right_front_5_5w"
+        },
+        "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_MYi8nTbxUe8ZgTWmX_MP_nnnaCKjjaldGUG": {
+          "name": "right_rear_11w"
+        },
+        "motor_MjqCXfxNWu8VUst7C_MI3FHTqKrMASCzOor_Mqgxe0v8BmyU5jwKi_MP_nnnaCKjjaldGUG": {
+          "name": "right_mid_11w"
+        },
+        "surveyed:imu": {
+          "name": "chassis_imu"
+        }
+      }
+    },
     "geometry": {
       "left": "7.64 in",
       "right": "7.64 in",

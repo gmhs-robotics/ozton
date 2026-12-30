@@ -16,19 +16,46 @@ Ozton splits driving into three clear pieces so you can upgrade sensors or tweak
 
 ## Use a CAD assembly
 
-Open [Robot → Drivetrain](/docs/hub/#configure-a-drivetrain) in Hub. **Auto** detects a differential drive. Save the project and use `#[ozton::main("cad/robot.ozcad")]` on `async fn main(hw: Hardware)`.
+Open [Robot → Drivetrain](/docs/hub/#configure-a-drivetrain) in Hub. **Auto** detects a differential drive when both sides are complete. **Differential** requires one. **Manual** leaves each device available to the application.
+
+In **Robot → Wiring**, choose **Use named groups** and review the migration preview. Choose **Save Project** and use `#[ozton::main("cad/robot.ozcad")]` on `async fn main(hw: Hardware)`.
 
 ```rust
-let tracking = Tracking::new(hw.tracking).await?;
+let drive = hw.drivetrain;
+let tracking = Tracking::new(drive.tracking).await?;
 let localization = LocalizationBuilder::new()
-    .with_velocity_estimator(hw.velocity)
+    .with_velocity_estimator(drive.velocity)
     .build(&tracking)?;
-let drivetrain = Drivetrain::new(hw.model, tracking, localization);
+let drivetrain = Drivetrain::new(drive.model, tracking, localization);
 ```
 
 Store the result as `drivetrain: HardwareDrivetrain` on your robot. If your localizer uses a field boundary, use `HardwareDrivetrain<FieldBoundary>`. Register the field with `.with_drivetrain(|r| &mut r.drivetrain)` and pass it to an action such as `ARCADE.drive(read).run(&mut self.drivetrain).await?`.
 
-The model owns the chassis footprint, both motor groups and wheel gearing. Tracking shares the drive encoders. Ports assigned to the drive or its tracking sources belong to those values. Other ports remain available for mechanisms. `hw.velocity` carries the IMU noise settings for the estimator. Your application still chooses the estimator, field, start pose and driver controls.
+The model owns the chassis footprint, both motor groups and wheel gearing. Tracking shares the drive encoders. `drive.velocity` carries the IMU noise settings for the estimator. Your application chooses the estimator, field, start pose and driver controls.
+
+Existing projects without `wiring` keep `hw.model`, `hw.tracking`, `hw.velocity` and individual fields such as `hw.port_6` in CAD or `hw.intake` in YAML.
+
+## Move devices into a mechanism
+
+In **Wiring**, add a group named `scoring`, then add `lift` and choose `scoring` as its parent. Select a device in the feature tree or expand **Device names and groups** to set its Rust identifier and parent. Keep drive motors and tracking sources at the root. To use a mounted sensor in a mechanism, first deselect it in **Drivetrain → Tracking sources**.
+
+CAD stores these assignments in `hardware.wiring` in `bundle.json`. Standalone `robot.yaml` uses the same `wiring` mapping at the top level. The device keys below identify existing devices. In CAD use the exact keys from `hardware.components`. Include a name for each wired device except radios, including drive devices in case you switch to Manual.
+
+```yaml
+wiring:
+  groups:
+    score: { name: scoring }
+    raise: { name: lift, group: score }
+  devices:
+    lift_motor: { name: motor, group: raise }
+    lift_encoder: { name: sensor, group: raise }
+```
+
+The generated `HardwareScoring` contains `lift: HardwareScoringLift`. Move `hw.scoring` into a constructor that accepts `HardwareScoring`, then pass `scoring.lift.motor` and `scoring.lift.sensor` to the lift. A device with a surveyed mount retains its `Mounted<T>` wrapper. Each device can move only once.
+
+Unused Smart Ports and the Brain's ADI ports are available as `hw.peripherals.port_12` and `hw.peripherals.adi_a`, for example. Radio ports are reserved. The display, both controllers and `hw.ports` stay on the root.
+
+Editing a label or moving a cable preserves the Rust name. If reimport cannot match a component, select its original part, choose **Rust field → Replace CAD occurrence → Detach for reimport**, save, and retry. Select the replacement part and assign the original port, then review Wiring and save again.
 
 ## 1. Pick a model for manual wiring
 

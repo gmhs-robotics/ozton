@@ -7,35 +7,43 @@ impl RobotCadBundle {
         &self,
         profile: ozton_robot::calibration::Calibration,
     ) -> Result<ozton_robot::ozcad::DifferentialHardware, ozton_robot::DescriptionError> {
+        ozton_robot::ozcad::DifferentialHardware::preview(self.firmware_document(), profile)
+    }
+
+    pub fn firmware_hardware(
+        &self,
+        profile: ozton_robot::calibration::Calibration,
+    ) -> Result<ozton_robot::ozcad::FirmwareHardware, ozton_robot::DescriptionError> {
+        ozton_robot::ozcad::FirmwareHardware::preview(self.firmware_document(), profile)
+    }
+
+    fn firmware_document(&self) -> serde_json::Value {
         let cad = &self.constraints;
         let settings = &self.overrides;
-        ozton_robot::ozcad::DifferentialHardware::preview(
-            serde_json::json!({
-                "schema_version": self.manifest.schema_version,
-                "name": self.manifest.name,
-                "hardware": self.hardware,
-                "constraints": {
-                    "default_drivetrain_origin": cad.default_drivetrain_origin,
-                    "cad_bounds_min_onshape_m": cad.cad_bounds_min_onshape_m,
-                    "cad_bounds_max_onshape_m": cad.cad_bounds_max_onshape_m,
-                    "wheel_contact_z_onshape_m": cad.wheel_contact_z_onshape_m,
-                    "wheels": cad.wheels,
-                    "joints": cad.joints,
-                    "motors": cad.motors,
-                    "sensors": cad.sensors,
-                    "gear_relations": cad.gear_relations,
-                },
-                "configuration": {
-                    "drive_wheels": settings.drive_wheels,
-                    "drivetrain_origin": settings.drivetrain_origin,
-                    "motor_assignments": settings.motor_assignments,
-                    "sensor_overrides": settings.sensor_overrides,
-                    "gear_relations": settings.gear_relations,
-                    "components": {"chains": settings.components.chains},
-                }
-            }),
-            profile,
-        )
+        serde_json::json!({
+            "schema_version": self.manifest.schema_version,
+            "name": self.manifest.name,
+            "hardware": self.hardware,
+            "constraints": {
+                "default_drivetrain_origin": cad.default_drivetrain_origin,
+                "cad_bounds_min_onshape_m": cad.cad_bounds_min_onshape_m,
+                "cad_bounds_max_onshape_m": cad.cad_bounds_max_onshape_m,
+                "wheel_contact_z_onshape_m": cad.wheel_contact_z_onshape_m,
+                "wheels": cad.wheels,
+                "joints": cad.joints,
+                "motors": cad.motors,
+                "sensors": cad.sensors,
+                "gear_relations": cad.gear_relations,
+            },
+            "configuration": {
+                "drive_wheels": settings.drive_wheels,
+                "drivetrain_origin": settings.drivetrain_origin,
+                "motor_assignments": settings.motor_assignments,
+                "sensor_overrides": settings.sensor_overrides,
+                "gear_relations": settings.gear_relations,
+                "components": {"chains": settings.components.chains},
+            }
+        })
     }
 }
 
@@ -67,7 +75,7 @@ mod tests {
         let setup = &mut bundle.hardware.drivetrain;
         setup.mode = DriveMode::Differential;
         setup.motor_balance = false;
-        setup.excluded_sensors.insert(imu);
+        setup.excluded_sensors.insert(imu.clone());
         let preview = bundle.differential_hardware(Default::default()).unwrap();
         assert!(preview.sensors.is_empty());
 
@@ -91,6 +99,6 @@ mod tests {
         assert_eq!(actual.sensors, preview.sensors);
         assert_eq!(actual.track_width_m, preview.track_width_m);
         assert_eq!(actual.wheel_diameter_m, preview.wheel_diameter_m);
-        assert!(actual.robot.devices.contains_key("port_10"));
+        assert!(actual.robot.devices.contains_key(&imu));
     }
 }

@@ -144,6 +144,12 @@ impl RobotCadBundle {
             );
         }
         let components = &candidate.hardware.components;
+        if let Some(wiring) = &mut candidate.hardware.wiring {
+            wiring.devices.retain(|id, _| components.contains_key(id));
+            for (id, device) in &robot.devices {
+                wiring.suggest(id, device);
+            }
+        }
         for group in candidate.groups.values_mut() {
             group.members.retain(|member| match member {
                 GroupMember::Component(id) if self.hardware.components.contains_key(id) => {
@@ -155,66 +161,5 @@ impl RobotCadBundle {
         candidate.validate_hardware()?;
         *self = candidate;
         Ok(())
-    }
-
-    pub fn can_wire_cad_port(&self, id: &str, port: u8) -> bool {
-        (1..=21).contains(&port)
-            && self.hardware.components.iter().all(|(other, part)| {
-                other == id
-                    || part.smart_port != Some(port)
-                    || (part.attachment == Attachment::Unmodeled
-                        && Some(part.kind) == self.constraints.component_kind(id))
-            })
-    }
-
-    /// Wire a recognized component. An existing matching unmodeled port becomes this occurrence.
-    pub fn wire_cad_component(&mut self, id: &str, port: Option<u8>) {
-        let Some(kind) = self.constraints.component_kind(id) else {
-            return;
-        };
-        if let Some(port) = port {
-            if !self.can_wire_cad_port(id, port) {
-                return;
-            }
-            let prior_id = self
-                .hardware
-                .components
-                .iter()
-                .find(|(other, part)| other.as_str() != id && part.smart_port == Some(port))
-                .map(|(id, _)| id.clone());
-            if let Some(prior_id) = prior_id
-                && let Some(mut prior) = self.hardware.components.remove(&prior_id)
-            {
-                prior.attachment = Attachment::Cad;
-                self.hardware.components.insert(id.into(), prior);
-                for group in self.groups.values_mut() {
-                    if group
-                        .members
-                        .remove(&GroupMember::Component(prior_id.clone()))
-                    {
-                        group.members.insert(GroupMember::Component(id.into()));
-                    }
-                }
-                return;
-            }
-        }
-        if port.is_none() && !self.hardware.components.contains_key(id) {
-            return;
-        }
-        let gearset = self
-            .constraints
-            .motors
-            .iter()
-            .find(|motor| motor.id == id)
-            .map(|motor| motor.default_gearset.robot_kind());
-        let part = self
-            .hardware
-            .components
-            .entry(id.into())
-            .or_insert_with(|| HardwareComponent::unwired_cad(kind, gearset));
-        if port.is_some() {
-            part.gearset = part.gearset.or(gearset);
-        }
-        part.smart_port = port;
     }
 }

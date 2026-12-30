@@ -4,7 +4,11 @@ use super::{Attachment, GroupMember, RobotCadBundle, SpecError};
 
 impl RobotCadBundle {
     pub fn validate_hardware(&self) -> Result<(), SpecError> {
-        self.description().validate_model()?;
+        if self.hardware.wiring.is_some() {
+            self.firmware_hardware(Default::default())?;
+        } else {
+            self.description().validate_model()?;
+        }
         for (id, part) in &self.hardware.components {
             let error =
                 |message: &str| SpecError::Validation(format!("component '{id}': {message}"));

@@ -19,6 +19,7 @@ pub struct DescriptionEditor {
     reserved_component_ids: std::collections::BTreeSet<String>,
     cad: bool,
     wiring_revision: Option<u64>,
+    legacy: bool,
     draft: Option<Robot>,
     pub dirty: bool,
     wizard: Option<devices::Wizard>,
@@ -71,6 +72,7 @@ impl DescriptionEditor {
                 Ok((source, robot))
             }) {
             Ok((source, robot)) => {
+                self.legacy = robot.wiring.is_none();
                 self.root = Some(root.to_owned());
                 self.baseline = source;
                 self.draft = Some(robot);
@@ -159,6 +161,7 @@ impl DescriptionEditor {
         };
         atomic_write(&path, source.as_bytes())?;
         self.baseline = source;
+        self.legacy = draft.wiring.is_none();
         self.new_file = false;
         self.dirty = false;
         self.message.clear();
@@ -227,6 +230,9 @@ impl DescriptionEditor {
                 self.wiring_revision = Some(config.revision);
                 self.reserved_component_ids = cad_ids(bundle);
             }
+        }
+        if !self.cad {
+            self.dirty |= super::wiring::yaml_ui(ui, r, self.legacy);
         }
         let changed = devices::devices_ui(
             ui,

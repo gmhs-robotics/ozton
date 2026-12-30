@@ -20,6 +20,7 @@ pub(crate) mod state;
 pub(crate) mod strings;
 mod tag;
 pub(crate) mod tree;
+mod wiring;
 
 pub(crate) use state::{Addition, PickedCadPart, RobotInteraction, RobotSection, RobotSelection};
 
@@ -257,7 +258,12 @@ impl App {
                 );
             }
             RobotSection::Devices => {
-                self.sim_config.devices_ui(ui, &root, &mut self.robot_ui);
+                self.sim_config.devices_ui(
+                    ui,
+                    &root,
+                    &mut self.robot_ui,
+                    self.project.as_ref().and_then(|p| p.calibration.as_ref()),
+                );
                 if self.description.active() {
                     let title = if self.description.is_cad() {
                         "Additional devices"

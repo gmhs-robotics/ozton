@@ -4,6 +4,7 @@ pub mod calibration;
 pub mod ozcad;
 pub mod shafts;
 pub mod units;
+pub mod wiring;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -19,15 +20,6 @@ const DEFAULT_SCHEMA_VERSION: u32 = 1;
 const fn default_schema_version() -> u32 {
     DEFAULT_SCHEMA_VERSION
 }
-
-const RESERVED_FIELDS: &[&str] = &[
-    "display",
-    "controller",
-    "partner_controller",
-    "footprint",
-    "tracking_origin",
-    "ports",
-];
 
 #[derive(Debug, Error)]
 pub enum DescriptionError {
@@ -169,7 +161,10 @@ pub struct Robot {
     pub schema_version: u32,
     pub name: String,
     pub geometry: Geometry,
+    #[serde(deserialize_with = "wiring::unique_ids")]
     pub devices: BTreeMap<String, Device>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wiring: Option<wiring::Wiring>,
 }
 
 impl Robot {
@@ -186,6 +181,7 @@ impl Robot {
                 tracking_origin: [Length::ZERO; 3],
             },
             devices: BTreeMap::new(),
+            wiring: None,
         }
     }
 
@@ -215,14 +211,7 @@ impl Robot {
                 self.schema_version, DEFAULT_SCHEMA_VERSION
             )));
         }
-        self.validate_model()?;
-        for name in self.devices.keys() {
-            if !is_valid_ident(name) || RESERVED_FIELDS.contains(&name.as_str()) {
-                return Err(DescriptionError::Validation(format!(
-                    "device key '{name}' must be a valid Rust identifier and not a reserved Hardware field"
-                )));
-            }
-        }
+        self.hardware(None)?;
         Ok(())
     }
 
@@ -327,15 +316,6 @@ impl Robot {
         }
         Ok(())
     }
-}
-
-fn is_valid_ident(s: &str) -> bool {
-    let mut bytes = s.bytes();
-    bytes
-        .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && s != "_"
 }
 
 pub fn source_path(root: &Path) -> PathBuf {

@@ -10,7 +10,6 @@ use devices::{build_device_tokens, build_port_entries};
 use entrypoint::{entrypoint, expand_raw, extract_param_type_ident, validate_signature};
 use ozton_robot::{Device, DeviceKind, Length, MotorKind, Robot};
 use proc_macro::TokenStream;
-use proc_macro2::Span;
 use quote::{format_ident, quote};
 use syn::{FnArg, Ident, ItemFn, ReturnType, Type, parse_macro_input};
 
@@ -69,19 +68,19 @@ fn expand_description(function: &mut ItemFn, path_lit: &syn::LitStr) -> syn::Res
         profile.check_hardware(&robot).map_err(report)?;
         FirmwareHardware::Ports(robot, profile)
     };
-    let (robot, profile, generated) = match hardware {
+    let layout = hardware.hardware().map_err(report)?;
+    let (robot, profile, generated) = match &hardware {
         FirmwareHardware::Differential(drive) => {
-            let generated = differential::generate(&hw_ident, &drive);
-            (drive.robot, drive.calibration, generated)
+            let generated = differential::generate(&hw_ident, drive);
+            (&drive.robot, &drive.calibration, generated)
         }
         FirmwareHardware::Ports(robot, profile) => {
             (robot, profile, differential::Generated::default())
         }
     };
-    let standalone = generated.claimed.is_empty();
-    let calibration = calibration::generate(root, &profile);
+    let standalone = matches!(hardware, FirmwareHardware::Ports(..));
+    let calibration = calibration::generate(root, profile);
     let differential::Generated {
-        claimed,
         aliases,
         fields,
         build,
@@ -90,8 +89,13 @@ fn expand_description(function: &mut ItemFn, path_lit: &syn::LitStr) -> syn::Res
     let attrs = std::mem::take(&mut function.attrs);
     function.sig.ident = Ident::new("__ozton_initialize", function.sig.ident.span());
 
-    let (struct_fields, field_inits, owned) = build_device_tokens(&robot, &claimed);
-    let port_entries = build_port_entries(&robot);
+    let devices::Generated {
+        groups,
+        struct_fields,
+        field_inits,
+        owned,
+    } = build_device_tokens(&hw_ident, robot, &layout);
+    let port_entries = build_port_entries(&layout);
 
     let g = &robot.geometry;
     let [width, length] = g.size();
@@ -115,6 +119,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &syn::LitStr) -> syn::Res
         #[allow(dead_code)]
         const __OZTON_ROBOT_MODEL: &[u8] = include_bytes!(#abs_str);
 
+        #groups
         #aliases
         impl #hw_ident {
             /// Project calibration from Ozton Hub, resolved at compile time.

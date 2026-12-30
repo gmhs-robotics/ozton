@@ -29,6 +29,7 @@ mod migration;
 mod storage;
 mod surveyed;
 mod validation;
+mod wiring;
 
 pub use hardware::{Attachment, CadGroup, CadHardware, GroupMember, HardwareComponent};
 pub use storage::{load_project_description, project_description_path};
