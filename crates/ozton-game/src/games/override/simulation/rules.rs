@@ -64,11 +64,12 @@ impl Judge {
                 || Some(hit.mark(f.field).labeled("Starting in Load Zone")),
             );
         }
-        if let Some((c, p)) = r
-            .contacts
-            .iter()
-            .find(|(c, _)| !matches!(c, Contact::Floor(_) | Contact::Wall(_)))
-        {
+        if let Some((c, p)) = r.contacts.iter().find(|(c, _)| match c {
+            Contact::Floor(_) | Contact::Wall(_) => false,
+            // Assigned preload contact is reviewed separately under SG5.
+            Contact::Piece(i) => !f.pieces.get(*i).is_some_and(|p| p.is_preload),
+            _ => true,
+        }) {
             self.located(
                 f,
                 if matches!(c, Contact::Piece(_)) {
@@ -117,7 +118,7 @@ impl Judge {
             "SG5",
             Review,
             "Verify preload",
-            "Verify a legal alliance preload. The robot model has no assigned preload.",
+            "Verify the alliance preload and its starting contact with the robot.",
         );
     }
 

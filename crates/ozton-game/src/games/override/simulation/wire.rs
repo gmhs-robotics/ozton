@@ -202,6 +202,9 @@ pub struct GamePieceSpec {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DynamicPieceState {
     pub id: usize,
+    /// Assigned to the robot before the first disabled step.
+    #[serde(default)]
+    pub is_preload: bool,
     pub kind: GamePieceKind,
     pub variant: u8,
     pub active: bool,
@@ -225,6 +228,7 @@ impl crate::simulation::GamePieceSpec {
         let p = self;
         DynamicPieceState {
             id,
+            is_preload: false,
             kind: p.kind.clone(),
             variant: p.variant,
             active: true,

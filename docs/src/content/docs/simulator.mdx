@@ -73,6 +73,34 @@ Open the returned `log_path` in **Field → + Source → Replay recording…** t
 
 Hub and MCP build the simulated robot with `cargo build --release` for the local CPU. They enable `ozton/logging-all` for Ozton robots. [Show MCL particles](/docs/recording/#show-the-mcl-distribution) in Gizmos during a run or later in replay. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
 
+## Start with a preload
+
+In the CAD bundle, add an optional `preload` to the route's entry under
+`configuration.start_poses`. This example points the yellow end toward the
+front of the robot. Measure the pin divider center on your stowed intake.
+
+```json
+{
+  "preload": {
+    "item": "blue_yellow_pin",
+    "center_m": [-0.001975, 0.102, 0.16595],
+    "quat_xyzw": [-0.7071067811865476, 0, 0, 0.7071067811865476]
+  }
+}
+```
+
+Override accepts `blue_yellow_pin` and `red_yellow_pin`. Coordinates are
+right, forward and up from the drive origin in metres. The unit quaternion
+rotates the pin's local positive Z axis toward its yellow end.
+Use the exact registered route label. Start overrides and jitter move the
+pin with the robot. Other route labels do not inherit the pin.
+
+The simulator checks rigid clearance and allows compression within modeled
+flex wheel travel. Gravity and contacts act from the first disabled step.
+Check the replay at enable and after withdrawal to see if the pin stayed
+seated or fell out. A full field reset reloads it. Resetting just the robot
+leaves all pieces in play. Behavior graphs still control later releases.
+
 ## Compare routes in one build
 
 Keep the same approved MCP session after calling `workspace_state`. Call `sim_routes` to list the trusted project's registered callbacks. Use `sim_job_submit` to run several labels with one host build. For example, if the project registers both openings, submit the following arguments.
