@@ -2,6 +2,82 @@ use ozton_v5::build::{compile, BuildOptions, CargoEvent};
 
 use super::*;
 
+/// Use the same revision snapshot for a staged manifest and the firmware's BUILD row.
+pub struct BuildRevisions {
+    source_revision: Option<String>,
+    source_dirty: Option<bool>,
+    ozton_revision: Option<String>,
+    ozton_dirty: Option<bool>,
+}
+
+impl BuildRevisions {
+    pub fn capture(root: &Path) -> Self {
+        let (source_revision, source_dirty) = revision(root);
+        // Never attribute a bundled SDK or registry dependency to an unrelated checkout.
+        let (ozton_revision, ozton_dirty) = fs::read_to_string(root.join("Cargo.toml"))
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Table>(&text).ok())
+            .and_then(|manifest| {
+                let (_, path) = discovery::sdk_paths(&manifest).next()?;
+                root.join(path).canonicalize().ok()
+            })
+            .filter(|path| !path.starts_with(root))
+            .map(|path| revision(&path))
+            .unwrap_or_default();
+        Self {
+            source_revision,
+            source_dirty,
+            ozton_revision,
+            ozton_dirty,
+        }
+    }
+
+    pub fn configure_release(&self, command: &mut Command, target: &str) {
+        let tree = |dirty| match dirty {
+            Some(true) => "dirty",
+            Some(false) => "clean",
+            None => "unknown",
+        };
+        command
+            .env(
+                "OZTON_APP_COMMIT",
+                self.source_revision.as_deref().unwrap_or("unknown"),
+            )
+            .env("OZTON_APP_TREE", tree(self.source_dirty))
+            .env(
+                "OZTON_COMMIT",
+                self.ozton_revision.as_deref().unwrap_or("unknown"),
+            )
+            .env("OZTON_TREE", tree(self.ozton_dirty))
+            .env("OZTON_APP_BUILD_PROFILE", "release")
+            .env("OZTON_APP_BUILD_TARGET", target);
+    }
+}
+
+#[test]
+fn release_uses_the_captured_revisions_even_with_inherited_metadata() {
+    let mut command = Command::new("cargo");
+    command.env("OZTON_COMMIT", "unrelated");
+    BuildRevisions {
+        source_revision: Some("abc123".into()),
+        source_dirty: Some(true),
+        ozton_revision: None,
+        ozton_dirty: None,
+    }
+    .configure_release(&mut command, "test-host");
+    let value = |key: &str| {
+        command
+            .get_envs()
+            .find(|(name, _)| *name == key)
+            .and_then(|(_, value)| value?.to_str())
+    };
+    assert_eq!(value("OZTON_APP_COMMIT"), Some("abc123"));
+    assert_eq!(value("OZTON_APP_TREE"), Some("dirty"));
+    assert_eq!(value("OZTON_COMMIT"), Some("unknown"));
+    assert_eq!(value("OZTON_TREE"), Some("unknown"));
+    assert_eq!(value("OZTON_APP_BUILD_TARGET"), Some("test-host"));
+}
+
 fn ensure_lockfile(
     root: &Path,
     cancel: Option<&CancellationToken>,
@@ -85,16 +161,11 @@ pub fn build_with_features(
             description.display()
         ));
     }
-    let (source_revision, source_dirty) = revision(&root);
-    let (ozton_revision, ozton_dirty) = if crate::project::sdk::package(&root).is_some() {
-        // A bundled SDK is part of the project, not a separate Git checkout.
-        (None, None)
-    } else {
-        revision(&root.join("../ozton"))
-    };
     let (mut cmd, pin) = firmware_command(&root)?;
     log(&format!("Building with Ozton toolchain {pin}"));
     ensure_lockfile(&root, cancel.as_ref(), &mut log)?;
+    let revisions = BuildRevisions::capture(&root);
+    revisions.configure_release(&mut cmd, ozton_v5::build::V5_TARGET_TRIPLE);
     let (metadata, _) = firmware_command(&root)?;
     cmd.env("CARGO_TERM_PROGRESS_WHEN", "always")
         .env("CARGO_TERM_PROGRESS_WIDTH", "100")
@@ -127,6 +198,12 @@ pub fn build_with_features(
     let bytes = ozton_v5::objcopy(&fs::read(elf.path)?)?;
     let sha256 = hash(&bytes);
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+    let BuildRevisions {
+        source_revision,
+        source_dirty,
+        ozton_revision,
+        ozton_dirty,
+    } = revisions;
     let base_id = make_build_id(time, logging, source_revision.as_deref(), &sha256);
     fs::create_dir_all(cache(&root))?;
     let id = if cache(&root).join(&base_id).exists() {

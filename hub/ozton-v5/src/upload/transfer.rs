@@ -23,7 +23,36 @@ use vex_v5_serial::{
 use super::{UploadEvent, UploadStage, V5Error, V5Result, check_cancel, fixed_name};
 use crate::{CancellationToken, metadata::file_metadata};
 
-const MAX_WRITE_CHUNK: u16 = 4096;
+fn write_size(link: ConnectionType, window: u16) -> V5Result<usize> {
+    let cap = match link {
+        ConnectionType::Wired => 4096,
+        ConnectionType::Controller => 1024,
+        ConnectionType::Bluetooth => 224,
+    };
+    // Zero means no advertised limit. Each write address must stay word aligned.
+    let size = if window == 0 {
+        cap
+    } else {
+        window.min(cap) & !3
+    };
+    if size == 0 {
+        return Err(V5Error::InvalidMetadata(format!(
+            "file window too small ({window})"
+        )));
+    }
+    Ok(usize::from(size))
+}
+
+#[test]
+fn write_windows_respect_alignment_and_transport() -> V5Result<()> {
+    assert_eq!(write_size(ConnectionType::Controller, 0)?, 1024);
+    assert_eq!(write_size(ConnectionType::Controller, 4096)?, 1024);
+    assert_eq!(write_size(ConnectionType::Wired, 4095)?, 4092);
+    assert_eq!(write_size(ConnectionType::Wired, 0)?, 4096);
+    assert_eq!(write_size(ConnectionType::Bluetooth, 512)?, 224);
+    assert!(write_size(ConnectionType::Wired, 2).is_err());
+    Ok(())
+}
 
 pub(crate) async fn brain_file_metadata(
     conn: &mut impl Connection<Error = SerialError>,
@@ -64,10 +93,27 @@ pub(super) async fn upload_file_chunked(
     let total_bytes = data.len();
     let total_u32 =
         u32::try_from(total_bytes).map_err(|_| V5Error::ProgramTooLarge(total_bytes))?;
+    let link_type = conn.connection_type();
+    let timeout = if link_type.is_controller() {
+        Duration::from_secs(2)
+    } else {
+        Duration::from_millis(800)
+    };
+    let report = |operation: &str, bytes_sent: usize, error: &V5Error| UploadEvent {
+        stage,
+        file_name: file_name.to_owned(),
+        bytes_sent,
+        total_bytes,
+        speed_bps: 0.,
+        eta_secs: 0.,
+        note: Some(format!(
+            "{link_type:?} {stage:?} {file_name} {operation} at {bytes_sent}/{total_bytes} B failed ({error})"
+        )),
+    };
     let init = conn
         .handshake::<FileTransferInitializeReplyPacket>(
-            Duration::from_millis(800),
-            5,
+            timeout,
+            2,
             FileTransferInitializePacket::new(FileTransferInitializePayload {
                 operation: FileTransferOperation::Write,
                 target: FileTransferTarget::Qspi,
@@ -80,28 +126,28 @@ pub(super) async fn upload_file_chunked(
                 file_name: fixed_name(file_name)?,
             }),
         )
-        .await?
-        .payload?;
+        .await
+        .map_err(V5Error::from)
+        .and_then(|reply| reply.payload.map_err(V5Error::from))
+        .inspect_err(|error| on_event(report("initialize", 0, error)))?;
 
     if let Some(link) = linked_file {
         conn.handshake::<FileLinkReplyPacket>(
-            Duration::from_millis(800),
-            5,
+            timeout,
+            2,
             FileLinkPacket::new(FileLinkPayload {
                 vendor: FileVendor::User,
                 reserved: 0,
                 required_file: fixed_name(link)?,
             }),
         )
-        .await?
-        .payload?;
+        .await
+        .map_err(V5Error::from)
+        .and_then(|reply| reply.payload.map_err(V5Error::from))
+        .inspect_err(|error| on_event(report("link", 0, error)))?;
     }
 
-    let chunk_size = usize::from(match conn.connection_type() {
-        ConnectionType::Bluetooth => 224u16,
-        _ => init.window_size.clamp(1, MAX_WRITE_CHUNK),
-    });
-
+    let chunk_size = write_size(link_type, init.window_size)?;
     let xfer_start = Instant::now();
     let mut offset = 0usize;
     for chunk in data.chunks(chunk_size) {
@@ -120,9 +166,11 @@ pub(super) async fn upload_file_chunked(
         if conn.connection_type() == ConnectionType::Bluetooth {
             conn.send(packet).await?;
         } else {
-            conn.handshake::<FileDataWriteReplyPacket>(Duration::from_millis(750), 5, packet)
-                .await?
-                .payload?;
+            conn.handshake::<FileDataWriteReplyPacket>(timeout, 2, packet)
+                .await
+                .map_err(V5Error::from)
+                .and_then(|reply| reply.payload.map_err(V5Error::from))
+                .inspect_err(|error| on_event(report("write", offset, error)))?;
         }
 
         offset = offset.saturating_add(chunk.len());
@@ -145,13 +193,25 @@ pub(super) async fn upload_file_chunked(
         });
     }
 
-    conn.handshake::<FileTransferExitReplyPacket>(
-        Duration::from_millis(1200),
-        5,
-        FileTransferExitPacket::new(after_upload),
-    )
-    .await?
-    .payload?;
+    check_cancel(cancel)?;
+    // An exit may already have committed the file and started the program.
+    // A second exit then reports an uninitialized transfer, obscuring the lost reply.
+    let exit = conn
+        .handshake::<FileTransferExitReplyPacket>(
+            Duration::from_secs(if link_type.is_controller() { 6 } else { 3 }),
+            0,
+            FileTransferExitPacket::new(after_upload),
+        )
+        .await
+        .map_err(|error| {
+            if matches!(after_upload, FileExitAction::RunProgram) {
+                V5Error::StartUnconfirmed(error)
+            } else {
+                V5Error::from(error)
+            }
+        })
+        .and_then(|reply| reply.payload.map_err(V5Error::from));
+    exit.inspect_err(|error| on_event(report("finalize", offset, error)))?;
 
     Ok(total_bytes)
 }

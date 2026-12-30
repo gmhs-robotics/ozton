@@ -80,9 +80,15 @@ pub(super) const COMMANDS: &[Command] = &[
         ),
     },
     Command {
+        name: "output-history",
+        tool: tool!("Read saved Ozton Output diagnostics, newest journal first, including failed uploads and USB retries. Process defaults to hub, or request mcp. Exact source (e.g. build+upload or usb) and level, message substring, Unix ms lower bound. Follow next_cursor even on empty pages. Limit 1..200.", false, true;
+            process: Option<String>, source: Option<String>, level: Option<String>, contains: Option<String>, since_ms: Option<u64>, cursor: Option<String>, limit: Option<usize>,
+        ),
+    },
+    Command {
         name: "runs",
-        tool: tool!("List imported robot run logs.", false, true;
-            directory: Option<String>,
+        tool: tool!("List saved recordings newest first with filename hints. Set include_batches for simulation jobs. Follow next_offset and use inspect for recorded sources. Limit 1..1000.", false, true;
+            directory: Option<String>, include_batches: Option<bool>, offset: Option<usize>, limit: Option<usize>,
         ),
     },
 ];

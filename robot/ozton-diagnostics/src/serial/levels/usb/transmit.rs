@@ -55,6 +55,7 @@ pub(super) struct Queue {
     sent: usize,
     dropped: u64,
     last_gap: Duration,
+    last_preview: Option<Duration>,
 }
 
 impl Queue {
@@ -67,7 +68,30 @@ impl Queue {
             sent: 0,
             dropped: 0,
             last_gap: Duration::ZERO,
+            last_preview: None,
         }
+    }
+
+    pub(super) fn preview(
+        &mut self,
+        kind: &str,
+        priority: bool,
+        now: Duration,
+        interval_ms: u32,
+    ) -> bool {
+        if priority {
+            return true;
+        }
+        if kind != "ROBOT_POSE"
+            || self
+                .last_preview
+                .and_then(|last| now.checked_sub(last))
+                .is_some_and(|elapsed| elapsed < Duration::from_millis(interval_ms.into()))
+        {
+            return false;
+        }
+        self.last_preview = Some(now);
+        true
     }
 
     pub(super) fn push(&mut self, frame: &[u8], kind: &str, priority: bool, now: Duration) {

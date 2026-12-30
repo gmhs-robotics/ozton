@@ -24,6 +24,16 @@ In **Firmware → Settings → Logging**, choose **Preset** for the project feat
 
 `ozton/logging` includes the standard channels. `ozton/logging-all` adds the higher-volume particle stream. A channel also needs a producer. Enabling localization logs alone cannot create a pose on a robot without tracking.
 
+Hub firmware builds and host simulations pass the application and Ozton revisions, working tree states, target and profile into the startup `BUILD` row. Compare it with the staged artifact before attributing a run to a change. A dirty tree can produce different binaries at the same revision. Unavailable revisions appear as `unknown`.
+
+If detailed recording overwhelms the Controller link, enable a USB preview during application initialization.
+
+```rust
+ozton::diagnostics::serial::set_usb_preview(Some(std::time::Duration::from_millis(100)));
+```
+
+With SD recording active, this sends priority records and up to ten robot poses per second over USB. SD still receives all selected channels. Pass `None` for full USB output. The preview has no effect on host recordings or when the card fails to open. Check `SD_QUEUE` and `TELEMETRY_GAP` for recording loss.
+
 ## Capture a source
 
 - **USB** — connect the Brain or a paired V5 Controller. Choose **Field → Add source → USB robot**. Hub connects when one V5 device is available. If several are available, select one and choose **Connect**. Once logging-enabled firmware is running, look for samples. USB works without an SD card.
@@ -72,3 +82,9 @@ Set **Maximum interpolation gap** to the largest interval you are willing to bri
 Check position in millimetres and heading in degrees. RMS summarizes the differences across matched samples. The 95th percentile shows how large most differences were. Use **Inspect maximum** to jump to the largest discrepancy and look for a reset, bad alignment or a real tracking error.
 
 A missing interval means the measurements are unavailable. Avoid reading a paused overlay as proof the robot stopped. If USB and SD disagree, check gap markers, session boundaries and capture integrity before comparing motion. For repeatable differences, [calibrate from paired runs](/docs/calibration/).
+
+## Inspect an interrupted upload
+
+Use the read-only MCP tool `output_history` with `source` set to `build+upload` for build and transfer messages, or `usb` for capture diagnostics. The default process is `hub`. Use `process: "mcp"` to read the headless journal. Filter by `contains`, `level` or `since_ms` (Unix milliseconds). Pass back `next_cursor` with the same filters until it is null, including when a page has no matches. Journals cover all projects on the host. Treat diagnostics as private even though common credential markers are redacted.
+
+Use `runs` with `include_batches: true` to include saved simulation jobs. Pass `limit` and follow `next_offset` with `offset`. Check the actual recording with `inspect` before treating a filename hint as a source. Check the `BUILD` row for the project and SDK revisions, target and dirty flags. Missing or unknown revisions cannot identify an installed binary.

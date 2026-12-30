@@ -11,6 +11,9 @@ pub struct MotorProfile {
     /// Omit to use catalog no-load current plus the train bearing estimate.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub friction_current_a: Option<f64>,
+    /// Additional measured time constant of the installed velocity loop, in seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub velocity_response_s: Option<f64>,
     pub rotor_inertia_kg_m2: Option<f64>,
     pub initial_temperature_c: Option<f64>,
     pub heat_capacity_j_per_c: Option<f64>,
@@ -23,6 +26,7 @@ impl Default for MotorProfile {
             speed_scale: 1.,
             series_resistance_ohm: 0.,
             friction_current_a: None,
+            velocity_response_s: None,
             rotor_inertia_kg_m2: None,
             initial_temperature_c: None,
             heat_capacity_j_per_c: None,
@@ -50,6 +54,7 @@ impl MotorProfile {
                 .friction_current_a
                 .is_none_or(|a| a.is_finite() && a >= 0.)
             && self.rotor_inertia_kg_m2.is_none_or(positive)
+            && self.velocity_response_s.is_none_or(positive)
             && self.heat_capacity_j_per_c.is_none_or(positive)
             && self.thermal_resistance_c_per_w.is_none_or(positive)
     }

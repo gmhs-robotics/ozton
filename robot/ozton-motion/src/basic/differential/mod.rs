@@ -40,7 +40,6 @@ pub struct DifferentialFeedback {
     start_heading: Option<Angle>,
     config: crate::MotionConfig,
     last_wheels: [f64; 2],
-    pose_position_settled: bool,
     pose_recentering: bool,
     pub(crate) continuous_handoff: bool,
 }
@@ -57,7 +56,6 @@ impl DifferentialFeedback {
             start_heading: None,
             config: crate::MotionConfig::DEFAULT,
             last_wheels: [0.0; 2],
-            pose_position_settled: false,
             pose_recentering: false,
             continuous_handoff: false,
         }
@@ -301,14 +299,7 @@ impl DifferentialFeedback {
             } => {
                 let distance = feedback.pose.position.distance(target.position);
                 let final_error = error_at(target.heading);
-                let pos_hyst = if self.continuous_handoff { 1.0 } else { 1.5 };
-                let in_position = if self.pose_position_settled {
-                    distance <= options.position_tolerance.value * pos_hyst
-                } else {
-                    distance <= options.position_tolerance.value
-                };
-                self.pose_position_settled = in_position;
-                if in_position {
+                if distance <= options.position_tolerance.value {
                     let ready = final_error.abs() <= options.heading_tolerance.value && slow;
                     let linear = self.pid.forward(0.0, forward_rate, maximum_speed.value, dt);
                     let turn = if ready {
@@ -331,7 +322,9 @@ impl DifferentialFeedback {
                         -target_local.y
                     };
                     let pullback = (target_local.x.abs() * 2.5).clamp(0.08, 0.14);
-                    if overshot && target_local.x.abs() > options.position_tolerance.value * 1.1 {
+                    // Once level with the goal, straight backing cannot close a
+                    // lateral error outside the arrival circle.
+                    if behind <= 0.0 && target_local.x.abs() > options.position_tolerance.value {
                         self.pose_recentering = true;
                     } else if behind >= pullback {
                         self.pose_recentering = false;

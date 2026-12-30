@@ -47,6 +47,7 @@ impl PhysicsWorld {
     }
 
     fn device_tick(&mut self, dt: f64, interval: f64) {
+        self.begin_sensor_tick();
         self.step_mechanics(dt);
         self.robot_physics.project(&mut self.engine.sim);
         self.engine.pending_dt_s += dt;

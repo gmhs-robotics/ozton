@@ -62,29 +62,46 @@ pub(crate) async fn switch_to_download_channel_on(
     preferred_port: Option<&str>,
     cancel: Option<&CancellationToken>,
 ) -> V5Result<()> {
-    let status = match connection
-        .handshake::<RadioStatusReplyPacket>(Duration::from_secs(2), 3, RadioStatusPacket::new(()))
-        .await
-    {
-        Ok(reply) => match reply.payload {
-            Ok(status) => status,
-            Err(nack) => {
-                if !is_connection_wireless(connection).await.unwrap_or(false) {
+    let repairing_deadline = Instant::now() + Duration::from_secs(3);
+    let status = loop {
+        let status = match connection
+            .handshake::<RadioStatusReplyPacket>(
+                Duration::from_secs(2),
+                3,
+                RadioStatusPacket::new(()),
+            )
+            .await
+        {
+            Ok(reply) => match reply.payload {
+                Ok(status) => status,
+                Err(nack) => {
+                    if !is_connection_wireless(connection).await? {
+                        return Ok(());
+                    }
+                    return Err(V5Error::Nack(nack));
+                }
+            },
+            Err(err) => {
+                if !is_connection_wireless(connection).await? {
                     return Ok(());
                 }
-                return Err(V5Error::Nack(nack));
+                return Err(err.into());
             }
-        },
-        Err(err) => {
-            if !is_connection_wireless(connection).await? {
-                return Ok(());
-            }
-            return Err(err.into());
-        }
-    };
+        };
 
+        if status.channel != RADIO_CHANNEL_STUCK {
+            break status;
+        }
+        // A reconnect can catch the controller still re-pairing after a transfer.
+        if cancel.is_some_and(CancellationToken::is_cancelled) {
+            return Err(V5Error::Cancelled);
+        }
+        if Instant::now() >= repairing_deadline {
+            return Err(V5Error::RadioChannelStuck);
+        }
+        sleep(Duration::from_millis(250)).await;
+    };
     match status.channel {
-        RADIO_CHANNEL_STUCK => return Err(V5Error::RadioChannelStuck),
         RADIO_CHANNEL_DOWNLOAD | RADIO_CHANNEL_BLUETOOTH => return Ok(()),
         _ => {}
     }
@@ -108,16 +125,25 @@ pub(crate) async fn switch_to_download_channel_on(
         if cancel.is_some_and(CancellationToken::is_cancelled) {
             return Err(V5Error::Cancelled);
         }
-        let ok = connection
+        let reply = connection
             .handshake::<RadioStatusReplyPacket>(
                 Duration::from_millis(250),
                 0,
                 RadioStatusPacket::new(()),
             )
-            .await
-            .is_ok();
-        if !ok {
-            break;
+            .await;
+        // A fast switch can finish between polls without a visible disconnect.
+        match reply {
+            Ok(status)
+                if status
+                    .payload
+                    .as_ref()
+                    .is_ok_and(|p| p.channel == RADIO_CHANNEL_DOWNLOAD) =>
+            {
+                return Ok(());
+            }
+            Ok(status) if status.payload.is_ok() => {}
+            _ => break,
         }
         if Instant::now() >= disconnect_deadline {
             return Err(V5Error::RadioChannelDisconnectTimeout);

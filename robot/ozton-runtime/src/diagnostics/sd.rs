@@ -1,12 +1,38 @@
 //! Startup and periodic flushing for the firmware SD sink.
 
+#[cfg(any(test, target_os = "vexos"))]
+use std::time::Duration;
+
+#[cfg(any(test, target_os = "vexos"))]
+const WRITE_BYTES: usize = 32 * 1024;
+
+#[cfg(any(test, target_os = "vexos"))]
+fn write_delay(elapsed: Duration, autonomous: bool, draining_disabled: bool) -> Duration {
+    // Keep synchronous card writes spaced out even on a slow card. At 8 KiB
+    // every 100 ms, a 0.6 MB/s motion trace exhausted the queue mid-route.
+    let minimum = if draining_disabled { 10 } else { 40 };
+    let multiplier = if autonomous { 4 } else { 8 };
+    (elapsed * multiplier).clamp(Duration::from_millis(minimum), Duration::from_millis(500))
+}
+
+#[test]
+fn autonomous_trace_fits_between_bounded_card_writes() {
+    let elapsed = Duration::from_millis(8);
+    let period = elapsed + write_delay(elapsed, true, false);
+    assert!(period.as_secs_f64() * 600_000. < WRITE_BYTES as f64);
+    assert_eq!(
+        write_delay(Duration::from_millis(30), true, false),
+        Duration::from_millis(120)
+    );
+}
+
 /// Queue startup records immediately; open the card after device startup yields. Keep the task
 /// alive for the program. Competition also calls this for applications that
 /// leave SD initialization to the runtime.
 pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
     #[cfg(all(feature = "logging", target_os = "vexos"))]
     {
-        use std::time::{Duration, Instant};
+        use std::time::Instant;
 
         use ozton_diagnostics::{channel_enabled, log_event, sd};
 
@@ -42,7 +68,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                 }
                 None => return,
             };
-            let mut failed = sd::flush_chunk(32 * 1024, true).is_err();
+            let mut failed = sd::flush_chunk(WRITE_BYTES, true).is_err();
             if failed {
                 log_event!(Warn, "SD", "Initial checkpoint failed on {path}; retrying");
             }
@@ -78,12 +104,12 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                     peak_queue = peak_queue.max(queued_bytes);
                 }
                 let checkpoint_due = last_sync.elapsed() >= Duration::from_secs(1);
-                let threshold = if autonomous { 8 * 1024 } else { 32 * 1024 };
+                let threshold = if autonomous { 8 * 1024 } else { WRITE_BYTES };
                 if !draining
                     && !failed
                     && (queued_bytes == 0 && !dirty || queued_bytes < threshold && !checkpoint_due)
                 {
-                    delay = Duration::from_millis(100);
+                    delay = Duration::from_millis(if autonomous { 40 } else { 100 });
                     continue;
                 }
                 if (QUEUE || PROFILE)
@@ -110,7 +136,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                     }
                     last_summary = Instant::now();
                 }
-                let chunk = if autonomous { 8 * 1024 } else { 32 * 1024 };
+                let chunk = WRITE_BYTES;
                 let sync = checkpoint_due
                     || failed
                     || run_ended
@@ -141,14 +167,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                         log_event!(Info, "SD", "Competition log drained and synced");
                     }
                 }
-                let minimum_delay = if draining && !autonomous && !driver {
-                    Duration::from_millis(10)
-                } else if autonomous {
-                    Duration::from_millis(100)
-                } else {
-                    Duration::from_millis(40)
-                };
-                delay = (elapsed * 8).clamp(minimum_delay, Duration::from_millis(500));
+                delay = write_delay(elapsed, autonomous, draining && !autonomous && !driver);
                 match result {
                     Err(error) if !failed => {
                         log_event!(Warn, "SD", "Could not flush {path} ({error}). Retrying.");
