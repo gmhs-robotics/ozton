@@ -168,6 +168,14 @@ pub(crate) struct SessionStatus {
 
 #[derive(Clone, Copy, Serialize, PartialEq)]
 pub(crate) struct FieldSnapshot {
+    #[serde(skip)]
+    pub entity: u64,
+    #[serde(skip)]
+    pub policy: ozton_scene::resolution::Policy,
+    #[serde(skip)]
+    pub clockwise: bool,
+    #[serde(skip)]
+    pub layout: crate::scene::FieldLayout,
     pub seconds: f64,
     pub duration: f64,
     pub pose: Option<[f32; 3]>,

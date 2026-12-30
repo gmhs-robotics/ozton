@@ -12,7 +12,7 @@ use crate::{
         gpu::{GpuMesh, GpuMeshData},
         robot::RigidGroup,
     },
-    scene, sim_events,
+    scene,
 };
 
 mod geometry;
@@ -54,21 +54,13 @@ impl Snapshot {
     }
 
     fn collect(sample: &Sample) -> Option<Self> {
-        let live = sample.live.as_deref();
-        let recording = sample
-            .recording
-            .as_deref()
-            .map(|s| ozton_scene::replay::Frame::at(s, sample.frame.seconds));
-        let truth = live
-            .map(|s| scene::TruthPose3D::from(s.truth))
-            .or_else(|| recording?.truth().map(|t| t.pose));
-        let chassis = truth.map(|t| t.world_transform()).or_else(|| {
-            sample
-                .frame
-                .pose
-                .map(|[x, y, h]| scene::Pose { x, y, h }.transform(false))
-        });
-        let world = chassis.unwrap_or(Mat4::IDENTITY);
+        let display = sample.model.resolve(
+            sample.live.as_deref(),
+            sample.recording.as_deref(),
+            Some(sample.frame),
+            sample.frame.pose,
+        );
+        let world = display.world.unwrap_or(Mat4::IDENTITY);
         let mut frame = Self {
             poses: vec![Mat4::IDENTITY, world],
             layout: Layout::default(),
@@ -80,26 +72,21 @@ impl Snapshot {
             let index = *groups.entry(key).or_insert_with(|| frame.pose(pose));
             frame.instance(mesh.data(), index, local);
         };
-        if let Some(r) = recording {
-            let motion = robot.sample_recording(r, false, false).ok()?;
-            robot.visit_recorded(world, r, &motion, false, collect);
-        } else if chassis.is_some() {
-            robot.visit_sim(
-                world,
-                live.map(|s| &s.bodies),
-                Mat4::IDENTITY,
-                None,
-                false,
-                collect,
-            );
+        if display.world.is_some() {
+            robot.visit_resolved(world, &display.scene, false, collect);
         }
         if let Some(field) = &sample.model.field {
-            let pieces = live
-                .filter(|s| !s.pieces.is_empty())
-                .map(|s| sim_events::pieces_from_wire(&s.pieces))
-                .or_else(|| recording?.pieces());
-            frame.layout.fixtures = pieces.is_some();
-            for piece in pieces.iter().flatten() {
+            let state = scene::FieldState::new(&display.scene, display.layout);
+            frame.layout.fixtures = state.fixtures;
+            if state.fixtures {
+                for (group, transform) in field.moving_instances(state.score) {
+                    let index = frame.pose(transform);
+                    for mesh in group {
+                        frame.instance(mesh.data(), index, Mat4::IDENTITY);
+                    }
+                }
+            }
+            for piece in state.pieces {
                 let index = frame.pose(piece.transform());
                 for mesh in field.piece_meshes(piece) {
                     frame.instance(mesh.data(), index, Mat4::IDENTITY);

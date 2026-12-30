@@ -19,6 +19,44 @@ pub(crate) fn overlay(
     let height = 23. * scale;
     let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
     let mut layer = div().absolute().inset_0();
+    for (index, (name, [x, y, _])) in pane.comparisons.iter().enumerate() {
+        let Some((anchor, _)) =
+            project_point(matrix, rect, scene::ground(*x as f32, *y as f32, 0.028))
+                .filter(|(p, _)| rect.contains(*p))
+        else {
+            continue;
+        };
+        let width = (name.chars().count() as f32 * 6.5 + 18.) * scale;
+        let Some(label) = place_label(rect, anchor, emath::vec2(width, height), &occupied) else {
+            continue;
+        };
+        occupied.push(label);
+        let color = scene::path_color(index + 1);
+        layer = layer.child(
+            div()
+                .absolute()
+                .left(px(label.left()))
+                .top(px(label.top()))
+                .max_w(px(label.width()))
+                .h(px(height))
+                .px_2()
+                .flex()
+                .items_center()
+                .rounded_full()
+                .border_1()
+                .border_color(Rgba {
+                    r: color.r,
+                    g: color.g,
+                    b: color.b,
+                    a: color.a,
+                })
+                .bg(p.panel)
+                .text_size(crate::theme::ui_px(12.))
+                .text_color(p.text)
+                .text_ellipsis()
+                .child(name.clone()),
+        );
+    }
     let mut seen = HashSet::new();
     for (index, finding) in pane.findings.iter().enumerate().rev() {
         if matches!(finding.decision, Decision::Pass | Decision::Info)

@@ -53,7 +53,13 @@ pub fn competition_score_at(
     layout: Option<crate::scene::FieldLayout>,
 ) -> Option<ozton_simulator::ScoreRecord> {
     let score = sim_score_at(session, t)?;
+    score_matches(&score, layout).then_some(score)
+}
+
+pub(crate) fn score_matches(
+    score: &ozton_simulator::ScoreRecord,
+    layout: Option<FieldLayout>,
+) -> bool {
     let recorded = field_layout(&score.field_id).unwrap_or_else(|| mode_layout(score.mode));
-    (recorded != crate::scene::FieldLayout::Empty && layout.is_none_or(|l| l == recorded))
-        .then_some(score)
+    recorded != FieldLayout::Empty && layout.is_none_or(|l| l == recorded)
 }

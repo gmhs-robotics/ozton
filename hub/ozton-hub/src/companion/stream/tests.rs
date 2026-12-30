@@ -101,6 +101,10 @@ pub(in crate::companion) fn watch_session(phone: &Listener, revision: u64, model
                 viewport: None,
                 recording: None,
                 frame: Some(FieldSnapshot {
+                    entity: 0,
+                    policy: Default::default(),
+                    clockwise: false,
+                    layout: crate::scene::FieldLayout::Match,
                     seconds,
                     duration: 10.,
                     pose: Some([seconds as f32 * 0.1, 0., 0.]),

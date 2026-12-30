@@ -15,7 +15,6 @@ impl Snapshot {
             let fixed = render3d::capture_geometry(|| {
                 if self.layout.fixtures {
                     field.draw_field_dynamic(&[]);
-                    field.draw_moving(None);
                 } else {
                     field.draw_field(scene::FieldLayout::Empty);
                 }

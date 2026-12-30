@@ -17,6 +17,7 @@ const FIELD_WALL_TOP_M: f32 = 0.30;
 const FIELD_FIT_MARGIN: f32 = 0.84;
 
 pub struct Replay {
+    pub(crate) policy: ozton_scene::resolution::Policy,
     pub t: f64,
     pub follow_live: bool,
     pub(crate) show_plots: bool,
@@ -53,6 +54,7 @@ pub struct Replay {
 impl Default for Replay {
     fn default() -> Self {
         Self {
+            policy: Default::default(),
             t: 0.0,
             follow_live: true,
             show_plots: false,
@@ -121,6 +123,7 @@ impl Replay {
 
     pub fn reset(&mut self) {
         *self = Self {
+            policy: self.policy,
             effects: self.effects,
             gizmos: self.gizmos,
             show_gizmos: self.show_gizmos,

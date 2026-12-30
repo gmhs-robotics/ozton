@@ -38,6 +38,10 @@ pub(super) fn sample(state: &Connection, revision: u64, view: &ViewRequest) -> O
             Some(jobs::watch(&root, view.job.as_deref()?, view.worker?)?),
             None,
             FieldSnapshot {
+                entity: 0,
+                policy: Default::default(),
+                clockwise: false,
+                layout: crate::scene::FieldLayout::Match,
                 seconds: 0.,
                 duration: 0.,
                 pose: None,
@@ -46,9 +50,13 @@ pub(super) fn sample(state: &Connection, revision: u64, view: &ViewRequest) -> O
         )
     };
     if let Some(scene) = &live {
-        let t = scene.truth;
-        frame.seconds = t.time_us as f64 * 1e-6;
-        frame.pose = Some([t.x_m as f32, t.y_m as f32, t.heading_rad as f32]);
+        let query = ozton_scene::resolution::Query {
+            latest: Some(scene),
+            ..Default::default()
+        };
+        frame.seconds = query.time();
+        let p = query.truth().ok()?.value.pose;
+        frame.pose = Some([p.x, p.y, p.heading]);
     }
     Some(Sample {
         model,
@@ -66,11 +74,11 @@ impl Sample {
         stream: String,
     ) -> Option<Vec<u8>> {
         let frame = self.frame;
-        let recording = self.recording.as_deref().map(|s| (s, frame.seconds));
+        let recording = Some((self.recording.as_deref(), frame));
         // Keep high-resolution stills for picking. Live views have a smaller network budget.
         const LIVE_SIZE: u32 = 512;
         let Rendered::Frame { projection, jpeg } = camera
-            .render(self.model, self.live, recording, LIVE_SIZE)
+            .render_frame(self.model, self.live, recording, LIVE_SIZE)
             .ok()?
         else {
             return None;

@@ -1,37 +1,7 @@
 use super::{Replay, DEFAULT_CAMERA_DISTANCE};
-use crate::{log::Session, models, render3d::*, scene};
+use crate::{models, render3d::*, scene};
 
 impl Replay {
-    pub fn render(
-        &self,
-        rect: emath::Rect,
-        s: &Session,
-        history: Option<&Session>,
-        cfg: &scene::Config,
-        assets: Option<&models::Assets>,
-        robot_model: Option<&models::RobotModel>,
-    ) {
-        if rect.width() < 2.0 || rect.height() < 2.0 {
-            return;
-        }
-        let target = self.field_camera_target(
-            scene::estimate_at(s, self.t).map(|p| scene::ground(p.x, p.y, 0.0)),
-        );
-        if !self.activate_camera(rect, target, 1.0, true) {
-            return;
-        }
-        scene::draw(
-            s,
-            history,
-            cfg,
-            scene::Trail::new(self.t, self.gizmos.full_trail, self.gizmos.future),
-            self.gizmos(),
-            assets,
-            robot_model,
-            self.field_layout(None),
-        );
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn render_live(
         &self,
@@ -82,50 +52,6 @@ impl Replay {
             state,
             self.gizmos(),
         );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn render_sim(
-        &self,
-        rect: emath::Rect,
-        session: Option<&Session>,
-        cfg: &scene::Config,
-        assets: Option<&models::Assets>,
-        robot_model: Option<&models::RobotModel>,
-        field_layout: Option<scene::FieldLayout>,
-        dynamic_pieces: Option<&[scene::DynamicPiece]>,
-        truth_3d: Option<scene::TruthPose3D>,
-        estimate: Option<scene::Pose>,
-        bodies: Option<&std::collections::BTreeMap<String, ozton_simulator::protocol::BodyPose>>,
-        score: Option<&ozton_simulator::ScoreRecord>,
-        screen_plane: Option<ozton_simulator::protocol::ScreenPlane>,
-        colliding: bool,
-    ) -> Option<glam::Mat4> {
-        let target = self.field_camera_target(truth_3d.map(|p| scene::ground(p.x, p.y, p.z)));
-        if rect.width() < 2.0 || rect.height() < 2.0 {
-            return None;
-        }
-        let camera = self.build_camera(rect, target, 1.0, true);
-        self.set_scene_camera(&camera);
-        scene::draw_sim(
-            session,
-            cfg,
-            scene::Trail::new(self.t, self.gizmos.full_trail, self.gizmos.future),
-            self.gizmos(),
-            assets,
-            robot_model,
-            self.field_layout(field_layout),
-            dynamic_pieces,
-            truth_3d,
-            estimate,
-            bodies,
-            score,
-            colliding,
-        );
-        if let Some(plane) = screen_plane {
-            self.brain_screen.draw(plane);
-        }
-        Some(camera.matrix())
     }
 
     pub fn render_setup(
@@ -195,7 +121,7 @@ impl Replay {
         camera
     }
 
-    fn set_scene_camera(&self, camera: &Camera3D) {
+    pub(crate) fn set_scene_camera(&self, camera: &Camera3D) {
         scene::set_camera_scale(camera.position, self.orthographic.then_some(camera.fovy));
         set_camera(camera, self.effects);
     }

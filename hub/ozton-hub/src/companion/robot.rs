@@ -7,6 +7,7 @@ use std::sync::{
 use axum::http::StatusCode;
 use serde::Deserialize;
 
+mod display;
 mod inspection;
 pub(super) use inspection::render;
 
@@ -97,27 +98,50 @@ impl ViewRequest {
     }
 
     pub(super) fn render(
-        mut self,
+        self,
         view: RobotView,
         live: Option<Arc<ozton_simulator::protocol::LiveScene>>,
         recording: Option<(&crate::log::Session, f64)>,
         size: u32,
     ) -> Result<Rendered, StatusCode> {
-        let frame = recording.map(|(s, t)| ozton_scene::replay::Frame::at(s, t));
-        if let Some(scene) = &live {
-            let t = scene.truth;
-            self.pose = Some([t.x_m as f32, t.y_m as f32, t.heading_rad as f32]);
+        let input = recording.map(|(s, seconds)| {
+            (
+                Some(s),
+                super::FieldSnapshot {
+                    entity: self.session.unwrap_or_default(),
+                    seconds,
+                    duration: s.duration,
+                    pose: self.pose,
+                    source: None,
+                    policy: Default::default(),
+                    clockwise: false,
+                    layout: crate::sim_events::recorded_layout(s)
+                        .unwrap_or(scene::FieldLayout::Match),
+                },
+            )
+        });
+        self.render_frame(view, live, input, size)
+    }
+
+    pub(super) fn render_frame(
+        mut self,
+        view: RobotView,
+        live: Option<Arc<ozton_simulator::protocol::LiveScene>>,
+        recording: Option<(Option<&crate::log::Session>, super::FieldSnapshot)>,
+        size: u32,
+    ) -> Result<Rendered, StatusCode> {
+        let display = view.resolve(
+            live.as_deref(),
+            recording.and_then(|r| r.0),
+            recording.map(|r| r.1),
+            self.pose,
+        );
+        if let Ok(primary) = &display.scene.primary {
+            let p = primary.value;
+            self.pose = Some([p.x, p.y, p.h]);
         }
         let (min, max) = view.model.bounds();
-        let truth = live
-            .as_ref()
-            .map(|s| scene::TruthPose3D::from(s.truth))
-            .or_else(|| frame?.truth().map(|t| t.pose));
-        let transform = truth.map(|p| p.world_transform()).unwrap_or_else(|| {
-            self.pose.map_or(glam::Mat4::IDENTITY, |[x, y, h]| {
-                scene::Pose { x, y, h }.transform(false)
-            })
-        });
+        let transform = display.world.unwrap_or(glam::Mat4::IDENTITY);
         let field_view = self.session.is_some() || self.pose.is_some();
         let (target, radius) = if field_view && (!self.follow || self.pose.is_none()) {
             (
@@ -141,26 +165,15 @@ impl ViewRequest {
             ..Default::default()
         };
         render3d::set_camera(&camera, view.effects);
-        if let Some(frame) = frame {
-            view.model.draw_recorded(transform, frame, false);
-        } else if self.session.is_none() || self.pose.is_some() {
-            view.model
-                .draw_sim(transform, live.as_ref().map(|s| &s.bodies));
+        if self.session.is_none() || display.world.is_some() {
+            view.model.draw_resolved(transform, &display.scene);
         }
         if let Some(point) = self.pick {
             let hit = Remote::pick(SIZE, point.into()).map(|v| [v.x, -v.z, v.y]);
             return Ok(Rendered::Hit(hit));
         }
-        if let Some(field) = view.field.filter(|_| field_view) {
-            if let Some(scene) = live.filter(|s| !s.pieces.is_empty()) {
-                field.draw_field_dynamic(&crate::sim_events::pieces_from_wire(&scene.pieces));
-                field.draw_moving(None);
-            } else if let Some(pieces) = frame.and_then(|f| f.pieces()) {
-                field.draw_field_dynamic(&pieces);
-                field.draw_moving(None);
-            } else {
-                field.draw_field(scene::FieldLayout::Empty);
-            }
+        if let Some(field) = view.field.as_ref().filter(|_| field_view) {
+            scene::FieldState::new(&display.scene, display.layout).draw(field);
         } else {
             render3d::draw_robot_grid();
         }

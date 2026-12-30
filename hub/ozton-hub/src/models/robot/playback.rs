@@ -1,12 +1,13 @@
 //! A single chassis-relative render path for the viewport and offline export.
-use ozton_scene::{reconstruction, replay::Frame};
+use ozton_scene::{
+    reconstruction,
+    replay::Frame,
+    resolution::{Motion, Policy, Query, Scene},
+};
 
 use super::*;
 
-pub(crate) struct Recorded {
-    local: Mat4,
-    bodies: BTreeMap<String, BodyPose>,
-}
+pub(crate) type Recorded = Motion<'static>;
 
 impl RobotModel {
     pub(crate) fn report_motion_error(&self, error: &str) {
@@ -18,32 +19,22 @@ impl RobotModel {
         &self,
         frame: Frame<'_>,
         clockwise: bool,
-        wait: bool,
+        _wait: bool,
     ) -> Result<Option<Recorded>, String> {
-        if let Some((pose, bodies)) = frame.robot_relative() {
-            return Ok(Some(Recorded {
-                local: pose.world_transform().inverse(),
-                bodies,
-            }));
+        let query = Query {
+            model: Some(&self.reconstruction),
+            clockwise,
+            ..frame.query()
+        };
+        match query.motion() {
+            Ok(sample) => Ok(Some(Motion {
+                to_chassis: sample.value.to_chassis,
+                bodies: std::borrow::Cow::Owned(sample.value.bodies.into_owned()),
+                axes: sample.value.axes,
+            })),
+            Err(ozton_scene::resolution::Missing::Invalid) => Err("Invalid recorded motion".into()),
+            Err(_) => Ok(None),
         }
-        // Keep old hand-authored projects readable when the log only has
-        // application-specific coordinates with no corresponding physical axis.
-        let session = frame.session();
-        if frame.joints().any(|j| self.articulation.matches(&j))
-            && !session
-                .streams
-                .keys()
-                .any(|k| k == "SHAFTS" || k.starts_with("MOTOR [") || k.starts_with("ROTATION ["))
-        {
-            return Ok(None);
-        }
-        Ok(self
-            .reconstruction
-            .sample(session, frame.seconds, clockwise, wait)?
-            .map(|state| Recorded {
-                local: Mat4::IDENTITY,
-                bodies: state.bodies,
-            }))
     }
 
     pub(crate) fn visit_recorded<'a>(
@@ -54,26 +45,57 @@ impl RobotModel {
         flexible: bool,
         rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
     ) {
+        self.visit_motion(world, Some(frame), sample.as_ref(), flexible, rigid);
+    }
+
+    fn visit_motion<'a>(
+        &'a self,
+        world: Mat4,
+        frame: Option<Frame<'_>>,
+        sample: Option<&Motion<'_>>,
+        flexible: bool,
+        rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
+    ) {
         if let Some(sample) = sample {
             self.visit_sim(
                 world,
                 Some(&sample.bodies),
-                world * sample.local,
+                world * sample.to_chassis,
                 None,
                 flexible,
                 rigid,
             );
-        } else {
+        } else if let Some(frame) = frame.filter(|f| {
+            f.policy != Policy::Observed && f.joints().any(|j| self.articulation.matches(&j))
+        }) {
+            // Legacy hand-authored coordinates may have no physical CAD axis.
             self.visit_legacy(world, frame.joints(), flexible, rigid);
+        } else {
+            self.visit_sim(world, None, Mat4::IDENTITY, None, flexible, rigid);
         }
     }
 
-    pub(crate) fn draw_recorded(&self, world: Mat4, frame: Frame<'_>, clockwise: bool) {
-        let sample = self
-            .sample_recording(frame, clockwise, false)
-            .inspect_err(|err| self.report_motion_error(err))
-            .unwrap_or_default();
-        self.visit_recorded(world, frame, &sample, true, |_, mesh, pose, local| {
+    pub(crate) fn visit_resolved<'a>(
+        &'a self,
+        world: Mat4,
+        scene: &Scene<'_>,
+        flexible: bool,
+        rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
+    ) {
+        if matches!(scene.motion, Err(ozton_scene::resolution::Missing::Invalid)) {
+            self.report_motion_error("Invalid recorded motion");
+        }
+        self.visit_motion(
+            world,
+            scene.recording,
+            scene.motion.as_ref().ok().map(|m| &m.value),
+            flexible,
+            rigid,
+        );
+    }
+
+    pub(crate) fn draw_resolved(&self, world: Mat4, scene: &Scene<'_>) {
+        self.visit_resolved(world, scene, true, |_, mesh, pose, local| {
             mesh.draw(pose * local)
         });
     }
@@ -88,7 +110,7 @@ impl RobotModel {
         }
         match self
             .reconstruction
-            .sample(frame.session(), frame.seconds, clockwise, false)
+            .kinematics(frame.session(), frame.seconds, clockwise)
         {
             Err(e) => ui.colored_label(ui.p.yellow, e),
             Ok(Some(state)) => {

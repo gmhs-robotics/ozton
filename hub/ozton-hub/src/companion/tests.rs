@@ -18,6 +18,10 @@ fn private_monitor_routes_require_the_listener_bearer() {
             recording: None,
             playing: false,
             frame: Some(FieldSnapshot {
+                entity: 0,
+                policy: Default::default(),
+                clockwise: false,
+                layout: crate::scene::FieldLayout::Match,
                 seconds: 1.25,
                 duration: 10.0,
                 pose: Some([0.25, -1., 0.5]),
