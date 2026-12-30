@@ -120,6 +120,7 @@ impl Tab {
 }
 
 pub(crate) struct Tab {
+    pub(super) controls: Option<super::competition::Settings>,
     pub id: u64,
     pub(super) input: u64,
     pub(super) entity: u64,

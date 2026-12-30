@@ -97,6 +97,36 @@ impl Sessions {
 }
 
 impl Workspace {
+    pub(crate) fn live_targets(&self, view: u64) -> Vec<u64> {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == view) else {
+            return Vec::new();
+        };
+        let Some(owner) = self.owner_view(tab.input) else {
+            return Vec::new();
+        };
+        if matches!(owner.source, Source::Replay { .. }) {
+            return Vec::new();
+        }
+        let Some(input) = self.sessions.inputs.get(&tab.input) else {
+            return Vec::new();
+        };
+        self.tabs
+            .iter()
+            .filter(|other| {
+                self.sessions
+                    .inputs
+                    .get(&other.input)
+                    .is_some_and(|i| i.session == input.session)
+                    && match &other.source {
+                        Source::Simulation(sim) => sim.running(),
+                        Source::Usb(live) => live.connected(),
+                        _ => false,
+                    }
+            })
+            .map(|t| t.id)
+            .collect()
+    }
+
     fn owner_view(&self, key: u64) -> Option<&Tab> {
         self.tabs
             .iter()

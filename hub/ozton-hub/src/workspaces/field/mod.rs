@@ -3,6 +3,7 @@ pub(crate) mod brain_overlay;
 mod camera;
 pub(super) mod companion_network;
 mod comparison;
+pub(crate) mod competition;
 mod display;
 pub(crate) mod evidence;
 pub(crate) mod field_controls;
@@ -335,6 +336,7 @@ impl Workspace {
         );
         replay.follow_live = follow_live;
         self.tabs.push(Tab {
+            controls: None,
             id,
             input: id,
             entity: id,

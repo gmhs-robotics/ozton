@@ -17,10 +17,11 @@ use vex_v5_serial::{
         },
         Decode, DecodeError,
     },
-    serial::{find_devices, SerialDevice},
+    serial::{find_devices, SerialDevice, SerialError},
     Connection,
 };
 
+use super::control::{self, Control, Report};
 pub(crate) use crate::replay::capture::View;
 use crate::replay::capture::{Preview, Recording};
 
@@ -97,12 +98,14 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<ozton_v5::V5DeviceInfo>, crate
 
 pub(super) enum Event {
     Opened,
+    ControlError(String),
     Retrying,
     Recovered,
     Closed(Result<(), crate::HubError>),
 }
 
 pub(super) struct Stream {
+    pub control: Arc<Mutex<Control>>,
     pub port: String,
     pub events: mpsc::Receiver<Event>,
     pub latest: Arc<Mutex<Option<Sample>>>,
@@ -117,6 +120,8 @@ impl Stream {
         let (stop, cancel) = mpsc::channel();
         let latest = Arc::new(Mutex::new(None));
         let sample = Arc::clone(&latest);
+        let control = Arc::new(Mutex::new(Control::default()));
+        let field = Arc::clone(&control);
         let system_port = port.clone();
         let view = Arc::new(Mutex::new(Arc::new(View::default())));
         let published = Arc::clone(&view);
@@ -141,6 +146,8 @@ impl Stream {
                             .connect(reply_timeout)
                             .map_err(|e| format!("opening USB device: {e}"))?,
                     );
+                    let state = || field.lock().map_err(|_| "Field control state unavailable");
+                    state()?.controller = !direct;
                     let mut recording = Capture::open(&capture, published)?;
                     crate::app::journal::event("INFO", "usb", format!("opened direct_brain={direct}"));
                     if send.send(Event::Opened).is_err() {
@@ -162,10 +169,9 @@ impl Stream {
                     let mut interval_bytes = 0u64;
                     let mut retry = LinkRetry::default();
                     let mut direct_eofs = 0u32;
-                    loop {
+                    let result: Result<(), crate::HubError> = async { loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                            drop(serial);
-                            return recording.file.finish().map_err(crate::HubError::from);
+                            return Ok(());
                         }
                         let mut backoff = POLL_INTERVAL;
                         let data = if direct {
@@ -239,14 +245,27 @@ impl Stream {
                                 }
                             }
                         } else {
-                            let result = serial.as_mut().unwrap().handshake::<RawReply>(
-                                reply_timeout,
-                                1,
+                            let connection = serial.as_mut().ok_or("Controller disconnected")?;
+                            let request = state()?.next(Instant::now());
+                            if let Some((mode, seconds)) = request {
+                                let response = control::send(connection, mode, seconds).await;
+                                state()?.complete(response.is_ok(), Instant::now());
+                                if let Err(error) = response {
+                                    let message = format!("{error}. Mode unconfirmed. Check the robot.");
+                                    crate::app::journal::event("ERROR", "usb", &message);
+                                    send.send(Event::ControlError(message)).map_err(|_| "USB view closed")?;
+                                }
+                                continue;
+                            }
+                            // Bound how long a telemetry poll can delay a manual disable.
+                            let timeout = if state()?.engaged() { Duration::from_millis(120) } else { reply_timeout };
+                            let result = connection.handshake::<RawReply>(
+                                timeout,
+                                0,
                                 UserDataPacket::new(UserDataPayload { channel: 1, write: None }),
-                            ).await;
+                            ).await.and_then(|reply| reply.payload.map_err(SerialError::Nack));
                             match result {
                                 Ok(reply) => {
-                                    let reply = reply.payload.map_err(|e| format!("controller USER_READ rejected: {e}"))?;
                                     let missed = retry.received();
                                     if missed > 0 {
                                         crate::app::journal::event("INFO", "usb", format!("controller USER_READ recovered after {missed} timeout(s), total={timeouts}"));
@@ -254,13 +273,13 @@ impl Stream {
                                     }
                                     reply.data
                                 }
-                                Err(error) if packet_timeout(&error) => {
+                                Err(error @ (SerialError::Timeout | SerialError::Nack(_))) => {
                                     timeouts += 1;
                                     backoff = retry.missed();
                                     if retry.consecutive == 1 {
                                         if let Ok(mut latest) = sample.lock() { *latest = None; }
                                         let _ = send.send(Event::Retrying);
-                                        crate::app::journal::event("WARN", "usb", format!("controller USER_READ timeout; keeping capture open, retrying in {} ms", backoff.as_millis()));
+                                        crate::app::journal::event("WARN", "usb", format!("controller USER_READ unavailable ({error}); keeping capture open, retrying in {} ms", backoff.as_millis()));
                                     } else if retry.consecutive.is_power_of_two() {
                                         crate::app::journal::event("WARN", "usb", format!("controller still waiting: consecutive={} total={timeouts}, retry in {} ms", retry.consecutive, backoff.as_millis()));
                                     }
@@ -275,7 +294,9 @@ impl Stream {
                         if !data.is_empty() { nonempty += 1; }
                         padding += data.iter().filter(|&&byte| byte == 0).count() as u64;
                         peak_chunk = peak_chunk.max(data.len());
-                        if let Some(pose) = recording.push(&data)? {
+                        let pose = recording.push(&data)?;
+                        state()?.report = recording.report;
+                        if let Some(pose) = pose {
                             poses += 1;
                             last_pose_time = Some(Instant::now());
                             if let Ok(mut latest) = sample.lock() { *latest = Some(pose); }
@@ -306,13 +327,28 @@ impl Stream {
                             let until = Instant::now() + backoff;
                             while Instant::now() < until {
                                 if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                                    drop(serial);
-                                    return recording.file.finish().map_err(crate::HubError::from);
+                                    return Ok(());
+                                }
+                                if state()?.due(Instant::now()) {
+                                    break;
                                 }
                                 tokio::time::sleep(until.saturating_duration_since(Instant::now()).min(Duration::from_millis(50))).await;
                             }
                         }
+                    } }.await;
+                    let mut stopped = Ok(());
+                    if !direct && state()?.engaged() {
+                        if let Some(connection) = serial.as_mut() {
+                            stopped = control::send(connection, wire::CompetitionMode::Disabled, 0).await;
+                        }
                     }
+                    drop(serial);
+                    let saved = recording.file.finish();
+                    if let Err(error) = stopped {
+                        return Err(format!("Disable unconfirmed. Check the robot immediately. {error}").into());
+                    }
+                    result?;
+                    saved.map_err(crate::HubError::from)
                 })
             };
             let result = run();
@@ -331,6 +367,7 @@ impl Stream {
             let _ = send.send(Event::Closed(result));
         });
         Self {
+            control,
             port,
             events,
             latest,
@@ -365,6 +402,7 @@ impl Decode for RawPayload {
 type RawReply = Cdc2ReplyPacket<USER_CDC, USER_READ, RawPayload>;
 
 struct Capture {
+    report: Report,
     receiver: Receiver,
     file: Recording,
     preview: Preview,
@@ -375,6 +413,7 @@ impl Capture {
         let mut metadata = Vec::new();
         wire::Source::PhysicalHardware.encode(&mut metadata, 0)?;
         Ok(Self {
+            report: Report::default(),
             receiver: Receiver::default(),
             preview: Preview::new(view.clone(), &metadata),
             file: Recording::open(path, view, "usb", &metadata)?,
@@ -393,6 +432,7 @@ impl Capture {
             {
                 return;
             }
+            self.report.observe(&packet, Instant::now());
             if result.is_ok() {
                 result = file.append(packet.bytes());
                 if result.is_ok() {
@@ -484,4 +524,128 @@ fn usb_motion_reaches_the_view_before_a_disk_checkpoint() {
     assert_eq!(scene.duration, 0.020);
     capture.file.finish().unwrap();
     assert_eq!(view.lock().unwrap().session.streams["SHAFTS"].len(), 2);
+}
+
+#[test]
+fn fragmented_robot_status_reaches_field_control_and_recording() {
+    use ozton_log::{CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
+    let temp = tempfile::tempdir().unwrap();
+    let view = Arc::new(Mutex::new(Arc::new(View::default())));
+    let mut capture = Capture::open(&temp.path().join("control.log"), view.clone()).unwrap();
+    let mut frame = Vec::new();
+    let mut bytes = Vec::new();
+    for (source, mode) in [
+        (CompetitionSource::Robot, CompetitionMode::Disabled),
+        (CompetitionSource::Field, CompetitionMode::DriverControl),
+    ] {
+        let status = CompetitionStatus {
+            mode,
+            system: CompetitionSystem::FieldControl,
+        };
+        wire::encode(
+            &mut frame,
+            CompetitionStatus::KIND,
+            Some(Duration::from_millis(10)),
+            status.fields(source),
+        )
+        .unwrap();
+        ozton_diagnostics::transport::wrap(&frame, &mut bytes);
+        for chunk in bytes.chunks(7) {
+            capture.push(chunk).unwrap();
+        }
+    }
+    let mut control = Control::default();
+    control.report = capture.report;
+    let now = Instant::now();
+    assert_eq!(
+        control.status(now).reported,
+        Some(CompetitionMode::Disabled)
+    );
+    assert_eq!(control.status(now + super::STALE_AFTER).reported, None);
+    capture.file.finish().unwrap();
+    let snapshot = view.lock().unwrap();
+    for source in ["robot", "field"] {
+        let key = format!("COMPETITION_STATUS [source={source}]");
+        assert_eq!(snapshot.session.streams.get(&key).map(Vec::len), Some(1));
+    }
+}
+
+#[test]
+fn controller_multiplexes_commands_and_logging_and_surfaces_rejection() {
+    use vex_v5_serial::{
+        protocol::{
+            cdc::cmds::CON_CDC, cdc2::ecmds::CON_COMP_CTRL, Encode, REPLY_HEADER, VEX_CRC16,
+        },
+        CheckHeader, ConnectionType,
+    };
+    struct Device {
+        reply: Vec<u8>,
+        reject: bool,
+    }
+    impl Connection for Device {
+        type Error = SerialError;
+        fn connection_type(&self) -> ConnectionType {
+            ConnectionType::Controller
+        }
+        async fn send(&mut self, request: impl Encode) -> Result<(), SerialError> {
+            let mut bytes = vec![0; request.size()];
+            request.encode(&mut bytes);
+            assert!(self.reply.is_empty());
+            let (command, subcommand) = (bytes[4], bytes[5]);
+            self.reply.extend(REPLY_HEADER);
+            match (command, subcommand) {
+                (CON_CDC, CON_COMP_CTRL) => self.reply.extend([
+                    command,
+                    4,
+                    subcommand,
+                    if self.reject { 0xff } else { 0x76 },
+                ]),
+                (USER_CDC, USER_READ) => self
+                    .reply
+                    .extend([command, 8, subcommand, 0x76, 1, 0, 255, 42]),
+                _ => panic!("unexpected controller command"),
+            }
+            self.reply
+                .extend(VEX_CRC16.checksum(&self.reply).to_be_bytes());
+            Ok(())
+        }
+        async fn recv<P: Decode + CheckHeader>(&mut self, _: Duration) -> Result<P, SerialError> {
+            let bytes = std::mem::take(&mut self.reply);
+            assert!(P::has_valid_header(&bytes));
+            Ok(P::decode(&mut bytes.as_slice())?)
+        }
+        async fn read_user(&mut self, _: &mut [u8]) -> Result<usize, SerialError> {
+            unreachable!()
+        }
+        async fn write_user(&mut self, _: &[u8]) -> Result<usize, SerialError> {
+            unreachable!()
+        }
+    }
+    let mut device = Device {
+        reply: vec![],
+        reject: false,
+    };
+    ozton_analysis::io_runtime().unwrap().block_on(async {
+        control::send(&mut device, wire::CompetitionMode::Disabled, 0)
+            .await
+            .unwrap();
+        let reply = device
+            .handshake::<RawReply>(
+                REPLY_TIMEOUT,
+                0,
+                UserDataPacket::new(UserDataPayload {
+                    channel: 1,
+                    write: None,
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reply.payload.unwrap().data, [0, 255, 42]);
+        device.reject = true;
+        assert!(
+            control::send(&mut device, wire::CompetitionMode::Autonomous, 15)
+                .await
+                .is_err()
+        );
+    });
 }
