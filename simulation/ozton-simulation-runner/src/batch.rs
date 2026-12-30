@@ -71,20 +71,6 @@ pub fn pose_jitter_for_seed(
 }
 
 pub mod jobs;
-pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, RunError> {
-    jobs::Plan::batch(cfg.clone()).wait(None)
-}
-
-pub fn run_draft_batch(
-    cfg: &BatchRolloutConfig,
-    profiles: &ozton_simulator::behavior::Library,
-    fidelity: ozton_simulator::SimFidelity,
-    start: ozton_simulator::launch::Start,
-) -> Result<BatchReport, RunError> {
-    let mut plan = jobs::Plan::batch(cfg.clone());
-    plan.draft = Some((fidelity, start));
-    plan.wait(Some(profiles))
-}
 
 fn summarize_batch(
     features: crate::HostFeatures,
