@@ -10,7 +10,7 @@ pub struct MotorSpec {
     /// Physical CAD revolute mate polarity override (from the robot model).
     #[serde(default)]
     pub reversed: bool,
-    /// Initial V5 SDK / `robot.yaml` software reverse flag (overridden at runtime by firmware).
+    /// Initial V5 SDK software reverse flag (overridden at runtime by firmware).
     #[serde(default)]
     pub firmware_reversed: bool,
     /// Explicit revolute joint ID driven by this motor (auto-detected from direct revolute mate or overridden in Hub).
@@ -42,7 +42,7 @@ fn default_revs_per_rad() -> f64 {
 pub struct SensorSpec {
     pub id: String,
     pub name: String,
-    /// 1-based V5 Smart Port (`1..=21`), wired in Hub / `robot.yaml` (never CAD wires).
+    /// 1-based V5 Smart Port (`1..=21`), wired in Hub (never CAD wires).
     pub port: u8,
     #[serde(default = "default_chassis_id")]
     pub body_id: String,

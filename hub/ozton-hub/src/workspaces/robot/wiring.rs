@@ -4,7 +4,6 @@ use ozton_robot::{
     calibration::Calibration,
     ozcad::FirmwareHardware,
     wiring::{Field, Wiring},
-    Robot,
 };
 use ozton_robot_model::RobotCadBundle;
 
@@ -27,7 +26,7 @@ pub(super) fn cad_ui(
     let mut changed = false;
     ui.card_section("Rust hardware", true, |ui| {
         let devices = bundle.description().devices;
-        changed = edit(ui, &mut bundle.hardware.wiring, &devices, true, legacy);
+        changed = edit(ui, &mut bundle.hardware.wiring, &devices, legacy);
         if changed
             || cache
                 .as_ref()
@@ -43,19 +42,10 @@ pub(super) fn cad_ui(
         }
         if let Some(p) = cache {
             match &p.firmware {
-                Ok(fw) => preview::show(ui, fw.hardware(), true, legacy),
+                Ok(fw) => preview::show(ui, fw.hardware(), legacy),
                 Err(error) => ui.colored_label(ui.p.red, error),
             }
         }
-    });
-    changed
-}
-
-pub(super) fn yaml_ui(ui: &mut Form, robot: &mut Robot, legacy: bool) -> bool {
-    let mut changed = false;
-    ui.card_section("Rust hardware", true, |ui| {
-        changed = edit(ui, &mut robot.wiring, &robot.devices, false, legacy);
-        preview::show(ui, robot.hardware(None), false, legacy);
     });
     changed
 }
@@ -64,18 +54,13 @@ fn edit(
     ui: &mut Form,
     settings: &mut Option<Wiring>,
     devices: &std::collections::BTreeMap<String, ozton_robot::Device>,
-    cad: bool,
     legacy: bool,
 ) -> bool {
     let mut changed = false;
     if settings.is_none() && ui.button("Use named groups") {
         let wiring = settings.get_or_insert_default();
         for (id, device) in devices {
-            let mut suggestion = device.clone();
-            if !cad {
-                suggestion.label = Some(id.clone());
-            }
-            wiring.suggest(id, &suggestion);
+            wiring.suggest(id, device);
         }
         changed = true;
     }
@@ -128,9 +113,7 @@ fn edit(
         changed = true;
     }
     ui.collapsing("Device names and groups", |ui| {
-        if cad {
-            ui.weak("Leave drive motors and selected tracking sensors at the root.");
-        }
+        ui.weak("Leave drive motors and selected tracking sensors at the root.");
         let mut items: Vec<_> = devices.iter().collect();
         items.sort_by_key(|(_, device)| device.port);
         for (id, device) in items {

@@ -102,14 +102,7 @@ fn clone_into(
 
 fn prepare(root: &Path) -> Result<Vec<String>, AnalysisError> {
     // Never follow a repository link to write the scaffold outside the checkout.
-    for name in [
-        "Cargo.toml",
-        "cad",
-        "ozton.json",
-        "robot.yaml",
-        "vendor",
-        "runs",
-    ] {
+    for name in ["Cargo.toml", "cad", "ozton.json", "vendor", "runs"] {
         if root.join(name).is_symlink() {
             return Err(format!("Expected a regular project entry at {name}").into());
         }
@@ -118,12 +111,8 @@ fn prepare(root: &Path) -> Result<Vec<String>, AnalysisError> {
         return Err("Choose a robot repository with Cargo.toml at its root.".into());
     }
     deploy::discover(root)?;
+    super::load_cad(root)?;
     let mut notes = Vec::new();
-    if !root.join(ozton_robot_model::BUNDLE_DIR).exists() {
-        fs::create_dir_all(root.join("cad"))?;
-        super::starter::add_empty_cad_if_missing(root)?;
-        notes.push("No robot model. Import the robot CAD bundle before driving.".into());
-    }
     if let Some(package) = super::sdk::package(root) {
         let dest = package.directory(root);
         if !dest.exists() && package.version.to_string() == super::sdk::VERSION {

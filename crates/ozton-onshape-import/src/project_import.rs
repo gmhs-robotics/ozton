@@ -109,13 +109,6 @@ impl PreparedImport {
         };
         if let Some(old) = &previous {
             preserve_configuration(&mut bundle, old, &mut report.warnings);
-        } else {
-            let yaml = ozton_robot::source_path(project_root);
-            if yaml.is_file() {
-                let robot =
-                    ozton_robot::Robot::read(&yaml).map_err(ozton_robot_model::SpecError::from)?;
-                bundle.import_legacy_hardware(robot, Default::default())?;
-            }
         }
         crate::port_mates::apply(&mut bundle, &scene, &mut report.warnings);
         let auto = bundle.auto_connect_ozton_bands();

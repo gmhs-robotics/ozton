@@ -3,7 +3,7 @@ use ozton_analysis::project::Project;
 
 use crate::Form;
 
-/// Field layout metadata (independent of `robot.yaml` hardware).
+/// Field layout metadata.
 pub fn metadata_ui(ui: &mut Form, p: &mut Project, can_change_game: bool) -> bool {
     let mut changed = false;
     ui.label("Game");
