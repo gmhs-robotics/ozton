@@ -31,24 +31,22 @@ bool readTag(texture2d<half, access::sample> image, float3x3 H, device const uin
     }
     if (black < 30 || white < 28) return false;
 
+    // The tag36h11 cell order advances by nine bits per clockwise quarter turn.
+    uint2 code = 0;
+    for (uint i = 0; i < 36; ++i) {
+        uint bit = lumaAt(image, warpQuad(H, (float2(cells[i]) + 0.5f) / 8)) > threshold;
+        code.y = (code.y << 1) | (code.x >> 31);
+        code.x = (code.x << 1) | bit;
+    }
     uint best = 37, runnerUp = 37;
     for (uint r = 0; r < 4; ++r) {
-        uint2 code = 0;
-        for (uint i = 0; i < 36; ++i) {
-            uint2 xy = cells[i];
-            if (r == 1) xy = uint2(7 - xy.y, xy.x);
-            if (r == 2) xy = 7 - xy;
-            if (r == 3) xy = uint2(xy.y, 7 - xy.x);
-            uint bit = lumaAt(image, warpQuad(H, (float2(xy) + 0.5f) / 8)) > threshold;
-            code.y = (code.y << 1) | (code.x >> 31);
-            code.x = (code.x << 1) | bit;
-        }
         for (uint j = 0; j < count; ++j) {
             uint2 x = code ^ tags[j].identity.yz;
             uint errors = popcount(x.x) + popcount(x.y);
             if (errors < best) { runnerUp = best; best = errors; id = j; rotation = r; }
             else runnerUp = min(runnerUp, errors);
         }
+        code = uint2((code.x << 9) | (code.y << 5) | (code.x >> 27), (code.x >> 23) & 15u);
     }
     quality = uint(clamp(contrast, 0.0f, 1.0f) * 1000) + (2 - min(best, 2u)) * 1001;
     return best <= 2 && runnerUp >= best + 3;
@@ -56,26 +54,50 @@ bool readTag(texture2d<half, access::sample> image, float3x3 H, device const uin
 
 } // namespace
 
+// Group sparse edges together so long contours don't stall SIMD groups of
+// empty tiles. A row mask preserves the original top-to-bottom search order.
+kernel void aprilTagSeeds(texture2d<half, access::sample> luma [[texture(0)]],
+                          device ushort4 *tiles [[buffer(0)]],
+                          device atomic_uint &tileCount [[buffer(1)]],
+                          uint2 tile [[thread_position_in_grid]]) {
+    uint2 start = tile * uint2(12, 8) + uint2(6, 0);
+    if (start.x + 4 >= luma.get_width()) return;
+    uint mask = 0;
+    float inside = lumaAt(luma, float2(start) - float2(0, 1));
+    for (uint j = 0; j < 8 && start.y + j + 4 < luma.get_height(); ++j) {
+        float outside = inside;
+        inside = lumaAt(luma, float2(start + uint2(0, j)));
+        if (start.y + j >= 4 && outside - inside >= 0.04f) mask |= 1u << j;
+    }
+    if (mask) {
+        uint slot = atomic_fetch_add_explicit(&tileCount, 1u, memory_order_relaxed);
+        tiles[slot] = ushort4(ushort2(start), ushort(mask), 0);
+    }
+}
+
 kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
                            constant uint &tagCount [[buffer(0)]],
                            device const TagLandmark *tags [[buffer(1)]],
                            device const uint2 *cells [[buffer(2)]],
                            device LandmarkObservation *candidates [[buffer(3)]],
                            device atomic_uint &counter [[buffer(4)]],
-                           uint2 tile [[thread_position_in_grid]]) {
-    float2 seed = float2(tile * uint2(12, 8) + uint2(6, 0));
+                           device const ushort4 *tiles [[buffer(5)]],
+                           device const atomic_uint &tileCount [[buffer(6)]],
+                           uint tileIndex [[thread_position_in_grid]]) {
+    if (tileIndex >= atomic_load_explicit(&tileCount, memory_order_relaxed)) return;
+    ushort4 tile = tiles[tileIndex];
     // Preserve the 1080p angular search extent at higher capture resolutions.
     int longEdge = int(max(luma.get_width(), luma.get_height()));
     int contourRadius = max(280, 280 * longEdge / 1920);
-    for (uint j = 0; j < 8; ++j, seed.y += 1) {
-        if (!inImage(luma, seed, 4)) continue;
+    for (uint mask = tile.z; mask; mask &= mask - 1) {
+        float2 seed = float2(tile.xy) + float2(0, ctz(mask));
         float inside = lumaAt(luma, seed);
         float outside = lumaAt(luma, seed - float2(0, 1));
         float threshold = 0.5f * (inside + outside);
         if (outside - inside < 0.12f) {
             // Motion spreads a border across several rows. Trace only the crossing
             // of the wider transition, never every pixel along the ramp.
-            if (outside - inside < 0.04f || !inImage(luma, seed, 6)) continue;
+            if (!inImage(luma, seed, 6)) continue;
             float light = lumaAt(luma, seed - float2(0, 6));
             float dark = lumaAt(luma, seed + float2(0, 5));
             threshold = 0.5f * (light + dark);

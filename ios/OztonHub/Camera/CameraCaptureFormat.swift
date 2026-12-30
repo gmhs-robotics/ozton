@@ -5,7 +5,7 @@ import Foundation
 struct CameraCaptureProfile: Equatable, Sendable {
     let width: Int32
     let height: Int32
-    let fps: Double
+    var fps: Double
     let pixelFormat: OSType
     var requestedFPS: Int32? = nil
 
@@ -27,11 +27,15 @@ struct CameraCaptureMode: Codable, Equatable, Hashable, Identifiable, Sendable {
     static let hd720p30 = Self(width: 1280, height: 720, fps: 30)
     static let vga480p30 = Self(width: 640, height: 480, fps: 30)
 
-    /// Ordered highest-first with 4K 120 fps preferred when supported.
+    /// Display order for manual selection.
     static let preferredOrder: [Self] = [
         .uhd4K120, .uhd4K60, .uhd4K30,
         .fhd1080p120, .fhd1080p60, .fhd1080p30,
         .hd720p30, .vga480p30,
+    ]
+
+    static let automaticOrder: [Self] = [
+        .fhd1080p60, .fhd1080p30, .uhd4K30, .hd720p30, .vga480p30,
     ]
 
     var id: String { storageKey }
@@ -85,21 +89,21 @@ enum CameraCaptureSelectionError: LocalizedError, Equatable, Sendable {
 /// Persisted user selection for camera capture format. Selection is resolved when
 /// starting or deliberately reconfiguring a scan; dimensions never downgrade mid-scan.
 enum CameraCapturePreference: Equatable, Hashable, Sendable {
-    case highestSupported
+    case automatic
     case explicit(CameraCaptureMode)
 
     static let autoStorageKey = "auto"
 
     var storageKey: String {
         switch self {
-        case .highestSupported: Self.autoStorageKey
+        case .automatic: Self.autoStorageKey
         case .explicit(let mode): mode.storageKey
         }
     }
 
     init?(storageKey: String) {
         if storageKey == Self.autoStorageKey {
-            self = .highestSupported
+            self = .automatic
         } else if let mode = CameraCaptureMode(storageKey: storageKey) {
             self = .explicit(mode)
         } else {
@@ -108,7 +112,7 @@ enum CameraCapturePreference: Equatable, Hashable, Sendable {
     }
 
     static func load(from defaults: UserDefaults, key: String) -> Self {
-        defaults.string(forKey: key).flatMap(Self.init(storageKey:)) ?? .highestSupported
+        defaults.string(forKey: key).flatMap(Self.init(storageKey:)) ?? .automatic
     }
 
     func save(to defaults: UserDefaults, key: String) {
@@ -119,11 +123,12 @@ enum CameraCapturePreference: Equatable, Hashable, Sendable {
     func orderedModes(from available: [CameraCaptureMode]) throws -> [CameraCaptureMode] {
         let orderedAvailable = CameraCaptureMode.preferredOrder.filter(available.contains)
         switch self {
-        case .highestSupported:
-            guard !orderedAvailable.isEmpty else {
+        case .automatic:
+            let candidates = CameraCaptureMode.automaticOrder.filter(available.contains)
+            guard !candidates.isEmpty else {
                 throw CameraCaptureSelectionError.noSupportedModes
             }
-            return orderedAvailable
+            return candidates
         case .explicit(let requested):
             guard orderedAvailable.contains(requested) else {
                 throw CameraCaptureSelectionError.unsupportedMode(requested, available: orderedAvailable)
@@ -145,7 +150,7 @@ struct CameraCaptureSupport: Equatable, Sendable {
         isProbed: false, hasRearWideCamera: false, availableModes: [], unavailableReason: nil
     )
 
-    var highestSupported: CameraCaptureMode? { availableModes.first }
+    var automatic: CameraCaptureMode? { CameraCaptureMode.automaticOrder.first(where: availableModes.contains) }
 
     var unsupportedModes: [CameraCaptureMode] {
         CameraCaptureMode.preferredOrder.filter { !availableModes.contains($0) }
@@ -153,6 +158,27 @@ struct CameraCaptureSupport: Equatable, Sendable {
 
     func isSupported(_ mode: CameraCaptureMode) -> Bool {
         availableModes.contains(mode)
+    }
+}
+
+struct CameraRateLimit {
+    static func target(
+        requested: Int32, thermal: ProcessInfo.ThermalState, lowPower: Bool,
+        pressure: AVCaptureDevice.SystemPressureState.Level
+    ) -> Int32 {
+        if thermal == .critical || pressure == .critical || pressure == .shutdown { return min(requested, 10) }
+        if thermal == .serious || pressure == .serious { return min(requested, 15) }
+        if thermal == .fair || pressure == .fair || lowPower { return min(requested, 30) }
+        return requested
+    }
+
+    // Stay within the selected format's range, including fractional endpoints.
+    static func duration(target: Int32, nominal: CMTime, ranges: [ClosedRange<CMTime>]) -> CMTime {
+        let desired = max(nominal, CMTime(value: 1, timescale: target))
+        return ranges.compactMap { range in
+            guard range.contains(nominal) else { return nil }
+            return min(desired, range.upperBound)
+        }.max() ?? nominal
     }
 }
 
@@ -171,8 +197,8 @@ struct CameraCaptureFormat {
     }
 
     static let outputPixelFormats: [OSType] = [
-        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         kCVPixelFormatType_32BGRA,
     ]
 
@@ -264,7 +290,7 @@ enum CameraCaptureIssue: String, Equatable, Sendable {
     case criticalPressure = "Critical system pressure"
     case pressure = "High system pressure"
     case captureCadence = "Capture cadence below target"
-    case analysisCadence = "Vision throughput below 24 fps"
+    case analysisCadence = "Vision throughput below target"
 
     static func effective(cadence: Self?, pressure: Self?) -> Self? {
         switch (cadence, pressure) {

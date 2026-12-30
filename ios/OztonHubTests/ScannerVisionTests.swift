@@ -1,4 +1,6 @@
+import AVFoundation
 import CoreVideo
+import ImageIO
 import Metal
 import XCTest
 @testable import OztonHub
@@ -14,7 +16,9 @@ final class ScannerVisionTests: XCTestCase {
     private let processor = CameraFrameProcessor()
     private let session = UUID()
 
-    private var locked: FieldVisionMode {
+    private var locked: FieldVisionMode { lockedMode(intrinsics) }
+
+    private func lockedMode(_ intrinsics: CameraIntrinsics) -> FieldVisionMode {
         let pose = GpsPoseEstimate(
             xM: 0, yM: cameraY, zM: 0.9, headingRad: 0, reprojectionRMSEPx: 0.5,
             inlierRatio: 1, pointCount: 8, stripIDs: [4], intrinsicsSource: intrinsics.source,
@@ -30,43 +34,46 @@ final class ScannerVisionTests: XCTestCase {
     // A level camera looks along +Y at the north strip and a vertical 80 mm tag two meters away.
     private func image(
         blur: Int = 0, centers: [Int] = [1920], pitch: Int = 12, clutter: Bool = false,
-        showStrip: Bool = true, tag: ChassisTagMount? = nil
+        showStrip: Bool = true, tag: ChassisTagMount? = nil, halfSize: Bool = false
     ) throws -> CVPixelBuffer {
+        let divisor = halfSize ? 2 : 1
+        let width = intrinsics.width / divisor
+        let height = intrinsics.height / divisor
         var result: CVPixelBuffer?
         let attributes = [
             kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:]
         ] as CFDictionary
         XCTAssertEqual(CVPixelBufferCreate(
-            nil, 3840, 2160, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, attributes, &result
+            nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, attributes, &result
         ), kCVReturnSuccess)
         let buffer = try XCTUnwrap(result)
         XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, []), kCVReturnSuccess)
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(to: UInt8.self)
         let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
-        memset(bytes, 224, rowBytes * 2160)
+        memset(bytes, 224, rowBytes * height)
         let field = GPSField.portable
         let strip = try XCTUnwrap(field.strips.last)
         let pattern = field.pattern
-        let scale = intrinsics.fx / (Double(field.innerWallM) - cameraY)
-        let seam = Int((1080 + (0.9 - Double(field.stripTopM - field.rowHeightM)) * scale).rounded())
-        let height = Int((Double(field.rowHeightM) * scale).rounded())
+        let scale = intrinsics.fx / Double(divisor) / (Double(field.innerWallM) - cameraY)
+        let seam = Int((Double(height) / 2 + (0.9 - Double(field.stripTopM - field.rowHeightM)) * scale).rounded())
+        let stripHeight = Int((Double(field.rowHeightM) * scale).rounded())
         func boundary(_ column: Int) -> Int {
             let x = strip.startTopCornerM.x + Float(column) * field.columnWidth
-            return Int((1920 + Double(x) * scale).rounded())
+            return Int((Double(width) / 2 + Double(x) * scale).rounded())
         }
         for column in 0..<field.columnsPerStrip where showStrip {
             let darkTop = pattern[(strip.phase + column) % pattern.count] == 1
-            for row in -blur..<(height + blur) {
-                let start = (seam + row - (darkTop ? height : 0)) * rowBytes + boundary(column)
-                let darkSamples = min(height, row + blur + 1) - max(0, row - blur)
+            for row in -blur..<(stripHeight + blur) {
+                let start = (seam + row - (darkTop ? stripHeight : 0)) * rowBytes + boundary(column)
+                let darkSamples = min(stripHeight, row + blur + 1) - max(0, row - blur)
                 let value = 224 - 192 * darkSamples / (2 * blur + 1)
                 memset(bytes + start, Int32(value), boundary(column + 1) - boundary(column))
             }
         }
         // Short alternating edges mimic high-contrast clutter without a legal strip.
-        for y in stride(from: 64, to: 1400, by: 64) where clutter {
-            for x in stride(from: 64, to: 3712, by: 144) {
+        for y in stride(from: 64, to: 1400 / divisor, by: 64) where clutter {
+            for x in stride(from: 64, to: 3712 / divisor, by: 144) {
                 for row in 0..<12 {
                     for bar in 0..<6 {
                         memset(bytes + (y + row) * rowBytes + x + bar * 16 + (row < 6 ? 0 : 8), 32, 8)
@@ -86,7 +93,7 @@ final class ScannerVisionTests: XCTestCase {
                             || white.contains(SIMD2(UInt32(x / pitch), UInt32(v / pitch)))
                         sum += light ? 224 : 32
                     }
-                    bytes[(1680 - edge / 2 + y) * rowBytes + center - edge / 2 + x] = UInt8(sum / (2 * blur + 1))
+                    bytes[(1680 / divisor - edge / 2 + y) * rowBytes + center / divisor - edge / 2 + x] = UInt8(sum / (2 * blur + 1))
                 }
             }
         }
@@ -104,6 +111,67 @@ final class ScannerVisionTests: XCTestCase {
         ))
         XCTAssertNotEqual(frame.analysis.status, .metalUnavailable)
         return frame
+    }
+
+    func testAutomaticAndManualCapture() throws {
+        let automatic = try XCTUnwrap(CameraCapturePreference(storageKey: "auto"))
+        XCTAssertEqual(automatic, .automatic)
+        let modes = CameraCaptureMode.preferredOrder
+        let ordered = try automatic.orderedModes(from: modes)
+        XCTAssertEqual(ordered.first, .fhd1080p60)
+        XCTAssertTrue(ordered.allSatisfy { $0.fps <= 60 })
+        XCTAssertEqual(try automatic.orderedModes(from: [.uhd4K30, .fhd1080p30]).first, .fhd1080p30)
+        XCTAssertThrowsError(try automatic.orderedModes(from: []))
+        for mode in modes {
+            let manual = try XCTUnwrap(CameraCapturePreference(storageKey: mode.storageKey))
+            XCTAssertEqual(try manual.orderedModes(from: modes), [mode])
+            XCTAssertThrowsError(try manual.orderedModes(from: modes.filter { $0 != mode }))
+        }
+    }
+
+    func testThermalLimitsRespectPressureAndFormat() {
+        func rate(_ thermal: ProcessInfo.ThermalState, _ pressure: AVCaptureDevice.SystemPressureState.Level,
+                  lowPower: Bool = false, requested: Int32 = 120) -> Int32 {
+            CameraRateLimit.target(requested: requested, thermal: thermal, lowPower: lowPower, pressure: pressure)
+        }
+        XCTAssertEqual(rate(.nominal, .nominal), 120)
+        XCTAssertEqual(rate(.nominal, .nominal, lowPower: true), 30)
+        XCTAssertEqual(rate(.fair, .nominal), 30)
+        XCTAssertEqual(rate(.nominal, .fair), 30)
+        XCTAssertEqual(rate(.serious, .fair, lowPower: true), 15)
+        XCTAssertEqual(rate(.fair, .serious), 15)
+        XCTAssertEqual(rate(.critical, .serious), 10)
+        XCTAssertEqual(rate(.nominal, .shutdown), 10)
+        XCTAssertEqual(rate(.nominal, .nominal, requested: 30), 30)
+        let fast = CMTime(value: 1001, timescale: 60000)
+        let slow = CMTime(value: 1, timescale: 24)
+        let disjoint = CMTime(value: 1, timescale: 15)
+        let ranges = [fast...slow, disjoint...disjoint]
+        XCTAssertEqual(CameraRateLimit.duration(target: 60, nominal: fast, ranges: ranges), fast)
+        XCTAssertEqual(CameraRateLimit.duration(target: 30, nominal: fast, ranges: ranges), CMTime(value: 1, timescale: 30))
+        XCTAssertEqual(CameraRateLimit.duration(target: 10, nominal: fast, ranges: ranges), slow)
+        XCTAssertEqual(CameraRateLimit.duration(target: 10, nominal: fast, ranges: [fast...fast]), fast)
+    }
+
+    func testAutomaticResolutionAndQuarterTurns() throws {
+        try XCTSkipUnless(MTLCreateSystemDefaultDevice() != nil)
+        let camera = CameraIntrinsics(
+            fx: 1200, fy: 1200, cx: 959.5, cy: 539.5, width: 1920, height: 1080, source: .captureDevice
+        )
+        let buffer = try image(pitch: 6, halfSize: true)
+        let tripod = try XCTUnwrap(processor.process(
+            buffer, orientation: .up, intrinsics: camera, detectRobotTags: true,
+            robotTagMount: mount, robotTagSessionID: session, exposureUnixUs: 1000, visionMode: lockedMode(camera)
+        ))
+        XCTAssertEqual(tripod.robotReference?.tagID, mount.id)
+        for orientation in [CGImagePropertyOrientation.up, .right, .down, .left] {
+            let frame = try XCTUnwrap(processor.process(
+                buffer, orientation: orientation, intrinsics: camera.oriented(orientation), detectRobotTags: true,
+                robotTagMount: mount, robotTagSessionID: session, exposureUnixUs: 2000
+            ))
+            XCTAssertEqual(frame.analysis.pose?.stripIDs, [4], "\(orientation)")
+            XCTAssertEqual(frame.robotReference?.tagID, mount.id, "\(orientation)")
+        }
     }
 
     func testBlurredTag() throws {
