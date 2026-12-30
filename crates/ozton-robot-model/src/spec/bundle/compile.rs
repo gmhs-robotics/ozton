@@ -1,10 +1,50 @@
+use std::collections::BTreeSet;
+
 use super::{RobotCadBundle, SpecError};
-use crate::spec::{SIM_SPEC_SCHEMA_VERSION, SimRobotSpec, SpecSource};
+use crate::spec::{SIM_SPEC_SCHEMA_VERSION, SimRobotSpec, SpecSource, fasteners, shielding};
+
+/// Reuse mesh-local fits and validated hulls across edits to one CAD document.
+/// Poses, assignments, materials, connectivity and contacts are recomputed.
+#[derive(Default)]
+pub struct CadCompiler {
+    mesh: Option<(std::path::PathBuf, String, gltf::Gltf)>,
+    profiles: fasteners::Profiles,
+    routes: std::collections::HashMap<usize, Option<crate::components::mechanical::chain::Route>>,
+    hulls: ozton_rigid_body::HullCache,
+    skipped: BTreeSet<Vec<String>>,
+}
+
+impl CadCompiler {
+    pub fn skipped_fasteners(&self) -> &BTreeSet<Vec<String>> {
+        &self.skipped
+    }
+
+    pub fn compile(&mut self, bundle: &RobotCadBundle) -> Result<SimRobotSpec, SpecError> {
+        self.skipped.clear();
+        bundle.validate_hardware()?;
+        let path = bundle.meshes_path();
+        let digest = &bundle.manifest.meshes_sha256;
+        if self
+            .mesh
+            .as_ref()
+            .is_none_or(|(p, d, _)| p != &path || d != digest)
+        {
+            *self = Self::default();
+            self.mesh = gltf::Gltf::open(&path)
+                .ok()
+                .map(|doc| (path, digest.clone(), doc));
+        }
+        bundle.compile_with(self)
+    }
+}
 
 impl RobotCadBundle {
     /// Compile geometry and wiring into the simulation's physical robot.
     pub fn compile(&self) -> Result<SimRobotSpec, SpecError> {
-        self.validate_hardware()?;
+        CadCompiler::default().compile(self)
+    }
+
+    fn compile_with(&self, compiler: &mut CadCompiler) -> Result<SimRobotSpec, SpecError> {
         let origin = self.effective_drivetrain_origin();
 
         let bodies = self.compile_bodies(origin);
@@ -61,18 +101,28 @@ impl RobotCadBundle {
         }
         let mut runs = Vec::new();
         if let Some(cad) = &spec.cad
-            && let Ok(doc) = gltf::Gltf::open(self.meshes_path())
+            && let Some((_, _, doc)) = &compiler.mesh
             && let Some(bytes) = &doc.blob
         {
-            let parts = crate::spec::parts::parts(cad, &doc);
-            crate::spec::fasteners::refine(
+            let parts = crate::spec::parts::parts(cad, doc);
+            fasteners::refine(
+                &mut compiler.profiles,
                 &mut spec.bodies,
                 &parts,
                 bytes,
                 &self.constraints.motors,
             );
-            runs =
-                crate::components::mechanical::chain::Run::detect(&spec, &parts, bytes, disabled);
+            if self.overrides.skip_shielded_fasteners {
+                compiler.skipped =
+                    shielding::filter(&mut spec.bodies, &parts, self, &mut compiler.hulls);
+            }
+            runs = crate::components::mechanical::chain::Run::detect(
+                &spec,
+                &parts,
+                bytes,
+                disabled,
+                &mut compiler.routes,
+            );
         }
         // Explicitly disabled mates and custom ratios take precedence over
         // a geometric match. Keep those original colliders and constraints.
@@ -95,89 +145,10 @@ impl RobotCadBundle {
                 })
         });
         spec.cad.as_mut().unwrap().chain_runs = runs;
-        spec.validate()?;
+        spec.validate_with_hulls(&mut compiler.hulls)?;
         Ok(spec)
     }
 }
 
-#[test]
-fn collision_override_removes_only_the_selected_shapes_and_round_trips() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let mut bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();
-    let path = vec!["assembly".to_owned(), "A/B".to_owned()];
-    let sibling = vec!["assembly/A".to_owned(), "B".to_owned()];
-    let body = &mut bundle.constraints.bodies[0];
-    for (index, occurrence) in [path.clone(), path.clone(), sibling]
-        .into_iter()
-        .enumerate()
-    {
-        body.colliders[index].occurrence = occurrence;
-    }
-    let original = bundle.compile().unwrap();
-    let mut expected = original.clone();
-    let shapes = &mut expected.bodies[0].colliders;
-    let count = shapes.len();
-    shapes.retain(|c| c.occurrence != path);
-    assert_eq!(shapes.len(), count - 2);
-
-    bundle.overrides.disabled_collisions.insert(path.clone());
-    let saved = serde_json::to_string(&bundle.overrides).unwrap();
-    bundle.overrides = serde_json::from_str(&saved).unwrap();
-    assert_eq!(bundle.compile().unwrap(), expected);
-    bundle.overrides.disabled_collisions.remove(&path);
-    assert_eq!(bundle.compile().unwrap(), original);
-}
-
-#[test]
-fn contact_edits_follow_reimported_mass_and_preserve_legacy_overrides() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let mut bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();
-    let mut measured = bundle.compile().unwrap().physics;
-    measured.mass_kg += 1.;
-    measured.viscous_lin_drag = 3.;
-    bundle.overrides.physics = Some(measured);
-    bundle.overrides.derive_mass = false;
-    assert_eq!(bundle.compile().unwrap().physics, measured);
-    bundle.overrides.derive_mass = true;
-    let before = bundle.compile().unwrap();
-    bundle.constraints.bodies[0].mass_kg += 0.5;
-    let after = bundle.compile().unwrap();
-    assert!((after.physics.mass_kg - before.physics.mass_kg - 0.5).abs() < 1e-8);
-    assert_eq!(after.physics.viscous_lin_drag, 3.);
-    let live = before.physics.with_live_tuning(measured);
-    assert_eq!(live.mass_kg, before.physics.mass_kg);
-    assert_eq!(live.viscous_lin_drag, 3.);
-    bundle.constraints.mass_breakdown.onshape_reported_kg = None;
-    assert_eq!(bundle.onshape_mass_scale(), None);
-}
-
-#[test]
-fn description_and_firmware_use_the_same_bounds_as_simulation() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let mut bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();
-    let g = bundle.description().geometry;
-    assert_eq!(
-        ozton_robot::ozcad::read_firmware_model(&root.join("bundle.json"))
-            .unwrap()
-            .geometry,
-        g
-    );
-    let mut old = g;
-    old.left = ozton_robot::Length::M(0.9);
-    bundle.hardware.geometry = Some(old);
-    let mut robot = bundle.description();
-    robot.name = "Atlas".into();
-    bundle.update_description(&robot).unwrap();
-    assert_eq!(bundle.hardware.geometry, Some(old));
-    assert_eq!(robot.geometry, g);
-    assert_eq!(bundle.compile().unwrap().footprint.left_m, g.left.metres());
-    robot.geometry.left = old.left;
-    assert!(bundle.update_description(&robot).is_err());
-    robot.geometry = g;
-    robot.geometry.tracking_origin[0] = ozton_robot::Length::M(0.02);
-    bundle.update_description(&robot).unwrap();
-    assert_eq!(bundle.description(), robot);
-}
+#[cfg(test)]
+mod tests;

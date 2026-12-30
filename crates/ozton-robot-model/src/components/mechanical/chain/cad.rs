@@ -63,6 +63,7 @@ impl Run {
         parts: &[Part<'_>],
         bytes: &[u8],
         disabled: &std::collections::BTreeSet<Vec<String>>,
+        routes: &mut std::collections::HashMap<usize, Option<Route>>,
     ) -> Vec<Self> {
         let mut loops = vec![];
         let mut wheels = vec![];
@@ -70,7 +71,10 @@ impl Run {
             let (label, body, world) = (part.label, part.body, part.world);
             let mesh = part.mesh.clone();
             if label.contains("276-2172") {
-                if let Some(route) = rollers(mesh, bytes) {
+                let route = routes
+                    .entry(mesh.index())
+                    .or_insert_with(|| rollers(mesh, bytes));
+                if let Some(route) = route.clone() {
                     loops.push((part.path.clone(), body, world, route));
                 }
             } else if label.contains("Sprocket") {

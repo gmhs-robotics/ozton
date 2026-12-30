@@ -11,13 +11,15 @@ use super::{
     parts::{Part, pose},
 };
 
+pub(super) type Profiles = HashMap<(usize, bool), Option<Vec<(f32, ColliderShape)>>>;
+
 pub(super) fn refine(
+    profiles: &mut Profiles,
     bodies: &mut [BodySpec],
     parts: &[Part<'_>],
     bytes: &[u8],
     motors: &[super::CadMotorSpec],
 ) {
-    let mut profiles = HashMap::new();
     for part in parts {
         let retainer = part.label.to_ascii_lowercase().contains("nut retainer");
         let housing = motors.iter().any(|m| m.occurrence == part.path);

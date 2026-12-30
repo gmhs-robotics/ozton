@@ -11,6 +11,7 @@ mod fasteners;
 mod occurrence;
 mod overrides;
 pub(crate) mod parts;
+mod shielding;
 pub use occurrence::{onshape_occurrence, resolve_node_occurrence};
 pub mod shafts;
 mod starting;
@@ -20,11 +21,11 @@ use std::collections::BTreeMap;
 
 pub use bundle::{
     Attachment, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE, BUNDLE_SCHEMA_VERSION,
-    BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec, CadConstraints, CadGearMeta,
-    CadGearRelation, CadGroup, CadHardware, CadMotorSpec, CadRevoluteJoint, CadSensorKind,
-    CadSensorSpec, CadWheelSpec, GearSeries, GroupMember, HardwareComponent, OnshapeSource,
-    RobotCadBundle, RotationalDofChain, RotationalDofMember, load_project_description,
-    project_description_path,
+    BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec, CadCompiler, CadConstraints,
+    CadGearMeta, CadGearRelation, CadGroup, CadHardware, CadMotorSpec, CadRevoluteJoint,
+    CadSensorKind, CadSensorSpec, CadWheelSpec, GearSeries, GroupMember, HardwareComponent,
+    OnshapeSource, RobotCadBundle, RotationalDofChain, RotationalDofMember,
+    load_project_description, project_description_path,
 };
 pub use collider_fit::fit_custom_mesh_colliders;
 pub use connector_tags::{AutoConnectReport, OztonConnectorKind, OztonConnectorTag};
