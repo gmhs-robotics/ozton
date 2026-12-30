@@ -51,7 +51,6 @@ pub(super) fn robot(hub: &Hub) -> Vec<MenuItem> {
     }
     [
         ("Reload robot from project", Command::ReloadRobot),
-        ("Place AprilTags automatically", Command::PlaceAprilTags),
         (
             "Fetch model from Onshape",
             Command::ImportModel(ImportCommand::Fetch),

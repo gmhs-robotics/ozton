@@ -130,11 +130,9 @@ When you open a recording, its Field tab appears immediately and the timeline gr
 
 ## Place robot AprilTags
 
-In **Robot → Tracking**, enter the number of tags to add and the side length of the black square, then choose **Place automatically**. Hub distributes tags between flat top, left and right surfaces on parts rigidly attached to the chassis. Use **Choose surface** to limit placement to a particular face.
+In **Robot → Tracking**, enter the length of the tag’s outer black square. Choose **Pick center** and click the center of the mount on a fixed part of the robot. You can also right-click the model and choose **Place AprilTag here**. Hub assigns the first unused ID from 200 to 255.
 
-Rigid prints can overhang the mount. Hub checks the entire print, including its white border, against the imported CAD pose, existing tags and the swept geometry of joints and linear guides. Configure measured guide travel for moving bodies that lack a modeled joint path to the chassis. It adds the complete batch when it finds enough clear positions and unused tag IDs from 200 to 255. Save the project to sync the layout to a paired iPhone.
-
-Check overhang clearance through the physical mechanism's full travel before taping the prints in place.
+Select a mounted tag to enter its measured position and orientation. For a vertical print, enable **Vertical side mount**. Leave the white border intact and check clearance through the full travel of the mechanism. Save the project to share the mounts with a paired iPhone.
 
 ## Calibrate a robot
 
