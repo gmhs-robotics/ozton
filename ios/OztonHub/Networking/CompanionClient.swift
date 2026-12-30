@@ -70,6 +70,22 @@ actor CompanionClient: CompanionTransport {
         return try await monitor(configuration, path: "status")
     }
 
+    func decide(_ configuration: CompanionConfiguration, id: String, allow: Bool) async throws {
+        guard configuration.tlsPin != nil else { throw CompanionError.invalidFingerprint }
+        struct Decision: Encodable {
+            let id: String
+            let allow: Bool
+        }
+        var request = makeAuthorizedRequest(
+            url: configuration.baseURL.appending(path: "v1/mcp/decision"),
+            method: "POST", token: configuration.token, timeout: CompanionProtocol.statusRequestTimeout
+        )
+        request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
+        request.httpBody = try JSONEncoder().encode(Decision(id: id, allow: allow))
+        let (_, response) = try await perform(request: request, configuration: configuration)
+        try validateHTTPStatus(response: response, expected: 204)
+    }
+
     func robot(_ configuration: CompanionConfiguration, view: RobotViewRequest) async throws -> RobotReply {
         var request = makeAuthorizedRequest(
             url: configuration.baseURL.appending(path: "v1/robot/\(view.revision)"),

@@ -69,6 +69,7 @@ final class CompanionStore {
     private(set) var connectionState: ConnectionState = .disconnected {
         didSet {
             if oldValue.isConnected && !isConnected {
+                clearMCPRequests()
                 robotRevision = nil
                 if !syncedHubRobotTags.isEmpty {
                     syncedHubRobotTags = []
@@ -78,6 +79,10 @@ final class CompanionStore {
         }
     }
     private(set) var jobs: [SimulationJob]?
+    private(set) var mcpRequests: [MCPRequest] = []
+    private(set) var decidingRequest: String?
+    private(set) var decisionNotice: String?
+    private var approvalRevision = 0
     private(set) var batches: [HubBatch] = []
     private(set) var pairingNotice: String?
     private(set) var hasSavedPairing = false
@@ -347,6 +352,38 @@ final class CompanionStore {
         let value: T = try await client.monitor(configuration, path: path)
         guard isConnected, connectionGeneration == generation else { throw CancellationError() }
         return value
+    }
+
+    private func clearMCPRequests() {
+        approvalRevision &+= 1
+        mcpRequests = []
+        decidingRequest = nil
+        decisionNotice = nil
+    }
+
+    func decide(_ request: MCPRequest, allow: Bool) async {
+        guard isSceneActive, isConnected, let configuration = activeConfiguration,
+              configuration.tlsPin != nil, decidingRequest == nil,
+              mcpRequests.contains(request) else { return }
+        let revision = approvalRevision
+        decidingRequest = request.id
+        decisionNotice = nil
+        let notice: String
+        do {
+            try await client.decide(configuration, id: request.id, allow: allow)
+            notice = allow ? "Connection allowed." : "Connection denied."
+        } catch CompanionError.staleSequence {
+            notice = "Request expired or already answered."
+        } catch {
+            notice = "Hub didn’t confirm the decision. Check pending requests again."
+        }
+        guard revision == approvalRevision else { return }
+        // Ignore status polls started before the acknowledgment. Never resend
+        // an uncertain decision without another explicit user action.
+        approvalRevision &+= 1
+        mcpRequests.removeAll { $0.id == request.id }
+        decidingRequest = nil
+        decisionNotice = notice
     }
 
     func disconnect(clearToken: Bool = false) {
@@ -638,6 +675,7 @@ final class CompanionStore {
             }
         } else {
             poller.stop()
+            clearMCPRequests()
             if isPreviewing || isCameraStarting {
                 stopCameraPreview(reason: "Camera paused when Ozton left the foreground.")
             }
@@ -656,6 +694,7 @@ final class CompanionStore {
     private func refreshStatusOnce() async -> Bool {
         guard let configuration = activeConfiguration else { return false }
         let generation = connectionGeneration
+        let revision = approvalRevision
         do {
             let status = try await client.fetchStatus(configuration: configuration)
             guard !Task.isCancelled, connectionGeneration == generation else { return false }
@@ -664,6 +703,9 @@ final class CompanionStore {
             schemaVersion = status.schemaVersion
             sessions = status.sessions
             jobs = status.jobs
+            if revision == approvalRevision, isSceneActive, configuration.tlsPin != nil {
+                mcpRequests = status.mcpRequests ?? []
+            }
             batches = status.batches ?? []
             if pendingSave {
                 pendingSave = false
