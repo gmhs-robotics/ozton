@@ -1,4 +1,5 @@
 //! Shared host diagnostics location and JSONL writer.
+pub mod history;
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Seek, SeekFrom, Write},

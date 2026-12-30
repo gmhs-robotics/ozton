@@ -13,7 +13,11 @@ static QUEUE: std::sync::Mutex<transmit::Queue> = std::sync::Mutex::new(transmit
 #[cfg(target_os = "vexos")]
 pub(super) fn enqueue(frame: &[u8], kind: &str, priority: bool) {
     if let Ok(mut queue) = QUEUE.try_lock() {
-        queue.push(frame, kind, priority, super::now());
+        let now = super::now();
+        let interval = crate::serial::USB_PREVIEW_MS.load(std::sync::atomic::Ordering::Relaxed);
+        if interval == 0 || !super::sd_enabled() || queue.preview(kind, priority, now, interval) {
+            queue.push(frame, kind, priority, now);
+        }
     }
 }
 

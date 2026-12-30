@@ -21,6 +21,9 @@ pub enum V5Error {
     #[error("VEXos rejected command ({0:?})")]
     Nack(#[from] Cdc2Ack),
 
+    #[error("start acknowledgment missing ({0}). Check the Brain before retrying")]
+    StartUnconfirmed(SerialError),
+
     #[error("controller radio stuck in re-pairing channel (9); power-cycle controller and brain")]
     RadioChannelStuck,
 

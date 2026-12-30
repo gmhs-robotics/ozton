@@ -8,6 +8,7 @@ pub(super) fn show(
     ui: &mut Form,
     bundle: &mut RobotCadBundle,
     compiled: Option<PhysicsParams>,
+    selected: &mut String,
 ) -> bool {
     let mut edited = false;
     ui.card_section("Assembly mass", true, |ui| {
@@ -65,6 +66,9 @@ pub(super) fn show(
                 reported, mb.onshape_mass_missing_count
             ));
         }
+    });
+    ui.card_section("Device timing", false, |ui| {
+        edited |= device_timing(ui, bundle, selected);
     });
     ui.card_section("Live tuning", true, |ui| {
         let mut params = bundle.overrides.physics.unwrap_or_default();
@@ -169,4 +173,93 @@ fn param_row(
     let resp = ui.number(val, Some(range), suffix);
     ui.end_row();
     resp
+}
+
+fn device_timing(ui: &mut Form, bundle: &mut RobotCadBundle, selected: &mut String) -> bool {
+    use ozton_robot::DeviceKind;
+    let mut devices: Vec<_> = bundle
+        .hardware
+        .components
+        .iter()
+        .filter(|(_, part)| part.kind != DeviceKind::Radio)
+        .filter_map(|(id, part)| Some((part.smart_port?, id, part)))
+        .collect();
+    devices.sort_by_key(|(port, ..)| *port);
+    let Some((_, first, _)) = devices.first() else {
+        ui.weak("Wire a motor or sensor to configure timing.");
+        return false;
+    };
+    if !devices.iter().any(|(_, id, _)| *id == selected) {
+        selected.clone_from(first);
+    }
+    ui.select(
+        "Device",
+        selected,
+        devices.into_iter().map(|(port, id, part)| {
+            (
+                id.clone(),
+                format!(
+                    "{port} · {:?} {}",
+                    part.kind,
+                    part.label.as_deref().unwrap_or_default()
+                ),
+            )
+        }),
+    );
+    ui.weak("Jitter adds a random delay up to this limit. Save the project and restart the simulation to apply changes.");
+    let profiles = &mut bundle.overrides.components;
+    let mut link = profiles
+        .smart_ports
+        .get(selected)
+        .copied()
+        .unwrap_or_default();
+    let mut edited = false;
+    ui.scope(selected.as_str(), |ui| {
+        ui.table("timing", |ui| {
+            for (label, value) in [
+                ("Latency", &mut link.latency_ms),
+                ("Jitter", &mut link.jitter_ms),
+            ] {
+                ui.label(label);
+                ui.scope(label, |ui| {
+                    edited |= ui.number(value, Some(0..=1000), "ms");
+                });
+                ui.end_row();
+            }
+            let mut loss = link.loss_probability * 100.;
+            if param_row(ui, "Report loss", &mut loss, 0.0..=100.0, "%") {
+                link.loss_probability = loss / 100.;
+                edited = true;
+            }
+        });
+    });
+    if edited {
+        if link == Default::default() {
+            profiles.smart_ports.remove(selected);
+        } else {
+            profiles.smart_ports.insert(selected.clone(), link);
+        }
+    }
+    if bundle
+        .hardware
+        .components
+        .get(selected)
+        .is_some_and(|p| p.kind == DeviceKind::Motor)
+    {
+        let mut motor = profiles.motors.get(selected).copied().unwrap_or_default();
+        let mut response = motor.velocity_response_s.unwrap_or_default() * 1000.;
+        ui.scope(("velocity", selected.as_str()), |ui| {
+            ui.label("Velocity response (0 uses catalog)");
+            if ui.number(&mut response, Some(0.0..=1000.0), "ms") {
+                motor.velocity_response_s = (response > 0.).then_some(response / 1000.);
+                if motor == Default::default() {
+                    profiles.motors.remove(selected);
+                } else {
+                    profiles.motors.insert(selected.clone(), motor);
+                }
+                edited = true;
+            }
+        });
+    }
+    edited
 }

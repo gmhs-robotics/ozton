@@ -29,7 +29,7 @@ struct Device {
 
 #[derive(Debug)]
 enum Sensor {
-    Imu(InertialUnit),
+    Imu(InertialUnit, Rotation),
     Distance(Distance, SimRng),
     Rotation(usize, rotation::Encoder),
 }
@@ -44,7 +44,7 @@ impl Sampling {
         let mut duration = 0;
         for d in &mut self.devices {
             if port.is_none_or(|p| d.port == p)
-                && let Sensor::Imu(imu) = &mut d.sensor
+                && let Sensor::Imu(imu, _) = &mut d.sensor
             {
                 imu.zero(heading);
                 if calibrate {
@@ -56,7 +56,35 @@ impl Sampling {
         duration
     }
 }
+fn gyro_delta(start: Rotation, end: Rotation) -> Vector {
+    let delta = start.inverse() * end;
+    // Equivalent quaternion signs must give the same short rotation.
+    (if delta.w < 0. { -delta } else { delta }).to_scaled_axis()
+}
+
+#[test]
+fn gyro_integrates_the_local_turn_across_wrap_and_grouped_ticks() {
+    let start =
+        Rotation::from_rotation_z(std::f64::consts::PI - 0.001) * Rotation::from_rotation_x(0.3);
+    let end = start * Rotation::from_rotation_z(0.012);
+    let mut imu = InertialUnit::new(Default::default(), 0., SimRng::new(1));
+    for (before, after) in [(start, start), (start, -end), (end, end), (end, end)] {
+        imu.observe(gyro_delta(before, after) / 0.001, 0.001);
+    }
+    imu.sample(end, Vector::ZERO, G, None);
+    assert!((imu.heading - 0.012).abs() < 1e-10);
+}
+
 impl PhysicsWorld {
+    pub(super) fn begin_sensor_tick(&mut self) {
+        for device in &mut self.robot_physics.sensors.devices {
+            if let Sensor::Imu(_, start) = &mut device.sensor {
+                let body = &self.engine.sim.bodies[device.body];
+                *start = body.position().rotation * device.orientation;
+            }
+        }
+    }
+
     /// Tare the shaft at command time, including before the first port report.
     pub fn set_rotation_position_cdeg(&mut self, port: u8, cdeg: i32) {
         let Some(rot) = self.sensors.rotations.get_mut(&port) else {
@@ -87,18 +115,18 @@ impl PhysicsWorld {
             encoder.step(now, &self.motors[*i], &mut self.sensors);
         }
         for d in &mut self.robot_physics.sensors.devices {
-            if let Sensor::Imu(imu) = &mut d.sensor {
+            if let Sensor::Imu(imu, start) = &mut d.sensor {
                 let body = &sim.bodies[d.body];
-                imu.observe(
-                    (body.position().rotation * d.orientation).inverse() * body.angvel(),
-                    dt,
-                );
+                // A contact solve can span several ticks. Its final angular
+                // velocity misses changes during the solve and persists on idle ticks.
+                let end = body.position().rotation * d.orientation;
+                imu.observe(gyro_delta(*start, end) / dt, dt);
             }
             if now >= d.next {
                 let body = &sim.bodies[d.body];
                 let pose = body.position();
                 let (period, report) = match &mut d.sensor {
-                    Sensor::Imu(imu) => (
+                    Sensor::Imu(imu, _) => (
                         10,
                         imu.sample(
                             pose.rotation * d.orientation,

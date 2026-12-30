@@ -97,7 +97,17 @@ pub(crate) fn dispatch(cmd: &str, input: &Value) -> Result<Value, crate::Workspa
             json!({"valid":true,"warnings":p.validate()?,"project":p})
         }
         "import" => project::import(directory()?, Path::new(input.arg::<&str>("log")?))?,
-        "runs" => project::runs(directory()?)?,
+        "output-history" => {
+            json!(serde_json::from_value::<crate::journal::history::Query>(input.clone())?.read()?)
+        }
+        "runs" => project::list_runs(
+            directory()?,
+            input
+                .arg::<Option<bool>>("include_batches")?
+                .unwrap_or(false),
+            input.arg::<Option<usize>>("offset")?.unwrap_or(0),
+            input.arg("limit")?,
+        )?,
         _ => return Err(format!("Unknown command {cmd}").into()),
     };
     Ok(json!({"schema_version":1,"command":cmd,"result":result}))

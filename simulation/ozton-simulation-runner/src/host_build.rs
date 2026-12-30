@@ -7,7 +7,7 @@ use std::{
 };
 
 use cargo_metadata::{Message, TargetKind};
-use ozton_analysis::deploy::CancellationToken;
+use ozton_analysis::deploy::{BuildRevisions, CancellationToken};
 
 use crate::RunError;
 
@@ -66,6 +66,7 @@ pub fn build_host_with_features(
     );
     let (mut cmd, version) = cargo_command(&root, cancel.as_ref(), &mut on_line)?;
     on_line(&version);
+    BuildRevisions::capture(&root).configure_release(&mut cmd, target);
     cmd.env("CARGO_RESOLVER_LOCKFILE_PATH", host_lock)
         .env("CARGO_TERM_PROGRESS_WHEN", "always")
         .env("CARGO_TERM_PROGRESS_WIDTH", "100")

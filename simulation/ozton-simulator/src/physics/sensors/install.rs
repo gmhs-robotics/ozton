@@ -19,16 +19,19 @@ impl Sampling {
             let heading = world.chassis.heading_rad;
             let (sensor, next) = match &s.kind {
                 SensorKind::Imu => (
-                    Sensor::Imu(InertialUnit::new(
-                        robot
-                            .components
-                            .imus
-                            .get(&s.id)
-                            .copied()
-                            .unwrap_or_default(),
-                        heading,
-                        rng,
-                    )),
+                    Sensor::Imu(
+                        InertialUnit::new(
+                            robot
+                                .components
+                                .imus
+                                .get(&s.id)
+                                .copied()
+                                .unwrap_or_default(),
+                            heading,
+                            rng,
+                        ),
+                        Rotation::IDENTITY,
+                    ),
                     10,
                 ),
                 SensorKind::Distance => {

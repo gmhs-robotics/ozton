@@ -27,3 +27,11 @@ If the result helps the training runs but makes the holdout worse, keep the exis
 Choose **Apply to project**, then **Save Project**. Rebuild firmware to include the updated profile in the detected drivetrain. Start a new simulation to use the profile there. Earlier recordings and staged builds retain their original data.
 
 Run the same test again and compare against the saved baseline. To remove the profile, use **Clear project calibration**, save and rebuild. Keep the previous project revision if you need to restore specific values.
+
+## Where settings live
+
+**Apply to project** stages the selected values in memory. **Save Project** writes the calibration under `calibration` in the project's `ozton.json`. Both firmware and simulation read the calibrated drivetrain geometry. A simulation also applies the fitted sensor and physics values. A range calibration is keyed by port, so review it after rewiring.
+
+For a CAD project, open **Robot → Physics → Device timing**. Select a wired device and set its report latency, jitter and loss rate. Jitter adds a uniformly sampled delay from zero through the chosen number of milliseconds. Motor velocity response is an additional time constant for the installed speed loop. Leave it at zero unless a measured trace supports a change.
+
+Save the project and start a new simulation. The CAD bundle stores these settings in `cad/robot.ozcad/bundle.json` under `configuration.components`. They follow the component ID across port changes and reimports of the same assembly. Installed joint damping uses the CAD joint ID. Clearing the calibration in `ozton.json` leaves these component settings in place. Commit both files to share the same setup.

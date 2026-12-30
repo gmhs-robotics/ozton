@@ -116,7 +116,8 @@ impl PathReport {
         {
             let error = pose.position.distance(target_pose.position);
             let heading_error = wrap_heading(target_pose.heading - pose.heading).value.abs();
-            let passed = error <= options.position_tolerance.value;
+            let passed = error <= options.position_tolerance.value
+                && heading_error <= options.heading_tolerance.value;
             log_row!(
                 Info,
                 "PATH_RESULT",
