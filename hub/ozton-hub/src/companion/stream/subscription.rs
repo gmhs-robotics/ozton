@@ -4,11 +4,16 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 
 pub(super) const HEADER: &str = "ozton-subscription";
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum PoseFormat {
+    Ozlog,
+    CountPrefixed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Subscription {
-    #[default]
-    Legacy,
-    Render,
+    Jpeg,
+    Render(PoseFormat),
     Telemetry,
 }
 
@@ -16,16 +21,24 @@ impl Subscription {
     pub(super) fn select(headers: &HeaderMap, motion: bool) -> Result<Self, StatusCode> {
         let mut offers = headers.get_all(HEADER).iter();
         let Some(offer) = offers.next() else {
-            return Ok(Self::Legacy);
+            return Ok(if motion {
+                Self::Render(PoseFormat::CountPrefixed)
+            } else {
+                Self::Jpeg
+            });
         };
         if offers.next().is_some() || !motion {
             return Err(StatusCode::BAD_REQUEST);
         }
         match offer.as_bytes() {
-            b"render/5" => Ok(Self::Render),
+            b"render/5" => Ok(Self::Render(PoseFormat::Ozlog)),
             b"telemetry/5" => Ok(Self::Telemetry),
             _ => Err(StatusCode::NOT_ACCEPTABLE),
         }
+    }
+
+    pub(super) fn motion(self) -> bool {
+        self != Self::Jpeg
     }
 
     pub(super) fn session(
@@ -33,10 +46,13 @@ impl Subscription {
         state: &super::Connection,
         view: &super::ViewRequest,
     ) -> Result<Option<std::sync::Arc<()>>, StatusCode> {
-        if !view.motion {
+        if !self.motion() {
             return Ok(None);
         }
-        let data = state.data.lock().unwrap();
+        let data = state
+            .data
+            .lock()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         if !data.motion {
             return Err(StatusCode::FORBIDDEN);
         }
@@ -55,8 +71,8 @@ impl Subscription {
 
     pub(super) fn confirm(self, headers: &mut HeaderMap) {
         let name = match self {
-            Self::Legacy => return,
-            Self::Render => "render/5",
+            Self::Jpeg | Self::Render(PoseFormat::CountPrefixed) => return,
+            Self::Render(PoseFormat::Ozlog) => "render/5",
             Self::Telemetry => "telemetry/5",
         };
         headers.insert(HEADER, HeaderValue::from_static(name));
@@ -68,15 +84,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn negotiation_preserves_legacy_and_never_guesses_an_encoding() {
+    fn negotiation_preserves_headerless_modes_and_never_guesses_an_encoding() {
         let mut headers = HeaderMap::new();
-        for motion in [false, true] {
+        for subscription in [
+            Subscription::Jpeg,
+            Subscription::Render(PoseFormat::CountPrefixed),
+        ] {
+            subscription.confirm(&mut headers);
+            assert!(!headers.contains_key(HEADER));
             assert_eq!(
-                Subscription::select(&headers, motion),
-                Ok(Subscription::Legacy)
+                Subscription::select(&headers, subscription.motion()),
+                Ok(subscription)
             );
         }
-        for subscription in [Subscription::Telemetry, Subscription::Render] {
+        for subscription in [
+            Subscription::Telemetry,
+            Subscription::Render(PoseFormat::Ozlog),
+        ] {
             subscription.confirm(&mut headers);
             assert_eq!(Subscription::select(&headers, true), Ok(subscription));
             assert_eq!(
