@@ -19,13 +19,17 @@ pub(crate) fn dispatch(command: &str, input: &Value) -> Result<Value, crate::Wor
                 return Err("Start must precede end".into());
             }
             Ok(json!({
-                "inputs": combined.sources().map(|(id, source, clock)| json!({
-                    "input": id, "clock": clock, "integrity": source.recording_integrity,
+                "inputs": combined.inputs().map(|(info, source)| json!({
+                    "input": info.id, "entity": info.entity, "epoch": info.epoch,
+                    "clock": info.clock, "segments": info.segments, "streams": info.streams,
+                    "references": info.references, "source_integrity": info.source_integrity,
+                    "skipped": source.skipped, "integrity": source.recording_integrity,
                     "provenance": source.rows.iter().filter(|row| row.timestamp_us.is_none())
                         .map(analysis::row).collect::<Vec<_>>()
                 })).collect::<Vec<_>>(),
                 "rows": combined.rows(start, end).into_iter().map(|entry| json!({
-                    "input": entry.input, "session_us": entry.session_us,
+                    "input": entry.input, "entity": entry.entity, "epoch": entry.epoch,
+                    "session_us": entry.session_us, "uncertainty_us": entry.uncertainty_us,
                     "record": analysis::row(entry.row)
                 })).collect::<Vec<_>>()
             }))
