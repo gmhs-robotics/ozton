@@ -59,7 +59,7 @@ Use the robot camera parameters below with either a numeric `session` or a `job`
 
 When status advertises `motion: true`, a trusted HTTPS pairing permits display mesh transfer. Set `motion: true` on the live view and its feedback. The mode and source are fixed for a stream. This permission is separate from replay and MCP. HTTPS pairings allow mesh transfer by default. Disabling iPhone 60 FPS mode restricts all devices with that pairing to images. Status `paper: true` means project AprilTags already appear in rendered geometry.
 
-Clients advertising gzip can receive one continuous gzip response with a sync flush after each packet. Decompress incrementally before parsing the same framing. Metadata carries `stream`, `sequence`, `frame`, `geometry`, robot `center` and `radius`, and `fieldRadius` in metres. The second payload uses little-endian numbers, with no padding.
+Clients advertising gzip can receive one continuous gzip response with a sync flush after each packet. Decompress incrementally before parsing the same framing. Metadata carries `stream`, `sequence`, `frame`, `geometry`, robot `center` and `radius`, and `fieldRadius` in metres. Without a subscription header the binary payload uses the original little-endian layout with no padding.
 
 1. A u32 pose count (2–8192) precedes absolute rigid poses. Each contains position XYZ then unit quaternion XYZW in right-handed Y-up coordinates. The default is seven f32 values. Request `compact: true` to accept seven signed i16 values when packet metadata has `compact: true`. Divide XYZ by 8192 for metres and XYZW by 32767, then normalize the quaternion. Layout changes and positions outside the compact range use f32 for the entire packet. Slot 0 is fixed and slot 1 follows the chassis.
 2. Only when `geometry` is true, a u32 batch count follows. Each batch begins with four u32 values for vertex, index and instance counts and a translucent flag.
@@ -67,7 +67,16 @@ Clients advertising gzip can receive one continuous gzip response with a sync fl
 
 The first packet and layout changes include a `mesh` key (hex SHA-256 of the four pose count bytes followed by the geometry starting at the batch count). The phone caches the latest mesh in foreground memory. Send its key as `reuse` in the opening request. Only a matching first packet may omit geometry on installation. Check the key and pose count before reusing the cached buffer. Otherwise a new layout carries all geometry. Install it before acknowledging, including a cache hit.
 
-Hub waits up to 60 seconds for that acknowledgment. The binary payload is capped at 48 MiB. Fall back to images when unavailable. Subsequent absolute snapshots can supersede one another and are sampled up to 60 Hz. Send cumulative feedback about every 40 ms. At 12 outstanding snapshots Hub pauses and samples fresh state after feedback. The stream ends after three seconds without progress at that limit. No OZLOG transfer is required.
+Hub waits up to 60 seconds for that acknowledgment. The binary payload is capped at 48 MiB. Fall back to images when unavailable. Subsequent absolute snapshots can supersede one another and are sampled up to 60 Hz. Send cumulative feedback about every 40 ms. At 12 outstanding snapshots Hub pauses and samples fresh state after feedback. The stream ends after three seconds without progress at that limit.
+
+### Negotiated OZLOG streams
+
+For a motion request, send one `Ozton-Subscription` header. Hub echoes the selected value and returns 406 for unsupported versions. If an older Hub omits the header, use the original layout above. The same authorization, source selection, gzip, frame limits and cumulative feedback apply throughout a stream. An image request uses no subscription header.
+
+- `render/5` carries a resolved display snapshot. JSON includes `ozlog: 5`, `mesh` and `geometryBytes`. The first `geometryBytes` bytes are the optional batch section above, starting at the batch count. The rest are complete OZLOG v5 records without a file header. The hash still includes the original four-byte pose count. A reconnect can reuse the same cached geometry across versions.
+- `telemetry/5` carries a live simulation viewport sample from a session or job worker. Its entire binary payload consists of the original OZLOG v5 truth, object and body records for that sample. It does not include the periodic archive, firmware output or mesh assets. JSON carries `stream`, `sequence` and `ozlog: 5`. A replay without a live viewport returns 406.
+
+Each `RENDER_POSES` event uses the requested robot revision as its stream ID and the displayed time in microseconds. Fields identify `scene_revision` (mesh hash), `provenance` (`derived_preview`), `source`, `first_entity` (zero-based pose slot), `entities` (total slots), `compact` and `xyz_xyzw` (whole poses in the format above). Require consecutive slots from zero through the full count at a single time and revision. Reject incomplete or corrupt snapshots. Never ingest these display events as measurements.
 
 ## Remote controls
 

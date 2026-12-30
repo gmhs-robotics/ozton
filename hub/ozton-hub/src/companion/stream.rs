@@ -13,6 +13,7 @@ use tokio::time::{interval, Interval, MissedTickBehavior};
 
 mod motion;
 mod sample;
+mod subscription;
 mod wire;
 
 use super::{

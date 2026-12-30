@@ -14,8 +14,8 @@ use futures_util::stream;
 use tokio::time::Interval;
 
 use super::{
-    clock, feedback::Viewer, motion, response, sample::sample, wire, Connection, ViewRequest,
-    HEARTBEAT,
+    clock, feedback::Viewer, motion, response, sample::sample, subscription::Subscription, wire,
+    Connection, ViewRequest, HEARTBEAT,
 };
 
 const VIEW_INTERVAL: Duration = Duration::from_millis(40);
@@ -30,15 +30,8 @@ pub(in crate::companion) async fn live(
         return Err(StatusCode::BAD_REQUEST);
     }
     let local = view.motion;
-    let session = if local {
-        let data = state.data.lock().unwrap();
-        if !data.motion {
-            return Err(StatusCode::FORBIDDEN);
-        }
-        view.session.map(|_| data.motion_sessions.clone())
-    } else {
-        None
-    };
+    let subscription = Subscription::select(&headers, local)?;
+    let session = subscription.session(&state, &view)?;
     let mut nonce = [0; 16];
     getrandom::fill(&mut nonce).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let stream_id = hex::encode(nonce);
@@ -69,7 +62,7 @@ pub(in crate::companion) async fn live(
         timer: clock(period),
         previous: None,
         layout: motion::Layout::default(),
-        wire: wire::Wire::new(gzip),
+        wire: wire::Wire::new(gzip, subscription),
     };
     let mut reply = response(stream::unfold(Some(feed), |feed| async {
         let mut feed = feed?;
@@ -80,9 +73,10 @@ pub(in crate::companion) async fn live(
         }
     }));
     let fields = reply.headers_mut();
+    subscription.confirm(fields);
     fields.insert(
         header::VARY,
-        header::HeaderValue::from_static("Accept-Encoding"),
+        header::HeaderValue::from_static("Accept-Encoding, Ozton-Subscription"),
     );
     if gzip {
         fields.insert(
@@ -130,6 +124,12 @@ impl Live {
                 }
                 continue;
             };
+            if self.wire.subscription == Subscription::Telemetry && sample.live.is_none() {
+                if start.elapsed() >= HEARTBEAT {
+                    return None;
+                }
+                continue;
+            }
             let frame = sample.frame;
             if self
                 .previous
@@ -153,7 +153,13 @@ impl Live {
             let mut wire = std::mem::take(&mut self.wire);
             let (bytes, next, encoder, install) = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                let (bytes, install) = if local {
+                let (bytes, install) = if wire.subscription == Subscription::Telemetry {
+                    (
+                        wire.telemetry(sample.live.as_deref()?, &id, sequence)
+                            .ok()?,
+                        false,
+                    )
+                } else if local {
                     motion::encode(sample, &id, sequence, &camera, &mut layout, &mut wire)?
                 } else {
                     (sample.encode(camera, sequence, id)?, false)

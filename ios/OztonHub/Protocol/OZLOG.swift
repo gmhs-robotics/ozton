@@ -85,15 +85,39 @@ enum OZLOG {
         output.append(contentsOf: [0xd3, 0xfb])
         output.append(contentsOf: size)
         output.append(bytes)
+        let crc = checksum(output.suffix(length + 2))
+        output.append(contentsOf: [UInt8(crc & 255), UInt8(crc >> 8)])
+        builder.clear(keepingCapacity: true)
+    }
+
+    private static func checksum(_ bytes: Data) -> UInt16 {
         var crc: UInt16 = 0xffff
         func update(_ byte: UInt8) {
             let mixed = (crc >> 8) ^ UInt16(byte)
             let folded = mixed ^ (mixed >> 4)
             crc = (crc << 8) ^ (folded << 12) ^ (folded << 5) ^ folded
         }
-        size.forEach(update)
         bytes.forEach(update)
-        output.append(contentsOf: [UInt8(crc & 255), UInt8(crc >> 8)])
-        builder.clear(keepingCapacity: true)
+        return crc
+    }
+
+    /// Each transport packet carries complete native records without a file header.
+    /// Corruption rejects the whole snapshot rather than leaving a partial pose set.
+    static func records(_ data: Data, visit: (OzLog_Record) throws -> Void) throws {
+        var start = data.startIndex
+        while start < data.endIndex {
+            try Task.checkCancellation()
+            guard data.endIndex - start >= 6, data[start] == 0xd3, data[start + 1] == 0xfb
+            else { throw CompanionError.invalidResponse }
+            let length = Int(data[start + 2]) | (Int(data[start + 3]) << 8)
+            let end = start + 4 + length
+            guard (8...maximumPayloadBytes).contains(length), end + 2 <= data.endIndex,
+                  checksum(data[(start + 2)..<end]) == (UInt16(data[end]) | (UInt16(data[end + 1]) << 8))
+            else { throw CompanionError.invalidResponse }
+            var buffer = ByteBuffer(data: Data(data[(start + 4)..<end]))
+            let record: OzLog_Record = try getCheckedRoot(byteBuffer: &buffer, fileId: OzLog_Record.id)
+            try visit(record)
+            start = end + 2
+        }
     }
 }

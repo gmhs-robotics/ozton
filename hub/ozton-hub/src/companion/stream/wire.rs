@@ -5,6 +5,8 @@ use std::io::{self, Write};
 use axum::http::{header, HeaderMap};
 use flate2::{write::GzEncoder, Compression};
 
+use super::subscription::Subscription;
+
 pub(super) fn accepts_gzip(headers: &HeaderMap) -> bool {
     headers
         .get_all(header::ACCEPT_ENCODING)
@@ -31,15 +33,41 @@ pub(super) fn accepts_gzip(headers: &HeaderMap) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Wire(Option<GzEncoder<Vec<u8>>>);
+pub(super) struct Wire {
+    encoder: Option<GzEncoder<Vec<u8>>>,
+    pub(super) subscription: Subscription,
+    pub(super) mesh: Option<String>,
+}
 
 impl Wire {
-    pub(super) fn new(gzip: bool) -> Self {
-        Self(gzip.then(|| GzEncoder::new(Vec::new(), Compression::fast())))
+    pub(super) fn new(gzip: bool, subscription: Subscription) -> Self {
+        Self {
+            encoder: gzip.then(|| GzEncoder::new(Vec::new(), Compression::fast())),
+            subscription,
+            mesh: None,
+        }
+    }
+
+    pub(super) fn telemetry(
+        &mut self,
+        scene: &ozton_simulator::protocol::LiveScene,
+        stream: &str,
+        sequence: u64,
+    ) -> io::Result<Vec<u8>> {
+        let info = serde_json::to_vec(&serde_json::json!({
+            "stream": stream, "sequence": sequence, "ozlog": ozton_log::SCHEMA
+        }))?;
+        self.send(&info, scene.records())
     }
 
     pub(super) fn send(&mut self, metadata: &[u8], data: &[u8]) -> io::Result<Vec<u8>> {
-        let Some(writer) = &mut self.0 else {
+        if data.len() > 48 * 1024 * 1024 || metadata.len() > 1_048_576 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "oversized companion frame",
+            ));
+        }
+        let Some(writer) = &mut self.encoder else {
             return Ok(super::packet(metadata, data));
         };
         writer.write_all(&(metadata.len() as u32).to_be_bytes())?;
@@ -51,7 +79,7 @@ impl Wire {
     }
 
     pub(super) fn finish(self) -> Option<Vec<u8>> {
-        self.0?.finish().ok()
+        self.encoder?.finish().ok()
     }
 }
 
@@ -62,6 +90,23 @@ mod tests {
     use flate2::read::GzDecoder;
 
     use super::*;
+
+    #[test]
+    fn telemetry_forwards_the_exact_simulator_records_without_render_data() {
+        use ozton_simulator::protocol::{LiveScene, TruthSnapshot};
+        let records =
+            LiveScene::encode(TruthSnapshot::default(), &[], &Default::default()).unwrap();
+        let scene = LiveScene::decode(&records).unwrap();
+        let mut wire = Wire::new(true, Subscription::Telemetry);
+        let bytes = [
+            wire.telemetry(&scene, "stream", 2).unwrap(),
+            wire.finish().unwrap(),
+        ]
+        .concat();
+        let (meta, payload) = super::super::tests::read_packet(&mut GzDecoder::new(&bytes[..]));
+        assert_eq!(meta["ozlog"], 5);
+        assert_eq!(payload, records);
+    }
 
     #[test]
     fn requires_accepted_gzip() {
@@ -80,7 +125,7 @@ mod tests {
 
     #[test]
     fn continues_dictionary_across_independently_readable_frames() {
-        let mut encoder = Wire::new(true);
+        let mut encoder = Wire::new(true, Subscription::Legacy);
         let body = (0..2560).map(|n| (n * 43) as u8).collect::<Vec<_>>();
         let a = encoder.send(b"{}", &body).unwrap();
         let b = encoder.send(b"{}", &body).unwrap();

@@ -4,9 +4,11 @@ import os
 struct CompanionPacket: Sendable {
     let metadata: Data
     let image: Data
+    var renderRevision: UInt64?
 }
 
 struct PacketReader {
+    var renderRevision: UInt64?
     private var pending = Data()
     private let limit: Int
 
@@ -15,7 +17,19 @@ struct PacketReader {
     }
 
     mutating func receive(_ data: Data, emit: (CompanionPacket) -> Void) throws {
-        pending.append(data)
+        // URLSession has already expanded HTTP gzip. Bound each partial
+        // packet even if a single callback delivers many complete packets.
+        var incoming = data[...]
+        repeat {
+            let room = 8 + 1_048_576 + limit - pending.count
+            guard room > 0 else { throw CompanionError.invalidResponse }
+            pending.append(contentsOf: incoming.prefix(room))
+            incoming = incoming.dropFirst(room)
+            try drain(emit: emit)
+        } while !incoming.isEmpty
+    }
+
+    private mutating func drain(emit: (CompanionPacket) -> Void) throws {
         while pending.count >= 8 {
             let (metadata, image) = pending.withUnsafeBytes { bytes in
                 (Int(bytes.loadUnaligned(as: UInt32.self).bigEndian),
@@ -27,7 +41,9 @@ struct PacketReader {
             let end = 8 + metadata + image
             guard pending.count >= end else { return }
             let body = pending.dropFirst(8)
-            emit(CompanionPacket(metadata: Data(body.prefix(metadata)), image: Data(body.dropFirst(metadata).prefix(image))))
+            emit(CompanionPacket(metadata: Data(body.prefix(metadata)),
+                                 image: Data(body.dropFirst(metadata).prefix(image)),
+                                 renderRevision: renderRevision))
             pending.removeFirst(end)
         }
     }
@@ -40,8 +56,11 @@ final class CompanionStream: NSObject, URLSessionDataDelegate, Sendable {
     private let output: Feed.Continuation
     private let reader: OSAllocatedUnfairLock<PacketReader>
 
-    init(output: Feed.Continuation, motion: Bool = false) {
-        reader = OSAllocatedUnfairLock(initialState: PacketReader(motion: motion))
+    private let revision: UInt64?
+
+    init(output: Feed.Continuation, revision: UInt64?) {
+        self.revision = revision
+        reader = OSAllocatedUnfairLock(initialState: PacketReader(motion: revision != nil))
         self.output = output
     }
 
@@ -57,6 +76,15 @@ final class CompanionStream: NSObject, URLSessionDataDelegate, Sendable {
             output.finish(throwing: CompanionError.invalidResponse)
             completionHandler(.cancel)
             return
+        }
+        // Older Hubs ignore the offer and return the original pose prefix.
+        if let selection = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Ozton-Subscription") {
+            guard selection == "render/5", let revision else {
+                output.finish(throwing: CompanionError.invalidResponse)
+                completionHandler(.cancel)
+                return
+            }
+            reader.withLock { $0.renderRevision = revision }
         }
         completionHandler(.allow)
     }
@@ -110,11 +138,14 @@ extension CompanionClient {
         )
         if let view {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if view.motion {
+                request.setValue("render/5", forHTTPHeaderField: "Ozton-Subscription")
+            }
             request.httpBody = try JSONEncoder().encode(view)
         }
         let (feed, output) = CompanionStream.Feed.makeStream(bufferingPolicy: .bufferingNewest(1))
         let task = session(for: configuration).0.dataTask(with: request)
-        task.delegate = CompanionStream(output: output, motion: view?.motion == true)
+        task.delegate = CompanionStream(output: output, revision: view?.motion == true ? view?.revision : nil)
         output.onTermination = { [weak task] _ in task?.cancel() }
         task.resume()
         return feed
