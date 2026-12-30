@@ -23,11 +23,9 @@ pub fn apply_description(
     p.geometry_measured = r.geometry.height.is_some();
     p.scene.clockwise_heading = false;
     p.scene.sensors.clear();
-    p.ports.clear();
 
     let mut range_idx = 0usize;
-    for (name, dev) in &r.devices {
-        p.ports.insert(dev.port, dev.display_label(name));
+    for dev in r.devices.values() {
         if dev.kind == DeviceKind::Distance {
             if let Some(mount) = dev.mount {
                 let [rx, fy, uz] = mount.rebased_xyz(r.geometry.tracking_origin);

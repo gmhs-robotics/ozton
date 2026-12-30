@@ -36,6 +36,7 @@ fn observed_carriage_moves_the_physical_slide() {
             carriage: "pin".into(),
         },
     );
+    let model = Reconstruction::new(&robot).unwrap();
     let mut world = ozton_simulator::PhysicsWorld::clamped(robot).unwrap();
     for i in 1..=20 {
         world
@@ -45,4 +46,28 @@ fn observed_carriage_moves_the_physical_slide() {
     let mut coords = ozton_robot_model::components::ComponentProfiles::default();
     world.read_coordinates(&mut coords).unwrap();
     assert!((coords.start_slides_m["rail"] - 0.002).abs() < 0.0001);
+
+    let mut raw = Vec::new();
+    ozton_log::JointPosition {
+        source: ozton_log::JointSource::Robot,
+        name: "rail",
+        unit: ozton_log::JointUnit::Metres,
+        position: 0.002,
+        velocity: None,
+    }
+    .encode(&mut raw, Duration::ZERO)
+    .unwrap();
+    let log = session([raw]);
+    let sample = Query {
+        session: Some(&log),
+        model: Some(&model),
+        ..Default::default()
+    }
+    .motion()
+    .unwrap();
+    assert_eq!(sample.value.axes["rail"], Origin::Measured);
+    assert_eq!(sample.evidence.records[0].line, 1);
+    let recorded = glam::Vec3::from_array(sample.value.bodies["carriage"].position_m);
+    let physical = glam::Vec3::from_array(world.body_poses()["carriage"].position_m);
+    assert!(recorded.distance(physical) < 0.0001);
 }

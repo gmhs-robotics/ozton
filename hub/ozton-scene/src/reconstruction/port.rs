@@ -3,7 +3,7 @@ use std::f64::consts::TAU;
 use ozton_analysis::log::Row;
 use ozton_robot_model::{MotorState, SensorKind, SimRobotSpec};
 
-use super::track::{Drive, Encoder};
+use super::track::Encoder;
 pub(super) struct Port {
     pub joint: usize,
     pub number: u8,
@@ -46,22 +46,6 @@ impl Port {
             num("rpm").unwrap_or(f64::NAN) * TAU / 60.,
             self.reversed,
         );
-        let drive =
-            num("measured_v")
-                .map(Drive::Voltage)
-                .or_else(|| match row.text("command_mode") {
-                    "voltage" => Some(Drive::Voltage(num("request_v")?)),
-                    "velocity" => Some(Drive::Velocity(num("request_rpm")?)),
-                    "position" => Some(Drive::Position(
-                        num("request_deg")? / 360.,
-                        num("request_rpm")?,
-                    )),
-                    "brake" => Some(Drive::Brake),
-                    _ => None,
-                });
-        if let Some(drive) = drive {
-            self.encoder.command(time, drive, self.reversed);
-        }
     }
 }
 

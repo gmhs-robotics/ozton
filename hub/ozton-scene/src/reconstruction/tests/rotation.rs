@@ -41,8 +41,8 @@ fn rotation_mount_is_independent_of_sdk_direction() {
     );
     for row in [packed(false), packed(true), raw] {
         let log = session([row]);
-        let mut inputs = Inputs::new(&robot, &log);
-        inputs.append(&robot, &log.rows[0], false);
+        let mut inputs = Inputs::new(&robot);
+        inputs.append(&log.rows[0]);
         let sensor = inputs.ports.iter().find(|p| p.sensor).unwrap();
         assert!((sensor.encoder.at(0.).unwrap().position + 1.).abs() < 1e-6);
     }

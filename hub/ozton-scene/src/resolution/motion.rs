@@ -68,7 +68,7 @@ impl<'a> Query<'a> {
             });
         };
         let Some(frame) = model
-            .kinematics(s, self.seconds, self.clockwise)
+            .kinematics(crate::replay::Frame::at(s, self.seconds).with_policy(self.policy))
             .map_err(|_| Missing::Invalid)?
         else {
             return recorded;

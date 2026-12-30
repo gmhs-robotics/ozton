@@ -487,11 +487,9 @@ impl RobotModel {
         flexible: bool,
         mut rigid: impl FnMut(RigidGroup<'a>, &GpuMesh, Mat4, Mat4),
     ) {
-        let pose = self.articulation.pose(observations);
-        if pose.is_empty() {
-            self.visit_sim(world, None, Mat4::IDENTITY, None, flexible, rigid);
-            return;
-        }
+        let Some(pose) = self.articulation.pose(observations) else {
+            return self.visit_sim(world, None, Mat4::IDENTITY, None, flexible, rigid);
+        };
         if let Some(paper) = &self.paper {
             rigid(RigidGroup::Rest, paper, world, Mat4::IDENTITY);
         }

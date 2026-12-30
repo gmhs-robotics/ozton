@@ -79,16 +79,14 @@ impl Articulation {
         (Self { axes, per_instance }, issues)
     }
 
-    pub fn matches(&self, joint: &JointPosition<'_>) -> bool {
-        joint.source == JointSource::Robot
-            && self
-                .axes
-                .iter()
-                .any(|a| a.name == joint.name && a.motion.unit() == joint.unit.symbol())
-    }
-
-    pub fn pose<'a>(&self, observations: impl Iterator<Item = JointPosition<'a>>) -> Vec<Mat4> {
-        let mut transforms = vec![Mat4::IDENTITY; self.axes.len()];
+    pub fn pose<'a>(
+        &self,
+        observations: impl Iterator<Item = JointPosition<'a>>,
+    ) -> Option<Vec<Mat4>> {
+        if self.axes.is_empty() {
+            return None;
+        }
+        let mut transforms = None;
         for joint in observations.filter(|joint| joint.source == JointSource::Robot) {
             let Some(index) = self.axes.iter().position(|axis| axis.name == joint.name) else {
                 continue;
@@ -97,7 +95,8 @@ impl Articulation {
             if joint.unit.symbol() != axis.motion.unit() {
                 continue;
             }
-            transforms[index] = axis.transform(joint.position as f32 - axis.rest);
+            let pose = transforms.get_or_insert_with(|| vec![Mat4::IDENTITY; self.axes.len()]);
+            pose[index] = axis.transform(joint.position as f32 - axis.rest);
         }
         transforms
     }

@@ -24,7 +24,7 @@ pub use starter::EMPTY_CAD_PATH;
 pub use storage::{init, init_drivetrain, load, manifest_for, metadata_value, read_scene};
 pub use tag::RobotTag;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Drive {
     pub left_motor_ports: Vec<u8>,
@@ -79,6 +79,7 @@ pub struct Project {
     pub scene: Config,
     #[serde(default)]
     pub geometry_measured: bool,
+    /// Standalone project settings. Attached models own their own wiring and drivetrain.
     #[serde(default)]
     pub drive: Drive,
     #[serde(default)]

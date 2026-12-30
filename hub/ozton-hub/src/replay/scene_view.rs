@@ -1,5 +1,3 @@
-use ozton_analysis::mechanism_playback;
-
 use super::Replay;
 use crate::{log::Session, models, render3d::Mat4, scene, sim_events, Form};
 
@@ -14,7 +12,6 @@ impl SceneView {
         let simulation = session.streams.contains_key(sim_events::TRUTH_POSE_STREAM);
         let simulation_bodies = simulation && session.streams.contains_key(sim_events::BODY_POSES);
         if !simulation_bodies
-            && !mechanism_playback::has_joints(session)
             && !session.streams.keys().any(|name| {
                 ozton_scene::reconstruction::relevant(name)
                     && !name.starts_with("LOCALIZATION_")
@@ -78,7 +75,6 @@ impl Replay {
             seconds: self.t,
             policy: self.policy,
             model: Some(&robot.reconstruction),
-            clockwise: cfg.clockwise_heading,
             ..Default::default()
         }
         .resolve();

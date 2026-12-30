@@ -1,11 +1,11 @@
 //! Mechanism observations from any canonical recording.
-use ozton_analysis::mechanism_playback;
 use ozton_log::JointUnit;
+use ozton_scene::replay::Frame;
 
-use crate::{log::Session, Form};
+use crate::Form;
 
-pub(super) fn show(ui: &mut Form, session: &Session, time: f64) {
-    let mut samples = mechanism_playback::at(session, time).peekable();
+pub(super) fn show(ui: &mut Form, frame: Frame<'_>) {
+    let mut samples = frame.joints().peekable();
     if samples.peek().is_none() {
         return;
     }

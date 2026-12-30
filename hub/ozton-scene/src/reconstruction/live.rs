@@ -2,13 +2,13 @@
 //! rolling coordinates per view, and reset their reference on a new lock.
 use std::{sync::Weak, time::Instant};
 
-use super::{Frame, Inputs, Model, Reconstruction, Session};
+use super::{Frame, Model, Reconstruction, wheels::Wheels};
 use crate::poses::Pose;
 
 #[derive(Default)]
 pub struct LivePose {
     model: Weak<Model>,
-    inputs: Option<Inputs>,
+    wheels: Option<Wheels>,
     lock: Option<(String, u16)>,
     clock: Option<Instant>,
 }
@@ -23,13 +23,13 @@ impl Reconstruction {
         let model = std::sync::Arc::downgrade(&self.model);
         if !model.ptr_eq(&state.model) {
             state.model = model;
-            state.inputs = None;
+            state.wheels = None;
         }
-        let inputs = state
-            .inputs
-            .get_or_insert_with(|| Inputs::new(&self.model.robot, &Session::default()));
+        let wheels = state
+            .wheels
+            .get_or_insert_with(|| Wheels::new(&self.model.robot));
         if lock != state.lock.as_ref().map(|(name, tag)| (name.as_str(), *tag)) {
-            inputs.wheels.reset();
+            wheels.reset();
             state.lock = lock.map(|(name, tag)| (name.to_owned(), tag));
         }
         let time = state
@@ -37,7 +37,7 @@ impl Reconstruction {
             .get_or_insert_with(Instant::now)
             .elapsed()
             .as_secs_f64();
-        inputs.wheels.advance(pose, time, false, true);
-        self.model.resolve(inputs, time, None, true)
+        wheels.advance(pose, time);
+        self.model.resolve(self.model.rolling(wheels))
     }
 }

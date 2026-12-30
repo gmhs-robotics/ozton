@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use ozton_log::{JointSource, JointUnit};
 use ozton_robot_model::{
     JointKind, SimRobotSpec, components::ComponentProfiles, spec::shafts::Member,
 };
@@ -11,25 +12,17 @@ pub(super) struct Model {
     pub robot: SimRobotSpec,
     groups: Vec<Vec<Member>>,
     home: Vec<f64>,
-    pub passive: bool,
 }
 
 pub(super) struct State {
     pub axes: Vec<Option<Point>>,
-    pub constraints: Vec<(usize, f64)>,
-}
-
-fn offer(slot: &mut Option<Point>, p: Point) {
-    if slot.is_none_or(|old| {
-        p.origin > old.origin || old.origin == Origin::Unknown && p.time > old.time
-    }) {
-        *slot = Some(p);
-    }
+    pub slides: BTreeMap<String, Point>,
+    priority: Vec<(bool, bool)>,
 }
 
 impl Model {
     pub fn new(robot: &SimRobotSpec) -> Result<Self, String> {
-        let (rigid, gears, chains) = robot.transmission();
+        let (rigid, _, _) = robot.transmission();
         let groups = rigid.groups().ok_or("Conflicting transmission ratios")?;
         let home = robot
             .joints
@@ -43,57 +36,105 @@ impl Model {
                     .unwrap_or_default()
             })
             .collect();
-        let c = &robot.components;
-        let passive = !c.cables.is_empty()
-            || !c.slides.is_empty()
-            || !c.springs.is_empty()
-            || !c.rubber_bands.is_empty()
-            || !gears.is_empty()
-            || !chains.is_empty();
         Ok(Self {
             robot: robot.clone(),
             groups,
             home,
-            passive,
         })
     }
 
-    pub fn state(&self, input: &Inputs, time: f64) -> State {
-        let mut axes: Vec<_> = input.direct.iter().map(|track| track.at(time)).collect();
-        let mut priority = axes
+    fn empty_state(&self) -> State {
+        State {
+            axes: vec![None; self.robot.joints.len()],
+            priority: vec![(false, false); self.robot.joints.len()],
+            slides: BTreeMap::new(),
+        }
+    }
+
+    fn joint_index(&self, name: &str) -> Option<usize> {
+        let joints = &self.robot.joints;
+        joints
             .iter()
-            .map(|p| (p.is_some_and(|p| p.origin == Origin::Measured), false))
-            .collect::<Vec<_>>();
-        let mut driven = vec![false; axes.len()];
-        for port in &input.ports {
-            if !port.sensor && port.encoder.drive(time).is_some() {
-                driven[port.joint] = true;
-            }
-            if let Some(mut p) = port.encoder.at(time) {
-                if port.sensor && p.origin == Origin::Measured {
-                    priority[port.joint].1 = true;
+            .position(|joint| joint.id == name)
+            .or_else(|| {
+                let mut matches = joints
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, joint)| joint.name == name);
+                let (index, _) = matches.next()?;
+                matches.next().is_none().then_some(index)
+            })
+    }
+
+    pub fn observations(&self, input: &Inputs, frame: crate::replay::Frame<'_>) -> State {
+        let mut state = self.empty_state();
+        // Robot and reference observations can share an axis name. Prefer the
+        // robot measurement regardless of the session's stream ordering.
+        for sample in frame.joint_samples() {
+            let joint = sample.value;
+            let point = Point {
+                time: frame.seconds,
+                position: joint.position,
+                origin: Origin::Measured,
+                segment: 0,
+                records: [
+                    sample.evidence.records.first().copied(),
+                    sample.evidence.records.get(1).copied(),
+                ],
+            };
+            match joint.unit {
+                JointUnit::Radians => {
+                    if let Some(index) = self.joint_index(joint.name)
+                        && (joint.source == JointSource::Robot || state.axes[index].is_none())
+                    {
+                        state.axes[index] = Some(point);
+                        state.priority[index].0 = true;
+                    }
                 }
-                p.position += self.home[port.joint];
-                offer(&mut axes[port.joint], p);
-            }
-        }
-        // A command can spin wheels against a wall. Rolling without slip is
-        // only useful when the entire train lacks better observations.
-        for (index, mut p) in input.wheels.at(time) {
-            p.position += self.home[index];
-            offer(&mut axes[index], p);
-        }
-        let mut constraints = Vec::new();
-        for group in &self.groups {
-            // One independent velocity constraint per rigid train. The simulator
-            // owns all backlash, slack, and other non-rigid connections.
-            if group.iter().any(|m| driven[m.index]) {
-                for m in group {
-                    if axes[m.index].is_some_and(|p| p.origin == Origin::Predicted) {
-                        axes[m.index] = None;
+                JointUnit::Metres => {
+                    if self.robot.components.slides.contains_key(joint.name)
+                        && (joint.source == JointSource::Robot
+                            || !state.slides.contains_key(joint.name))
+                    {
+                        state.slides.insert(joint.name.to_owned(), point);
                     }
                 }
             }
+        }
+        for port in &input.ports {
+            if let Some(mut point) = port.encoder.at(frame.seconds)
+                && point.origin >= Origin::Derived
+            {
+                if port.sensor && point.origin == Origin::Measured {
+                    state.priority[port.joint].1 = true;
+                }
+                let axis = &mut state.axes[port.joint];
+                if axis.is_none_or(|old| point.origin > old.origin) {
+                    point.position += self.home[port.joint];
+                    *axis = Some(point);
+                }
+            }
+        }
+        state
+    }
+
+    pub fn rolling(&self, wheels: &super::wheels::Wheels) -> State {
+        let mut state = self.empty_state();
+        for (index, position) in wheels.angles() {
+            state.axes[index] = Some(Point {
+                position: self.home[index] + position,
+                origin: Origin::Predicted,
+                records: [None; 2],
+                time: 0.,
+                segment: 0,
+            });
+        }
+        state
+    }
+
+    fn apply_transmission(&self, state: &mut State) {
+        let State { axes, priority, .. } = state;
+        for group in &self.groups {
             let Some((seed, mut value)) = group
                 .iter()
                 .filter_map(|m| Some((m, axes[m.index]?)))
@@ -102,9 +143,6 @@ impl Model {
                 continue;
             };
             value.position = self.limited(seed.index, value.position);
-            if value.origin >= Origin::Derived {
-                constraints.push((seed.index, value.position));
-            }
             let travel = (value.position - self.home[seed.index]) / seed.ratio;
             for m in group {
                 // Never replace a second independent measurement with a
@@ -123,7 +161,6 @@ impl Model {
                 axes[m.index] = Some(p);
             }
         }
-        State { axes, constraints }
     }
 
     fn limited(&self, index: usize, angle: f64) -> f64 {
@@ -131,53 +168,38 @@ impl Model {
         limits_rad.map_or(angle, |[a, b]| angle.clamp(a, b))
     }
 
-    pub fn resolve(
-        &self,
-        input: &Inputs,
-        time: f64,
-        prediction: Option<&ComponentProfiles>,
-        allow_prediction: bool,
-    ) -> Result<super::Frame, String> {
-        let mut coords = prediction.cloned().unwrap_or_else(|| ComponentProfiles {
+    pub fn resolve(&self, mut state: State) -> Result<super::Frame, String> {
+        self.apply_transmission(&mut state);
+        let mut coords = ComponentProfiles {
             start_joints_rad: self.robot.components.start_joints_rad.clone(),
             start_free_bodies: self.robot.components.start_free_bodies.clone(),
             start_slides_m: self.robot.components.start_slides_m.clone(),
             ..Default::default()
-        });
+        };
         let mut sources = BTreeMap::new();
         let mut records = vec![];
-        let state = self.state(input, time);
-        let fallback = if prediction.is_some() {
-            Origin::Predicted
-        } else {
-            Origin::Unknown
-        };
         for (joint, point) in self.robot.joints.iter().zip(state.axes) {
-            let mut origin = fallback;
-            if let Some(p) = point
-                && (p.origin >= Origin::Derived
-                    || allow_prediction && (p.origin != Origin::Unknown || prediction.is_none()))
-            {
-                records.extend(p.records.into_iter().flatten());
-                origin = p.origin;
-                coords.start_joints_rad.insert(joint.id.clone(), p.position);
+            sources.insert(
+                joint.id.clone(),
+                point.map_or(Origin::Unknown, |p| p.origin),
+            );
+            if let Some(point) = point {
+                records.extend(point.records.into_iter().flatten());
+                coords
+                    .start_joints_rad
+                    .insert(joint.id.clone(), point.position);
             }
-            sources.insert(joint.id.clone(), origin);
         }
-        for (id, track) in &input.slides {
-            let mut origin = fallback;
-            if let Some(p) = track.at(time)
-                && (p.origin >= Origin::Derived
-                    || allow_prediction && (p.origin != Origin::Unknown || prediction.is_none()))
-            {
+        for id in self.robot.components.slides.keys() {
+            let point = state.slides.get(id);
+            sources.insert(id.clone(), point.map_or(Origin::Unknown, |p| p.origin));
+            if let Some(point) = point {
                 let [lo, hi] = self.robot.slide_limits(id).map_err(|e| e.to_string())?;
                 coords
                     .start_slides_m
-                    .insert(id.clone(), p.position.clamp(lo, hi));
-                records.extend(p.records.into_iter().flatten());
-                origin = p.origin;
+                    .insert(id.clone(), point.position.clamp(lo, hi));
+                records.extend(point.records.into_iter().flatten());
             }
-            sources.insert(id.clone(), origin);
         }
         let poses = self.robot.poses_for(&coords).map_err(|e| e.to_string())?;
         let bodies = poses
@@ -201,7 +223,6 @@ impl Model {
             records,
             bodies,
             sources,
-            issue: None,
         })
     }
 }
