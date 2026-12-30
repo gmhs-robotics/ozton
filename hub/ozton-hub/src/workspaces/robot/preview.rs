@@ -19,7 +19,8 @@ pub(crate) struct ProjectedTag {
     pub(crate) index: usize,
     pub(crate) id: u32,
     pub(crate) outer: [emath::Pos2; 4],
-    pub(crate) inner: [emath::Pos2; 4],
+    pub(crate) black: [emath::Pos2; 4],
+    pub(crate) white_cells: Vec<[emath::Pos2; 4]>,
     pub(crate) center: emath::Pos2,
     pub(crate) top_tip: emath::Pos2,
     pub(crate) selected: bool,
@@ -151,17 +152,21 @@ impl App {
             if tag.validate().is_err() {
                 continue;
             }
-            let yaw = tag.top_yaw_rad as f32;
-            let (sin, cos) = yaw.sin_cos();
+            let (right, top) = tag.axes();
+            let field = &ozton_scene::field_map::field_map().apriltag;
+            let code = ozton_scene::field_map::ROBOT_TAG_CODES
+                [(tag.id - u32::from(field.robot_id_range[0])) as usize];
             let half = tag.size_m as f32 * 0.5;
-            let inner_half = half * 0.72;
+            let pitch = tag.size_m as f32 / f32::from(field.width_at_border);
             let center_3d = scene::ground(
                 tag.right_m as f32,
                 tag.forward_m as f32,
                 tag.height_m as f32,
             );
-            let top_dir = scene::ground(-sin, cos, 0.0);
-            let right_dir = scene::ground(cos, sin, 0.0);
+            let [r, f, u] = top.map(|v| v as f32);
+            let top_dir = scene::ground(r, f, u);
+            let [r, f, u] = right.map(|v| v as f32);
+            let right_dir = scene::ground(r, f, u);
             let proj = |pt| project_point(matrix, rect, pt).map(|(p, _)| p);
             let Some(center) = proj(center_3d) else {
                 continue;
@@ -169,24 +174,46 @@ impl App {
             let Some(top_tip) = proj(center_3d + top_dir * (half * 1.45)) else {
                 continue;
             };
-            let corners = |h: f32| -> Option<[emath::Pos2; 4]> {
-                let t = top_dir * h;
-                let r = right_dir * h;
+            let point_at = |x, y| proj(center_3d + right_dir * x - top_dir * y);
+            let square = |x, y, width| {
                 Some([
-                    proj(center_3d + t - r)?,
-                    proj(center_3d + t + r)?,
-                    proj(center_3d - t + r)?,
-                    proj(center_3d - t - r)?,
+                    point_at(x, y)?,
+                    point_at(x + width, y)?,
+                    point_at(x + width, y + width)?,
+                    point_at(x, y + width)?,
                 ])
             };
-            let (Some(outer), Some(inner)) = (corners(half), corners(inner_half)) else {
+            let print_half = pitch * f32::from(field.total_width) * 0.5;
+            let (Some(outer), Some(black)) = (
+                square(-print_half, -print_half, 2. * print_half),
+                square(-half, -half, 2. * half),
+            ) else {
                 continue;
             };
+            // Screen coordinates point down. Front-facing prints wind clockwise.
+            let [a, b, c, _] = outer;
+            if (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) <= 0. {
+                continue;
+            }
+            let white_cells = field
+                .bit_cells
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| code & (1 << (field.bit_cells.len() - 1 - bit)) != 0)
+                .filter_map(|(_, &[x, y])| {
+                    square(
+                        f32::from(x) * pitch - half,
+                        f32::from(y) * pitch - half,
+                        pitch,
+                    )
+                })
+                .collect();
             out.push(ProjectedTag {
                 index,
                 id: tag.id,
                 outer,
-                inner,
+                black,
+                white_cells,
                 center,
                 top_tip,
                 selected: active == Some(&super::RobotSelection::AprilTag(index)),

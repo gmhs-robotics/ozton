@@ -43,7 +43,7 @@ Check the leaderboard and failure reasons, then open a finished run for its verd
 
 1. Open **Tools → Robot & AprilTags**. Select **On device** if the Hub has project tags. Turn off **Measure**.
 2. Tap a mounting surface in the paired 3D view or choose **Add AprilTag** to enter measurements manually. Choose a unique `tag36h11` ID from 200 through 255. Tap the model to move the preview or enter measurements directly. **Tag overlay** shows the printed top with an arrow. The overlay stays visible through other parts. Check for obstructions on the robot.
-3. Check the black edge length, height above the floor, and right and forward offsets in millimetres. Left and back are negative. The printed top faces forward at 0° and turns left with positive yaw.
+3. Check the black edge length, height above the floor, and right and forward offsets in millimetres. Left and back are negative. On a top mount, the printed top faces forward at 0° and turns left with positive yaw. On a vertical side mount, keep the printed top pointing up. Set side yaw to +90° for the right side or −90° for the left side.
 4. Tap **Save**. Use the tag’s menu to edit or remove it. **Share mount coordinates** exports a JSON file in Hub’s `robot_tags` format with metres and radians.
 
 **Copy to device** opens a local draft of a Hub mount. If you already have that ID, choose **Update local copy**. Saving updates the local mount with the same ID. Changes on the phone stay local. Use desktop **Robot → AprilTags** and **Save Project** to change project mounts. Field scan uses the project’s valid mounts while connected and falls back to local mounts otherwise.

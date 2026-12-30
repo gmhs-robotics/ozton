@@ -28,6 +28,7 @@ fn private_monitor_routes_require_the_listener_bearer() {
             right_m: 0.,
             forward_m: 0.,
             top_yaw_rad: 0.,
+            side_mount: false,
         }],
     );
     let get = |path: &str, token: &str| {

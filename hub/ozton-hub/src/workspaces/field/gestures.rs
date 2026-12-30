@@ -606,7 +606,7 @@ impl Hub {
                 surface_hit: Some(hit),
             } = target
             {
-                self.fit_apriltags(&part.occurrence, f64::from(hit.y));
+                self.fit_apriltags(&part.occurrence, hit);
             } else {
                 self.model.fail("Pick a flat chassis surface.");
             }

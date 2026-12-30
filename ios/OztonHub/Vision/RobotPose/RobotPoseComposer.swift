@@ -7,13 +7,13 @@ import simd
 /// pose estimation and requires no stationary lock.
 enum RobotPoseComposer {
     private static let minEdgePixels = 16.0
-    private static let maxGrazingZ = -0.12
+    private static let minIncidence = 0.12
     private static let maxRMSEPx = 2.5
     private static let maxRelativePlaneError = 0.10
     // Nearest IEEE-754 float below pi so values round strictly inside the inclusive wire limit.
     private static let piInsideWireRange = Double(Float(0x1.921fb4p+1))
 
-    /// Fits the horizontal up-facing tag square to the camera pose and transforms the
+    /// Fits the mounted tag square to the camera pose and transforms the
     /// tag center into the robot chassis origin. Returns `nil` if the matching tag is
     /// missing, duplicated, occluded, grazing, or geometrically inconsistent.
     static func fit(
@@ -22,7 +22,7 @@ enum RobotPoseComposer {
         intrinsics: CameraIntrinsics,
         mount: ChassisTagMount
     ) -> RobotTagFit? {
-        guard intrinsics.isValid, mount.isValid, cameraPose.zM > mount.heightM else { return nil }
+        guard intrinsics.isValid, mount.isValid else { return nil }
 
         let matching = tagOutlines.filter { $0.kind == .robotTag && $0.id == mount.id }
         guard matching.count == 1, matching[0].corners.count == 4 else { return nil }
@@ -43,6 +43,10 @@ enum RobotPoseComposer {
 
         let edge = mount.sizeM
         let height = mount.heightM
+        let sideMount = mount.sideMount == true
+        let cornerHeights = sideMount
+            ? [height + edge / 2, height + edge / 2, height - edge / 2, height - edge / 2]
+            : [Double](repeating: height, count: 4)
         var plane = [SIMD2<Double>](repeating: .zero, count: 4)
         var grazing = 1.0
         var minimumEdgePixels = Double.infinity
@@ -56,22 +60,28 @@ enum RobotPoseComposer {
             let rayLen = simd_length(rayRaw)
             guard rayLen.isFinite, rayLen > 0 else { return nil }
             let ray = rayRaw / rayLen
-            guard ray.x.isFinite, ray.y.isFinite, ray.z.isFinite, ray.z < maxGrazingZ else { return nil }
-            grazing = min(grazing, -ray.z)
-            let scale = (height - eye.z) / ray.z
+            guard ray.x.isFinite, ray.y.isFinite, ray.z.isFinite, abs(ray.z) > minIncidence else { return nil }
+            grazing = min(grazing, abs(ray.z))
+            let scale = (cornerHeights[k] - eye.z) / ray.z
+            guard scale > 0 else { return nil }
             plane[k] = SIMD2(eye.x + ray.x * scale, eye.y + ray.y * scale)
         }
         guard minimumEdgePixels >= minEdgePixels else { return nil }
 
-        // Orthogonal Procrustes for a known-size square in the horizontal plane z = height.
+        // Fit the known square to the XY intersections at the surveyed corner heights.
         let center = (plane[0] + plane[1] + plane[2] + plane[3]) * 0.25
         let horizontal = plane[1] + plane[2] - plane[0] - plane[3]
         let vertical = plane[0] + plane[1] - plane[2] - plane[3]
-        guard horizontal.x * vertical.y - horizontal.y * vertical.x > 0 else { return nil }
-        let direction = horizontal + SIMD2(vertical.y, -vertical.x)
+        if !sideMount && horizontal.x * vertical.y - horizontal.y * vertical.x <= 0 { return nil }
+        let direction = sideMount ? horizontal : horizontal + SIMD2(vertical.y, -vertical.x)
         guard simd_length_squared(direction) > edge * edge else { return nil }
         let axis = simd_normalize(direction)
-        let top = SIMD2(-axis.y, axis.x)
+        let top = sideMount ? SIMD2<Double>.zero : SIMD2(-axis.y, axis.x)
+        let normal = sideMount ? SIMD3(axis.y, -axis.x, 0) : SIMD3(0, 0, 1)
+        let toEye = eye - SIMD3(center.x, center.y, height)
+        let incidence = simd_dot(simd_normalize(toEye), normal)
+        guard incidence > minIncidence else { return nil }
+        grazing = min(grazing, incidence)
         let offsets: [SIMD2<Double>] = [-axis + top, axis + top, axis - top, -axis - top]
 
         var planeError = 0.0
@@ -79,7 +89,7 @@ enum RobotPoseComposer {
         for k in 0..<4 {
             let xy = center + (edge * 0.5) * offsets[k]
             planeError += simd_length_squared(plane[k] - xy)
-            let delta = SIMD3(xy.x, xy.y, height) - eye
+            let delta = SIMD3(xy.x, xy.y, cornerHeights[k]) - eye
             let z = simd_dot(delta, forward)
             guard z > 0 else { return nil }
             let proj = SIMD2(
@@ -92,7 +102,7 @@ enum RobotPoseComposer {
         let relativeError = sqrt(planeError * 0.25) / edge
         guard rms.isFinite, rms <= maxRMSEPx, relativeError <= maxRelativePlaneError else { return nil }
 
-        let yaw = atan2(-top.x, top.y) - mount.topYawRad
+        let yaw = atan2(axis.y, axis.x) - mount.topYawRad
         let wrapped = atan2(sin(yaw), cos(yaw))
         let heading = min(max(wrapped, -piInsideWireRange), piInsideWireRange)
         let chassisForward = SIMD2(-sin(heading), cos(heading))

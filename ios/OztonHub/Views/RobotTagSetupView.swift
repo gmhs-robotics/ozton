@@ -8,6 +8,7 @@ struct RobotTagSetupView: View {
     @State private var right: Double?
     @State private var forward: Double?
     @State private var yaw: Double?
+    @State private var sideMount: Bool
     let store: CompanionStore
     let original: ChassisTagMount?
 
@@ -20,6 +21,7 @@ struct RobotTagSetupView: View {
         _right = State(initialValue: draft.rightM * 1000)
         _forward = State(initialValue: draft.forwardM * 1000)
         _yaw = State(initialValue: draft.topYawRad * 180 / .pi)
+        _sideMount = State(initialValue: draft.sideMount == true)
     }
 
     private var otherTags: [ChassisTagMount] {
@@ -53,14 +55,15 @@ struct RobotTagSetupView: View {
                     }
                     decimal("Height (mm)", value: $height)
                 } header: {
-                    Text("Up-facing tag36h11")
+                    Text("tag36h11")
                 } footer: {
                     Text("When paired, tap the robot to move the tag. Verify the black edge and height above the floor on the real robot before scanning.")
                 }
                 Section {
                     decimal("Right (mm)", value: $right)
                     decimal("Forward (mm)", value: $forward)
-                    decimal("Top yaw (°)", value: $yaw)
+                    Toggle("Vertical side mount", isOn: $sideMount)
+                    decimal(sideMount ? "Side yaw (°)" : "Top yaw (°)", value: $yaw)
                     HStack {
                         Button("Left 90°", systemImage: "rotate.left") { yaw = (yaw ?? 0) + 90 }
                         Spacer()
@@ -73,7 +76,9 @@ struct RobotTagSetupView: View {
                 } header: {
                     Text("From the chassis origin")
                 } footer: {
-                    Text("Left and back are negative. The printed top faces forward at 0° and turns left with positive yaw. Saved on this device.")
+                    Text(sideMount
+                        ? "Keep the printed top pointing up. Use +90° for the right side or −90° for the left."
+                        : "The printed top faces forward at 0° and turns left with positive yaw.")
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -109,7 +114,8 @@ struct RobotTagSetupView: View {
         let tag = ChassisTagMount(
             id: id, sizeM: size / 1000, heightM: height / 1000,
             rightM: right / 1000, forwardM: forward / 1000,
-            topYawRad: yaw.truncatingRemainder(dividingBy: 360) * .pi / 180
+            topYawRad: yaw.truncatingRemainder(dividingBy: 360) * .pi / 180,
+            sideMount: sideMount ? true : nil
         )
         return tag.isValid ? tag : nil
     }

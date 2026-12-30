@@ -1,12 +1,17 @@
-//! Lay out rigid printed tag36h11 markers on upward-facing chassis geometry.
+//! Fit rigid printed tag36h11 markers to exposed, chassis-fixed CAD surfaces.
+mod envelope;
 mod geometry;
+mod layout;
+mod motion;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
+use envelope::Envelope;
 use geometry::{Bounds, Part, Surface, Triangle};
-use glam::{DVec2, DVec3};
+use glam::{DVec3, Vec3};
+use layout::{fit_layouts, Layout};
 use ozton_analysis::project::RobotTag;
-use ozton_robot_model::RobotCadBundle;
+use ozton_robot_model::SimRobotSpec;
 
 pub(crate) const IDS: std::ops::RangeInclusive<u32> = 200..=255;
 pub(crate) const DEFAULT_SIZE_M: f64 = 0.0635;
@@ -16,11 +21,53 @@ pub(crate) const SIZES_M: std::ops::RangeInclusive<f64> =
 const BORDER: f64 = 10. / 8.;
 const PLANE: f64 = 0.0001;
 
+#[derive(Clone, Copy)]
+enum Face {
+    Top,
+    Right,
+    Left,
+}
+
+impl Face {
+    fn project(self, p: DVec3) -> DVec3 {
+        match self {
+            Self::Top => p,
+            Self::Right => DVec3::new(p.y, p.z, p.x),
+            Self::Left => DVec3::new(-p.y, p.z, -p.x),
+        }
+    }
+
+    fn unproject(self, p: DVec3) -> DVec3 {
+        match self {
+            Self::Top => p,
+            Self::Right => DVec3::new(p.z, p.x, p.y),
+            Self::Left => DVec3::new(-p.z, -p.x, p.y),
+        }
+    }
+
+    fn tag(self, p: DVec3, id: u32, size_m: f64) -> RobotTag {
+        let p = self.unproject(p);
+        RobotTag {
+            id,
+            size_m,
+            height_m: p.z,
+            right_m: p.x,
+            forward_m: p.y,
+            top_yaw_rad: match self {
+                Self::Top => 0.,
+                Self::Right => std::f64::consts::FRAC_PI_2,
+                Self::Left => -std::f64::consts::FRAC_PI_2,
+            },
+            side_mount: !matches!(self, Self::Top),
+        }
+    }
+}
+
 impl super::RobotModel {
     pub(crate) fn fit_tags(
         &self,
-        bundle: &RobotCadBundle,
-        face: Option<(&[String], f64)>,
+        spec: &SimRobotSpec,
+        face: Option<(&[String], Vec3)>,
         count: usize,
         size: f64,
         existing: &[RobotTag],
@@ -38,105 +85,85 @@ impl super::RobotModel {
                 ids.len()
             ));
         }
-        let fixed: BTreeSet<_> = bundle
-            .constraints
+        let bodies: BTreeMap<_, _> = spec
             .bodies
             .iter()
-            .filter(|body| body.is_chassis)
-            .flat_map(|body| body.occurrences.iter().map(Vec::as_slice))
+            .map(|body| {
+                let rest = super::rigid_transform(
+                    body.initial_pos_local_m.map(|v| v as f32),
+                    body.initial_quat_xyzw.map(|v| v as f32),
+                );
+                (body.id.as_str(), (body, rest))
+            })
             .collect();
-        if face.is_some_and(|(path, _)| !fixed.contains(path)) {
-            return Err("Tracking tags must be fixed to the chassis.".into());
-        }
-
-        let mut parts = Vec::new();
-        let mut surfaces = Vec::new();
-        for instance in &self.assembly.instances {
+        let motions = motion::Motions::new(spec);
+        let mut sweeps = Vec::new();
+        let mut layouts = [Face::Top, Face::Right, Face::Left].map(Layout::new);
+        for (instance, binding) in self.assembly.instances.iter().zip(&self.bindings) {
             let Some(mesh) = &self.assembly.meshes[instance.mesh] else {
                 continue;
             };
-            let transform = (self.rebase * instance.transform).as_dmat4();
+            let bound = binding.as_ref().and_then(|binding| {
+                let (body, rest) = bodies.get(binding.body_id.as_str())?;
+                Some((*body, *rest * binding.local_mesh))
+            });
+            let fixed = bound.is_some_and(|(body, _)| body.is_chassis);
+            if !fixed && face.is_some_and(|(path, _)| path == instance.path) {
+                return Err("Tracking tags must be fixed to the chassis.".into());
+            }
+            // Displayed instances can already be posed at a configured starting
+            // position. Sweeps are defined relative to the original CAD pose.
+            let transform = bound
+                .map_or_else(
+                    || self.rebase * instance.transform,
+                    |(_, rest_transform)| rest_transform,
+                )
+                .as_dmat4();
             let triangles: Vec<_> = mesh
                 .gpu
                 .source_triangles()
                 .map(|t| t.map(|p| transform.transform_point3(DVec3::from_array(p))))
-                .filter_map(Triangle::new)
                 .collect();
-            let is_fixed = fixed.contains(instance.path.as_slice());
-            if let Some(part) = Part::new(triangles, is_fixed) {
-                if face.is_none_or(|(path, _)| instance.path == path) {
-                    surfaces.extend(part.mounts(face.map(|(_, height)| height)));
+            if let Some((body, _)) = bound.filter(|(body, _)| !body.is_chassis) {
+                if let Some(bounds) = Envelope::of(triangles.iter().flatten().copied()) {
+                    sweeps.push(motions.sweep(bounds, &body.id)?);
                 }
-                parts.push(part);
-            }
-        }
-
-        if surfaces.is_empty() {
-            return Err(if face.is_some() {
-                "Choose an upward-facing, flat surface on a chassis-fixed part."
-            } else {
-                "No upward-facing, flat surfaces on chassis-fixed parts were found."
-            }
-            .into());
-        }
-        // Prefer larger mounting patches for tape contact. At equal area,
-        // try the higher surface first for an overhead camera.
-        surfaces.sort_by(|a, b| {
-            b.area
-                .total_cmp(&a.area)
-                .then_with(|| b.height.total_cmp(&a.height))
-        });
-        layout(&surfaces, &parts, size, existing, &ids)
-    }
-}
-
-fn layout(
-    surfaces: &[Surface],
-    parts: &[Part],
-    size: f64,
-    existing: &[RobotTag],
-    ids: &[u32],
-) -> Result<Vec<RobotTag>, String> {
-    let side = size * BORDER;
-    let mut added = Vec::with_capacity(ids.len());
-    for surface in surfaces {
-        // Even very small prints only need enough grid points to find the requested
-        // count. Triangle barycentres also cover thin or disconnected mounting areas.
-        let candidates = surface.candidates(side, ids.len());
-        for center in candidates {
-            let footprint = Bounds::square(center, side / 2.);
-            if existing.iter().chain(&added).any(|tag| {
-                let (s, c) = tag.top_yaw_rad.sin_cos();
-                let other = Bounds::square(
-                    DVec2::new(tag.right_m, tag.forward_m),
-                    BORDER * tag.size_m * (s.abs() + c.abs()) / 2.,
-                );
-                center == DVec2::new(tag.right_m, tag.forward_m) || footprint.overlaps(other)
-            }) || !surface.supports(center)
-                || parts
-                    .iter()
-                    .any(|part| part.blocks(footprint, surface.height))
-            {
                 continue;
             }
-            added.push(RobotTag {
-                id: ids[added.len()],
-                size_m: size,
-                height_m: surface.height,
-                right_m: center.x,
-                forward_m: center.y,
-                top_yaw_rad: 0.,
-            });
-            if added.len() == ids.len() {
-                return Ok(added);
+            for layout in &mut layouts {
+                let triangles = triangles
+                    .iter()
+                    .filter_map(|t| Triangle::new(t.map(|p| layout.face.project(p))))
+                    .collect();
+                if let Some(part) = Part::new(triangles, fixed) {
+                    match face {
+                        None => layout.surfaces.extend(part.mounts(None)),
+                        Some((path, p)) if path == instance.path => {
+                            let local = layout.face.project(DVec3::new(
+                                p.x as f64,
+                                -p.z as f64,
+                                p.y as f64,
+                            ));
+                            layout.surfaces.extend(
+                                part.mounts(Some(local.z))
+                                    .into_iter()
+                                    .filter(|surface| surface.supports(local.truncate())),
+                            );
+                        }
+                        _ => {}
+                    }
+                    layout.parts.push(part);
+                }
             }
         }
+        if layouts.iter().all(|layout| layout.surfaces.is_empty()) {
+            return Err("Choose a flat top or side surface fixed to the chassis.".into());
+        }
+        for layout in &mut layouts {
+            layout.sort();
+        }
+        fit_layouts(&layouts, &sweeps, size, existing, &ids)
     }
-    Err(format!(
-        "Found {} clear placements for {} AprilTags at this print size.",
-        added.len(),
-        ids.len()
-    ))
 }
 
 #[cfg(test)]

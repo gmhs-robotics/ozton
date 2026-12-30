@@ -23,7 +23,7 @@ struct RobotOverlay: View {
                 let yaw = Float(tag.topYawRad)
                 let center = SIMD3(Float(tag.rightM), Float(tag.heightM), -Float(tag.forwardM))
                 let right = SIMD3(cos(yaw), 0, -sin(yaw)) * Float(tag.printWidthM)
-                let down = SIMD3(sin(yaw), 0, cos(yaw)) * Float(tag.printWidthM)
+                let down = (tag.sideMount == true ? SIMD3(0, -1, 0) : SIMD3(sin(yaw), 0, cos(yaw))) * Float(tag.printWidthM)
                 func polygon(_ vertices: [(Float, Float)], _ color: Color) {
                     let corners = vertices.compactMap { x, y in project(center + right * x + down * y) }
                     guard corners.count == vertices.count else { return }
