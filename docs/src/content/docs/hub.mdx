@@ -314,6 +314,13 @@ Hub starts a Streamable HTTP MCP server at `http://127.0.0.1:8721/mcp` by defaul
 
 The status bar counts agents currently executing tools. Settings shows connected and working agents. Firmware builds, uploads and robot controls stay in Hub.
 
+### Approve a connection on iPhone
+
+After [pairing an iPhone](#pair-an-iphone) over HTTPS, turn on **Settings → Agent & MCP → iPhone approvals** on the desktop. This takes effect immediately. **Every device with the current pairing token can approve workspace access.** Keep this off for shared camera setups. New or replaced pairings start with approvals off.
+
+Open **Hub** in the paired app and keep it in the foreground. The tab badge shows the pending count. Check the client name and requested access, then choose **Deny** or confirm **Allow** within 60 seconds. The first decision on either device closes that request. Turning off phone approvals leaves existing connections running.
+
+Away from home, the phone still needs a route to the paired HTTPS address, such as a Hub paired over Tailscale. The app polls while active and does not send push notifications.
 
 ### Hosting without a window
 

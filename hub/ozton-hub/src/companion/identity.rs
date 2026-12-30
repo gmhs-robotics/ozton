@@ -16,6 +16,8 @@ use crate::HubError;
 pub(super) struct Pairing {
     pub address: SocketAddr,
     pub token: String,
+    #[serde(default)]
+    pub mcp_approvals: bool,
     certificate: Vec<u8>,
     private_key: Vec<u8>,
 }
@@ -41,6 +43,15 @@ pub(crate) fn saved_address() -> Result<Option<SocketAddr>, HubError> {
 }
 
 impl Pairing {
+    pub(super) fn set_approvals(token: &str, enabled: bool) -> Result<(), HubError> {
+        let path = location()?;
+        let mut pairing = Self::load(&path)?
+            .filter(|saved| saved.token == token)
+            .ok_or("Pairing changed. Reconnect the iPhone listener.")?;
+        pairing.mcp_approvals = enabled;
+        pairing.save_at(&path)
+    }
+
     fn load(path: &Path) -> Result<Option<Self>, HubError> {
         match fs::read(path) {
             Ok(bytes) => {
@@ -84,6 +95,7 @@ impl Pairing {
         Ok(Self {
             address,
             token: hex::encode(random),
+            mcp_approvals: false,
             certificate,
             private_key,
         })
@@ -118,7 +130,9 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("companion.json");
     let address = "192.168.2.1:8710".parse().unwrap();
-    let first = Pairing::generate(address).unwrap();
+    let mut first = Pairing::generate(address).unwrap();
+    assert!(!first.mcp_approvals);
+    first.mcp_approvals = true;
     first.save_at(&path).unwrap();
     #[cfg(unix)]
     {
@@ -127,6 +141,7 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     }
     let (saved, fresh) = Pairing::open_at(address, &path).unwrap();
     assert!(!fresh);
+    assert!(saved.mcp_approvals);
     assert_eq!(saved.address, address);
     assert!(first.token == saved.token);
     assert_eq!(
@@ -147,6 +162,7 @@ fn incompatible_or_expired_pairings_are_replaced_once() {
     let now = OffsetDateTime::now_utc();
     for (start, end) in [(-1, 3650), (-366, -1)] {
         let mut old = Pairing::generate(address).unwrap();
+        old.mcp_approvals = true;
         let mut params = rcgen::CertificateParams::new(vec![address.ip().to_string()]).unwrap();
         params.not_before = now + Duration::days(start);
         params.not_after = now + Duration::days(end);
@@ -157,6 +173,7 @@ fn incompatible_or_expired_pairings_are_replaced_once() {
 
         let (new, fresh) = Pairing::open_at(address, &path).unwrap();
         assert!(fresh);
+        assert!(!new.mcp_approvals);
         assert!(old.token != new.token);
         assert!(old.certificate != new.certificate);
         assert!(Pairing::load(&path).unwrap().unwrap().token == old.token);

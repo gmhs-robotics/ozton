@@ -1,19 +1,31 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::Instant,
+};
 
 use super::*;
 
+const APPROVAL_WINDOW: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
 pub struct Agent {
     pub name: String,
     pub read_only: bool,
     pub id: usize,
-    decision: Option<mpsc::Sender<bool>>,
+    decision: Arc<Mutex<Option<mpsc::Sender<bool>>>>,
+    deadline: Instant,
     working: Arc<AtomicBool>,
     connected: std::sync::Weak<()>,
 }
 
 impl Agent {
     pub fn pending(&self) -> bool {
-        self.decision.is_some()
+        self.connected()
+            && Instant::now() < self.deadline
+            && self.decision.lock().is_ok_and(|reply| reply.is_some())
     }
     pub fn working(&self) -> bool {
         self.working.load(Ordering::Relaxed)
@@ -21,10 +33,18 @@ impl Agent {
     pub(super) fn connected(&self) -> bool {
         self.connected.upgrade().is_some()
     }
-    pub fn decide(&mut self, allow: bool) {
-        if let Some(reply) = self.decision.take() {
-            let _ = reply.send(allow);
+    /// All views of this request share a single reply. A late or duplicate
+    /// decision must never apply to the next client, even with the same name.
+    pub fn decide(&self, allow: bool) -> bool {
+        let Ok(mut decision) = self.decision.lock() else {
+            return false;
+        };
+        if !self.connected() || Instant::now() >= self.deadline {
+            return false;
         }
+        decision
+            .take()
+            .is_some_and(|reply| reply.send(allow).is_ok())
     }
 }
 
@@ -71,18 +91,20 @@ pub(super) fn handle(
     let read_only = hello["read_only"].as_bool().unwrap_or(true);
     static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let deadline = Instant::now() + APPROVAL_WINDOW;
     let agent = Agent {
         name,
         id,
         read_only,
-        decision: Some(reply),
+        decision: Arc::new(Mutex::new(Some(reply))),
+        deadline,
         working: working.clone(),
         connected: Arc::downgrade(&lifetime),
     };
     if sender.send(Event::Agent(agent)).is_err() {
         return Ok(());
     }
-    if answer.recv_timeout(Duration::from_secs(60)) != Ok(true) {
+    if answer.recv_timeout(deadline.saturating_duration_since(Instant::now())) != Ok(true) {
         return send(
             &mut stream,
             &json!({"error":"Hub access denied or approval expired"}),
@@ -118,4 +140,36 @@ pub(super) fn handle(
         send(&mut stream, &response)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_decision_wins_and_expired_requests_fail_closed() {
+        let (sender, receiver) = mpsc::channel();
+        let lifetime = Arc::new(());
+        let mut desktop = Agent {
+            id: 1,
+            name: "Example".into(),
+            read_only: true,
+            decision: Arc::new(Mutex::new(Some(sender))),
+            deadline: Instant::now(),
+            working: Arc::new(AtomicBool::new(false)),
+            connected: Arc::downgrade(&lifetime),
+        };
+        assert!(!desktop.pending());
+        assert!(!desktop.decide(true));
+        assert!(receiver.try_recv().is_err());
+        desktop.deadline = Instant::now() + APPROVAL_WINDOW;
+        let phone = desktop.clone();
+        let answer = thread::spawn(move || phone.decide(true));
+        let denied = desktop.decide(false);
+        let allowed = answer.join().unwrap();
+        assert_ne!(denied, allowed);
+        assert_eq!(receiver.recv().unwrap(), allowed);
+        assert!(!desktop.pending());
+        assert!(!desktop.decide(true));
+    }
 }
