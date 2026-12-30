@@ -5,12 +5,14 @@ use serde_json::{json, Value};
 
 use crate::{
     log::{Row, Session},
-    route::RouteEvent,
+    route::History,
 };
 pub fn event(r: &Row) -> bool {
     matches!(
         r.kind.as_str(),
         "EVENT"
+            | "ROUTE_START"
+            | "ROUTE_END"
             | "TEXT"
             | "TELEMETRY_GAP"
             | "PATH_END"
@@ -20,6 +22,17 @@ pub fn event(r: &Row) -> bool {
     ) || matches!(r.text("level"), "WARN" | "ERROR")
 }
 pub fn event_title(r: &Row) -> String {
+    if matches!(r.kind.as_str(), "ROUTE_START" | "ROUTE_END") {
+        return format!(
+            "{} {} {} {}",
+            r.kind,
+            r.text("route"),
+            r.text("outcome"),
+            r.text("reason")
+        )
+        .trim_end()
+        .to_owned();
+    }
     if !r.text("message").is_empty() {
         format!("{}: {}", r.text("source"), r.text("message"))
     } else if r.kind == "LOCALIZATION_REGISTER" {
@@ -51,15 +64,14 @@ pub fn summary(s: &Session) -> Value {
     let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
     let mut warnings = 0;
     let mut errors = 0;
-    let mut routes = Vec::new();
-    let mut active_route: Option<&Row> = None;
+    let mut history = History::default();
     let mut paths: BTreeMap<u64, Value> = BTreeMap::new();
     let mut loss: BTreeMap<String, u64> = BTreeMap::new();
     let mut ranges: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     let mut ports: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     let mut corrections: BTreeMap<String, usize> = BTreeMap::new();
     let mut profile: BTreeMap<String, Value> = BTreeMap::new();
-    for r in &s.rows {
+    for (index, r) in s.rows.iter().enumerate() {
         *kinds.entry(&r.kind).or_default() += 1;
         if r.kind == "TELEMETRY_GAP" {
             for key in ["dropped_rows", "corrupt_frames"] {
@@ -89,18 +101,7 @@ pub fn summary(s: &Session) -> Value {
             "ERROR" => errors += 1,
             _ => {}
         }
-        if let Some(route) = RouteEvent::read(r) {
-            let (event, message) = (route.event, route.raw);
-            if event == RouteEvent::Started {
-                if let Some(old) = active_route.replace(r) {
-                    routes
-                        .push(json!({"start":row(old),"outcome":"unknown: another route started"}));
-                }
-            } else if event != RouteEvent::Required {
-                let start = active_route.take();
-                routes.push(json!({"start":start.map(row),"end":row(r),"duration_s":start.and_then(|a|Some(r.time?-a.time?)),"outcome":message}));
-            }
-        }
+        history.observe(index, r);
         if r.kind == "LOCALIZATION_RANGE" {
             let key = format!("{} {}", r.display("status"), r.text("reason"));
             *ranges
@@ -135,9 +136,19 @@ pub fn summary(s: &Session) -> Value {
             }
         }
     }
-    if let Some(start) = active_route {
-        routes.push(json!({"start":row(start),"outcome":"unknown: no terminal event recorded"}));
-    }
+    let routes: Vec<_> = history
+        .runs
+        .iter()
+        .map(|run| {
+            json!({
+                "run_id": run.run_id, "label": run.label, "stream_id": run.stream_id,
+                "start": run.start.map(|i| row(&s.rows[i])),
+                "end": run.end.map(|i| row(&s.rows[i])),
+                "duration_s": run.duration_s(&s.rows), "outcome": run.outcome(&s.rows),
+                "evidence_lines": run.evidence.iter().map(|&i| s.rows[i].line).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
     let mut modes = Vec::new();
     for &index in s.streams.get(s.competition_stream()).into_iter().flatten() {
         let r = &s.rows[index];

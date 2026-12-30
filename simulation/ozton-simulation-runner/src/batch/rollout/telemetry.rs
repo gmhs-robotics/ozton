@@ -1,4 +1,10 @@
+use ozton_analysis::route::History;
+
 use super::*;
+
+// Keep recording physics for settling after a terminal event. This interval
+// belongs to observation, never to the callback deadline.
+const SETTLING_US: u64 = 250_000;
 
 #[derive(Default)]
 pub(super) struct Capture {
@@ -6,6 +12,7 @@ pub(super) struct Capture {
     pub latest_score: Option<ScoreRecord>,
     pub expects_route: bool,
     pub completed_event: Option<String>,
+    pub execution_s: Option<f64>,
     pub stopped_event: Option<String>,
     pub selected: bool,
     pub draft_ready: bool,
@@ -30,15 +37,14 @@ pub(super) fn receive(
     let mut tmp = [0u8; 16_384];
     let mut truth = Vec::<TruthSnapshot>::with_capacity(2048);
     let mut latest_score: Option<ScoreRecord> = None;
-    let mut expects_route = false;
-    let mut completed_event: Option<String> = None;
+    let mut history = History::default();
+    let bound = monitor.is_some_and(|m| m.binding.is_some());
     let mut stopped_event: Option<String> = None;
     let mut finish_us = None;
     use crate::recording::{SceneDecoder, SceneFrame};
     let mut scene = SceneDecoder::default();
     let mut capture_result = Ok(());
     let mut sampler = jobs::live::Sampler::default();
-    let mut selected = false;
     let mut draft_ready = false;
 
     let deadline = start + duration + Duration::from_secs(5);
@@ -93,49 +99,40 @@ pub(super) fn receive(
                                 capture_result = w.append(bytes);
                             }
                             let row = log::Row::from_packet(&packet, rows.len() + 1);
-                            let event = RouteEvent::read(&row).map(|m| {
-                                if matches!(m.event, RouteEvent::Started)
-                                    && monitor.is_some_and(|m| m.binding.is_some())
-                                {
-                                    selected = m.display_name() == req.route;
+                            let terminal = history
+                                .observe(rows.len(), &row)
+                                .filter(|run| !bound || run.label == req.route)
+                                .and_then(|run| run.terminal);
+                            let stop = match terminal {
+                                Some(RouteEvent::Failed) => true,
+                                Some(RouteEvent::Aborted | RouteEvent::Unknown) => {
+                                    matches!(mode, RunMode::Autonomous)
                                 }
-                                (m.event, m.raw)
-                            });
-                            let stop = match event {
-                                Some((RouteEvent::Required | RouteEvent::Started, _)) => {
-                                    expects_route = true;
-                                    None
-                                }
-                                Some((RouteEvent::Completed, text)) => {
-                                    completed_event.get_or_insert_with(|| text.to_owned());
-                                    None
-                                }
-                                Some((RouteEvent::Aborted, _))
-                                    if !matches!(mode, RunMode::Autonomous) =>
-                                {
-                                    None
-                                }
-                                Some((_, text)) => Some(text),
-                                // Device faults are independent of the autonomous event source.
-                                None if row.kind == "EVENT" => row
-                                    .label("message")
-                                    .or_else(|| row.label("text"))
-                                    .filter(|text| {
-                                        text.starts_with("Fault ")
-                                            || text.starts_with("Control fault (")
-                                    }),
-                                None => None,
+                                _ => false,
                             };
-                            if let Some(text) = stop {
-                                stopped_event.get_or_insert_with(|| text.to_owned());
-                            }
-                            if stop.is_some()
-                                || (matches!(event, Some((RouteEvent::Completed, _)))
-                                    && matches!(mode, RunMode::Autonomous))
-                            {
-                                finish_us.get_or_insert_with(|| {
-                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000)
+                            let fault = (row.kind == "EVENT")
+                                .then(|| row.label("message").or_else(|| row.label("text")))
+                                .flatten()
+                                .filter(|text| {
+                                    text.starts_with("Fault ")
+                                        || text.starts_with("Control fault (")
                                 });
+                            if let Some(message) = fault {
+                                stopped_event.get_or_insert_with(|| message.to_owned());
+                            } else if stop {
+                                let message = row
+                                    .label("reason")
+                                    .or_else(|| RouteEvent::read(&row).map(|m| m.raw))
+                                    .unwrap_or("Unknown route outcome");
+                                stopped_event.get_or_insert_with(|| message.to_owned());
+                            }
+                            if (stop
+                                || fault.is_some()
+                                || (terminal == Some(RouteEvent::Completed)
+                                    && matches!(mode, RunMode::Autonomous)))
+                                && let Some(time_us) = row.timestamp_us
+                            {
+                                finish_us.get_or_insert(time_us.saturating_add(SETTLING_US));
                             }
                             rows.push(row);
                         }
@@ -189,13 +186,20 @@ pub(super) fn receive(
     }
 
     capture_result?;
+    let run = history
+        .runs
+        .iter()
+        .find(|r| r.start.is_some() && (!bound || r.label == req.route));
     Ok(Capture {
         truth,
         latest_score,
-        expects_route,
-        completed_event,
+        expects_route: history.required || !history.runs.is_empty(),
+        completed_event: run
+            .filter(|r| r.terminal == Some(RouteEvent::Completed))
+            .map(|r| r.outcome(rows).to_owned()),
+        execution_s: run.and_then(|r| r.duration_s(rows)),
         stopped_event,
-        selected,
+        selected: run.is_some(),
         draft_ready,
     })
 }

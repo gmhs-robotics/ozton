@@ -79,7 +79,11 @@ pub struct RolloutOutcome {
     pub failed_criteria: Vec<String>,
     pub seed: u64,
     pub completed: bool,
+    /// Final simulated observation, including startup and any settling.
     pub duration_s: f64,
+    /// Callback interval only, absent when either timestamp is missing.
+    #[serde(default)]
+    pub execution_s: Option<f64>,
     pub max_loc_error_mm: Option<f64>,
     #[serde(default)]
     pub mean_loc_error_mm: Option<f64>,

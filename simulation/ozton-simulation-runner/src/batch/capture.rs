@@ -8,6 +8,7 @@ pub(super) fn analyze_rollout_capture(
     truth: &[TruthSnapshot],
     score: Option<ScoreRecord>,
     completed_event: Option<String>,
+    execution_s: Option<f64>,
     stop_reason: Option<String>,
     duration_s: f64,
     log_path: Option<PathBuf>,
@@ -96,7 +97,13 @@ pub(super) fn analyze_rollout_capture(
     let origin_s = session.origin * 0.001;
     for row in &session.rows {
         ranges.observe(row);
-        if row.kind == "EVENT" {
+        if matches!(row.kind.as_str(), "ROUTE_START" | "ROUTE_END") {
+            events.push(RolloutEvent {
+                t_s: row.time,
+                source: "autonomous".into(),
+                message: ozton_analysis::analysis::event_title(row),
+            });
+        } else if row.kind == "EVENT" {
             events.push(RolloutEvent {
                 t_s: row.time,
                 source: row.text("source").to_owned(),
@@ -182,6 +189,7 @@ pub(super) fn analyze_rollout_capture(
         ranges: Some(ranges),
         final_pose,
         completed_event,
+        execution_s,
         events,
         score,
         log_path,

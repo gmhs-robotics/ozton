@@ -33,16 +33,16 @@ impl Run {
         session: Session,
         fingerprint: [u8; 32],
     ) -> Result<Self, String> {
-        use crate::route::RouteEvent;
-        let mut events = session.rows.iter().filter_map(|r| {
-            RouteEvent::read(r)
-                .filter(|m| m.event == RouteEvent::Started)
-                .map(|m| (r, m))
-        });
-        let (event, start) = events
+        use crate::route::{History, RouteEvent};
+        let history = History::read(&session.rows);
+        let mut runs = history
+            .runs
+            .iter()
+            .filter_map(|run| Some((run, &session.rows[run.start?])));
+        let (run, event) = runs
             .next()
             .ok_or("Missing autonomous route start. Enable event logging.")?;
-        if events.next().is_some() {
+        if runs.next().is_some() {
             return Err("Choose a recording with one autonomous route.".into());
         }
         let simulation = match session.stream_sources.get(&event.stream_id) {
@@ -50,23 +50,17 @@ impl Run {
             Some(Some(Source::PhysicalHardware)) => false,
             _ => return Err("Missing or ambiguous firmware source.".into()),
         };
-        let route = start.description.to_owned();
-        let label = start.label();
-        if label.trim_matches('"').trim().is_empty() {
+        let route = run.description(&session.rows);
+        if run.label.trim().is_empty() {
             return Err("Missing route name.".into());
         }
         let begin = event.time.ok_or("Missing route timestamp")?;
         let stream = event.stream_id;
-        let end = session
-            .rows
-            .iter()
-            .find(|r| {
-                r.stream_id == stream
-                    && r.time.is_some_and(|t| t > begin)
-                    && RouteEvent::read(r)
-                        .is_some_and(|m| m.event == RouteEvent::Completed && m.label() == label)
-            })
-            .and_then(|r| r.time)
+        let end = run
+            .end
+            .filter(|_| run.terminal == Some(RouteEvent::Completed))
+            .and_then(|i| session.rows[i].time)
+            .filter(|&t| t > begin)
             .ok_or("Route did not complete or is missing its completion event.")?;
         let build = session
             .rows
