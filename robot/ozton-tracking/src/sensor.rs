@@ -6,6 +6,8 @@ use ozton_math::uom::si::f64::Angle;
 
 #[cfg(feature = "vex")]
 mod vex;
+#[cfg(feature = "vex")]
+pub use vex::rotation_velocity;
 
 /// Read accumulated angular position in SI radians.
 pub trait ReadPosition {

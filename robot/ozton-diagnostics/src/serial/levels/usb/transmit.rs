@@ -3,6 +3,10 @@ use std::{collections::VecDeque, time::Duration};
 
 use ozton_log::{MAX_FRAME_LEN, Value, shaft};
 
+// A hardware poll can enqueue all 21 motor reports (~17 KiB), range
+// observations and a profile summary before the next USB write.
+const DETAIL_BUDGET: usize = 32 * 1024;
+
 struct Pending {
     at: Duration,
     bytes: Vec<u8>,
@@ -12,14 +16,16 @@ struct Lane {
     frames: VecDeque<Pending>,
     bytes: usize,
     max_age: Duration,
+    capacity: usize,
 }
 
 impl Lane {
-    const fn new(max_age: Duration) -> Self {
+    const fn new(max_age: Duration, capacity: usize) -> Self {
         Self {
             frames: VecDeque::new(),
             bytes: 0,
             max_age,
+            capacity,
         }
     }
 
@@ -54,9 +60,9 @@ pub(super) struct Queue {
 impl Queue {
     pub(super) const fn new() -> Self {
         Self {
-            events: Lane::new(Duration::MAX),
-            motion: Lane::new(shaft::PERIOD.saturating_mul(2)),
-            detail: Lane::new(Duration::from_millis(100)),
+            events: Lane::new(Duration::MAX, MAX_FRAME_LEN),
+            motion: Lane::new(shaft::PERIOD.saturating_mul(2), MAX_FRAME_LEN),
+            detail: Lane::new(Duration::from_millis(100), DETAIL_BUDGET),
             envelope: Vec::new(),
             sent: 0,
             dropped: 0,
@@ -75,7 +81,7 @@ impl Queue {
         // After a disconnect, keep the declarations that describe the run,
         // but make room for fresh samples before the first drain.
         lane.expire(now, &mut self.dropped);
-        if lane.bytes + frame.len() > MAX_FRAME_LEN {
+        if lane.bytes + frame.len() > lane.capacity {
             self.dropped += 1;
             return;
         }

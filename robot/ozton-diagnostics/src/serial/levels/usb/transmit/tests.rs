@@ -93,3 +93,45 @@ fn reconnect_keeps_startup_and_replaces_expired_motion_before_drain() {
     );
     assert_eq!(packets[2].micros(), Some(2_000_000));
 }
+
+#[test]
+fn hardware_snapshot_and_profile_survive_a_single_poll() {
+    // Health records for every Smart Port arrive together before the next
+    // drain. Each motor report in the Override capture was roughly 800 bytes.
+    let mut queue = Queue::new();
+    let mut bytes = Vec::new();
+    let sample = [7; 640];
+    let at = Duration::from_secs(1);
+    for port in 1..=21 {
+        ozton_log::encode(
+            &mut bytes,
+            "MOTOR",
+            Some(at),
+            [
+                ("port", Value::Unsigned(port)),
+                ("sample", Value::Bytes(&sample)),
+            ],
+        )
+        .unwrap();
+        queue.push(&bytes, "MOTOR", false, at);
+    }
+    ozton_log::encode(
+        &mut bytes,
+        "PROFILE",
+        Some(at),
+        [("count", Value::Unsigned(1))],
+    )
+    .unwrap();
+    queue.push(&bytes, "PROFILE", false, at);
+    let mut rx = Receiver::default();
+    let mut received = Vec::new();
+    for i in 0..25 {
+        queue.drain(at + Duration::from_millis(2 * i), 2048, |chunk| {
+            rx.push(chunk, |packet| received.push(packet.kind().to_owned()));
+            chunk.len()
+        });
+    }
+    assert_eq!(rx.rejected, 0);
+    assert_eq!(received.iter().filter(|s| *s == "MOTOR").count(), 21);
+    assert_eq!(received.last().unwrap(), "PROFILE");
+}

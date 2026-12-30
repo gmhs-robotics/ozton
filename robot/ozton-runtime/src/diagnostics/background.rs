@@ -68,10 +68,11 @@ pub(crate) fn start_diagnostics() -> Task<()> {
         let mut last_sample = None;
         let mut skipped = 0u64;
         loop {
-            // The Brain FIFO can fill between shaft samples. Service it
-            // independently without increasing hardware or sensor poll rates.
+            // Full tracing produces ~800 kB/s on the wire. The Brain
+            // accepted ~2 KiB per write cycle, so service it every 2 ms
+            // independently of hardware polling. Never wait for USB space.
             #[cfg(target_os = "vexos")]
-            sleep(Duration::from_millis(5)).await;
+            sleep(Duration::from_millis(2)).await;
             #[cfg(not(target_os = "vexos"))]
             sleep(STATUS_POLL_INTERVAL).await;
             // Even a single unrelated channel needs the USB transport drained.

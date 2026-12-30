@@ -166,4 +166,8 @@ Configure the robot once in the Robot workspace. Live telemetry, recordings and 
 
 For field recordings, enable motor and tracking logging. During active operation the firmware samples enabled shafts every 20 ms in compact `SHAFTS` packets. Start at the configured mechanical reference. Hub uses measured joint or encoder positions first, integrates available speed when positions are missing, and uses the simulator for commands and passive mechanisms. Older `MOTOR` and `ROTATION` reports also work at their recorded cadence.
 
+For a V5 Rotation Sensor, `ozton::tracking::sensor::rotation_velocity(&sensor)` reads the signed angular velocity in the same direction as position. The SDK uses centidegrees for position and whole degrees per second for speed. The helper returns an SI angular velocity.
+
+To record calibrated mechanism coordinates, guard sampling with `if const { ozton::diagnostics::channel_enabled("JOINT_POSITION") }` and call `ozton::diagnostics::serial::joint_position`. This also works when Hub enables only `ozton/log-joints`. Use metres for slides and radians for pivots, with velocities in metres or radians per second.
+
 With chassis pose alone, Hub estimates grounded wheel rotation assuming no slip. Pose cannot reveal a lift height, an intake speed or wheel slip. Unobserved mechanisms stay at their configured start when there is no mechanism data. The Field inspector shows which coordinates are measured, derived, predicted or unknown. Treat predicted motion as an estimate, especially after gaps or when an encoder's starting reference is unknown.
