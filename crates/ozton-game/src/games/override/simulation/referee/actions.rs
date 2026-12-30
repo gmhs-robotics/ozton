@@ -5,8 +5,8 @@ impl Referee for Judge {
     fn observe_frame(&mut self, frame: &Frame<'_>) {
         crate::Referee::observe(self, frame);
     }
-    fn score_frame(&self, f: &Frame<'_>, auton: bool) -> crate::simulation::field::ScoreRecord {
-        let mut score = Self::score(f, auton);
+    fn score_frame(&self, f: &Frame<'_>) -> crate::simulation::field::ScoreRecord {
+        let mut score = Self::score(f, f.phase == Phase::Autonomous);
         crate::Referee::adjudicate(self, f, &mut score);
         score.into()
     }

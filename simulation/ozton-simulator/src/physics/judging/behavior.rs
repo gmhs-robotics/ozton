@@ -2,7 +2,11 @@ use super::*;
 use crate::behavior::Op;
 impl PhysicsWorld {
     pub(crate) fn behavior_phase(&self) -> Phase {
-        self.judging.phase
+        match self.competition().mode() {
+            CompetitionMode::Disabled => Phase::Disabled,
+            CompetitionMode::Autonomous => Phase::Autonomous,
+            CompetitionMode::DriverControl => Phase::Driver,
+        }
     }
     pub(crate) fn behavior_action(
         &mut self,

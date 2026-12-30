@@ -22,11 +22,15 @@ fn opponent_zone(r: &RobotScorePose) -> Option<&Projection> {
 }
 
 impl Judge {
+    pub(super) fn moving(robot: &RobotScorePose) -> bool {
+        robot.max_speed_mps > 0.001 || robot.max_angular_speed_radps > 0.01
+    }
+
     pub(super) fn start(&mut self, f: &Frame) {
         let r = f.robot;
         let skills = is_skills(f.field.mode);
         let team = if skills { Alliance::Red } else { r.alliance };
-        if r.moving {
+        if Self::moving(r) {
             self.on_robot(
                 f,
                 "SG1e",

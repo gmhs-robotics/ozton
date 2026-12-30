@@ -165,24 +165,12 @@ pub(crate) fn start_diagnostics() -> Task<()> {
 }
 
 fn record_competition_status(status: competition::CompetitionStatus) {
-    use ozton_log::{CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
+    use ozton_log::{CompetitionSource, CompetitionStatus, competition::Snapshot};
 
-    let mode = match status.mode() {
-        competition::CompetitionMode::Disabled => CompetitionMode::Disabled,
-        competition::CompetitionMode::Autonomous => CompetitionMode::Autonomous,
-        competition::CompetitionMode::Driver => CompetitionMode::DriverControl,
-    };
-    let system = match status.system() {
-        None => CompetitionSystem::Disconnected,
-        Some(competition::CompetitionSystem::FieldControl) => CompetitionSystem::FieldControl,
-        Some(competition::CompetitionSystem::CompetitionSwitch) => {
-            CompetitionSystem::CompetitionSwitch
-        }
-    };
     serial::row_typed(
         serial::Level::Info,
         serial::now(),
         CompetitionStatus::KIND,
-        CompetitionStatus { mode, system }.fields(CompetitionSource::Robot),
+        Snapshot::from_flags(status.bits()).fields(CompetitionSource::Robot),
     );
 }

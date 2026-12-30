@@ -1,16 +1,10 @@
-use ozton_simulator::{
-    PhysicsWorld, WirePiece,
-    protocol::{COMP_AUTONOMOUS, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH, encode_display_rgb565},
-    recording::SceneFrame,
-};
+use ozton_simulator::{PhysicsWorld,WirePiece,protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH, encode_display_rgb565},recording::SceneFrame};
 
 use super::{SimWorld, ipc::IpcClient, stats};
 
 impl IpcClient {
-    pub(super) fn publish_scene(&mut self, physics: &PhysicsWorld, time_us: u64, comp_status: u32) {
-        self.observe(SceneFrame::Truth(
-            physics.truth_snapshot(time_us, comp_status),
-        ));
+    pub(super) fn publish_scene(&mut self, physics: &PhysicsWorld, time_us: u64) {
+        self.observe(SceneFrame::Truth(physics.truth_snapshot(time_us)));
         if self.streams_scene() {
             if self.streams_display() {
                 match serde_json::to_vec(&physics.body_poses()) {
@@ -30,8 +24,7 @@ impl SimWorld {
     pub(super) fn publish_telemetry(&mut self, now_ms: f64, finished: bool) {
         if finished || now_ms - self.last_truth_ms >= super::SCENE_INTERVAL.as_millis() as f64 {
             self.last_truth_ms = now_ms;
-            self.ipc
-                .publish_scene(&self.physics, self.elapsed_us(), self.comp_status);
+            self.ipc.publish_scene(&self.physics, self.elapsed_us());
         }
 
         // Scores carry measured fixture poses. Increase their rate during motion.
@@ -41,8 +34,7 @@ impl SimWorld {
             || (since_score >= 33.0 && self.physics.field_in_motion())
         {
             self.last_score_ms = now_ms;
-            let auton_phase = (self.comp_status & COMP_AUTONOMOUS) != 0;
-            if let Some(score) = self.physics.evaluate_score(auton_phase) {
+            if let Some(score) = self.physics.evaluate_score() {
                 self.ipc.observe(SceneFrame::Score(score));
             }
         }
@@ -81,7 +73,7 @@ impl SimWorld {
             eprintln!(
                 "[ozton-sim t={:.2}s mode=0x{:x}] pos=({:.3}, {:.3})m h={:.1}deg v_fwd={:.2}m/s omega={:.1}deg/s slip=({:.2},{:.2}) col={} moved_pieces={}",
                 self.physics.sim_time_s,
-                self.comp_status,
+                self.physics.competition().flags,
                 c.x_m,
                 c.y_m,
                 c.heading_rad.to_degrees(),

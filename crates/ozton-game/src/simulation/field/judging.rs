@@ -32,7 +32,9 @@ pub struct RobotScorePose {
     /// Width, length and height in a level frame aligned to chassis yaw.
     pub size_m: Option<[f64; 3]>,
     pub bounds: Option<Envelope>,
-    pub moving: bool,
+    /// Peak speed across all rigid links over the latest integrated step.
+    pub max_speed_mps: f64,
+    pub max_angular_speed_radps: f64,
     pub contacts: Vec<(Contact, [f64; 3])>,
 }
 
@@ -117,7 +119,7 @@ pub fn is_inspection_rule(rule: &str) -> bool {
 /// telemetry packets. An action is committed only after a clear spawn check.
 pub trait Referee: Send + Sync {
     fn observe_frame(&mut self, frame: &Frame<'_>);
-    fn score_frame(&self, frame: &Frame<'_>, auton: bool) -> ScoreRecord;
+    fn score_frame(&self, frame: &Frame<'_>) -> ScoreRecord;
     fn slides(&self, _field: &FieldSpec) -> Vec<SlideSpec> {
         Vec::new()
     }

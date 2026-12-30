@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, path::Path};
 
-use ozton_simulator::protocol::{COMP_AUTONOMOUS, COMP_DISABLED, ControllerInput, HubCommand};
+use ozton_simulator::protocol::{ControllerInput, HubCommand};
 use vex_sdk::V5_TouchEvent;
 
 use super::{ControllerKeyframe, PendingTouch, SimWorld, clock};
@@ -101,14 +101,7 @@ impl SimWorld {
         let mut sample_scene = false;
         for cmd in cmds {
             match cmd {
-                HubCommand::SetCompetition(flags) => {
-                    self.auto_start = None;
-                    if flags & (COMP_DISABLED | COMP_AUTONOMOUS) != 0 {
-                        self.controllers = self.controllers.map(ControllerInput::released);
-                    }
-                    self.comp_status = flags;
-                    self.update_competition();
-                }
+                HubCommand::SetCompetition(flags) => self.switch(flags),
                 HubCommand::SampleScene => sample_scene = true,
                 HubCommand::PieceDrag(action) => self.physics.drag_piece(action),
                 HubCommand::GameAction(id) => self.game_action(&id),
@@ -165,6 +158,7 @@ impl SimWorld {
                     // The running firmware and IPC clocks stay monotonic across a
                     // field reset. Avoid replaying elapsed physics in realtime mode.
                     let elapsed = self.physics.sim_time_s;
+                    let competition = self.physics.competition();
                     if let Err(error) = self.physics.reset_world(self.start_pose) {
                         self.ipc
                             .push_serial_slice(format!("Reset rejected: {error}\n").as_bytes());
@@ -174,6 +168,7 @@ impl SimWorld {
                         session.reset(elapsed, &mut self.controllers);
                     }
                     self.physics.sim_time_s = elapsed;
+                    self.physics.set_competition(competition);
                     self.last_truth_ms = now_ms - 16.0;
                     self.last_score_ms = now_ms - 200.0;
                     self.stats_dirty = true;
@@ -182,9 +177,7 @@ impl SimWorld {
             }
         }
         if sample_scene {
-            let truth = self
-                .physics
-                .truth_snapshot(self.elapsed_us(), self.comp_status);
+            let truth = self.physics.truth_snapshot(self.elapsed_us());
             self.ipc.send_live_scene(&self.physics, truth);
         }
         received

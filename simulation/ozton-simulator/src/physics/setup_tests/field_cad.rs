@@ -5,13 +5,13 @@ fn cad_loader_raises_on_its_guide_and_releases_a_cup() {
     let mut robot = drivetrain();
     robot.physics.fidelity = SimFidelity::performance();
     let mut world = PhysicsWorld::new(robot, "override_match", (0., -1.2, 0.), 1).unwrap();
-    world.set_competition(0, None);
+    world.set_competition(crate::competition::Snapshot::from_flags(0));
     world
         .game_action(r#"{"loader":"north","lift":"up"}"#)
         .unwrap();
     world.step(0.4, true);
     world.finish_step();
-    let score = world.evaluate_score(false).unwrap();
+    let score = world.evaluate_score().unwrap();
     let heights = score.state["loaders"]["heights_m"].as_array().unwrap();
     assert!(
         heights.iter().any(|height| height.as_f64().unwrap() > 0.20),
@@ -30,11 +30,11 @@ fn placed_pins_start_supported_and_wake_on_impact() {
 
     let mut world = PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
     assert_eq!(world.sim_time_s, 0.);
-    assert_eq!(world.evaluate_score(false).unwrap().state["placed_pins"], 5);
+    assert_eq!(world.evaluate_score().unwrap().state["placed_pins"], 5);
     let sleep_delay = rapier3d_f64::prelude::RigidBodyActivation::default_time_until_sleep();
     world.step(3. * sleep_delay, true);
     world.finish_step();
-    assert_eq!(world.evaluate_score(false).unwrap().state["placed_pins"], 5);
+    assert_eq!(world.evaluate_score().unwrap().state["placed_pins"], 5);
     let scene = &mut world.engine;
     assert!(
         scene
@@ -124,7 +124,7 @@ fn side_feed_clears_the_raised_gap_and_leads_with_the_pin_on_both_walls() {
         let mut world =
             PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
         world.alliance = alliance;
-        world.set_competition(0, None);
+        world.set_competition(crate::competition::Snapshot::from_flags(0));
         world
             .game_action(r#"{"loader":"north","lift":"up"}"#)
             .unwrap();
@@ -164,4 +164,31 @@ fn resting_pieces_sleep_while_an_unsupported_cup_keeps_falling() {
     assert!(!bodies[flying].is_sleeping());
     assert!(bodies[flying].translation().z < start.z - 0.25);
     assert!(bodies[resting].is_sleeping());
+}
+
+#[test]
+fn autonomous_awards_survive_disabled_and_direct_driver_handoffs() {
+    use crate::competition::{AUTONOMOUS, DISABLED, DRIVER, Snapshot};
+    for handoff in [DRIVER, DISABLED | AUTONOMOUS] {
+        let mut world =
+            PhysicsWorld::new(drivetrain(), "override_match", (0., -1.2, 0.), 1).unwrap();
+        let awards = |world: &PhysicsWorld| {
+            let score = world.evaluate_score().unwrap();
+            (
+                score.red_auton_bonus,
+                score.blue_auton_bonus,
+                score.red_awp,
+                score.blue_awp,
+            )
+        };
+        world.set_competition(Snapshot::from_flags(DISABLED | AUTONOMOUS));
+        assert_eq!(awards(&world), (0, 0, false, false));
+        world.set_competition(Snapshot::from_flags(AUTONOMOUS));
+        let awarded = awards(&world);
+        assert!(awarded.0 + awarded.1 > 0);
+        for flags in [handoff, DRIVER, DISABLED, AUTONOMOUS, DRIVER] {
+            world.set_competition(Snapshot::from_flags(flags));
+            assert_eq!(awards(&world), awarded);
+        }
+    }
 }

@@ -1,8 +1,5 @@
 use super::*;
 
-const LINEAR_MPS: f64 = 0.001;
-const ANGULAR_RADPS: f64 = 0.01;
-
 impl PhysicsWorld {
     pub(super) fn measure_robot(&mut self) {
         let mut pose = std::mem::take(&mut self.judging.robot);
@@ -21,28 +18,30 @@ impl PhysicsWorld {
             return;
         }
         self.judging.last_motion_s = self.sim_time_s;
-        let max_distance_sq = (LINEAR_MPS * dt).powi(2);
-        // The vector part of the relative quaternion has length sin(angle / 2).
-        // This stays precise for short steps and treats q and -q identically.
-        let max_rotation_sq = libm::sin(0.5 * ANGULAR_RADPS * dt).powi(2);
-        if !previous.is_empty() {
-            robot.moving = false;
-        }
+        let mut displacement_sq: f64 = 0.;
+        let mut rotation_sq: f64 = 0.;
+        let integrated = !previous.is_empty();
         // Link order is fixed until reset_judging rebuilds the world snapshot.
         for (i, &handle) in self.robot_physics.links.values().enumerate() {
             let body = &self.engine.sim.bodies[handle];
             let current = Pose::from_parts(body.center_of_mass(), *body.rotation());
             if let Some(last) = previous.get_mut(i) {
-                robot.moving |= (current.translation - last.translation).length_squared()
-                    > max_distance_sq
-                    || (current.rotation * last.rotation.conjugate())
+                displacement_sq =
+                    displacement_sq.max((current.translation - last.translation).length_squared());
+                // sin(angle/2) stays precise for small steps and is invariant to quaternion sign.
+                rotation_sq = rotation_sq.max(
+                    (current.rotation * last.rotation.conjugate())
                         .xyz()
-                        .length_squared()
-                        > max_rotation_sq;
+                        .length_squared(),
+                );
                 *last = current;
             } else {
                 previous.push(current);
             }
+        }
+        if integrated {
+            robot.max_speed_mps = displacement_sq.sqrt() / dt;
+            robot.max_angular_speed_radps = 2. * rotation_sq.sqrt().min(1.).asin() / dt;
         }
     }
 
@@ -53,10 +52,13 @@ impl PhysicsWorld {
         r.contacts.clear();
         // Initial and stateless score queries have no integrated step to compare.
         if self.judging.previous_links.is_empty() {
-            r.moving = self.robot_physics.links.values().any(|&handle| {
+            r.max_speed_mps = 0.;
+            r.max_angular_speed_radps = 0.;
+            for &handle in self.robot_physics.links.values() {
                 let body = &sim.bodies[handle];
-                body.linvel().length() > LINEAR_MPS || body.angvel().length() > ANGULAR_RADPS
-            });
+                r.max_speed_mps = r.max_speed_mps.max(body.linvel().length());
+                r.max_angular_speed_radps = r.max_angular_speed_radps.max(body.angvel().length());
+            }
         }
         r.projections.clear();
         let level = Pose::from_parts(

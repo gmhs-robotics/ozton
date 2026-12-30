@@ -96,7 +96,7 @@ impl Telemetry {
                 if let Ok(mut st) = status.lock() {
                     st.time_s = snap.time_us as f64 * 1e-6;
                     st.colliding = snap.colliding;
-                    st.comp_status = snap.comp_status;
+                    st.competition = snap.competition;
                     st.received = true;
                 }
             }
