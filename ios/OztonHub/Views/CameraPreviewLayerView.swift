@@ -3,7 +3,7 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// Hardware-backed `AVCaptureVideoPreviewLayer` view for zero-copy 60 FPS live camera preview.
+/// Hardware-backed `AVCaptureVideoPreviewLayer` view for zero-copy live camera preview.
 /// Uses `.resizeAspect` so the full sensor field of view matches `FieldOverlayCanvas` 1:1.
 struct CameraPreviewLayerView: UIViewRepresentable {
     let session: AVCaptureSession

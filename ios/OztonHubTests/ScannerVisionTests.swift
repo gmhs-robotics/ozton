@@ -1,4 +1,5 @@
 import CoreVideo
+import ImageIO
 import Metal
 import XCTest
 @testable import OztonHub
@@ -7,6 +8,9 @@ final class ScannerVisionTests: XCTestCase {
     private let intrinsics = CameraIntrinsics(
         fx: 2400, fy: 2400, cx: 1919.5, cy: 1079.5, width: 3840, height: 2160, source: .captureDevice
     )
+    private let fullHD = CameraIntrinsics(
+        fx: 1200, fy: 1200, cx: 959.5, cy: 539.5, width: 1920, height: 1080, source: .captureDevice
+    )
     private let cameraY = Double(GPSField.portable.innerWallM) - 2400 * Double(GPSField.portable.rowHeightM) / 21
     private let mount = ChassisTagMount(
         id: 204, sizeM: 0.08, heightM: 0.4, rightM: 0, forwardM: 0, topYawRad: 0, sideMount: true
@@ -14,7 +18,9 @@ final class ScannerVisionTests: XCTestCase {
     private let processor = CameraFrameProcessor()
     private let session = UUID()
 
-    private var locked: FieldVisionMode {
+    private var locked: FieldVisionMode { lockedMode(intrinsics) }
+
+    private func lockedMode(_ intrinsics: CameraIntrinsics) -> FieldVisionMode {
         let pose = GpsPoseEstimate(
             xM: 0, yM: cameraY, zM: 0.9, headingRad: 0, reprojectionRMSEPx: 0.5,
             inlierRatio: 1, pointCount: 8, stripIDs: [4], intrinsicsSource: intrinsics.source,
@@ -30,7 +36,7 @@ final class ScannerVisionTests: XCTestCase {
     // A level camera looks along +Y at the north strip and a vertical 80 mm tag two meters away.
     private func image(
         blur: Int = 0, centers: [Int] = [1920], pitch: Int = 12, clutter: Bool = false,
-        showStrip: Bool = true, tag: ChassisTagMount? = nil
+        showStrip: Bool = true, tag: ChassisTagMount? = nil, skew: Bool = false
     ) throws -> CVPixelBuffer {
         var result: CVPixelBuffer?
         let attributes = [
@@ -86,24 +92,104 @@ final class ScannerVisionTests: XCTestCase {
                             || white.contains(SIMD2(UInt32(x / pitch), UInt32(v / pitch)))
                         sum += light ? 224 : 32
                     }
-                    bytes[(1680 - edge / 2 + y) * rowBytes + center - edge / 2 + x] = UInt8(sum / (2 * blur + 1))
+                    let shift = skew ? y / 4 : 0
+                    bytes[(1680 - edge / 2 + y) * rowBytes + center - edge / 2 + x + shift] = UInt8(sum / (2 * blur + 1))
                 }
             }
         }
         return buffer
     }
 
+    private func halfResolution(_ source: CVPixelBuffer) throws -> CVPixelBuffer {
+        var result: CVPixelBuffer?
+        let attributes = [
+            kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:]
+        ] as CFDictionary
+        let width = CVPixelBufferGetWidth(source) / 2
+        let height = CVPixelBufferGetHeight(source) / 2
+        XCTAssertEqual(CVPixelBufferCreate(
+            nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, attributes, &result
+        ), kCVReturnSuccess)
+        let buffer = try XCTUnwrap(result)
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(source, .readOnly), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, []), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let input = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(source, 0)).assumingMemoryBound(to: UInt8.self)
+        let output = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(source, 0)
+        let outputStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        // Preserve fractional strip heights. Rounding each 10.5-pixel row to
+        // 11 independently changes the surveyed geometry by nearly 5 percent.
+        for y in 0..<height {
+            for x in 0..<width {
+                let index = 2 * (y * stride + x)
+                let top = Int(input[index]) + Int(input[index + 1])
+                let bottom = Int(input[index + stride]) + Int(input[index + stride + 1])
+                output[y * outputStride + x] = UInt8((top + bottom) / 4)
+            }
+        }
+        return buffer
+    }
+
     private func analyze(
-        _ buffer: CVPixelBuffer, mode: FieldVisionMode, tags: Bool = true, time: Int64 = 1234
+        _ buffer: CVPixelBuffer, mode: FieldVisionMode, tags: Bool = true, time: Int64 = 1234,
+        camera: CameraIntrinsics? = nil
     ) throws -> LiveCameraFrame {
         try XCTSkipUnless(MTLCreateSystemDefaultDevice() != nil)
         let frame = try XCTUnwrap(processor.process(
-            buffer, orientation: .up, intrinsics: intrinsics, detectRobotTags: tags,
+            buffer, orientation: .up, intrinsics: camera ?? intrinsics, detectRobotTags: tags,
             collectDiagnostics: true, robotTagMount: mount, robotTagSessionID: session,
             exposureUnixUs: time, visionMode: mode
         ))
         XCTAssertNotEqual(frame.analysis.status, .metalUnavailable)
         return frame
+    }
+
+    func testAutomaticAndManualCapture() throws {
+        let automatic = try XCTUnwrap(CameraCapturePreference(storageKey: "auto"))
+        XCTAssertEqual(automatic, .automatic)
+        let modes = CameraCaptureMode.preferredOrder
+        let ordered = try automatic.orderedModes(from: modes)
+        XCTAssertEqual(ordered.first, .fhd1080p60)
+        XCTAssertTrue(ordered.allSatisfy { $0.fps <= 60 })
+        XCTAssertEqual(try automatic.orderedModes(from: [.uhd4K30, .fhd1080p30]).first, .fhd1080p30)
+        XCTAssertThrowsError(try automatic.orderedModes(from: []))
+        for mode in modes {
+            let manual = try XCTUnwrap(CameraCapturePreference(storageKey: mode.storageKey))
+            XCTAssertEqual(try manual.orderedModes(from: modes), [mode])
+            XCTAssertThrowsError(try manual.orderedModes(from: modes.filter { $0 != mode }))
+        }
+    }
+
+    func testAutomaticResolutionAndQuarterTurns() throws {
+        try XCTSkipUnless(MTLCreateSystemDefaultDevice() != nil)
+        let camera = fullHD
+        let buffer = try halfResolution(image())
+        let tripod = try XCTUnwrap(processor.process(
+            buffer, orientation: .up, intrinsics: camera, detectRobotTags: true,
+            robotTagMount: mount, robotTagSessionID: session, exposureUnixUs: 1000, visionMode: lockedMode(camera)
+        ))
+        XCTAssertEqual(tripod.robotReference?.tagID, mount.id)
+        for orientation in [CGImagePropertyOrientation.up, .right, .down, .left] {
+            let frame = try XCTUnwrap(processor.process(
+                buffer, orientation: orientation, intrinsics: camera.oriented(orientation), detectRobotTags: true,
+                robotTagMount: mount, robotTagSessionID: session, exposureUnixUs: 2000
+            ))
+            XCTAssertEqual(frame.analysis.pose?.stripIDs, [4], "\(orientation)")
+            XCTAssertEqual(frame.analysis.outlines.filter { $0.kind == .robotTag }.map(\.id), [mount.id])
+            XCTAssertEqual(frame.robotReference?.tagID, mount.id, "\(orientation), pose \(String(describing: frame.analysis.pose))")
+        }
+    }
+
+    func testObliqueContourAndTagCellOrder() throws {
+        let cells = RobotTagFamily.bitCells
+        XCTAssertEqual(cells.count, 36)
+        for (index, cell) in cells.enumerated() {
+            XCTAssertEqual(cells[(index + 9) % cells.count], SIMD2(7 - cell.y, cell.x))
+        }
+        let frame = try analyze(image(showStrip: false, skew: true), mode: locked)
+        XCTAssertEqual(frame.analysis.outlines.map(\.id), [mount.id])
     }
 
     func testBlurredTag() throws {
@@ -161,27 +247,29 @@ final class ScannerVisionTests: XCTestCase {
 
     func testScannerThroughput() throws {
         for (scene, buffer) in [("clean", try image()), ("clutter", try image(clutter: true)), ("blur", try image(blur: 4))] {
-            let modes = [("gps", FieldVisionMode.gps, false), ("tripod", locked, true), ("both", .gps, true)]
-            for (name, mode, tags) in modes {
-                let warm = try analyze(buffer, mode: mode, tags: tags)
-                var samples = [Double]()
-                for i in 1...15 {
-                    let time = Int64(i * 8333)
-                    let frame = try analyze(buffer, mode: mode, tags: tags, time: time)
-                    samples.append(frame.metrics.totalTimeMs)
-                    XCTAssertEqual(frame.analysis.pose?.stripIDs, [4])
-                    XCTAssertEqual(frame.analysis.pose?.intrinsics, intrinsics)
-                    XCTAssertEqual(frame.robotReference?.tagID, tags ? mount.id : nil)
-                    XCTAssertEqual(frame.robotReference?.captureUnixUs, tags ? time : nil)
-                    if let reference = frame.robotReference {
-                        XCTAssertEqual(reference.xM, 0, accuracy: 0.02)
-                        XCTAssertEqual(reference.yM, cameraY + 2, accuracy: 0.02)
-                        XCTAssertEqual(reference.headingRad, 0, accuracy: 0.02)
+            for (input, camera) in [(buffer, intrinsics), (try halfResolution(buffer), fullHD)] {
+                let modes = [("gps", FieldVisionMode.gps, false), ("tripod", lockedMode(camera), true), ("both", .gps, true)]
+                for (name, mode, tags) in modes {
+                    let warm = try analyze(input, mode: mode, tags: tags, camera: camera)
+                    var samples = [Double]()
+                    for i in 1...15 {
+                        let time = Int64(i * 8333)
+                        let frame = try analyze(input, mode: mode, tags: tags, time: time, camera: camera)
+                        samples.append(frame.metrics.totalTimeMs)
+                        XCTAssertEqual(frame.analysis.pose?.stripIDs, [4])
+                        XCTAssertEqual(frame.analysis.pose?.intrinsics, camera)
+                        XCTAssertEqual(frame.robotReference?.tagID, tags ? mount.id : nil)
+                        XCTAssertEqual(frame.robotReference?.captureUnixUs, tags ? time : nil)
+                        if let reference = frame.robotReference {
+                            XCTAssertEqual(reference.xM, 0, accuracy: 0.02)
+                            XCTAssertEqual(reference.yM, cameraY + 2, accuracy: 0.02)
+                            XCTAssertEqual(reference.headingRad, 0, accuracy: 0.02)
+                        }
                     }
+                    samples.sort()
+                    print("scanner \(scene) \(name) width=\(camera.width) tiles=\(warm.analysis.diagnostics?.activeTiles ?? 0) "
+                        + "median_ms=\(samples[7]) max_ms=\(samples[14])")
                 }
-                samples.sort()
-                print("scanner \(scene) \(name) tiles=\(warm.analysis.diagnostics?.activeTiles ?? 0) "
-                    + "median_ms=\(samples[7]) max_ms=\(samples[14])")
             }
         }
     }

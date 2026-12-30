@@ -26,7 +26,7 @@ final class CameraCaptureService: @unchecked Sendable {
     private var device: AVCaptureDevice?
     private var formats: [CameraCaptureFormat] = [] // sessionQueue
     private var availableModes: [CameraCaptureMode] = [] // sessionQueue
-    private var activePreference: CameraCapturePreference = .highestSupported // sessionQueue
+    private var activePreference: CameraCapturePreference = .automatic // sessionQueue
     private var cadenceIssue: CameraCaptureIssue? // sessionQueue
     private var pressureLevel: AVCaptureDevice.SystemPressureState.Level = .nominal // sessionQueue
     private var activeCondition: CameraCaptureIssue? // sessionQueue
@@ -99,7 +99,7 @@ final class CameraCaptureService: @unchecked Sendable {
     }
 
     func start(
-        preference: CameraCapturePreference = .highestSupported,
+        preference: CameraCapturePreference = .automatic,
         onFrame: @escaping @Sendable (LiveCameraFrame) -> Void,
         onEvent: @escaping @Sendable (CameraCaptureEvent) -> Void
     ) async throws {
@@ -200,7 +200,7 @@ final class CameraCaptureService: @unchecked Sendable {
             throw CaptureError.unavailable(
                 "Requested \(requested.label) does not support calibrated camera frames on this device."
             )
-        case .highestSupported:
+        case .automatic:
             throw CaptureError.unavailable("No supported format delivers calibrated camera frames.")
         }
     }

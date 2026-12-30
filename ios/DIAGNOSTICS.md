@@ -18,11 +18,17 @@ A second journal event reports rates before preview coalescing and upload. Compa
 | `robot_fps` | Frames per second with a fitted mounted tag and valid exposure timestamp, before publisher admission |
 | `analysis_mean_ms`, `exposure_age_p95_ms` | Mean processor time and 95th percentile time from synchronized exposure to analysis completion, excluding frames without a usable timestamp from the percentile |
 
-For 120 fps the processing budget is 8.33 ms per frame. Check `analysis_skips`, `capture_drops` and valid references alongside latency. A successful camera lock alone says nothing about how often the robot was measured.
+At 60 fps the frame interval is 16.67 ms. At 30 fps it is 33.33 ms. Check `analysis_skips`, `capture_drops` and valid references alongside latency. A successful camera lock alone says nothing about how often the robot was measured.
+
+## Comparing sustained performance on iPhone
+
+Use a Release build, a fixed tripod, the same lighting, screen brightness and charge state, and a measured mount. Let the phone return to nominal temperature before each run. Compare Auto against the previous manual mode for at least ten minutes per run. Repeat with the farthest expected tag and with the robot moving. Test tripod and moving-camera analysis separately.
+
+Compare the first and last minute of `tag_fps`, `robot_fps`, `exposure_age_p95_ms`, busy skips and thermal state. Check pose error against measured positions and record power with Instruments. Confirm that the selected capture target stays fixed throughout each run.
 
 ## Repeating the synthetic benchmark
 
-Run `ScannerVisionTests/testScannerThroughput` in the Ozton Hub test scheme on a Metal-capable simulator. Each `scanner` log line gives the median and maximum processor time for 15 samples after a warm-up, using upright 3840×2160 full-range luma. The scenes include a clean strip and tag, short alternating distractors, and nine-pixel vertical motion blur. Each sample checks the expected strip and, where enabled, the mounted tag ID and exposure time. Simulator processing times exclude camera delivery, networking and sustained phone thermal load.
+Run `ScannerVisionTests/testScannerThroughput` in the Ozton Hub test scheme on a Metal-capable simulator. Each `scanner` log line gives the median and maximum processor time for 15 samples after a warm-up, using upright full-range luma at 3840×2160 and at 1920×1080. The smaller image averages each 2×2 block before timing begins. The scenes include a clean strip and tag, short alternating distractors, and nine-pixel vertical motion blur. Each sample checks the expected strip and, where enabled, the mounted tag ID and exposure time. Simulator processing times exclude camera delivery, networking and sustained phone thermal load.
 
 ## Developer recording
 
