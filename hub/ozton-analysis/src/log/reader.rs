@@ -9,7 +9,7 @@ use std::{
 
 use ozton_log::{self as wire, Packet};
 
-use super::{incremental::IncrementalSession, Row, Session};
+use super::{Session, SessionBuilder};
 
 const INITIAL_SNAPSHOT_ROWS: usize = 512;
 const INITIAL_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(40);
@@ -58,18 +58,24 @@ pub fn read_streaming(
 }
 
 pub fn parse(reader: impl Read) -> io::Result<Vec<Session>> {
-    let mut session = Session::default();
-    let integrity = scan(reader, |packet| {
-        let ordinal = session.rows.len() + 1;
-        session.rows.push(Row::from_packet(&packet, ordinal));
-        Ok(())
-    })?;
-    session.skipped = integrity
-        .rejected_frame_candidates
-        .saturating_add(usize::from(integrity.trailing_bytes != 0));
-    session.recording_integrity = Some(integrity);
-    session.finish();
-    Ok(vec![session])
+    let mut reader = super::RecordingReader::new(reader)?;
+    let mut builder = SessionBuilder::default();
+    while read_batch(&mut reader, &mut builder)? {}
+    builder.finish_file(reader.discarded, reader.trailing)
+}
+
+fn read_batch(reader: &mut impl Read, builder: &mut SessionBuilder) -> io::Result<bool> {
+    let mut bytes = [0; 8192];
+    loop {
+        match reader.read(&mut bytes) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Ok(0) => return Ok(false),
+            result => {
+                builder.push_bytes(&bytes[..result?])?;
+                return Ok(true);
+            }
+        }
+    }
 }
 
 struct CountingReader<R> {
@@ -94,9 +100,7 @@ fn parse_streaming(
     mut on_snapshot: impl FnMut(Vec<Session>, StreamProgress),
 ) -> io::Result<()> {
     let mut reader = super::RecordingReader::new(reader)?;
-    let mut decoder = wire::Decoder::default();
-    let mut builder = IncrementalSession::default();
-    let mut bytes = [0; 8192];
+    let mut builder = SessionBuilder::default();
     let mut emitted_initial = false;
     let mut last_emit = Instant::now();
     let mut last_emit_rows = 0_usize;
@@ -105,16 +109,8 @@ fn parse_streaming(
         if cancel.load(Ordering::Relaxed) {
             return Ok(());
         }
-        let count = match reader.read(&mut bytes) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            result => result?,
-        };
-        if count == 0 {
+        if !read_batch(&mut reader, &mut builder)? {
             break;
-        }
-        decoder.push(&bytes[..count]);
-        for packet in decoder.by_ref() {
-            builder.push_packet(&packet);
         }
         if builder.row_count() == 0 {
             continue;
@@ -133,12 +129,12 @@ fn parse_streaming(
             if cancel.load(Ordering::Relaxed) {
                 return Ok(());
             }
-            let session = builder.snapshot();
+            let sessions = builder.snapshot_with_discarded(reader.discarded);
             emitted_initial = true;
             last_emit = Instant::now();
             last_emit_rows = builder.row_count();
             on_snapshot(
-                vec![session],
+                sessions,
                 StreamProgress {
                     bytes_read: read_so_far,
                     total_bytes,
@@ -150,18 +146,9 @@ fn parse_streaming(
     if cancel.load(Ordering::Relaxed) {
         return Ok(());
     }
-    decoder.end_input();
-    for packet in decoder.by_ref() {
-        builder.push_packet(&packet);
-    }
-    let integrity = RecordingIntegrity {
-        rejected_frame_candidates: decoder.corrupt(),
-        discarded_bytes: decoder.discarded_bytes() + reader.discarded,
-        trailing_bytes: decoder.trailing_bytes() + reader.trailing,
-    };
-    let session = builder.finish(integrity);
+    let sessions = builder.finish_file(reader.discarded, reader.trailing)?;
     on_snapshot(
-        vec![session],
+        sessions,
         StreamProgress {
             bytes_read: total_bytes,
             total_bytes,

@@ -2,10 +2,12 @@ use ozton_log::{ELAPSED_CLOCK, TRACKING_CLOCK};
 
 use super::Row;
 
-pub(super) fn shared_tracking_clock(rows: &[Row]) -> Option<&str> {
+// Rows have already been demultiplexed and use the producer's local IDs.
+// A legacy firmware declaration on zero only applies within this input.
+pub(super) fn shared_tracking_clock<'a>(rows: impl Iterator<Item = &'a Row>) -> Option<&'a str> {
     let mut tracking_declared = false;
     let mut clock_id = None;
-    for row in rows.iter().filter(|row| row.kind == "STREAM_CONTEXT") {
+    for row in rows.filter(|row| row.kind == "STREAM_CONTEXT") {
         match row.text("clock") {
             TRACKING_CLOCK if row.stream_id == 0 => {
                 tracking_declared = row.value("clock_id").is_none();
@@ -26,13 +28,17 @@ pub(super) fn shared_tracking_clock(rows: &[Row]) -> Option<&str> {
     clock_id.filter(|_| tracking_declared)
 }
 
-pub(super) fn infer_tracking_offset(rows: &[Row]) -> Option<f64> {
+pub(super) fn infer_tracking_offset<'a>(
+    rows: impl Iterator<Item = &'a Row> + Clone,
+) -> Option<f64> {
+    if shared_tracking_clock(rows.clone()).is_some() {
+        return Some(0.0);
+    }
     // Physical tracking snapshots can have a different clock origin from log
     // events. TRACKING_UPDATE reports both clocks on the same row.
     let mut offsets: Vec<_> = rows
-        .iter()
         .filter(|row| row.kind == "TRACKING_UPDATE")
-        .filter_map(|row| Some(row.time? - row.num("snapshot_ms")?))
+        .filter_map(|row| Some(row.timestamp_us? as f64 / 1000.0 - row.num("snapshot_ms")?))
         .filter(|v| v.is_finite())
         .collect();
     if offsets.len() < 2 {

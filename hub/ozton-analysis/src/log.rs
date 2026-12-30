@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use ozton_log as wire;
 
 mod blocks;
+mod builder;
 mod clock;
 mod convert;
 mod export;
@@ -10,9 +11,11 @@ mod incremental;
 mod index;
 mod reader;
 mod row;
+mod unindex;
 mod writer;
 
 pub use blocks::RecordingReader;
+pub use builder::SessionBuilder;
 pub use convert::convert;
 pub use export::export;
 pub(crate) use export::json_value;
@@ -79,7 +82,7 @@ impl Session {
     }
 
     pub(crate) fn shared_tracking_clock(&self) -> Option<&str> {
-        clock::shared_tracking_clock(&self.rows)
+        clock::shared_tracking_clock(self.rows.iter())
     }
 
     /// Prefer the field controller when firmware also reports its mode.
@@ -132,3 +135,6 @@ impl Session {
         indices.split_at(next)
     }
 }
+
+#[cfg(test)]
+mod tests;
