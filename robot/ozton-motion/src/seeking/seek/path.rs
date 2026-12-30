@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
     ctx: &mut MotionContext<'_, Drivetrain<M, T, L>>,
-    path: &Path,
+    mut follower: ProfiledFollower<'_>,
     transform: FieldTransform,
     engine: Engine,
     raw_options: DriveOptions,
@@ -10,14 +10,11 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
     handoff: Handoff,
 ) -> Result<(), MotionError<M::Error>> {
     ctx.reset_stage();
+    let path = follower.path();
     let reverse = engine.travel == Some(TravelDirection::Backward);
     let (config, options) = engine
         .config
         .constrained_for_path(raw_options, path.limits());
-    let mut follower = ProfiledFollower::new(path, config.path.lookahead.nominal())
-        .with_config(config.path)
-        .and_then(|f| f.prepare(ctx.period, reverse))
-        .ok_or(MotionError::Configuration)?;
 
     let mut slew = DifferentialFeedback::new(config.tuning).with_config(config);
     let mut seed_slew = true;

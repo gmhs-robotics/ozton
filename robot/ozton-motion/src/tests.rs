@@ -29,7 +29,8 @@ impl Drive for Fake {
 }
 impl HasBraking for Fake {
     type BrakeError = ();
-    fn apply_brake(&mut self, _: BrakeMode) -> Result<(), ()> {
+    fn apply_brake(&mut self, mode: BrakeMode) -> Result<(), ()> {
+        self.brakes.push(mode);
         Ok(())
     }
 }
@@ -124,6 +125,7 @@ fn once<F: Future>(f: F) -> Poll<F::Output> {
 mod execution;
 
 mod controllers;
+mod paths;
 
 #[test]
 fn cancellation_inside_start_hook_wins_too() {

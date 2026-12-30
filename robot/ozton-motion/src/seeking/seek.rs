@@ -7,23 +7,23 @@ use ozton_drivetrain::{BrakeMode, Drivetrain};
 use ozton_game::FieldTransform;
 use ozton_localization::{Feedback, LocalizationEstimate};
 use ozton_log::Value;
+#[cfg(feature = "logging")]
+use ozton_math::path::Path;
 use ozton_math::{
     geometry::{DVec2, Pose, bearing, direction, wrap_heading},
-    path::Path,
     qty,
     uom::si::f64::{Angle, Length},
 };
 
-use super::{DifferentialModel, Engine, TravelDirection};
+use super::{DifferentialModel, Engine, FollowPath, TravelDirection};
 use crate::{
     Handoff, Mirrorable, Motion, MotionConfig, MotionContext, MotionError,
     basic::differential::{DifferentialFeedback, DifferentialTarget, DriveOptions},
     pursuit::profiled::ProfiledFollower,
 };
 
-#[derive(Clone, Copy)]
 pub(super) enum Command<'a> {
-    Path(&'a Path),
+    Path(FollowPath<'a>),
     Distance(Length),
     Travel(Length, TravelDirection),
     Relative(Angle),
@@ -52,6 +52,28 @@ impl<'a> SeekMotion<'a> {
             command,
             path_transform: FieldTransform::Identity,
         }
+    }
+
+    fn prepare<M: DifferentialModel>(
+        &mut self,
+        model: &M,
+        period: Option<Duration>,
+    ) -> Result<DriveOptions, MotionError<M::Error>> {
+        let config = self.engine.config;
+        let width = model.track_width().ok_or(MotionError::Configuration)?;
+        let period = period.unwrap_or(config.timing.period);
+        let options = config.options(width);
+        if !self.valid()
+            || !options.valid()
+            || period.is_zero()
+            || std::time::Instant::now().checked_add(period).is_none()
+        {
+            return Err(MotionError::Configuration);
+        }
+        if let Command::Path(path) = &mut self.command {
+            path.prepare(self.engine, width, period)?;
+        }
+        Ok(options)
     }
 
     fn valid(&self) -> bool {
@@ -149,27 +171,27 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
         }
     }
 
+    fn preflight(
+        &mut self,
+        drive: &Drivetrain<M, T, L>,
+        period: Option<Duration>,
+    ) -> Result<(), Self::Error> {
+        self.prepare(&drive.model, period).map(|_| ())
+    }
+
     async fn execute<'c, 'a>(
-        self,
+        mut self,
         ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
     ) -> Result<(), Self::Error>
     where
         Self: 'c,
         'c: 'a,
     {
-        if !self.valid() {
-            return Err(MotionError::Configuration);
-        }
-        let width = ctx
-            .drive
-            .model
-            .track_width()
-            .ok_or(MotionError::Configuration)?;
+        let options = self.prepare(&ctx.drive.model, ctx.period_override)?;
         let config = self.engine.config;
         ctx.reset_stage();
         ctx.period = ctx.period_override.unwrap_or(config.timing.period);
         ctx.check_hooks()?;
-        let options = config.options(width);
         let timeout = ctx.stage_timeout.unwrap_or(config.timing.stage_timeout);
         let handoff = ctx.handoff;
 
@@ -197,10 +219,11 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
         let speed = options.maximum_wheel_speed;
 
         match self.command {
-            Command::Path(path) => {
+            Command::Path(mut path) => {
                 run_path(
                     ctx,
-                    path,
+                    path.follower(config.path)
+                        .ok_or(MotionError::Configuration)?,
                     self.path_transform,
                     self.engine,
                     options,

@@ -57,14 +57,11 @@ where
     fn entry_handoff(&self) -> Handoff {
         Handoff::Stop
     }
-    async fn execute<'c, 'a>(
-        self,
-        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
-    ) -> Result<(), Self::Error>
-    where
-        Self: 'c,
-        'c: 'a,
-    {
+    fn preflight(
+        &mut self,
+        _drive: &Drivetrain<M, T, L>,
+        _period: Option<Duration>,
+    ) -> Result<(), Self::Error> {
         if ![
             self.advance.value,
             self.reverse.value,
@@ -79,6 +76,17 @@ where
         {
             return Err(MotionError::Configuration);
         }
+        Ok(())
+    }
+    async fn execute<'c, 'a>(
+        mut self,
+        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
+    ) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        self.preflight(ctx.drive, ctx.period_override)?;
         let mut baseline = None;
         for (distance, effort) in [
             (self.advance.value, self.forward_effort),

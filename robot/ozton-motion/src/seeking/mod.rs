@@ -2,17 +2,15 @@
 //! `PurePursuit`, `Ramsete`, `LtvLqr`).
 
 mod controllers;
+mod paths;
 mod seek;
-
 use std::time::Duration;
 
 pub use controllers::{Basic, Boomerang, LtvLqr, PurePursuit, Ramsete};
 use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking, MotionGeometry, WheelActuation};
 use ozton_localization::LocalizationEstimate;
-use ozton_math::{
-    path::{Path, PathSample},
-    uom::si::f64::Length,
-};
+use ozton_math::uom::si::f64::Length;
+pub use paths::{FollowPath, StaticPath, prepare_path};
 pub use seek::SeekMotion;
 
 use crate::{Motion, MotionConfig, MotionContext, MotionError, MotionOps, Wait};
@@ -61,24 +59,6 @@ pub async fn settle<M: DifferentialModel, T, L: LocalizationEstimate>(
         || ozton_diagnostics::log_event!(Warn, "localization", "Initial pose confidence is low"),
     );
     wait.run_with(drive, config.timing.period).await
-}
-
-/// Validate host-generated path samples against the configured physical limits.
-pub fn prepare_path<M: DifferentialModel, T, L>(
-    drive: &Drivetrain<M, T, L>,
-    config: MotionConfig,
-    samples: &'static [PathSample],
-    generated_limits: [f64; 7],
-) -> Result<Path, MotionError<M::Error>> {
-    let width = drive
-        .model
-        .track_width()
-        .ok_or(MotionError::Configuration)?;
-    let limits = config.path_limits(width);
-    if !limits.matches(generated_limits) {
-        return Err(MotionError::Configuration);
-    }
-    Path::from_precomputed(samples, limits).map_err(|_| MotionError::Configuration)
 }
 
 /// Request a stationary distance-sensor localization correction.

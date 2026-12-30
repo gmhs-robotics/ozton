@@ -92,6 +92,27 @@ impl Limits {
         ]
     }
 
+    /// Restore the SI quantities emitted by [`Self::as_array`].
+    pub const fn from_array(
+        [width, linear, wheel, accel, decel, lateral, wheel_accel]: [f64; 7],
+    ) -> Self {
+        use crate::qty;
+        Self::from_units(
+            qty!((width) m),
+            qty!((linear) m/s),
+            qty!((wheel) m/s),
+            qty!((accel) m/s^2),
+            qty!((decel) m/s^2),
+            qty!((lateral) m/s^2),
+        )
+        .with_wheel_acceleration(qty!((wheel_accel) m/s^2))
+    }
+
+    /// Check a prepared path against the installed drivetrain geometry.
+    pub fn matches_width(self, width: Length) -> bool {
+        compatible_value(width.value, self.track_width.value)
+    }
+
     pub fn is_valid(self) -> bool {
         self.as_array()
             .iter()
@@ -100,13 +121,18 @@ impl Limits {
 
     /// Confirm a generated path uses the current calibration.
     pub fn matches(self, generated: [f64; 7]) -> bool {
-        self.is_valid()
-            && self
-                .as_array()
-                .into_iter()
-                .zip(generated)
-                .all(|(a, b)| b.is_finite() && (a - b).abs() <= 1e-10 * b.abs().max(1.0))
+        self.as_array()
+            .into_iter()
+            .zip(generated)
+            .all(|(a, b)| compatible_value(a, b))
     }
+}
+
+fn compatible_value(actual: f64, generated: f64) -> bool {
+    actual > 0.0
+        && generated.is_finite()
+        && generated > 0.0
+        && (actual - generated).abs() <= 1e-10 * generated.abs().max(1.0)
 }
 
 #[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +152,7 @@ pub enum PathError {
 }
 
 pub const MAX_POINTS: usize = 4096;
+const JOIN_POSITION_TOLERANCE: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PathSample {
@@ -276,7 +303,7 @@ impl Path {
             }
             if let Some(previous) = samples.last_mut() {
                 let start = path.start();
-                if previous.pose.position.distance(start.pose.position) > 1e-6
+                if previous.pose.position.distance(start.pose.position) > JOIN_POSITION_TOLERANCE
                     || crate::geometry::wrap_heading(previous.pose.heading - start.pose.heading)
                         .value
                         .abs()
@@ -369,14 +396,12 @@ impl Path {
                 || !sample.time.is_finite()
                 || !sample.speed_cap.is_finite()
                 || sample.speed_cap < 0.0
-                || sample.speed > sample.speed_cap + 1e-8
+                || sample.speed > sample.speed_cap.min(limits.linear_speed.value) + 1e-8
                 || !sample.speed.is_finite()
                 || sample.speed < 0.0
                 || (i == 0 && (sample.distance != 0.0 || sample.time != 0.0))
                 || ((i == 0 || i + 1 == samples.len()) && sample.speed != 0.0)
-                || (i > 0
-                    && (sample.distance <= samples[i - 1].distance
-                        || sample.time <= samples[i - 1].time))
+                || (i > 0 && !parameterization::valid_segment(samples[i - 1], *sample, limits))
             {
                 return Err(PathError::InvalidPoint(i));
             }

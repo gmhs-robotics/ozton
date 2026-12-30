@@ -3,12 +3,11 @@ use std::time::Duration;
 
 use ozton_math::{
     geometry::{DVec2, Pose},
-    path::Path,
     uom::si::f64::{Angle, Length, Velocity},
 };
 
 use super::{
-    Engine, TravelDirection,
+    Engine, FollowPath, TravelDirection,
     seek::{Command, SeekMotion},
 };
 use crate::{DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, StoppingConfig};
@@ -278,8 +277,10 @@ impl LtvLqr {
 macro_rules! path_follower {
     ($($name:ident),+ $(,)?) => {$(
         impl $name {
-            pub fn follow<'a>(self, path: &'a Path) -> SeekMotion<'a> {
-                SeekMotion::new(self.engine, Command::Path(path))
+            /// Bind a generated [`crate::StaticPath`] or a borrowed [`ozton_math::path::Path`].
+            /// The guarded run checks compatibility before any segment moves.
+            pub fn follow<'a>(self, path: impl Into<FollowPath<'a>>) -> SeekMotion<'a> {
+                SeekMotion::new(self.engine, Command::Path(path.into()))
             }
         }
     )+};

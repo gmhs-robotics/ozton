@@ -20,7 +20,7 @@ let dt = &mut self.drivetrain;
 BASIC.forward(qty!(12 in)).run(dt).await?;
 BASIC.turn_to(qty!(90 deg)).run(dt).await?;
 BASIC.face(goal.center).run(dt).await?;
-PURSUIT.follow(&opening).run(dt).await?;
+PURSUIT.follow(paths::OPENING).run(dt).await?;
 BASIC.backward(qty!(6 in)).run(dt).await?;
 ```
 
@@ -46,7 +46,7 @@ Attach an assist after `.then()` to keep its state across the chain. Attach it t
 const LIFT: LiftSlowdown = LiftSlowdown::new(0.5);
 
 BASIC.forward(qty!(12 in))
-    .then(PURSUIT.follow(&path))
+    .then(PURSUIT.follow(paths::APPROACH))
     .with_assist(LIFT.using(read_lift_extension))
     .within(std::time::Duration::from_secs(5))
     .run(dt).await?;
@@ -82,30 +82,33 @@ These example gains require tuning on your robot. Use `BASIC.with_wheel_speed(sp
 
 ## Following smooth paths
 
-For complex curves, generate trajectory samples on your computer using `Waypoint` and `PathBuilder`, then load and run them on the Brain:
+Build each path on the host with `Waypoint` or `PathBuilder`. Run clearance checks against the surveyed field and robot footprint. Have the build script emit one named value per path using `path.samples()` and `path.limits().as_array()`. Here the generated module pairs the sample slice with its seven SI limits.
 
 ```rust
 use ozton::prelude::*;
 
-let path = prepare_path(&drivetrain, MOTION, SAMPLES, GENERATED_LIMITS)?;
-PurePursuit::new()
-    .with_config(MOTION)
-    .follow(&path)
-    .run(&mut drivetrain)
-    .await?;
+pub static OPENING: StaticPath = StaticPath::new(OPENING_SAMPLES, OPENING_LIMITS);
 ```
 
-Use `MotionOps::then` to run multiple segments in order.
+The descriptor borrows the static sample table. Pure Pursuit, Ramsete and LTV-LQR can all follow it with compatible settings.
 
 ```rust
-PurePursuit::new()
-    .with_config(MOTION)
-    .follow(&path_a)
-    .then(Ramsete::new().with_config(MOTION).follow(&path_b))
-    .then(Boomerang::new().with_config(MOTION).go_to_pose(goal))
-    .run(&mut drivetrain)
-    .await?;
+const OPENING_CURVE: PurePursuit = PurePursuit::new().with_config(MOTION);
+OPENING_CURVE.follow(paths::OPENING).run(dt).await?;
 ```
+
+Paths default to forward travel. For a path surveyed in reverse, set `.with_travel(TravelDirection::Backward)` on both the descriptor and the controller. The robot still visits the samples in authored order.
+
+Use `.then()` to preflight a whole chain before its first movement. Ozton checks the samples, direction, track width and generated physical limits for every known path, including paths wrapped in assists and event hooks. A mismatch returns `MotionError::Configuration` and requests a brake. A `.then_deferred()` callback runs when reached. Ozton checks the entire motion it returns before starting that motion.
+
+```rust
+OPENING_CURVE.follow(paths::OPENING)
+    .then(Ramsete::new().with_config(MOTION).follow(paths::APPROACH))
+    .then(Boomerang::new().with_config(MOTION).go_to_pose(goal))
+    .run(dt).await?;
+```
+
+If you already have a prepared `Path`, including one returned by `prepare_path`, use `.follow(&path)`. Its track width must match the drivetrain. Execution retains the tighter speed and acceleration limits of the path and controller.
 
 Use `then_action` or `then_async` for mechanism actions between segments.
 

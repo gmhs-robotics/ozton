@@ -10,6 +10,10 @@ impl<D: MotionDrive, M: Motion<D, Error = MotionError<D::Fault>>, P: FnMut() -> 
 {
     type Error = M::Error;
 
+    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, period)
+    }
+
     fn entry_handoff(&self) -> Handoff {
         self.inner.entry_handoff()
     }
