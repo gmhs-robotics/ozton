@@ -8,7 +8,9 @@ struct RobotViewer: View {
     var pose: [Double]?
     var job: String?
     var worker: Int?
+    var session: UInt64?
     var points: [SIMD3<Float>] = []
+    var onSample: ((FieldSnapshot) -> Void)?
     var onPick: ((SIMD3<Float>) -> Void)?
     @State private var camera = RobotCamera()
     @State private var showOverlay = true
@@ -18,6 +20,8 @@ struct RobotViewer: View {
     @State private var missed = false
     @State private var displayed: Display?
     @State private var requests: AsyncStream<RobotViewRequest>.Continuation?
+    @State private var feedback: AsyncStream<ViewFeedback>.Continuation?
+    @State private var latest: LiveMetadata?
     @State private var pick: RobotViewRequest?
 
     private struct Display {
@@ -25,17 +29,18 @@ struct RobotViewer: View {
         let image: UIImage
     }
 
+    private var live: Bool { store.streaming && (job != nil || session != nil) }
     private var revision: UInt64? { phase == .active ? store.robotRevision : nil }
     private var request: RobotViewRequest? {
         guard let revision else { return nil }
         return RobotViewRequest(revision: revision, yaw: camera.yaw, pitch: camera.pitch,
-                                zoom: camera.zoom, pose: pose, follow: follow, job: job, worker: worker)
+                                zoom: camera.zoom, pose: live ? nil : pose, follow: follow, job: job, worker: worker, session: session)
     }
 
     var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Label("Hub robot", systemImage: "cube").font(.subheadline.weight(.semibold))
+                Label(live ? "3D field" : "Hub robot", systemImage: "cube").font(.subheadline.weight(.semibold))
                 Spacer()
                 Menu {
                     ForEach(RobotCamera.Preset.allCases, id: \.self) { preset in
@@ -65,7 +70,7 @@ struct RobotViewer: View {
                     .background(.regularMaterial, in: Circle())
                     .padding(8)
             }
-            if pose != nil || job != nil {
+            if pose != nil || job != nil || session != nil {
                 Toggle("Follow robot", isOn: $follow)
             } else if !tags.isEmpty {
                 Toggle("Tag overlay", isOn: $showOverlay)
@@ -75,7 +80,7 @@ struct RobotViewer: View {
         .fullScreenCover(isPresented: $expanded) {
             NavigationStack {
                 viewport.background(palette.bg.ignoresSafeArea())
-                    .navigationTitle("Hub robot")
+                    .navigationTitle(live ? "3D field" : "Hub robot")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -101,7 +106,7 @@ struct RobotViewer: View {
     private var viewport: some View {
         ZStack {
             Rectangle().fill(palette.bg)
-            if failed && job != nil {
+            if failed && (live || job != nil) {
                 ProgressView("Waiting for a live frame")
             } else if failed {
                 Button("Retry robot view", systemImage: "arrow.clockwise") {
@@ -119,16 +124,64 @@ struct RobotViewer: View {
         }
         .aspectRatio(1, contentMode: .fit)
         // The visible viewport owns the stream, including when the sheet covers the list.
-        .task(id: revision) { await watch() }
+        .task(id: live ? revision : nil) {
+            if live, let request { await streamFrames(request) }
+        }
+        .task(id: live ? nil : revision) { if !live { await watch() } }
         .task(id: job == nil ? nil : revision) {
-            guard job != nil, revision != nil else { return }
+            guard !live, job != nil, revision != nil else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
                 if !Task.isCancelled, let request { requests?.yield(request) }
             }
         }
         .onChange(of: request) { _, view in
-            if let view { requests?.yield(view) }
+            if let view {
+                if !live { requests?.yield(view) }
+                else if let latest { acknowledge(latest, view) }
+            }
+        }
+    }
+
+    private func acknowledge(_ info: LiveMetadata, _ view: RobotViewRequest) {
+        feedback?.yield(ViewFeedback(stream: info.stream, sequence: info.sequence, view: view))
+    }
+
+    private func streamFrames(_ initial: RobotViewRequest) async {
+        let (updates, output) = AsyncStream.makeStream(of: ViewFeedback.self, bufferingPolicy: .bufferingNewest(1))
+        feedback = output
+        let sender = Task {
+            for await update in updates {
+                try? await store.sendFeedback(update)
+            }
+        }
+        defer {
+            output.finish()
+            sender.cancel()
+        }
+        while !Task.isCancelled {
+            do {
+                let packets = try await store.liveFrames(request ?? initial)
+                for try await packet in packets {
+                    try Task.checkCancellation()
+                    let info = try JSONDecoder().decode(LiveMetadata.self, from: packet.metadata)
+                    guard info.projection.count == 16, info.projection.allSatisfy(\.isFinite),
+                          let image = UIImage(data: packet.image),
+                          let decoded = await image.byPreparingForDisplay() else { throw CompanionError.invalidResponse }
+                    try Task.checkCancellation()
+                    guard let view = request, view.revision == initial.revision else { return }
+                    latest = info
+                    acknowledge(info, view)
+                    let frame = RobotFrame(view: view, jpeg: packet.image, projection: info.projection)
+                    displayed = Display(frame: frame, image: decoded)
+                    failed = false
+                    onSample?(info.frame)
+                }
+            } catch is CancellationError { return }
+            catch { if Task.isCancelled { return } }
+            if Task.isCancelled { return }
+            failed = true
+            try? await Task.sleep(for: .milliseconds(350))
         }
     }
 

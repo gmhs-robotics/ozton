@@ -8,7 +8,7 @@ struct SimulationJobs: View {
             OztonList {
                 if jobs.isEmpty {
                     ContentUnavailableView("No simulations", systemImage: "square.stack.3d.up",
-                        description: Text("Run a simulation job or behavior test in the open Hub project."))
+                        description: Text("Active workers and finished runs will appear here."))
                 }
                 section("In progress", jobs.filter(\.active))
                 section("Recent", jobs.filter { !$0.active })
@@ -63,6 +63,9 @@ private struct JobDetails: View {
     @Environment(\.scenePhase) private var phase
     @State private var report: JobReport?
     @State private var selected: Int?
+    @State private var confirming = false
+    @State private var cancellation: String?
+    @State private var sample: FieldSnapshot?
     @State private var failed = false
 
     private var job: SimulationJob? {
@@ -73,10 +76,26 @@ private struct JobDetails: View {
         OztonList {
             if let job {
                 JobProgress(job: job)
+                if job.active, store.controls {
+                    Button("Cancel job…", role: .destructive) { confirming = true }
+                        .confirmationDialog("Cancel \(job.label)?", isPresented: $confirming, titleVisibility: .visible) {
+                            Button("Cancel job", role: .destructive) {
+                                Task {
+                                    do {
+                                        try await store.control(FieldControl(action: .cancel, job: id))
+                                        cancellation = "Cancellation requested"
+                                    } catch { cancellation = "Cancellation wasn’t confirmed." }
+                                }
+                            }
+                            Button("Keep running", role: .cancel) {}
+                        }
+                    if let cancellation { Text(cancellation) }
+                }
                 if let message = job.lastError { Text(message).textSelection(.enabled) }
                 if failed {
                     Label("Can’t refresh results. Retrying…", systemImage: "wifi.exclamationmark")
-                } else if let report {
+                }
+                if let report {
                     if job.active { live(report.workers) }
                     results(report)
                 } else {
@@ -115,14 +134,16 @@ private struct JobDetails: View {
                     }
                 }
                 Text("Seed \(String(current.seed)) · Candidate \(current.candidate + 1)")
-                if let seconds = current.seconds {
+                if let seconds = sample?.seconds ?? current.seconds {
                     Text("\(seconds, format: .number.precision(.fractionLength(1))) s simulated").monospacedDigit()
                 }
                 if store.robotRevision != nil {
-                    RobotViewer(store: store, tags: [], pose: current.pose, job: id, worker: current.index)
+                    RobotViewer(store: store, tags: [], pose: current.pose, job: id, worker: current.index, onSample: { sample = $0 })
                         .id(current.index)
+                        .onChange(of: current.index) { sample = nil }
                 } else {
-                    Label("Open the robot model in Hub for live 3D.", systemImage: "cube")
+                    Label("Waiting for project geometry", systemImage: "cube")
+                    if let pose = current.pose { RobotPosition(store: store, pose: pose, showModel: false) }
                 }
             }
         }
