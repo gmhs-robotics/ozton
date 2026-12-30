@@ -53,6 +53,7 @@ pub const CMD_GAME_ACTION: u8 = 0x1B;
 pub const CMD_SAMPLE_SCENE: u8 = 0x1C;
 pub const CMD_LOAD_BEHAVIORS: u8 = 0x1D;
 pub const CMD_PIECE_DRAG: u8 = 0x1E;
+pub const CMD_RUN_MATCH: u8 = 0x1F;
 
 // V5 competition-control flags carried by SET_COMP and TruthSnapshot.
 pub use ozton_log::competition::{
@@ -190,6 +191,7 @@ pub enum HubCommand {
     GameAction(String),
     SampleScene,
     SetCompetition(u32),
+    RunMatch(crate::competition::MatchTiming),
     Touch(i16, i16),
     ResetPose(f64, f64, f64),
     SetSpeed(SimSpeed),
@@ -353,6 +355,7 @@ pub fn decode_stats(b: &[u8]) -> Option<SimHardwareStats> {
 pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
     match kind {
         CMD_SET_COMP if !body.is_empty() => Some(HubCommand::SetCompetition(u32::from(body[0]))),
+        CMD_RUN_MATCH => serde_json::from_slice(body).ok().map(HubCommand::RunMatch),
         CMD_TOUCH if body.len() >= 4 => Some(HubCommand::Touch(
             i16::from_le_bytes([body[0], body[1]]),
             i16::from_le_bytes([body[2], body[3]]),

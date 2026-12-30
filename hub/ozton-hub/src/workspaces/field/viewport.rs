@@ -786,6 +786,7 @@ impl Hub {
             .then(|| self.brain_corner_overlay(id, (size[0], size[1]), w.scale_factor(), p, cx))
             .flatten();
         let brain_dragging = self.brain.dragging.is_some() || self.brain.resizing.is_some();
+        let bars = self.competition_bars(id, p, w, cx);
         let mut body = div()
             .flex()
             .flex_col()
@@ -793,6 +794,7 @@ impl Hub {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
+            .children(bars)
             .child(
                 scene
                     .when(brain_dragging, |el| {

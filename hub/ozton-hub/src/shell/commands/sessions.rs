@@ -1,10 +1,15 @@
 use super::Hub;
-use crate::{app::live::UsbCaptureCommand, sim::SimulationCommand, workspaces::field::Source};
+use crate::{
+    app::live::UsbCaptureCommand,
+    sim::SimulationCommand,
+    workspaces::field::{competition::Action, Source},
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum SessionCommand {
     Simulation(SimulationCommand),
     Usb(UsbCaptureCommand),
+    Field(Action),
 }
 
 impl Hub {
@@ -18,6 +23,7 @@ impl Hub {
                 command,
                 SessionCommand::Simulation(SimulationCommand::Stop { .. })
                     | SessionCommand::Usb(UsbCaptureCommand::Stop)
+                    | SessionCommand::Field(Action::Set(ozton_log::CompetitionMode::Disabled))
             )
         {
             return false;
@@ -61,6 +67,10 @@ impl Hub {
                 .is_some_and(|root| sim.run_behavior_batch(root, &self.model.behaviors)),
             (Source::Simulation(sim), SessionCommand::Simulation(command)) => {
                 sim.dispatch_simulation(command, root.as_deref(), sim_blocked)
+            }
+            (Source::Usb(live), SessionCommand::Field(action)) => live.set_field(action),
+            (Source::Simulation(sim), SessionCommand::Field(action)) if sim.running() => {
+                sim.set_field(action)
             }
             (Source::Usb(live), SessionCommand::Usb(command)) => {
                 match live.dispatch_capture(command, root.as_deref(), blocked, &occupied) {

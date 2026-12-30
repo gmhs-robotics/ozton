@@ -1,4 +1,5 @@
-//! Read-only controller telemetry and the live field workspace.
+//! USB telemetry and local operator control.
+pub(crate) mod control;
 mod usb;
 
 use std::{
@@ -71,6 +72,27 @@ impl Live {
 
     pub fn active(&self) -> bool {
         self.stream.is_some() || self.pending_autoconnect.is_some()
+    }
+
+    pub(crate) fn field_status(&self) -> Option<control::Status> {
+        let stream = self.stream.as_ref().filter(|_| self.connected)?;
+        Some(
+            stream
+                .control
+                .lock()
+                .ok()?
+                .status(std::time::Instant::now()),
+        )
+    }
+
+    pub(crate) fn set_field(&self, command: crate::workspaces::field::competition::Action) -> bool {
+        self.connected
+            && self.stream.as_ref().is_some_and(|stream| {
+                stream
+                    .control
+                    .lock()
+                    .is_ok_and(|mut state| state.request(command))
+            })
     }
 
     pub fn connected(&self) -> bool {
@@ -169,6 +191,7 @@ impl Live {
                 self.retrying = false;
                 return self.connected.then_some(Ok("USB device connected"));
             }
+            Ok(usb::Event::ControlError(message)) => return Some(Err(message.into())),
             Ok(usb::Event::Retrying) => {
                 self.retrying = !stream.stopping();
                 return None;
@@ -431,5 +454,21 @@ mod tests {
         live.stop();
         assert!(!live.active());
         assert!(live.poll(None, &[]).is_none());
+    }
+
+    #[test]
+    fn live_views_resolve_the_controller_in_their_own_session_only() {
+        use crate::workspaces::field::{Source, Workspace};
+        let mut field = Workspace::default();
+        let id = field.attach(Source::Usb(Live {
+            connected: true,
+            ..Default::default()
+        }));
+        let phone = field.add_phone();
+        assert_eq!(field.live_targets(phone), [id]);
+        assert_eq!(field.live_targets(id), [id]);
+        field.begin_live();
+        let other_phone = field.add_phone();
+        assert!(field.live_targets(other_phone).is_empty());
     }
 }
