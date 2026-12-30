@@ -86,6 +86,12 @@ impl Segment {
         }
     }
 
+    fn permits(&self, x: f64, y: f64) -> bool {
+        self.bounds
+            .iter()
+            .all(|b| b.a * x + b.b * y <= b.c + 1e-8 * b.c.max(1.0))
+    }
+
     /// Project the feasible two-variable polytope onto x. All constraints
     /// contain the origin, so the controllable set is [0, maximum].
     /// Fourier-Motzkin elimination needs no iterative solver or allocation.
@@ -139,6 +145,23 @@ impl Segment {
     }
 }
 
+/// Check the serialized time law and the same physical inequalities used in profiling.
+pub(super) fn valid_segment(a: PathSample, b: PathSample, limits: Limits) -> bool {
+    let ds = b.distance - a.distance;
+    let dt = b.time - a.time;
+    if dt <= 0.0
+        || !super::compatible_value(ds, (a.speed + b.speed) * 0.5 * dt)
+        || (ds - a.pose.position.distance(b.pose.position)).abs() > super::JOIN_POSITION_TOLERANCE
+    {
+        return false;
+    }
+    let segment = Segment::new(a, b, limits);
+    let x = a.speed * a.speed;
+    let y = b.speed * b.speed;
+    x.max(y) <= segment.speed_squared + 1e-8 * segment.speed_squared.max(1.0)
+        && segment.permits(x, y)
+}
+
 /// Backward controllable-set pass followed by a forward reachable-speed pass.
 /// Unlike uniform time dilation, a tight corner slows only the portions of
 /// the path that must decelerate for it. Wheel acceleration is constrained
@@ -176,12 +199,7 @@ where
         let segment = Segment::new(samples[i], samples[i + 1], limits);
         let y = segment.successor(x, caps[i + 1]);
         // Guard the continuous segment inequalities against arithmetic error.
-        if !y.is_finite()
-            || segment
-                .bounds
-                .iter()
-                .any(|b| b.a * x + b.b * y > b.c + 1e-8 * b.c.max(1.0))
-        {
+        if !y.is_finite() || !segment.permits(x, y) {
             return Err(PathError::BlockedSegment(i + 1));
         }
         samples[i + 1].speed = crate::numeric::sqrt(y);

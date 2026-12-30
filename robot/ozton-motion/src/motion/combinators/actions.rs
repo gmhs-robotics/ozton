@@ -101,7 +101,8 @@ where
     {
         ctx.reset_stage();
         ctx.check_hooks()?;
-        let next = (self.resolve)(ctx.drive, self.transform)?;
+        let mut next = (self.resolve)(ctx.drive, self.transform)?;
+        next.preflight(ctx.drive, ctx.period_override)?;
         next.execute(ctx).await
     }
 }

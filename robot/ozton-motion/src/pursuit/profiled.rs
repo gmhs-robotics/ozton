@@ -2,7 +2,6 @@
 use core::f64::consts::PI;
 
 use ozton_math::{
-    following::LqrSchedule,
     geometry::{Pose, pursuit_curvature, wheel_speeds, wrap_heading},
     path::{Path, PathSample, progress::Progress},
     uom::si::{
@@ -30,49 +29,22 @@ pub(crate) struct ProfiledFollower<'path> {
     guidance: Guidance,
     elapsed: f64,
     reference_speed_scale: f64,
-    lqr: Option<LqrSchedule>,
 }
 
 impl<'path> ProfiledFollower<'path> {
-    pub fn new(path: &'path Path, lookahead: Length) -> Self {
+    pub fn new(path: &'path Path, config: crate::PathConfig, guidance: Guidance) -> Self {
         Self {
             progress: Progress::new(path),
             geometric: path.start(),
-            lookahead: Lookahead::fixed(lookahead),
-            guidance: Guidance::PurePursuit,
+            lookahead: config.lookahead,
+            guidance,
             elapsed: 0.0,
-            reference_speed_scale: 1.0,
-            lqr: None,
+            reference_speed_scale: config.reference_speed_scale,
         }
     }
 
-    pub fn with_config(mut self, config: crate::PathConfig) -> Option<Self> {
-        self.guidance = Guidance::new(config.guidance)?;
-        self.reference_speed_scale = config.reference_speed_scale;
-        if !config.lookahead.valid() {
-            return None;
-        }
-        self.lookahead = config.lookahead;
-        Some(self)
-    }
-
-    pub fn prepare(mut self, period: core::time::Duration, reverse: bool) -> Option<Self> {
-        let scale = self.reference_speed_scale;
-        if !(0.1..=1.0).contains(&scale) {
-            return None;
-        }
-        if let Guidance::Lqr(controller) = self.guidance {
-            let path = self.progress.path();
-            self.lqr =
-                Some(
-                    controller.prepare(path.end().time / scale, period.as_secs_f64(), |t| {
-                        let sample = path.at_time(ozton_math::qty!((t * scale) s));
-                        let v = if reverse { -sample.speed } else { sample.speed };
-                        [v * scale, sample.speed * sample.curvature * scale]
-                    })?,
-                );
-        }
-        Some(self)
+    pub fn path(&self) -> &'path Path {
+        self.progress.path()
     }
 
     fn time_scale(&self) -> f64 {
@@ -151,12 +123,9 @@ impl<'path> ProfiledFollower<'path> {
                 reference.speed * reference.curvature * scale * rate,
             ];
             let error = [local.y, -local.x, heading];
-            let command = match self.guidance {
+            let command = match &self.guidance {
                 Guidance::Ramsete(controller) => controller.calculate(error, twist),
-                Guidance::Lqr(_) => self
-                    .lqr
-                    .as_ref()
-                    .map_or([0.0; 2], |schedule| schedule.calculate(t, error, twist)),
+                Guidance::Lqr(schedule) => schedule.calculate(t, error, twist),
                 Guidance::PurePursuit => [0.0; 2],
             };
             self.elapsed += dt.as_secs_f64() * rate;
@@ -184,11 +153,8 @@ fn timed_guidance_obeys_the_assist_reference_rate() {
             .build(config.path_limits(qty!(0.3 m)))
             .unwrap();
         let dt = config.timing.period;
-        let mut follower = ProfiledFollower::new(&path, config.path.lookahead.nominal())
-            .with_config(config.path)
-            .unwrap()
-            .prepare(dt, false)
-            .unwrap();
+        let guidance = Guidance::prepare(&path, config.path, dt, false).unwrap();
+        let mut follower = ProfiledFollower::new(&path, config.path, guidance);
         let pose = path.start().pose;
         follower.command(pose, false, dt, 0.5);
         follower.command(pose, false, dt, 0.5);

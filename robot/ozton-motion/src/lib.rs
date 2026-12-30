@@ -35,8 +35,8 @@ pub use motion::{
     MotionAssist, MotionContext, MotionController, MotionDrive, MotionOps, Stop, Tick, Wait,
 };
 pub use seeking::{
-    Basic, Boomerang, DifferentialModel, LtvLqr, PurePursuit, Ramsete, SeekMotion, TravelDirection,
-    prepare_path, settle, try_distance_reset,
+    Basic, Boomerang, DifferentialModel, FollowPath, LtvLqr, PurePursuit, Ramsete, SeekMotion,
+    StaticPath, TravelDirection, prepare_path, settle, try_distance_reset,
 };
 pub use stopping::StoppingConfig;
 pub use stroke::{Stroke, StrokePair};

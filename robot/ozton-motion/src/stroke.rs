@@ -164,14 +164,11 @@ impl<
             TravelDirection::Forward
         })
     }
-    async fn execute<'c, 'a>(
-        self,
-        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
-    ) -> Result<(), Self::Error>
-    where
-        Self: 'c,
-        'c: 'a,
-    {
+    fn preflight(
+        &mut self,
+        _drive: &Drivetrain<M, T, L>,
+        _period: Option<Duration>,
+    ) -> Result<(), Self::Error> {
         if !self.distance.value.is_finite()
             || !self.effort.is_finite()
             || self.effort.abs() > 1.
@@ -181,6 +178,17 @@ impl<
         {
             return Err(MotionError::Configuration);
         }
+        Ok(())
+    }
+    async fn execute<'c, 'a>(
+        mut self,
+        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
+    ) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        self.preflight(ctx.drive, ctx.period_override)?;
         let read = |d: &Drivetrain<M, T, L>, state: &mut TravelState, elapsed| {
             self.source.travel(d, state, elapsed)
         };

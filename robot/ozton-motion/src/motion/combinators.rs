@@ -24,6 +24,11 @@ impl<A, B> Chain<A, B> {
 impl<D: MotionDrive, A: Motion<D>, B: Motion<D, Error = A::Error>> Motion<D> for Chain<A, B> {
     type Error = A::Error;
 
+    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
+        self.first.preflight(drive, period)?;
+        self.second.preflight(drive, period)
+    }
+
     fn entry_handoff(&self) -> Handoff {
         self.first.entry_handoff()
     }
@@ -82,6 +87,10 @@ pub struct StopAfter<M> {
 
 impl<D: MotionDrive, M: Motion<D>> Motion<D> for StopAfter<M> {
     type Error = M::Error;
+
+    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, period)
+    }
 
     fn entry_handoff(&self) -> Handoff {
         self.inner.entry_handoff()

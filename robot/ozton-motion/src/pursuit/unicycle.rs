@@ -1,22 +1,42 @@
-//! Select the mathematical controller once per path.
+//! Prepare the selected guidance law once, before the chain starts.
 
-use ozton_math::following::{LtvLqr, Ramsete};
+use std::time::Duration;
 
-use crate::PathGuidance;
+use ozton_math::{
+    following::{LqrSchedule, LtvLqr, Ramsete},
+    path::Path,
+    qty,
+};
 
-#[derive(Clone, Copy)]
-pub(super) enum Guidance {
+use crate::{PathConfig, PathGuidance};
+
+pub(crate) enum Guidance {
     PurePursuit,
     Ramsete(Ramsete),
-    Lqr(LtvLqr),
+    Lqr(LqrSchedule),
 }
 
 impl Guidance {
-    pub(super) fn new(value: PathGuidance) -> Option<Self> {
-        match value {
+    pub(crate) fn prepare(
+        path: &Path,
+        config: PathConfig,
+        period: Duration,
+        reverse: bool,
+    ) -> Option<Self> {
+        let scale = config.reference_speed_scale;
+        if !(0.1..=1.0).contains(&scale) || !config.lookahead.valid() {
+            return None;
+        }
+        match config.guidance {
             PathGuidance::PurePursuit => Some(Self::PurePursuit),
             PathGuidance::Ramsete { b, zeta } => Ramsete::new(b, zeta).map(Self::Ramsete),
-            PathGuidance::Lqr { state, input } => LtvLqr::new(state, input).map(Self::Lqr),
+            PathGuidance::Lqr { state, input } => LtvLqr::new(state, input)?
+                .prepare(path.end().time / scale, period.as_secs_f64(), |t| {
+                    let sample = path.at_time(qty!((t * scale) s));
+                    let v = if reverse { -sample.speed } else { sample.speed };
+                    [v * scale, sample.speed * sample.curvature * scale]
+                })
+                .map(Self::Lqr),
         }
     }
 }

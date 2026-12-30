@@ -61,6 +61,13 @@ impl<D: MotionDrive> Drop for RunGuard<'_, D> {
 pub trait Motion<D: MotionDrive>: MotionOps {
     type Error;
 
+    /// Prepare all statically known stages without actuating or running callbacks.
+    /// Composite motions forward this to their children. Deferred motions prepare
+    /// their resolved subtree immediately before executing it.
+    fn preflight(&mut self, _drive: &D, _period: Option<Duration>) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     fn entry_handoff(&self) -> Handoff {
         Handoff::Continuous
     }
@@ -109,7 +116,7 @@ pub trait Motion<D: MotionDrive>: MotionOps {
     }
     #[doc(hidden)]
     async fn execute_guarded(
-        self,
+        mut self,
         drive: &mut D,
         period: Option<Duration>,
     ) -> Result<(), MotionError<D::Fault>>
@@ -126,7 +133,10 @@ pub trait Motion<D: MotionDrive>: MotionOps {
             ctx.period = period;
         }
         ctx.handoff = Handoff::Stop;
-        let result = match ctx.check_active() {
+        let result = match ctx
+            .check_active()
+            .and_then(|()| self.preflight(ctx.drive, period))
+        {
             Ok(()) => self.execute(&mut ctx).await,
             Err(error) => Err(error),
         };

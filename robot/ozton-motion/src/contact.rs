@@ -57,14 +57,11 @@ where
     fn handoff(&self) -> Handoff {
         Handoff::Stop
     }
-    async fn execute<'c, 'a>(
-        self,
-        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
-    ) -> Result<(), Self::Error>
-    where
-        Self: 'c,
-        'c: 'a,
-    {
+    fn preflight(
+        &mut self,
+        _drive: &Drivetrain<M, T, L>,
+        _period: Option<Duration>,
+    ) -> Result<(), Self::Error> {
         if !self.effort.is_finite()
             || self.effort <= 0.
             || self.effort > 1.
@@ -73,6 +70,17 @@ where
         {
             return Err(MotionError::Configuration);
         }
+        Ok(())
+    }
+    async fn execute<'c, 'a>(
+        mut self,
+        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
+    ) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        self.preflight(ctx.drive, ctx.period_override)?;
         ctx.run_controller(SeekContact {
             settings: self,
             feedback: Default::default(),
