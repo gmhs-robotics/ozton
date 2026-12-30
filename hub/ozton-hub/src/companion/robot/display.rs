@@ -39,7 +39,6 @@ impl<'a> Display<'a> {
             latest: live,
             seconds: frame.map_or(0., |f| f.seconds),
             policy: frame.map(|f| f.policy).unwrap_or_default(),
-            clockwise,
             model,
             ..Default::default()
         }
@@ -105,7 +104,6 @@ fn viewer_pose_cannot_override_recorded_evidence_or_resurrect_stale_data() {
             session: Some(&s),
             seconds: 0.05,
             policy,
-            clockwise: true,
             ..Default::default()
         }
         .resolve();

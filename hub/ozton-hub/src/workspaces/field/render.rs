@@ -28,7 +28,6 @@ impl Replay {
             latest: live.as_deref(),
             seconds: self.t,
             policy: self.policy,
-            clockwise: cfg.clockwise_heading,
             model: robot.map(|r| &r.reconstruction),
             ..Default::default()
         }

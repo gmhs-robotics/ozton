@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
-use ozton_analysis::mechanism_playback;
 use ozton_log::JointUnit;
+use ozton_scene::replay::Frame;
 
 use self::{
     mechanisms::{build_battery_competition_section, build_mechanisms_section},
@@ -172,8 +172,7 @@ fn scope_section(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_state_tab(
-    s: &Session,
-    t: f64,
+    frame: Frame<'_>,
     score: Option<&ozton_simulator::ScoreRecord>,
     sim: Option<&SimStatus>,
     preview: Option<Div>,
@@ -183,6 +182,8 @@ pub(super) fn render_state_tab(
     window: &mut Window,
     cx: &mut Context<TechInspectorWindow>,
 ) -> Div {
+    let s = frame.session();
+    let t = frame.seconds;
     let filter_input = state.ensure_filter(window, cx);
     let query = filter_input.read(cx).value().trim().to_ascii_lowercase();
     let show_empty_ports = state.show_empty_ports;
@@ -317,7 +318,7 @@ pub(super) fn render_state_tab(
     }
 
     // 4. Mechanisms & Joints
-    let mech_rows = build_mechanisms_section(s, t, &query, p);
+    let mech_rows = build_mechanisms_section(frame, &query, p);
     if !mech_rows.1.is_empty() {
         sections.push(
             scope_section(

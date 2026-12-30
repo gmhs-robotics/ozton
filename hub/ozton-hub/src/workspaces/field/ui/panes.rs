@@ -132,8 +132,8 @@ impl Tab {
                 if let Some(robot) = self.geometry.robot() {
                     robot.motion_inspector(
                         ui,
-                        ozton_scene::replay::Frame::at(session, self.replay.t),
-                        self.geometry.cfg.clockwise_heading,
+                        ozton_scene::replay::Frame::at(session, self.replay.t)
+                            .with_policy(self.replay.policy),
                     );
                 }
                 return;

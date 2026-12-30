@@ -134,7 +134,6 @@ impl FieldPreview {
             seconds: time,
             policy: tab.replay.policy,
             model: geometry.robot().map(|m| &m.reconstruction),
-            clockwise: cfg.clockwise_heading,
             ..Default::default()
         }
         .resolve();

@@ -63,7 +63,6 @@ pub struct Query<'a> {
     pub policy: Policy,
     pub revisions: Revisions,
     pub model: Option<&'a Reconstruction>,
-    pub clockwise: bool,
     pub bounds: Option<PredictionBounds>,
 }
 
