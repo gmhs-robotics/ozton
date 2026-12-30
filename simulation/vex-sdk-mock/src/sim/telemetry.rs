@@ -22,7 +22,12 @@ impl IpcClient {
 
 impl SimWorld {
     pub(super) fn publish_telemetry(&mut self, now_ms: f64, finished: bool) {
-        if finished || now_ms - self.last_truth_ms >= super::SCENE_INTERVAL.as_millis() as f64 {
+        // Publish field and referee state together on the transition tick.
+        let transition = std::mem::take(&mut self.competition_dirty);
+        if finished
+            || transition
+            || now_ms - self.last_truth_ms >= super::SCENE_INTERVAL.as_millis() as f64
+        {
             self.last_truth_ms = now_ms;
             self.ipc.publish_scene(&self.physics, self.elapsed_us());
         }
@@ -30,6 +35,7 @@ impl SimWorld {
         // Scores carry measured fixture poses. Increase their rate during motion.
         let since_score = now_ms - self.last_score_ms;
         if finished
+            || transition
             || since_score >= 200.0
             || (since_score >= 33.0 && self.physics.field_in_motion())
         {

@@ -220,3 +220,20 @@ fn a_rejected_start_or_reset_never_pushes_the_robot_out_of_a_goal() {
         (w.sim_time_s, w.chassis.y_m, w.robot_physics.chassis)
     );
 }
+
+#[test]
+fn disabled_switch_inhibits_actuation_for_every_selection_and_connection() {
+    use crate::{competition::Snapshot, motor::MotorControlMode};
+    let mut world = PhysicsWorld::new(drivetrain(), "empty", (0., 0., 0.), 1).unwrap();
+    let port = usize::from(world.robot.motors[0].port - 1);
+    for flags in 0..16 {
+        world.set_competition(Snapshot::from_flags(flags));
+        let motor = &mut world.motors[port];
+        motor.mode = MotorControlMode::Voltage;
+        motor.target_voltage_mv = motor.voltage_limit_mv;
+        world.step(0.001, false);
+        let motor = &world.motors[port];
+        assert_eq!(motor.target_voltage_mv == 0, flags & 1 != 0);
+        assert_eq!(world.truth_snapshot(0).competition.flags, flags);
+    }
+}

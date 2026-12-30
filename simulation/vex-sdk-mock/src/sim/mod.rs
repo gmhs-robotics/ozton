@@ -94,6 +94,7 @@ pub struct SimWorld {
     last_truth_ms: f64,
     last_score_ms: f64,
     stats_dirty: bool,
+    competition_dirty: bool,
     last_display_ms: f64,
     last_verbose_ms: f64,
     profiler: stats::ResourceProfiler,
@@ -140,7 +141,9 @@ impl SimWorld {
 
     fn apply_competition(&mut self, state: competition::Snapshot) {
         let previous = self.physics.competition();
-        if previous.mode() != state.mode() || previous.status().system != state.status().system {
+        self.competition_dirty |= previous.flags != state.flags
+            || previous.clock.map(|c| c.stage) != state.clock.map(|c| c.stage);
+        if previous.status() != state.status() {
             self.controllers = self.controllers.map(ControllerInput::released);
         }
         self.physics.set_competition(state);

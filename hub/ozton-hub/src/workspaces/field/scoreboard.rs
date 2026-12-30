@@ -32,7 +32,7 @@ impl Hub {
             _ => None,
         };
         let live_status = sim.and_then(|s| s.status());
-        let running = sim.is_some_and(|s| s.running());
+        let running = tab.replay.follow_live && sim.is_some_and(|s| s.running());
 
         let recorded = data
             .session
@@ -61,8 +61,8 @@ impl Hub {
                 CompetitionMode::Autonomous => (Some("AUTON"), p.green),
                 CompetitionMode::DriverControl => (Some("DRIVER"), p.blue),
             }
-        } else if let Some(session) = &data.session {
-            if let Some(status) = session.latest(session.competition_stream(), tab.replay.t) {
+        } else if data.session.is_some() {
+            if let Some(status) = recorded {
                 match status.text("mode") {
                     "disabled" => (Some("DISABLED"), p.yellow),
                     "autonomous" => (Some("AUTON"), p.green),

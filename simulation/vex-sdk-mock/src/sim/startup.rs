@@ -230,6 +230,7 @@ impl SimWorld {
             auto_start,
             max_duration,
             verbose,
+            competition_dirty: false,
             last_truth_ms: 0.0,
             last_score_ms: -250.0,
             stats_dirty: false,
