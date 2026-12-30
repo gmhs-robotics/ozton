@@ -33,6 +33,9 @@ pub enum V5Error {
     #[error("upload slot must be in 1..=8 (got {0})")]
     InvalidSlot(u8),
 
+    #[error("Brain still reports {0} after erase. The differential base was left unchanged.")]
+    SlotStillPresent(String),
+
     #[error("program binary is too large for differential upload ({0} bytes > 2 MiB)")]
     ProgramTooLarge(usize),
 
