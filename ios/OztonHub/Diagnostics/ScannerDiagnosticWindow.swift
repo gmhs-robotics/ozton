@@ -47,8 +47,7 @@ struct ScannerDiagnosticWindow {
         at now: ContinuousClock.Instant = .now
     ) -> [String] {
         // Count completions in (start, now]. A locked camera is not a fresh GPS solve.
-        guard self.mode == mode, let began = start, let initial = baseline,
-              initial.profile == delivery.profile else {
+        guard self.mode == mode, let began = start, let initial = baseline else {
             self = Self()
             self.mode = mode
             start = now

@@ -1,4 +1,3 @@
-import AVFoundation
 import CoreVideo
 import ImageIO
 import Metal
@@ -163,30 +162,6 @@ final class ScannerVisionTests: XCTestCase {
         }
     }
 
-    func testThermalLimitsRespectPressureAndFormat() {
-        func rate(_ thermal: ProcessInfo.ThermalState, _ pressure: AVCaptureDevice.SystemPressureState.Level,
-                  lowPower: Bool = false, requested: Int32 = 120) -> Int32 {
-            CameraRateLimit.target(requested: requested, thermal: thermal, lowPower: lowPower, pressure: pressure)
-        }
-        XCTAssertEqual(rate(.nominal, .nominal), 120)
-        XCTAssertEqual(rate(.nominal, .nominal, lowPower: true), 30)
-        XCTAssertEqual(rate(.fair, .nominal), 30)
-        XCTAssertEqual(rate(.nominal, .fair), 30)
-        XCTAssertEqual(rate(.serious, .fair, lowPower: true), 15)
-        XCTAssertEqual(rate(.fair, .serious), 15)
-        XCTAssertEqual(rate(.critical, .serious), 10)
-        XCTAssertEqual(rate(.nominal, .shutdown), 10)
-        XCTAssertEqual(rate(.nominal, .nominal, requested: 30), 30)
-        let fast = CMTime(value: 1001, timescale: 60000)
-        let slow = CMTime(value: 1, timescale: 24)
-        let disjoint = CMTime(value: 1, timescale: 15)
-        let ranges = [fast...slow, disjoint...disjoint]
-        XCTAssertEqual(CameraRateLimit.duration(target: 60, nominal: fast, ranges: ranges), fast)
-        XCTAssertEqual(CameraRateLimit.duration(target: 30, nominal: fast, ranges: ranges), CMTime(value: 1, timescale: 30))
-        XCTAssertEqual(CameraRateLimit.duration(target: 10, nominal: fast, ranges: ranges), slow)
-        XCTAssertEqual(CameraRateLimit.duration(target: 10, nominal: fast, ranges: [fast...fast]), fast)
-    }
-
     func testAutomaticResolutionAndQuarterTurns() throws {
         try XCTSkipUnless(MTLCreateSystemDefaultDevice() != nil)
         let camera = fullHD
@@ -297,25 +272,6 @@ final class ScannerVisionTests: XCTestCase {
                 }
             }
         }
-    }
-
-    func testRateChangeStartsNewDiagnosticWindow() {
-        var window = ScannerDiagnosticWindow()
-        let start = ContinuousClock.now
-        func observe(_ seconds: Int, fps: Double) -> [String] {
-            let profile = CameraCaptureProfile(width: 1920, height: 1080, fps: fps, pixelFormat: 0, requestedFPS: 60)
-            return window.observe(
-                mode: .tripod, fieldFix: false, seesTag: true, robotFix: true,
-                delivery: CameraDeliveryMetrics(profile: profile, deliveredFPS: fps, droppedFrames: 0, skippedFrames: 0),
-                frameGPUTimeMs: 2, analysisMs: 3, exposureAgeMs: 8, at: start + .seconds(seconds)
-            )
-        }
-        XCTAssertTrue(observe(0, fps: 60).isEmpty)
-        XCTAssertTrue(observe(4, fps: 30).isEmpty)
-        XCTAssertTrue(observe(5, fps: 30).isEmpty)
-        let summary = observe(9, fps: 30).joined(separator: " ")
-        XCTAssertTrue(summary.contains("requested_fps=60 target_fps=30.0"))
-        XCTAssertTrue(summary.contains("analyzed=2 "))
     }
 
     func testDiagnosticWindowSeparatesCadenceFromValidReferences() throws {

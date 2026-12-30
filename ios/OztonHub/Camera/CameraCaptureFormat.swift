@@ -5,7 +5,7 @@ import Foundation
 struct CameraCaptureProfile: Equatable, Sendable {
     let width: Int32
     let height: Int32
-    var fps: Double
+    let fps: Double
     let pixelFormat: OSType
     var requestedFPS: Int32? = nil
 
@@ -161,27 +161,6 @@ struct CameraCaptureSupport: Equatable, Sendable {
     }
 }
 
-struct CameraRateLimit {
-    static func target(
-        requested: Int32, thermal: ProcessInfo.ThermalState, lowPower: Bool,
-        pressure: AVCaptureDevice.SystemPressureState.Level
-    ) -> Int32 {
-        if thermal == .critical || pressure == .critical || pressure == .shutdown { return min(requested, 10) }
-        if thermal == .serious || pressure == .serious { return min(requested, 15) }
-        if thermal == .fair || pressure == .fair || lowPower { return min(requested, 30) }
-        return requested
-    }
-
-    // Stay within the selected format's range, including fractional endpoints.
-    static func duration(target: Int32, nominal: CMTime, ranges: [ClosedRange<CMTime>]) -> CMTime {
-        let desired = max(nominal, CMTime(value: 1, timescale: target))
-        return ranges.compactMap { range in
-            guard range.contains(nominal) else { return nil }
-            return min(desired, range.upperBound)
-        }.max() ?? nominal
-    }
-}
-
 /// Selects fixed durations from the back camera's actual format ranges.
 struct CameraCaptureFormat {
     let format: AVCaptureDevice.Format
@@ -290,7 +269,7 @@ enum CameraCaptureIssue: String, Equatable, Sendable {
     case criticalPressure = "Critical system pressure"
     case pressure = "High system pressure"
     case captureCadence = "Capture cadence below target"
-    case analysisCadence = "Vision throughput below target"
+    case analysisCadence = "Vision throughput below 24 fps"
 
     static func effective(cadence: Self?, pressure: Self?) -> Self? {
         switch (cadence, pressure) {
