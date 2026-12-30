@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Hub tab per Ozton Design Contract v2.1 Plate 3.
-/// Separates the desktop Hub connection from the robot USB link status.
+/// Separates the desktop Hub connection from the desktop USB session list.
 struct HubWorkspaceView: View {
     @Environment(\.oztonPalette) private var palette
     @Bindable var store: CompanionStore
@@ -90,7 +90,7 @@ struct HubWorkspaceView: View {
                         infoRow(title: "Watch sessions", value: "\(store.sessions.count) open ›")
                     }
                     Divider().overlay(palette.border).padding(.leading, 16)
-                    infoRow(title: "Robot", value: store.hasUsbRobotLink ? "USB link" : "No USB link")
+                    infoRow(title: "USB session", value: store.hasUsbRobotLink ? "Open" : "None")
                 }
                 .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
             }

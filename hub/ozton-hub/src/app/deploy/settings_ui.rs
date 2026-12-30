@@ -3,7 +3,6 @@ use gpui_component::{checkbox::Checkbox, Disableable};
 
 use super::LoggingChoice;
 use crate::{
-    app::commands::Action,
     shell::{commands::Command, Hub},
     theme::Palette,
     ui::{Button, SectionBlock},
@@ -81,18 +80,6 @@ impl Hub {
                         )
                     })
             })
-            .child(
-                Button::Secondary
-                    .component(
-                        "firmware-save-project",
-                        Action::Save.enabled(&self.model),
-                        p,
-                    )
-                    .label("Save project")
-                    .on_click(cx.listener(|hub, _, window, cx| {
-                        hub.dispatch(Command::Action(Action::Save), window, cx);
-                    })),
-            )
             .into_any_element()];
 
         for (is_channel, title) in [(false, "Cargo features"), (true, "Logging channels")] {

@@ -529,6 +529,9 @@ impl App {
     }
 
     pub(crate) fn set_erase_confirmation(&mut self, slot: Option<u8>) {
+        if slot.is_some() {
+            self.deployment.view = selection::FirmwareView::Programs;
+        }
         self.deployment.confirm_erase_slot = slot;
     }
 

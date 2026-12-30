@@ -307,7 +307,10 @@ impl Workspace {
     }
 
     pub(crate) fn companion_publisher_count(&self) -> usize {
-        self.publishers.len()
+        self.publishers
+            .values()
+            .filter(|camera| camera.active())
+            .count()
     }
 
     pub(crate) fn add_phone(&mut self) -> u64 {
