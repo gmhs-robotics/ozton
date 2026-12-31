@@ -17,7 +17,7 @@ rustup toolchain install "$pin" --profile minimal --target "$target" --no-self-u
 
 # Chimera disposes of the checkout after each job. Share only compilation
 # artifacts between the two architectures, outside the upload directory.
-if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+if [[ ${RUNNER_ENVIRONMENT:-} == self-hosted ]]; then
     export CARGO_TARGET_DIR="$HOME/Library/Caches/ozton-ci/$pin"
 fi
 export xcrun_nocache=1

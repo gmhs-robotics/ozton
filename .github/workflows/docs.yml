@@ -2,6 +2,7 @@ name: Documentation
 
 on:
   push:
+    branches: [main]
     paths: ['docs/**', 'examples/first_robot.rs', 'vercel.json', 'package.json', '.vercelignore', '.github/workflows/docs.yml']
   pull_request:
     paths: ['docs/**', 'examples/first_robot.rs', 'vercel.json', 'package.json', '.vercelignore', '.github/workflows/docs.yml']
@@ -14,6 +15,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: docs-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   site:

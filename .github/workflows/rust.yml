@@ -2,7 +2,7 @@ name: Rust
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -32,7 +32,9 @@ jobs:
       - run: cargo fmt --manifest-path robot/Cargo.toml --check
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: robot -> target
+          workspaces: |
+            . -> target
+            robot -> target
           cache-bin: 'false'
           cache-on-failure: 'true'
       - name: Check motion and localization
@@ -40,6 +42,8 @@ jobs:
           cargo check --manifest-path robot/Cargo.toml --locked -p ozton-motion --all-features
           cargo check --manifest-path robot/Cargo.toml --locked -p ozton-localization --all-features
       - run: cargo check -p ozton-game --all-features --locked
+        env:
+          CARGO_TARGET_DIR: target
       - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
       - run: cargo clippy --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging -- -D warnings
       - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked
