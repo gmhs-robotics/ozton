@@ -30,6 +30,7 @@ pub(crate) enum BuildFilter {
 }
 
 type TransferResult = Result<(&'static str, Option<String>), (&'static str, String)>;
+type FirmwareResult = Result<Firmware, ozton_analysis::AnalysisError>;
 
 enum Message {
     Line(String),
@@ -96,6 +97,8 @@ pub struct Deployment {
     pub(crate) slot: u8,
     pub(crate) cold: bool,
     active: Option<(Operation, DropGuard, mpsc::Receiver<Message>)>,
+    firmware_discovery: Option<(DropGuard, mpsc::Receiver<FirmwareResult>)>,
+    firmware_discovery_error: Option<String>,
     build: BuildProgress,
     upload_event: Option<UploadEvent>,
     status: String,
@@ -202,12 +205,14 @@ impl Deployment {
             Some("Firmware settings could not be read. See Firmware.")
         } else if self.busy() {
             Some("Wait for the current firmware operation to finish")
+        } else if self.firmware_discovery.is_some() {
+            Some("Wait for Cargo to load firmware features")
         } else if self
             .firmware
             .as_ref()
             .is_some_and(|firmware| self.features.iter().any(|f| !firmware.features.contains(f)))
         {
-            Some("Check the SDK path or clear unavailable features in Firmware")
+            Some("Reload Cargo settings or clear unavailable features in Firmware")
         } else {
             None
         }
@@ -228,7 +233,7 @@ impl Deployment {
         };
         if let Some(root) = &self.root {
             self.sdk = crate::project::sdk::package(root);
-            match deploy::discover(root) {
+            match deploy::read_firmware(root) {
                 Ok(firmware) => {
                     self.slot = firmware.slot;
                     self.firmware = Some(firmware);
@@ -236,6 +241,43 @@ impl Deployment {
                 Err(error) => self.status = error.to_string(),
             }
             self.refresh();
+            self.reload_firmware();
+        }
+    }
+
+    fn reload_firmware(&mut self) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let cancel = CancellationToken::new();
+        let worker = cancel.clone();
+        let (sender, receiver) = mpsc::channel();
+        self.firmware_discovery = Some((cancel.drop_guard(), receiver));
+        self.firmware_discovery_error = None;
+        std::thread::spawn(move || {
+            let result = deploy::discover_cancellable(&root, Some(&worker));
+            if sender.send(result).is_err() && !worker.is_cancelled() {
+                crate::app::journal::event("WARN", "firmware", "Cargo feature result was dropped");
+            }
+        });
+    }
+
+    fn poll_firmware(&mut self) {
+        let Some((_, receiver)) = &self.firmware_discovery else {
+            return;
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err("Cargo feature discovery stopped".into()),
+        };
+        self.firmware_discovery = None;
+        match result {
+            Ok(firmware) => {
+                self.logging &= firmware.logging_available;
+                self.firmware = Some(firmware);
+            }
+            Err(error) => self.firmware_discovery_error = Some(error.to_string()),
         }
     }
 
@@ -378,6 +420,7 @@ impl Deployment {
     }
 
     pub fn poll(&mut self) -> Option<TransferResult> {
+        self.poll_firmware();
         let (operation, _, receiver) = self.active.as_ref()?;
         let operation = *operation;
         let mut outcome = None;
