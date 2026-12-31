@@ -69,7 +69,9 @@ impl Link {
     }
     pub fn deliver(&mut self, now: u32, port: u8, out: &mut SensorSnapshot) {
         while self.pending.front().is_some_and(|v| v.0 <= now) {
-            let (_, timestamp, report) = self.pending.pop_front().unwrap();
+            let Some((_, timestamp, report)) = self.pending.pop_front() else {
+                break;
+            };
             match report {
                 Report::Motor(s) => {
                     out.encoders.insert(port, s);

@@ -188,11 +188,6 @@ impl SpurGear {
     }
 }
 
-pub fn fallback_mass_kg(series: GearSeries, teeth: u16) -> f64 {
-    let gear = SpurGear { series, teeth };
-    gear.fallback_volume_m3() * gear.material().density_kg_m3()
-}
-
 impl Gear {
     /// A revolute mate identifies the rotating body. Only associate a CAD gear
     /// when that body has exactly one candidate. Compound shafts need explicit bindings.
