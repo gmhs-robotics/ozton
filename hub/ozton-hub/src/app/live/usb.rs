@@ -7,17 +7,8 @@ use std::{
 use ozton_diagnostics::transport::Receiver;
 use ozton_log::{self as wire, Packet, Value};
 use vex_v5_serial::{
-    protocol::{
-        cdc::cmds::USER_CDC,
-        cdc2::{
-            controller::{UserDataPacket, UserDataPayload},
-            ecmds::USER_READ,
-            Cdc2ReplyPacket,
-        },
-        Decode, DecodeError,
-    },
     serial::{find_devices, SerialDevice, SerialError},
-    CheckHeader, Connection,
+    Connection,
 };
 
 use super::control::{self, Control, Report};
@@ -26,7 +17,6 @@ use crate::replay::capture::{History, Preview};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(300);
-const CONTROLLER_REPLY_TIMEOUT: Duration = Duration::from_millis(900);
 const RETRY_MIN: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(2);
 
@@ -63,6 +53,7 @@ const HISTORY_INTERVAL: Duration = Duration::from_millis(350);
 #[derive(Clone, Copy)]
 pub(super) struct Sample {
     pub position: [f32; 3],
+    pub registered: Option<bool>,
     pub trusted: bool,
     pub received: Instant,
 }
@@ -144,12 +135,11 @@ impl Stream {
                         _ => false,
                     }).ok_or("Selected V5 device disappeared")?;
                     let direct = matches!(&device, SerialDevice::Brain { .. });
-                    let reply_timeout = if direct { REPLY_TIMEOUT } else { CONTROLLER_REPLY_TIMEOUT };
-                    let mut serial = Some(
-                        device
-                            .connect(reply_timeout)
-                            .map_err(|e| format!("opening USB device: {e}"))?,
-                    );
+                    let (mut serial, mut controller) = if direct {
+                        (Some(device.connect(REPLY_TIMEOUT)?), None)
+                    } else {
+                        (None, Some(ozton_v5::controller::Controller::open(&system_port)?))
+                    };
                     let state = || field.lock().map_err(|_| "Field control state unavailable");
                     state()?.controller = !direct;
                     let mut recording = Capture::open(producer, published)?;
@@ -189,7 +179,7 @@ impl Stream {
                                         .cloned()
                                 });
                                 if let Some(dev) = found {
-                                    match dev.connect(reply_timeout) {
+                                    match dev.connect(REPLY_TIMEOUT) {
                                         Ok(conn) => {
                                             serial = Some(conn);
                                             direct_eofs = 0;
@@ -250,7 +240,7 @@ impl Stream {
                                 }
                             }
                         } else {
-                            let connection = serial.as_mut().ok_or("Controller disconnected")?;
+                            let connection = controller.as_mut().ok_or("Controller disconnected")?;
                             let request = state()?.next(Instant::now());
                             if let Some((mode, seconds)) = request {
                                 let response = control::send(connection, mode, seconds).await;
@@ -262,19 +252,18 @@ impl Stream {
                                 }
                                 continue;
                             }
-                            // Bound how long a telemetry poll can delay a manual disable.
-                            let timeout = if state()?.engaged() { Duration::from_millis(120) } else { reply_timeout };
-                            match read_controller(connection, timeout).await {
-                                Ok(reply) => {
+                            match connection.poll_user().await {
+                                Ok(None) => continue,
+                                Ok(Some(data)) => {
                                     let missed = retry.received();
                                     if missed > 0 {
                                         crate::app::journal::event("INFO", "usb", format!("controller USER_READ recovered after {missed} missed replies"));
                                         send.send(Event::Recovered).map_err(|_| "USB view closed")?;
                                     }
-                                    if reply.data.iter().all(|&byte| byte == 0) {
+                                    if data.iter().all(|&byte| byte == 0) {
                                         backoff = Duration::from_millis(25);
                                     }
-                                    reply.data
+                                    data
                                 }
                                 Err(error) if retryable_read(&error) => {
                                     if matches!(error, SerialError::DecodeError(_)) {
@@ -341,10 +330,11 @@ impl Stream {
                     } }.await;
                     let mut stopped = Ok(());
                     if !direct && state()?.engaged() {
-                        if let Some(connection) = serial.as_mut() {
+                        if let Some(connection) = controller.as_mut() {
                             stopped = control::send(connection, wire::CompetitionMode::Disabled, 0).await;
                         }
                     }
+                    drop(controller);
                     drop(serial);
                     let saved = recording.history.finish();
                     if let Err(error) = stopped {
@@ -385,54 +375,6 @@ impl Stream {
     pub fn stopping(&self) -> bool {
         self.stop.is_none()
     }
-}
-
-// The upstream reply decodes stdout as a NUL-terminated UTF-8 String.
-// Decode the same CDC packet as bytes instead; the envelope tolerates padding.
-struct RawPayload {
-    data: Vec<u8>,
-}
-impl Decode for RawPayload {
-    fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
-        let _channel = u8::decode(data)?;
-        let bytes = data.to_vec();
-        *data = &[];
-        Ok(Self { data: bytes })
-    }
-}
-type RawReply = Cdc2ReplyPacket<USER_CDC, USER_READ, RawPayload>;
-
-// vex-v5-serial 0.5.2 trims its packet queue only on a successful decode.
-// Consume a malformed reply once, then surface the error outside the queue.
-struct ControllerRead(Result<RawReply, DecodeError>);
-
-impl CheckHeader for ControllerRead {
-    fn has_valid_header(data: &[u8]) -> bool {
-        RawReply::has_valid_header(data)
-    }
-}
-
-impl Decode for ControllerRead {
-    fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
-        let reply = RawReply::decode(data);
-        *data = &[];
-        Ok(Self(reply))
-    }
-}
-
-async fn read_controller(
-    connection: &mut impl Connection<Error = SerialError>,
-    timeout: Duration,
-) -> Result<RawPayload, SerialError> {
-    let request = UserDataPacket::new(UserDataPayload {
-        channel: 1,
-        write: None,
-    });
-    let reply = connection
-        .handshake::<ControllerRead>(timeout, 0, request)
-        .await?
-        .0?;
-    reply.payload.map_err(SerialError::Nack)
 }
 
 struct Capture {
@@ -539,11 +481,16 @@ fn pose(frame: &Packet) -> Option<Sample> {
         return None;
     }
     let position = [pose.x_m as f32, pose.y_m as f32, pose.heading_rad as f32];
+    let registered = frame.fields().find_map(|field| match field {
+        ("registered", Value::Bool(value)) => Some(value),
+        _ => None,
+    });
     let trusted = frame
         .fields()
         .any(|field| field == ("trusted", Value::Bool(true)));
     position.iter().all(|x| x.is_finite()).then(|| Sample {
         position,
+        registered,
         trusted,
         received: Instant::now(),
     })
@@ -625,92 +572,42 @@ fn fragmented_robot_status_reaches_field_control_and_recording() {
 }
 
 #[test]
-fn controller_multiplexes_commands_and_logging_and_surfaces_rejection() {
-    use vex_v5_serial::{
-        protocol::{
-            cdc::cmds::CON_CDC, cdc2::ecmds::CON_COMP_CTRL, Encode, REPLY_HEADER, VEX_CRC16,
-        },
-        CheckHeader, ConnectionType,
-    };
-    struct Device {
-        reply: Vec<u8>,
-        reject: bool,
-        corrupt: bool,
-    }
-    impl Connection for Device {
-        type Error = SerialError;
-        fn connection_type(&self) -> ConnectionType {
-            ConnectionType::Controller
-        }
-        async fn send(&mut self, request: impl Encode) -> Result<(), SerialError> {
-            let mut bytes = vec![0; request.size()];
-            request.encode(&mut bytes);
-            assert!(self.reply.is_empty());
-            let (command, subcommand) = (bytes[4], bytes[5]);
-            self.reply.extend(REPLY_HEADER);
-            match (command, subcommand) {
-                (CON_CDC, CON_COMP_CTRL) => self.reply.extend([
-                    command,
-                    4,
-                    subcommand,
-                    if self.reject { 0xff } else { 0x76 },
-                ]),
-                (USER_CDC, USER_READ) => self
-                    .reply
-                    .extend([command, 8, subcommand, 0x76, 1, 0, 255, 42]),
-                _ => panic!("unexpected controller command"),
-            }
-            let checksum = VEX_CRC16.checksum(&self.reply) ^ u16::from(self.corrupt);
-            self.reply.extend(checksum.to_be_bytes());
-            Ok(())
-        }
-        async fn recv<P: Decode + CheckHeader>(&mut self, _: Duration) -> Result<P, SerialError> {
-            let bytes = std::mem::take(&mut self.reply);
-            assert!(P::has_valid_header(&bytes));
-            Ok(P::decode(&mut bytes.as_slice())?)
-        }
-        async fn read_user(&mut self, _: &mut [u8]) -> Result<usize, SerialError> {
-            unreachable!()
-        }
-        async fn write_user(&mut self, _: &[u8]) -> Result<usize, SerialError> {
-            unreachable!()
-        }
-    }
-    let mut device = Device {
-        reply: vec![],
-        reject: false,
-        corrupt: false,
-    };
-    ozton_analysis::io_runtime().unwrap().block_on(async {
-        control::send(&mut device, wire::CompetitionMode::Disabled, 0)
-            .await
+fn unregistered_pose_is_recorded_before_localization_is_trusted() {
+    let view = Arc::new(Mutex::new(Arc::new(View::default())));
+    let mut capture = Capture::open(Default::default(), view.clone()).unwrap();
+    let mut packet = Vec::new();
+    let mut bytes = Vec::new();
+    for (index, registered) in [false, true].into_iter().enumerate() {
+        wire::RobotPose::new(wire::PoseMethod::Estimated, [0.1, 0.2, 0.3])
+            .encode(
+                &mut packet,
+                Duration::from_secs(index as u64),
+                [
+                    ("registered", Value::Bool(registered)),
+                    ("trusted", Value::Bool(registered)),
+                ],
+            )
             .unwrap();
-        device.corrupt = true;
-        assert!(matches!(
-            read_controller(&mut device, REPLY_TIMEOUT).await,
-            Err(SerialError::DecodeError(_))
-        ));
-        device.corrupt = false;
-        let reply = read_controller(&mut device, REPLY_TIMEOUT).await.unwrap();
-        assert_eq!(reply.data, [0, 255, 42]);
-        device.reject = true;
-        assert!(
-            control::send(&mut device, wire::CompetitionMode::Autonomous, 15)
-                .await
-                .is_err()
-        );
-    });
+        ozton_diagnostics::transport::wrap(&packet, &mut bytes);
+        let sample = capture.push(&bytes).unwrap().unwrap();
+        assert_eq!(sample.registered, Some(registered));
+        assert_eq!(sample.trusted, registered);
+    }
+    capture.history.finish().unwrap();
+    assert_eq!(
+        view.lock()
+            .unwrap()
+            .session
+            .rows
+            .iter()
+            .filter(|row| row.kind == "ROBOT_POSE")
+            .count(),
+        2
+    );
 }
 
 #[test]
 fn controller_discards_bad_checksum_without_ending_capture() {
-    use vex_v5_serial::protocol::REPLY_HEADER;
-    let mut bytes = REPLY_HEADER.to_vec();
-    bytes.extend([USER_CDC, 8, USER_READ, 0x76, 1, 0, 255, 42, 0, 0]);
-    let Err(error) = ControllerRead::decode(&mut bytes.as_slice()).unwrap().0 else {
-        panic!("accepted corrupt reply")
-    };
-    assert!(retryable_read(&SerialError::DecodeError(error)));
     assert!(!retryable_read(&SerialError::IoError(
         std::io::ErrorKind::BrokenPipe.into()
     )));

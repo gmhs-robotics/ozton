@@ -261,6 +261,7 @@ impl Live {
         let sample = self.latest()?;
         (self.connected
             && !self.retrying
+            && sample.registered != Some(false)
             && sample.trusted
             && sample.received.elapsed() < STALE_AFTER)
             .then_some(sample.position)
@@ -380,6 +381,9 @@ impl Live {
                 Some(sample) if sample.received.elapsed() >= STALE_AFTER => {
                     ("Telemetry stale", p.yellow)
                 }
+                Some(sample) if sample.registered == Some(false) => {
+                    ("Start pose missing", p.yellow)
+                }
                 Some(sample) if !sample.trusted => ("Pose untrusted", p.yellow),
                 Some(_) => ("Receiving pose", p.green),
             }
@@ -387,6 +391,12 @@ impl Live {
         ui.colored_label(color, status);
         if self.retrying {
             ui.label("Start logging-enabled firmware on the paired Brain. Capture remains open and retries automatically.");
+        } else if self.connected
+            && sample.is_some_and(|pose| {
+                pose.registered == Some(false) && pose.received.elapsed() < STALE_AFTER
+            })
+        {
+            ui.label("USB is receiving data. Register the start pose in robot code to show it on the field.");
         } else if self.connected && sample.is_none() {
             ui.label("Run logging-enabled firmware and register the robot’s start pose.");
         } else if !self.active() {
