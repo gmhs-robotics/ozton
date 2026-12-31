@@ -12,7 +12,7 @@ pub enum MotorGearset {
     Green,
     /// Blue 6:1 cartridge (600 RPM, 0.35 N*m stall, 300 ticks/rev).
     Blue,
-    /// EXP 5.5W motor (200 RPM, 0.525 N*m stall, 900 ticks/rev, 8V nominal, 1.2A limit).
+    /// EXP 5.5W motor (200 RPM, 0.5 N*m stall, 900 ticks/rev, 8V nominal, 1.2A rated).
     Exp,
 }
 

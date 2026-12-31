@@ -1,1 +1,2 @@
-surface = "field_plastic"
+# VEX Portable Field Perimeter (276-8242) product spec: rigid PVC panels/extrusions.
+surface = "pvc"

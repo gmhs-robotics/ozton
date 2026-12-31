@@ -138,7 +138,7 @@ pub struct CadOverrides {
     #[serde(default)]
     #[serde(alias = "mock_battery")]
     pub include_battery: bool,
-    /// When an additional Brain or Battery is active, include their real VEX physical mass (`0.380 kg` / `0.415 kg`).
+    /// When an additional Brain or Battery is active, include their real VEX physical mass (`0.380 kg` / `0.350 kg`).
     #[serde(default = "default_true")]
     #[serde(alias = "include_mock_component_mass")]
     pub include_device_mass: bool,
