@@ -67,9 +67,9 @@ impl Hub {
             },
         ));
         let details = if custom {
-            format!("{} channels & Cargo features", d.channel_count())
+            "Logging channels & Cargo features"
         } else {
-            "Cargo features".into()
+            "Cargo features"
         };
         div()
             .flex()
