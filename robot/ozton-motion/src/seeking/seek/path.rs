@@ -84,25 +84,11 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
                 && distance_to_end <= options.position_tolerance.value
                 && heading_error <= options.heading_tolerance.value;
 
-            let is_pure_pursuit = matches!(config.path.guidance, crate::PathGuidance::PurePursuit);
-            let handoff_distance = if is_pure_pursuit {
-                (config.path.lookahead.nominal().value * 0.5).max(options.position_tolerance.value)
-            } else {
-                options.position_tolerance.value
-            };
-            let end_distance_cap = if is_pure_pursuit {
-                config.path.lookahead.nominal().value
-            } else {
-                (options.position_tolerance.value * 2.0).max(0.04)
-            };
-
             // Progress alone is not an arrival certificate. Preserve a rolling
             // handoff only after reaching the actual endpoint pose.
             if !continuous_done
                 && !terminal
-                && (remaining <= 1e-6
-                    || follower.trajectory_finished()
-                    || (remaining <= handoff_distance && distance_to_end <= end_distance_cap))
+                && follower.needs_terminal(remaining, distance_to_end, options.position_tolerance)
             {
                 terminal = true;
                 log_event!(Info, "motion", "Trajectory: terminal pose feedback");
