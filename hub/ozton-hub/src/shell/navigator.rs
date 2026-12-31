@@ -30,12 +30,22 @@ pub(crate) fn button(
         }))
 }
 fn source_label(
+    session: u64,
     tab: &crate::workspaces::field::Tab,
     max_width: f32,
     show_tooltip: bool,
 ) -> Stateful<Div> {
     let filename = tab.title();
-    let title = tab.display_title();
+    let title = if tab.recording_path().is_some() {
+        tab.recording_path()
+            .and_then(|path| path.file_name())
+            .map_or_else(
+                || tab.display_title(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+    } else {
+        format!("Session {} · {}", session, tab.display_title())
+    };
     div()
         .id(("source-label", tab.id))
         .min_w_0()
@@ -295,13 +305,24 @@ impl Hub {
             );
         }
         body = body.child(div().h_px().my_3().bg(p.border)).child(
-            caption("Sources", p)
-                .justify_between()
-                .child(self.source_button("new", false, p, cx)),
+            caption("Sessions", p).justify_between().child(
+                button("new-session", "plus", "", p, cx, Command::StartLive).tooltip("New session"),
+            ),
         );
-        for tab in self.model.field.attached() {
+        for (session, tab) in self.model.field.session_views() {
             let id = tab.id;
-            let active = self.model.page == Page::Field && Some(id) == self.model.field.active;
+            let active = self.model.page == Page::Field
+                && self
+                    .model
+                    .field
+                    .active
+                    .and_then(|view| self.model.field.session_id(view))
+                    == Some(session);
+            let recording = self
+                .model
+                .field
+                .recording_status(id)
+                .is_some_and(|(_, on, _)| on);
             body = body.child(
                 div()
                     .id(("source", id))
@@ -321,20 +342,26 @@ impl Hub {
                         source_glyph(&tab.source),
                         if active { p.accent } else { p.muted },
                     ))
+                    .when(recording, |el| el.child(icon("record", p.red)))
                     .child(source_label(
+                        session,
                         tab,
                         self.panels.nav,
                         self.context_menu.is_none(),
                     ))
                     .on_click(cx.listener(move |hub, _, w, cx| {
                         hub.focus.focus(w, cx);
-                        hub.dispatch(Command::FocusTab(id), w, cx);
+                        hub.dispatch(Command::Overview(session), w, cx);
                     }))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
                             cx.stop_propagation();
-                            let items = hub.tab_menu_items(id);
+                            let items = vec![super::context_menus::danger(
+                                "Close session",
+                                Some("close"),
+                                Command::CloseSession(session),
+                            )];
                             hub.open_context_menu(e.position, items, w, cx);
                         }),
                     )

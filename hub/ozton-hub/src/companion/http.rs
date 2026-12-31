@@ -1,7 +1,7 @@
 //! HTTP adapter for companion/v1.
 use std::{
     io::Cursor,
-    sync::{Arc, Mutex},
+    sync::{atomic::AtomicBool, Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -77,7 +77,7 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>, phones: Arc<Mutex<Ph
 
 async fn authenticate(
     State(state): State<Connection>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
     let bearer = request
@@ -91,6 +91,10 @@ async fn authenticate(
     let camera = path
         .strip_prefix("/v1/cameras/")
         .and_then(|rest| rest.split('/').next());
+    // Authorize the same literal publisher ID the route handler will receive.
+    if let Some(id) = camera {
+        validate_id(id)?;
+    }
     if bool::from(bearer.as_bytes().ct_eq(state.authorization.as_bytes())) {
         if let Some(id) = camera {
             if state
@@ -138,6 +142,9 @@ async fn authenticate(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .authenticate(bearer, claimed, camera)?;
     let streaming = path == "/v1/events" || path.starts_with("/v1/live/");
+    if camera.is_some() {
+        request.extensions_mut().insert(Arc::clone(&revoked));
+    }
     let response = next.run(request).await;
     if !streaming {
         return Ok(response);
@@ -270,6 +277,10 @@ async fn batch(
         .ok_or(StatusCode::NOT_FOUND)
 }
 
+pub(super) fn upload_revocation(request: &Request) -> Option<Arc<AtomicBool>> {
+    request.extensions().get::<Arc<AtomicBool>>().cloned()
+}
+
 async fn frame(
     State(state): State<Connection>,
     Path(id): Path<String>,
@@ -286,6 +297,7 @@ async fn frame(
     let permit = Arc::clone(&state.uploads)
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let revoked = upload_revocation(&request);
     let bytes = body(request, "image/jpeg", MAX_JPEG).await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -305,7 +317,7 @@ async fn frame(
             height: image.height() as usize,
             rgba: image.into_raw(),
         });
-        store(&state.data, id, |camera, _, _| {
+        store(&state.data, id, revoked.as_deref(), |camera, _| {
             replace(&mut camera.frame, frame, sequence, |frame| frame.sequence)
         })
     })

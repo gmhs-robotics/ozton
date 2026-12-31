@@ -21,8 +21,8 @@ type Initial = (usize, InputInfo, Arc<Session>);
 enum Batch {
     Include(Box<Initial>),
     Observation(usize, Row),
+    Frames(usize, std::time::Instant, Vec<u8>),
     Align(usize, ozton_analysis::synchronized::ClockSegment),
-    Follow(usize, std::path::PathBuf, Option<u64>),
     Flush(mpsc::Sender<()>),
 }
 
@@ -43,7 +43,7 @@ impl Worker {
         initial: Vec<Initial>,
         capacity: NonZeroUsize,
     ) -> Result<Self, WorkspaceError> {
-        let file = MixedWriter::create(path)?;
+        let file = MixedWriter::compact(path)?;
         let last = initial
             .iter()
             .map(|(index, _, session)| (*index, last_line(session)))
@@ -98,16 +98,16 @@ impl Worker {
         Ok(())
     }
 
-    pub(super) fn follow(
-        &mut self,
-        index: usize,
-        path: std::path::PathBuf,
-        end: Option<u64>,
-    ) -> Result<(), WorkspaceError> {
-        if self.last.get(&index) != Some(&None) {
-            return Err("File capture needs an empty attached input".into());
-        }
-        self.enqueue(Batch::Follow(index, path, end))
+    pub(super) fn failed(&self) -> bool {
+        self.failure.is_some() || self.task.is_finished()
+    }
+
+    pub(super) fn frames(&mut self, index: usize, frames: &[u8]) -> Result<(), WorkspaceError> {
+        self.enqueue(Batch::Frames(
+            index,
+            std::time::Instant::now(),
+            frames.to_vec(),
+        ))
     }
 
     fn enqueue(&mut self, batch: Batch) -> Result<(), WorkspaceError> {
@@ -156,8 +156,14 @@ fn run(
     initial: Vec<Initial>,
     rx: mpsc::Receiver<Batch>,
 ) -> Result<(), WorkspaceError> {
+    use ozton_analysis::synchronized::{ClockMap, ClockSegment};
     let mut inputs = BTreeMap::new();
-    let mut readers = BTreeMap::new();
+    let mut clocks = BTreeMap::new();
+    let mut native: BTreeMap<usize, (u64, i64)> = BTreeMap::new();
+    let mut last: Option<(u64, std::time::Instant, i64)> = None;
+    let mut epoch_start = None;
+    let mut epoch_wall = None;
+
     for batch in initial
         .into_iter()
         .map(|input| Batch::Include(Box::new(input)))
@@ -173,6 +179,7 @@ fn run(
                     .or(session.recording_integrity)
                     .or(info.source_integrity);
                 info.source_skipped = session.skipped;
+                clocks.insert(index, (info.epoch, info.clock));
                 let slot = file.append_input(&MixedInput {
                     info,
                     session: &session,
@@ -180,29 +187,68 @@ fn run(
                 inputs.insert(index, slot);
                 file.flush()?;
             }
-            Batch::Follow(index, path, end) => {
+            Batch::Frames(index, received, frames) => {
                 let slot = *inputs.get(&index).ok_or("Unknown capture input")?;
-                use std::collections::btree_map::Entry;
-                let (opened, reader, line) = match readers.entry(index) {
-                    Entry::Occupied(e) => e.into_mut(),
-                    Entry::Vacant(e) => e.insert((
-                        path.clone(),
-                        ozton_analysis::log::Follower::open(std::fs::File::open(&path)?)?,
-                        0usize,
-                    )),
+                let Some((low, high)) = file.append_frames(slot, &frames)? else {
+                    continue;
                 };
-                if *opened != path {
-                    return Err("Capture input changed file during an epoch".into());
+                let Some(&(epoch, Some(clock))) = clocks.get(&index) else {
+                    continue;
+                };
+                // An accelerated simulation can outrun wall time. A new epoch must
+                // follow the last recorded event and preserve the actual pause.
+                let micros = |start| {
+                    i64::try_from(received.saturating_duration_since(start).as_micros())
+                        .unwrap_or(i64::MAX)
+                };
+                let elapsed = micros(*epoch_wall.get_or_insert(received));
+                if let Some((previous, arrival, end)) = last {
+                    if epoch != previous {
+                        epoch_start = Some(
+                            clock
+                                .first
+                                .session_us
+                                .max(end.saturating_add(micros(arrival))),
+                        );
+                        epoch_wall = Some(received);
+                    }
                 }
-                reader.through(end, |packet| {
-                    *line += 1;
-                    file.append(slot, &Row::from_packet(packet, *line))
-                })?;
-                file.flush()?;
+                let start = *epoch_start.get_or_insert(clock.first.session_us);
+                let first = if epoch_wall == Some(received) {
+                    start
+                } else {
+                    start.saturating_add(elapsed)
+                };
+                if let std::collections::btree_map::Entry::Vacant(entry) = native.entry(index) {
+                    if clock.first.session_us != first {
+                        let mut aligned = ClockMap::identity();
+                        aligned.first.session_us = first;
+                        file.align(
+                            slot,
+                            ClockSegment {
+                                start_elapsed_us: 0,
+                                clock: aligned,
+                            },
+                        )?;
+                    }
+                    entry.insert((low, first));
+                }
+                if let Some(&(origin, offset)) = native.get(&index) {
+                    let end = offset.saturating_add(
+                        i64::try_from(high.saturating_sub(origin)).unwrap_or(i64::MAX),
+                    );
+                    last = Some((
+                        epoch,
+                        received,
+                        end.max(last.map_or(0, |(_, _, previous)| previous)),
+                    ));
+                }
             }
             Batch::Flush(ready) => {
-                file.flush()?;
-                let _ = ready.send(());
+                file.sync()?;
+                if ready.send(()).is_err() {
+                    continue;
+                }
             }
             Batch::Align(index, segment) => {
                 let slot = inputs.get(&index).ok_or("Unknown capture input")?;

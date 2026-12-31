@@ -60,7 +60,7 @@ impl Export {
             return Err("Wait for the scene geometry to finish loading".into());
         }
         let cfg = &geometry.cfg;
-        let layout = tab.replay.field_layout(data.layout);
+        let layout = tab.replay.field_layout();
         let assets = geometry
             .assets
             .clone()

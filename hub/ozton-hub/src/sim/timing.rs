@@ -1,7 +1,7 @@
 //! Competition format and clock controls are independent of the selected routine.
 use ozton_simulator::{competition::MatchTiming, MatchMode};
 
-use super::{field_display_name, Form, Sim, SimMode};
+use super::{Form, Sim, SimMode};
 
 impl Sim {
     pub(super) fn select_event(&mut self, format: MatchMode) {
@@ -57,11 +57,6 @@ impl Sim {
         } else {
             self.manual_switch(ui, id);
         }
-        ui.collapsing(field_display_name(self.layout_id), |ui| {
-            for layout in self.game.layouts() {
-                ui.choice(&mut self.layout_id, layout.id, layout.label);
-            }
-        });
         ui.weak("Alliance");
         ui.segmented(|ui| {
             ui.seg(&mut self.practice.alliance, Some("red"), "Red");

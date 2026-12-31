@@ -39,22 +39,45 @@ impl Workspace {
         let mut completed = Vec::new();
         let mut mixed = Vec::new();
         let mut failed_replays = Vec::new();
-        let mut expired_cameras = Vec::new();
+
         let mut ports = self.occupied_ports(0);
+        match self.draft.as_mut() {
+            Some(Source::Usb(live)) => {
+                if let Some(result) = live.poll(root, &ports) {
+                    notices.push(result);
+                }
+                if live.connected() {
+                    if let Err(error) = self.commit_draft() {
+                        notices.push(Err(error));
+                    }
+                    ports = self.occupied_ports(0);
+                }
+            }
+            Some(Source::Simulation(sim)) => {
+                if let Some(result) = sim.poll(root, draft) {
+                    notices.push(result);
+                }
+            }
+            _ => {}
+        }
         self.publishers = self
             .listener
             .as_ref()
             .map(|listener| listener.cameras())
             .unwrap_or_default();
-        if let Some(result) = self.devices.poll_combined() {
-            match result {
-                Ok(path) => {
-                    self.pending_recordings.push_back(path);
-                    notices.push(Ok("Fused multi-iPhone recording saved"));
+        let overview = self.active.filter(|&id| self.overview(id));
+        let cameras: Vec<_> = self
+            .tabs
+            .iter()
+            .filter(|tab| self.session_id(tab.id) == overview.and_then(|id| self.session_id(id)))
+            .filter_map(|tab| {
+                if let Source::Camera(view) = &tab.source {
+                    Some(view.publisher.clone())
+                } else {
+                    None
                 }
-                Err(error) => notices.push(Err(error)),
-            }
-        }
+            })
+            .collect();
         for tab in &mut self.tabs {
             match &mut tab.source {
                 Source::Shared { .. } => continue,
@@ -63,8 +86,8 @@ impl Workspace {
                     if let Some(result) = live.poll(root, &ports) {
                         notices.push(result);
                     }
-                    if let Some(path) = live.take_review() {
-                        completed.push((tab.id, Ok(path.is_file().then_some(path))));
+                    if !live.active() && self.closing.contains(&tab.id) {
+                        completed.push(tab.id);
                     }
                     if let Some(port) = live.active_port() {
                         if before.is_none() {
@@ -76,29 +99,17 @@ impl Workspace {
                     if let Some(result) = sim.poll(root, draft) {
                         notices.push(result);
                     }
-                    if let Some(result) = sim.take_finished_capture() {
-                        if std::mem::take(&mut sim.return_to_setup) {
+                    if let Some(result) = sim.take_finished_run() {
+                        notices.push(result.map(|()| "Simulation stopped"));
+                        if self.closing.contains(&tab.id) {
+                            completed.push(tab.id);
+                        } else {
                             sim.reset_run();
                             tab.replay.reset_simulation();
-                            notices.push(result.map(|_| "Recording saved"));
-                        } else {
-                            completed.push((tab.id, result.map(Some)));
                         }
                     }
                 }
-                Source::Camera(view) => {
-                    if let Some(result) = view.capture.poll() {
-                        completed.push((tab.id, result));
-                    } else if !view.is_combined()
-                        && matches!(view.capture, super::camera::Capture::Recording)
-                        && !self
-                            .publishers
-                            .get(&view.publisher)
-                            .is_some_and(|camera| camera.active())
-                    {
-                        expired_cameras.push(tab.id);
-                    }
-                }
+                Source::Camera(_) => {}
                 Source::Replay { run, index, loader } => {
                     if let Some(stream) = loader.as_mut() {
                         match stream.poll() {
@@ -141,43 +152,28 @@ impl Workspace {
                 }
             }
             if let Source::Camera(view) = &mut tab.source {
-                if !matches!(view.capture, super::camera::Capture::Saving(_)) {
-                    if view.is_combined() {
-                        view.fused_pose = crate::companion::fusion::fuse_cameras(
-                            &self.publishers,
-                            &view.publishers,
-                        );
-                        let primary = view
-                            .publishers
-                            .iter()
-                            .filter_map(|id| self.publishers.get(id))
-                            .find(|cam| cam.active())
-                            .cloned()
-                            .unwrap_or_default();
-                        tab.data = Some(Data::Camera(Box::new(primary)));
-                    } else {
-                        view.fused_pose = None;
-                        let live_preview = !view.publisher.is_empty()
-                            && self.publishers.contains_key(&view.publisher);
-                        tab.data = (view.capture.started() || live_preview).then(|| {
-                            Data::Camera(Box::new(
-                                self.publishers
-                                    .get(&view.publisher)
-                                    .cloned()
-                                    .unwrap_or_default(),
-                            ))
-                        });
-                    }
-                }
+                view.publishers = if Some(tab.id) == overview && cameras.len() > 1 {
+                    cameras.clone()
+                } else {
+                    Vec::new()
+                };
+                view.fused_pose =
+                    crate::companion::fusion::fuse_cameras(&self.publishers, &view.publishers);
+                tab.data = self
+                    .publishers
+                    .get(&view.publisher)
+                    .cloned()
+                    .map(|camera| Data::Camera(Box::new(camera)));
             } else {
                 tab.data = tab.telemetry().map(Data::Telemetry);
             }
-            if let (Source::Camera(view), Some(Data::Camera(camera))) = (&mut tab.source, &tab.data)
-            {
-                view.path = camera.recording_path().map(Path::to_owned);
-                if view.capture.started() && !view.raw_preview {
-                    if let Some(session) = camera.recording_session() {
-                        tab.data = Some(Data::Telemetry(super::Telemetry::camera(session)));
+            if Some(tab.id) == overview {
+                if let (Source::Replay { run, .. }, Some(Data::Telemetry(data))) =
+                    (&tab.source, &mut tab.data)
+                {
+                    if let Some(timeline) = &run.overview {
+                        data.session = Some(timeline.clone());
+                        data.report = None;
                     }
                 }
             }
@@ -198,29 +194,13 @@ impl Workspace {
             self.reopen_inputs(id, run);
         }
         self.update_views(dt);
-        for id in expired_cameras {
-            self.close(id);
-        }
+        self.update_estimates();
         for (id, error) in failed_replays {
             self.remove_tab(id);
             notices.push(Err(error.into()));
         }
-        for (id, result) in completed {
-            if let Ok(Some(path)) = &result {
-                if self.review_in_place(id, path) {
-                    notices.push(Ok("Recording saved"));
-                    continue;
-                }
-            }
+        for id in completed {
             self.remove_tab(id);
-            match result {
-                Ok(Some(path)) => {
-                    self.pending_recordings.push_back(path);
-                    notices.push(Ok("Recording saved"));
-                }
-                Ok(None) => {}
-                Err(error) => notices.push(Err(error)),
-            }
         }
         self.poll_captures(&mut notices);
         notices
@@ -257,23 +237,10 @@ impl Workspace {
     }
 
     pub(super) fn stop_listener(&mut self) {
-        self.finish_phone_captures();
-        let cameras: Vec<_> = self
-            .tabs
-            .iter()
-            .filter_map(|tab| match &tab.source {
-                Source::Camera(view) if view.capture.started() => Some(tab.id),
-                _ => None,
-            })
-            .collect();
-        for id in cameras {
-            self.close(id);
-        }
         if let Some(listener) = self.listener.take() {
             self.offline_phones = listener.paired_phones().into_keys().collect();
         }
         self.publishers.clear();
-        self.devices.reset_capture();
     }
 
     pub fn publish(
@@ -345,12 +312,7 @@ impl Workspace {
     }
 
     pub fn reset_project(&mut self) {
-        let ids: Vec<_> = self
-            .tabs
-            .iter()
-            .filter(|tab| !matches!(tab.source, Source::Camera(_)))
-            .map(|tab| tab.id)
-            .collect();
+        let ids: Vec<_> = self.tabs.iter().map(|tab| tab.id).collect();
         for id in ids {
             self.close(id);
         }
@@ -358,13 +320,8 @@ impl Workspace {
     }
 
     pub fn capture_active(&self, path: &Path) -> bool {
-        self.tabs.iter().any(|tab| {
-            tab.capture_active(path)
-                || matches!(&tab.data, Some(Data::Camera(camera)) if camera.recording_path() == Some(path))
-        })
-            || self
-                .publishers
-                .values()
-                .any(|camera| camera.recording_path() == Some(path))
+        self.tabs
+            .iter()
+            .any(|tab| self.capture_path(tab.id) == Some(path))
     }
 }

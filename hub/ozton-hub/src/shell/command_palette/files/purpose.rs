@@ -11,7 +11,6 @@ pub(in crate::shell) enum Purpose {
     Project,
     Create,
     Recording,
-    Attach(u64),
     Play,
     Import,
     Compare(Option<PathBuf>),
@@ -22,7 +21,6 @@ impl Purpose {
     pub(in crate::shell) fn for_command(hub: &Hub, command: &Command) -> Option<Self> {
         match command {
             Command::Action(Action::Open) => Some(Self::Project),
-            Command::AttachRecording(id) => Some(Self::Attach(*id)),
             Command::Action(Action::OpenRecording) => Some(Self::Recording),
             Command::Action(Action::Run) if hub.model.field.recording().is_none() => {
                 Some(Self::Play)
@@ -50,7 +48,7 @@ impl Purpose {
             Self::Project => "Open project",
             Self::Create => "Choose project folder",
             Self::Recording => "Open recording",
-            Self::Attach(_) => "Attach recording",
+
             Self::Play => "Play recording",
             Self::Import => "Import recording",
             Self::Compare(None) => "Choose first recording",
@@ -124,11 +122,6 @@ impl Purpose {
                     }
                 }
             }
-            Self::Attach(id) => {
-                for path in paths {
-                    hub.model.field.attach_recording(id, path);
-                }
-            }
             Self::Recording if Action::OpenRecording.enabled(&hub.model) => {
                 hub.model.field.pending_recordings.extend(paths);
             }
@@ -139,10 +132,13 @@ impl Purpose {
             Self::Compare(None) => hub.model.compare_recordings(paths),
             Self::Compare(Some(first)) => hub.model.compare_recordings(vec![first, path.clone()]),
             Self::MountSd(id) => {
-                if let Some(tab) = hub.model.field.tab_mut(id) {
-                    if let Source::Simulation(sim) = &mut tab.source {
-                        sim.mount_sd(path.clone());
-                    }
+                let source = if id == 0 {
+                    hub.model.field.draft.as_mut()
+                } else {
+                    hub.model.field.tab_mut(id).map(|tab| &mut tab.source)
+                };
+                if let Some(Source::Simulation(sim)) = source {
+                    sim.mount_sd(path.clone());
                 }
             }
             _ => {}

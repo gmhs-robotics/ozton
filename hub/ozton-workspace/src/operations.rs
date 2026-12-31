@@ -37,6 +37,7 @@ pub(crate) fn session(path: &str, index: usize) -> Result<log::Session, crate::W
 pub(crate) fn dispatch(cmd: &str, input: &Value) -> Result<Value, crate::WorkspaceError> {
     let directory = || input.arg::<&str>("directory").map(Path::new);
     let result = match cmd {
+        "calibrate-sessions" => crate::session::calibrate(directory()?, input)?,
         "compare-poses" | "fuse-poses" => {
             crate::pose_comparison::dispatch(input, cmd == "fuse-poses")?
         }

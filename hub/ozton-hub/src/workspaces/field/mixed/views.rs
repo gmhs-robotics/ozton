@@ -1,10 +1,11 @@
-use std::sync::Arc;
-
-use super::{Data, Loaded, Source, StreamingRun, Workspace};
+use super::{Data, Source, Workspace};
 impl Workspace {
     pub(crate) fn last_live_view(&self, id: u64) -> bool {
         self.tabs.iter().find(|t| t.id == id).is_some_and(|tab| {
-            (tab.source.streaming() || self.phone_capture_session(id).is_some())
+            (tab.source.streaming()
+                || self
+                    .recording_status(id)
+                    .is_some_and(|(_, active, _)| active))
                 && !self.tabs.iter().any(|t| t.id != id && t.input == tab.input)
         })
     }
@@ -17,23 +18,34 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn attach_recording(&mut self, view: u64, path: std::path::PathBuf) {
-        let Some(input) = self.tab_mut(view).map(|t| t.input) else {
-            return;
-        };
-        let id = self.add(Source::Replay {
-            run: Arc::new(Loaded::placeholder(path.clone())),
-            index: 0,
-            loader: Some(StreamingRun::start(path, false)),
-        });
-        self.sessions.join(input, id);
-        self.focus(view);
+    pub(in crate::workspaces::field) fn commit_draft(&mut self) -> Result<(), crate::HubError> {
+        let source = self.draft.take().ok_or("Setup cancelled")?;
+        let layout = self.draft_layout;
+        let new = self.active.is_none();
+        let view = self.attach(source)?;
+        if new {
+            if let Some(session) = self.session_id(view) {
+                self.set_session_layout(session, layout);
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn configure(&mut self, source: Source) {
+        self.draft_layout = self
+            .tabs
+            .iter()
+            .find(|tab| Some(tab.id) == self.active)
+            .map(|tab| tab.replay.field_layout())
+            .unwrap_or_default();
+        self.draft = Some(source);
+        self.select_inspector(0);
     }
 
     pub(crate) fn begin_live(&mut self) {
         self.set_split(None, super::super::SplitMode::Single);
         self.active = None;
-        self.live_setup = true;
+        self.draft = None;
+        self.draft_layout = Default::default();
         self.comparison.open = false;
         self.inspector_tab = 0;
     }
@@ -41,33 +53,28 @@ impl Workspace {
     pub(in crate::workspaces::field) fn session_phone(&self, publisher: &str) -> Option<u64> {
         let active = self.tabs.iter().find(|tab| Some(tab.id) == self.active)?;
         let session = self.sessions.inputs.get(&active.input)?.session;
-        self.tabs.iter().find(|tab| {
-            matches!(&tab.source, Source::Camera(view) if !view.is_combined() && view.publisher == publisher)
-                && self.sessions.inputs.get(&tab.input).is_some_and(|input| input.session == session)
-        }).map(|tab| tab.id)
+        self.tabs
+            .iter()
+            .find(|tab| {
+                matches!(&tab.source, Source::Camera(view) if view.publisher == publisher)
+                    && self
+                        .sessions
+                        .inputs
+                        .get(&tab.input)
+                        .is_some_and(|input| input.session == session)
+            })
+            .map(|tab| tab.id)
     }
 
-    pub(crate) fn attach(&mut self, source: Source) -> u64 {
-        let parent = self
-            .attached()
-            .find(|tab| Some(tab.id) == self.active)
-            .map(|tab| {
-                let pair = matches!(
-                    (&tab.source, &source),
-                    (Source::Camera(_), Source::Usb(_)) | (Source::Usb(_), Source::Camera(_))
-                );
-                (tab.id, tab.input, pair)
-            });
+    pub(crate) fn attach(&mut self, source: Source) -> Result<u64, crate::HubError> {
+        self.admission(source.provider().ok_or("A view is not a source")?)?;
+        let session = self.active.and_then(|id| self.session_id(id));
         self.select_inspector(0);
-        let id = self.add(source);
-        if let Some((view, input, pair)) = parent {
-            self.sessions.join(input, id);
-            if pair && !self.tiled && self.split.is_none() {
-                self.focus(view);
-                self.set_split(Some(id), super::super::SplitMode::SplitRight);
-            }
+        let id = self.mount(source, session);
+        if let Some(session) = self.session_id(id) {
+            self.show_overview(session);
         }
-        id
+        Ok(id)
     }
 
     // Exactly one view holds the control lease. Move it before destroying that view.
@@ -94,7 +101,6 @@ impl Workspace {
                 },
             );
             self.tabs[next].source = lease;
-            self.tabs[next].controls = self.tabs[index].controls.take();
         }
         self.remove_tab(id);
         true
@@ -112,8 +118,7 @@ impl Workspace {
         if self.tabs.iter().any(|t| t.id != id && t.input == old) {
             self.next_id += 1;
             let new = self.next_id;
-            self.sessions.insert(new);
-            self.sessions.join(old, new);
+            self.sessions.insert(new, self.session_id(id));
             if let Some(view) = self.tab_mut(id) {
                 view.input = new;
             }
@@ -127,5 +132,6 @@ impl Workspace {
         let Some(tab) = self.tab_mut(id) else { return };
         tab.select_recording_session(index);
         tab.data = tab.telemetry().map(Data::Telemetry);
+        self.bind_layout(id);
     }
 }

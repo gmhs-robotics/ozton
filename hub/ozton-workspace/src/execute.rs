@@ -170,6 +170,30 @@ mod tests {
     }
 
     #[test]
+    fn field_controls_require_desktop_access_and_reject_physical_actuation() {
+        let field = tools().find(|(name, _)| name == "hub_field").unwrap().1;
+        assert!(!field.read_only);
+        let args = json!({"action":{"operation":"field","session":1,"layout":"override_skills","estimate_physics":true}});
+        assert!((field.decode)(request("hub_field", args.clone()).arguments).is_ok());
+        assert!(execute(request("hub_field", args), None, true).is_err());
+        for operation in ["usb_control", "start_robot", "upload"] {
+            let args = request(
+                "hub_field",
+                json!({"action":{"operation":operation,"source":1}}),
+            );
+            assert!((field.decode)(args.arguments).is_err());
+        }
+        let fit = tools()
+            .find(|(name, _)| name == "calibrate_sessions")
+            .unwrap()
+            .1;
+        assert!(fit.read_only);
+        assert!((fit.decode)(
+            request("calibrate_sessions", json!({"sessions":["a.log","b.log"]})).arguments
+        )
+        .is_ok());
+    }
+    #[test]
     fn only_registered_operations_can_run_and_aliases_keep_permissions() {
         let rejected = |name| {
             execute(request(name, json!({})), None, true)

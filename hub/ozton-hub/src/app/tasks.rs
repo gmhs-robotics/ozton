@@ -26,6 +26,7 @@ pub(crate) struct RunEntry {
 pub struct Loaded {
     pub path: PathBuf,
     pub sessions: Vec<Arc<log::Session>>,
+    pub overview: Option<Arc<log::Session>>,
     pub reports: Vec<Arc<Value>>,
     pub pose_sources: Vec<Vec<String>>,
     pub stream_timing: Vec<Vec<(String, recording_timing::StreamTiming)>>,
@@ -36,10 +37,49 @@ impl Loaded {
         Self::from_partial(path, vec![log::Session::default()])
     }
 
+    fn playback(sessions: Vec<log::Session>) -> (Vec<log::Session>, Option<Arc<log::Session>>) {
+        let Some(overview) = log::Session::timeline(&sessions) else {
+            return (sessions, None);
+        };
+        let mut groups: Vec<Vec<log::Session>> = Vec::new();
+        let mut indices = std::collections::BTreeMap::new();
+        for source in sessions {
+            let key = source.input.as_ref().map(|info| info.id.clone());
+            let index = *indices.entry(key).or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            groups[index].push(source);
+        }
+        let mut inputs = Vec::with_capacity(groups.len());
+        for group in groups {
+            if group.len() > 1 {
+                if let Some(mut combined) = log::Session::timeline(&group) {
+                    combined.input = group.first().and_then(|source| source.input.clone());
+                    if let Some(info) = combined.input.as_mut() {
+                        info.clock = Some(ozton_analysis::synchronized::ClockMap::identity());
+                        info.segments.clear();
+                        info.streams = combined
+                            .rows
+                            .iter()
+                            .map(|row| (row.stream_id, row.stream_id))
+                            .collect();
+                    }
+                    inputs.push(combined);
+                    continue;
+                }
+            }
+            inputs.extend(group);
+        }
+        (inputs, Some(Arc::new(overview)))
+    }
+
     pub(crate) fn from_partial(path: PathBuf, sessions: Vec<log::Session>) -> Self {
+        let (sessions, overview) = Self::playback(sessions);
         let count = sessions.len();
         Self {
             path,
+            overview,
             sessions: sessions.into_iter().map(Arc::new).collect(),
             reports: (0..count).map(|_| Arc::new(Value::Null)).collect(),
             pose_sources: vec![Vec::new(); count],
@@ -54,6 +94,7 @@ impl Loaded {
         if sessions.iter().all(|session| session.rows.is_empty()) {
             return Err(format!("{}: No complete records found", path.display()).into());
         }
+        let (sessions, overview) = Self::playback(sessions);
         let reports = sessions
             .iter()
             .map(|session| Arc::new(analysis::summary(session)))
@@ -71,6 +112,7 @@ impl Loaded {
         Ok(Self {
             path,
             sessions,
+            overview,
             reports,
             pose_sources,
             stream_timing,

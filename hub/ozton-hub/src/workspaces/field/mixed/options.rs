@@ -2,23 +2,6 @@ use super::{alignment::micros, anchor, Sessions, Source, Tab};
 use crate::Form;
 
 impl Sessions {
-    pub(super) fn ready(&self, tabs: &[Tab], session: u64) -> bool {
-        let mut selected = false;
-        for tab in tabs {
-            if matches!(tab.source, Source::Shared { .. })
-                || self.inputs[&tab.input].session != session
-                || self.excluded.contains(&tab.input)
-            {
-                continue;
-            }
-            if !tab.capture_ready() {
-                return false;
-            }
-            selected = true;
-        }
-        selected
-    }
-
     pub(super) fn source_options(&mut self, ui: &mut Form, primary: &Tab, other: &Tab) -> bool {
         let key = other.input;
         let input = self.inputs[&key];
@@ -33,7 +16,12 @@ impl Sessions {
                 "Hide overlay"
             },
         );
-        if self.captures.contains_key(&base.session) {
+        if self
+            .open
+            .get(&base.session)
+            .is_some_and(|state| state.capture.busy())
+            || matches!(primary.source, Source::Replay { .. })
+        {
             return toggle;
         }
         let time = base.clock.and_then(|c| primary.session_time(c));
@@ -61,25 +49,6 @@ impl Sessions {
             ) {
                 meta.clock = None;
             }
-            if compatible && !primary.simulated() && !other.simulated() {
-                let same = input.entity == base.entity;
-                if ui.button(if same {
-                    "Separate robot"
-                } else {
-                    "Same physical robot"
-                }) {
-                    if same {
-                        self.next += 1;
-                        meta.entity = self.next;
-                    } else {
-                        meta.entity = base.entity;
-                    }
-                }
-            }
-        }
-        if ui.button("Move to independent session") {
-            self.remove(key);
-            self.insert(key);
         }
         toggle
     }

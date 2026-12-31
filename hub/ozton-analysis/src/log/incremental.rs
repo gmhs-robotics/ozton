@@ -153,6 +153,10 @@ impl IncrementalSession {
             row.time = raw_adjusted_ms(row, offset).map(|raw| (raw - origin) / 1000.0);
         }
 
+        self.append_indexed(merge, touched_paths);
+    }
+
+    fn append_indexed(&mut self, merge: Vec<Row>, mut touched_paths: BTreeSet<u64>) {
         let start = self.session.rows.len();
         if start == 0 {
             self.session.rows = merge;
@@ -206,6 +210,39 @@ impl IncrementalSession {
 }
 
 impl Session {
+    /// Project producer epochs onto their declared session clock. Keep native timestamps
+    /// intact for inspection. Never align an input by guessing its wall clock.
+    pub fn timeline(inputs: &[Session]) -> Option<Self> {
+        let first = inputs.first()?;
+        let entity = &first.input.as_ref()?.entity;
+        let mut builder = IncrementalSession::default();
+        let mut rows = Vec::new();
+        for source in inputs {
+            let info = source.input.as_ref()?;
+            if &info.entity != entity || info.clock.is_none() {
+                return None;
+            }
+            for original in &source.rows {
+                let mut row = original.clone();
+                row.stream_id = *info.streams.get(&row.stream_id)?;
+                if let Some(t) = row.time {
+                    let elapsed = (t * 1e6).round() as i64;
+                    row.time = Some(info.clock_at(elapsed)?.session_us(elapsed)? as f64 / 1e6);
+                }
+                record_stream_source(&mut builder.session.stream_sources, &row);
+                rows.push(row);
+            }
+            builder.session.skipped = builder.session.skipped.saturating_add(source.skipped);
+        }
+        rows.sort_by(|a, b| cmp_opt_time(a.time, b.time));
+        for (index, row) in rows.iter_mut().enumerate() {
+            row.line = index + 1;
+        }
+        builder.session.recording_integrity = first.recording_integrity;
+        builder.append_indexed(rows, BTreeSet::new());
+        Some(builder.session)
+    }
+
     /// Build the same indexed view from a live window, even for previously indexed rows.
     pub fn from_rows(rows: Vec<Row>, skipped: usize) -> Self {
         let mut builder = IncrementalSession {

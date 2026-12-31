@@ -49,7 +49,9 @@ impl Workspace {
             return;
         };
         tab.background = false;
-        self.live_setup = false;
+        if self.active != Some(id) {
+            self.draft = None;
+        }
         if matches!(tab.source, Source::Replay { .. }) {
             self.last_replay = Some(id);
         }
@@ -149,6 +151,7 @@ impl Workspace {
         view.input = input;
         view.replay.seek(time);
         view.replay.follow_live = follow;
+        self.bind_layout(new_id);
         self.split.get_or_insert_with(|| Split {
             mode,
             selected: [id, new_id],

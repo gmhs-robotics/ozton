@@ -36,16 +36,6 @@ pub fn recorded_game_id(session: &Session) -> Option<String> {
     Some(sim_score_at(session, session.duration)?.game_id).filter(|id| !id.is_empty())
 }
 
-/// Older recordings identify their layout only in score frames.
-pub fn recorded_layout(session: &Session) -> Option<FieldLayout> {
-    context(session)
-        .and_then(|row| field_layout(row.text("field")))
-        .or_else(|| {
-            let score = sim_score_at(session, session.duration)?;
-            Some(field_layout(&score.field_id).unwrap_or_else(|| mode_layout(score.mode)))
-        })
-}
-
 /// Returns a score breakdown only when the active layout matches a scored recording.
 pub fn competition_score_at(
     session: &Session,

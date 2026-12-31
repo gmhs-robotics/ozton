@@ -1,8 +1,5 @@
-mod capture;
 mod projection;
 use std::{sync::Arc, time::Instant};
-
-pub(super) use capture::Capture;
 
 use self::projection::OpticalCamera;
 use crate::{
@@ -14,11 +11,10 @@ use crate::{
 
 pub(crate) struct CameraView {
     motion: Box<std::cell::RefCell<ozton_scene::reconstruction::LivePose>>,
-    pub(super) path: Option<std::path::PathBuf>,
-    pub raw_preview: bool,
+
     pub publisher: String,
     pub publishers: Vec<String>,
-    pub(super) capture: Capture,
+
     pub(super) fused_pose: Option<FusedRobotPose>,
     texture: Option<(Instant, Arc<gpui::RenderImage>)>,
     compare: bool,
@@ -30,11 +26,10 @@ impl CameraView {
     pub fn new(publisher: String) -> Self {
         Self {
             publisher,
-            path: None,
-            raw_preview: false,
+
             publishers: Vec::new(),
             motion: Default::default(),
-            capture: Capture::Setup,
+
             fused_pose: None,
             texture: None,
             compare: true,
@@ -43,30 +38,8 @@ impl CameraView {
         }
     }
 
-    pub fn combined(publishers: Vec<String>) -> Self {
-        let publishers = crate::companion::fusion::normalize_selection(&publishers);
-        let label = format!("Combined ({} iPhones)", publishers.len());
-        Self {
-            publisher: label,
-            publishers,
-            path: None,
-            raw_preview: true,
-            motion: Default::default(),
-            capture: Capture::Setup,
-            fused_pose: None,
-            texture: None,
-            compare: false,
-            following: false,
-            optics: None,
-        }
-    }
-
     pub fn is_combined(&self) -> bool {
         !self.publishers.is_empty()
-    }
-
-    pub fn saving(&self) -> bool {
-        matches!(self.capture, Capture::Saving(_))
     }
 
     pub fn controls(&mut self, ui: &mut Form) {
@@ -167,7 +140,7 @@ impl CameraView {
             geometry.robot(),
             reference,
             motion.as_ref(),
-            replay.field_layout(None),
+            replay.field_layout(),
             self.optics
                 .as_ref()
                 .map(|optics| optics as &dyn crate::render3d::Camera),
@@ -231,9 +204,6 @@ impl CameraView {
                 ui.label(
                     "Set up the robot tag on the phone and scan it with the GPS strips in view.",
                 );
-            }
-            if camera.recording_path().is_some() {
-                ui.weak("Open Review capture, then choose Layout → Compare poses in Field.");
             }
         });
     }

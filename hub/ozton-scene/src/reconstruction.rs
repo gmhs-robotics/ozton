@@ -52,6 +52,9 @@ struct Run {
 }
 
 impl Reconstruction {
+    pub fn robot_spec(&self) -> &SimRobotSpec {
+        &self.model.robot
+    }
     pub fn label<'a>(&'a self, id: &'a str) -> &'a str {
         self.model
             .robot

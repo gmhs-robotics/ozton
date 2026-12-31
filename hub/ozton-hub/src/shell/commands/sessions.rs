@@ -21,7 +21,7 @@ impl Hub {
             .is_some_and(|t| t.inspecting_history())
             && !matches!(
                 command,
-                SessionCommand::Simulation(SimulationCommand::Stop { .. })
+                SessionCommand::Simulation(SimulationCommand::Stop)
                     | SessionCommand::Usb(UsbCaptureCommand::Stop)
                     | SessionCommand::Field(Action::Set(ozton_log::CompetitionMode::Disabled))
             )
@@ -55,9 +55,37 @@ impl Hub {
         } else {
             Vec::new()
         };
+        if id == 0 {
+            return match (self.model.field.draft.as_mut(), command) {
+                (Some(Source::Usb(live)), SessionCommand::Usb(command)) => {
+                    match live.dispatch_capture(command, root.as_deref(), blocked, &occupied) {
+                        Ok(changed) => changed,
+                        Err(error) => {
+                            self.model.fail(error);
+                            true
+                        }
+                    }
+                }
+                (Some(Source::Simulation(sim)), SessionCommand::Simulation(command))
+                    if !matches!(
+                        command,
+                        SimulationCommand::Start
+                            | SimulationCommand::DriveDemo
+                            | SimulationCommand::StartDriver
+                            | SimulationCommand::RunBehaviorBatch
+                    ) =>
+                {
+                    sim.dispatch_simulation(command, root.as_deref(), sim_blocked)
+                }
+                _ => false,
+            };
+        }
         let Some(tab) = self.model.field.tab_mut(id) else {
             return false;
         };
+        if matches!(command, SessionCommand::Field(_)) && !tab.source.has_field_control() {
+            return false;
+        }
         match (&mut tab.source, command) {
             (
                 Source::Simulation(sim),

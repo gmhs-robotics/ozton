@@ -41,8 +41,10 @@ impl Replay {
             .or_else(|| fallback.map(|[x, y, _]| scene::ground(x, y, 0.)));
         let camera = self.build_camera(rect, self.field_camera_target(position), 1., true);
         self.set_scene_camera(&camera);
-        let layout = self.field_layout(data.layout);
-        let field = scene::FieldState::new(&resolved, layout);
+        let layout = self.field_layout();
+        let estimate = self.estimate.borrow();
+        let field =
+            scene::FieldState::new(&resolved, layout).with_estimate(estimate.frame.as_deref());
         scene::draw(
             session,
             cfg,

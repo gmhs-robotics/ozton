@@ -69,8 +69,12 @@ pub(crate) enum Command {
     HideBrain(u64),
     CloseTab(u64),
     KeepRunning(u64),
-    StopAndReview(u64),
-    AttachRecording(u64),
+    StopAndClose(u64),
+    Overview(u64),
+    CloseSession(u64),
+    EstimateField(u64, bool),
+    SetSessionLayout(u64, crate::scene::FieldLayout),
+    ToggleRecording(u64),
     CancelBuild(Option<u64>),
     OpenV5,
     Device(DeviceCommand),
@@ -163,7 +167,21 @@ impl Command {
                 app.project.is_some() && app.sim_config.import_enabled(*command)
             }
             Self::Terminal(command) => command.enabled(hub),
-            Self::SetupSimulation => app.project.is_some(),
+            Self::SetupSimulation => {
+                app.project.is_some()
+                    && app
+                        .field
+                        .admission(crate::workspaces::field::capabilities::SIMULATION)
+                        .is_ok()
+            }
+            Self::AddUsb => app
+                .field
+                .admission(crate::workspaces::field::capabilities::USB)
+                .is_ok(),
+            Self::AddPhone => app
+                .field
+                .admission(crate::workspaces::field::capabilities::PHONE)
+                .is_ok(),
             Self::SetFirmwareLogging(logging) => {
                 !app.deployment.busy()
                     && app.deployment.firmware.as_ref().is_some_and(|firmware| {
@@ -258,7 +276,7 @@ impl Hub {
             },
             Command::FocusTab(id) => {
                 self.model.page = Page::Field;
-                self.model.field.focus(id);
+                self.model.field.inspect_source(id);
             }
             Command::DuplicateTab(id) => {
                 self.model.field.new_view_of(id);
@@ -292,15 +310,30 @@ impl Hub {
                         "Stop and close",
                         Some("stop"),
                         None,
-                        Command::StopAndReview(id),
+                        Command::StopAndClose(id),
                     ),
                     command("Cancel", None, None, Command::FocusTab(id)),
                 ];
                 self.open_context_menu(window.mouse_position(), items, window, cx);
             }
             Command::KeepRunning(id) => self.model.field.keep_running(id),
-            Command::CloseTab(id) | Command::StopAndReview(id) => self.model.field.close(id),
-            Command::AttachRecording(_) => return false,
+            Command::CloseTab(id) | Command::StopAndClose(id) => self.model.field.close(id),
+            Command::Overview(id) => {
+                self.model.page = Page::Field;
+                self.model.field.show_overview(id);
+            }
+            Command::EstimateField(id, enabled) => self.model.field.set_estimate(id, enabled),
+            Command::SetSessionLayout(id, layout) => {
+                self.model.field.set_session_layout(id, layout)
+            }
+            Command::CloseSession(id) => self.model.field.close_session(id),
+            Command::ToggleRecording(view) => {
+                let root = self.model.root().map(PathBuf::from);
+                if let Err(error) = self.model.field.toggle_recording(view, root.as_deref()) {
+                    self.model.fail(error);
+                }
+            }
+
             Command::CancelBuild(tab) => self.model.cancel_active_build(tab),
             Command::OpenV5 => self.model.v5.popover_open = true,
             Command::Device(command) => {
@@ -314,10 +347,9 @@ impl Hub {
             }
             Command::SetupSimulation => self.model.setup_simulation(),
             Command::AddUsb => {
-                let live = crate::app::live::Live::discover(
-                    !self.model.deployment.busy() && !self.model.terminal.busy(),
-                );
-                self.model.field.attach(Source::Usb(live));
+                self.model
+                    .field
+                    .configure(Source::Usb(crate::app::live::Live::discover(false)));
                 self.model.page = Page::Field;
                 self.model.field.inspector_open = Some(true);
             }
@@ -357,7 +389,7 @@ impl Hub {
             Command::ToggleInspector => self.toggle_inspector(),
             Command::InspectRobot(id) => {
                 if let Some(id) = id {
-                    self.model.field.focus(id);
+                    self.model.field.inspect_source(id);
                 }
                 self.detached_inspector_target = id.filter(|id| self.detached.contains(id));
                 self.open_tech_inspector(cx);

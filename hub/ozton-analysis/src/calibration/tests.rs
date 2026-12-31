@@ -153,24 +153,25 @@ fn phone_time_offset_and_turns_are_independent_of_imu() {
         file.append(&frame).unwrap();
     }
     file.sync().unwrap();
-    assert!(data.attach_camera(0, &phone, None).is_err());
-    assert!(data
-        .attach_camera(1, &tmp.path().join("sim"), None)
-        .is_err());
-    data.import(&phone).unwrap();
-    assert_eq!(data.pending_cameras(), std::slice::from_ref(&phone));
-    data.attach_camera(1, &phone, None).unwrap();
-    assert!(data.pending_cameras().is_empty());
+    let robot = Run::recording(&data.runs()[1].path).unwrap().0;
+    let observations = Run::recording(&phone).unwrap().0;
+    let reference =
+        phone::Reference::align(&data.runs()[1], &robot, &observations, &phone).unwrap();
+    data.runs[1].references.push(reference);
+    let fit = fit_sessions(
+        &[phone.clone(), data.runs()[1].path.clone()],
+        tmp.path(),
+        &Default::default(),
+    );
+    assert!(fit.report.is_some(), "{:?}", fit.issues);
     let run = &data.runs()[1];
-    let camera = run.camera.as_ref().unwrap();
+    let camera = run.references.first().unwrap();
     assert!(camera.summary.contains("1.010 s"), "{}", camera.summary);
     assert!(camera.disagreement(&data.runs()[0]).is_some());
     let width = solve(&tracking::Tracking::collect(&[run], None).turns)
         .unwrap()
         .coefficients[0];
     assert!((width - 0.32 / 0.99).abs() < 1e-6);
-    data.detach_camera(1);
-    assert!(data.runs()[1].camera_path().is_none());
 }
 
 #[test]
@@ -196,7 +197,11 @@ fn observed_forward_motion_identifies_absolute_diameter() {
         file.append(&frame).unwrap();
     }
     file.sync().unwrap();
-    dataset.attach_camera(1, &phone, None).unwrap();
+    let robot = Run::recording(&dataset.runs()[1].path).unwrap().0;
+    let observations = Run::recording(&phone).unwrap().0;
+    let reference =
+        phone::Reference::align(&dataset.runs()[1], &robot, &observations, &phone).unwrap();
+    dataset.runs[1].references.push(reference);
     let data = Data {
         sim: vec![&dataset.runs()[0]],
         train: vec![&dataset.runs()[1]],
@@ -204,4 +209,34 @@ fn observed_forward_motion_identifies_absolute_diameter() {
     };
     let diameter = data.fit_diameter(&mut vec![]).unwrap();
     assert!((diameter - 0.0686).abs() < 1e-8);
+}
+
+#[test]
+fn independent_observation_sessions_align_without_route_events_or_a_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut paths = Vec::new();
+    for delay in [0, 10, 25] {
+        let path = tmp.path().join(format!("camera-{delay}.log"));
+        let mut frame = Vec::new();
+        Source::ExternalObservation.encode(&mut frame, 0).unwrap();
+        let mut file = RecordingFile::compact(&path, &frame).unwrap();
+        for index in 0u64..100 + delay {
+            let elapsed = index.saturating_sub(delay) as f64;
+            RobotPose::new(PoseMethod::Observed, [0., elapsed * 0.01, elapsed * 0.005])
+                .encode(&mut frame, Duration::from_millis(index * 20), [])
+                .unwrap();
+            file.append(&frame).unwrap();
+        }
+        file.sync().unwrap();
+        paths.push(path);
+    }
+    let fit = fit_sessions(&paths, tmp.path(), &Default::default());
+    assert_eq!(fit.sessions, paths);
+    let report = fit.report.unwrap();
+    assert_eq!(report.sections[0].1.len(), 3, "{:?}", fit.issues);
+    assert!(report.sections[0]
+        .1
+        .iter()
+        .any(|line| line.contains("+0.500 s")));
+    assert_eq!(report.profile, Default::default());
 }

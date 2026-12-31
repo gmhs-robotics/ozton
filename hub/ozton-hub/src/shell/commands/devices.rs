@@ -24,8 +24,7 @@ pub(crate) enum DeviceCommand {
     ToggleCamera(String),
     OpenPhone(String),
     OpenPhoneArray(Vec<String>),
-    StartCombinedRecording,
-    StopCombinedRecording,
+
     RefreshControllers,
     ShowInputs,
     NavigateWith(Option<gilrs::GamepadId>),
@@ -37,7 +36,6 @@ pub(crate) enum DeviceCommand {
         binding: crate::sim::gamepad::Binding<gilrs::GamepadId>,
     },
     AttachPhone(String),
-    StartPhoneRecording(u64),
 }
 
 impl Hub {
@@ -110,20 +108,11 @@ impl Hub {
                 self.model.page = Page::Field;
             }
             DeviceCommand::OpenPhoneArray(publishers) => {
-                field.open_combined_phones(publishers);
-                self.model.page = Page::Field;
-            }
-            DeviceCommand::StartCombinedRecording => match field.start_combined_recording() {
-                Ok(count) => self.model.succeed(format!(
-                    "Started synchronized recording on {count} iPhone(s)"
-                )),
-                Err(error) => self.model.fail(error),
-            },
-            DeviceCommand::StopCombinedRecording => {
-                match field.stop_and_fuse_combined_recording() {
-                    Ok(()) => self.model.notify("Stopping cameras and fusing recordings…"),
-                    Err(error) => self.model.fail(error),
+                if let Err(error) = field.open_combined_phones(publishers) {
+                    self.model.fail(error);
+                    return true;
                 }
+                self.model.page = Page::Field;
             }
             DeviceCommand::ShowInputs => self.show_inputs(),
             DeviceCommand::NavigateWith(id) => self.model.gamepads.prefer(id),
@@ -132,7 +121,8 @@ impl Hub {
                 self.model.v5.trigger_refresh();
             }
             DeviceCommand::AddSimulation => {
-                field.add(Source::Simulation(Default::default()));
+                field.begin_live();
+                field.configure(Source::Simulation(Default::default()));
                 field.inspector_open = Some(true);
                 self.model.page = Page::Field;
             }
@@ -157,14 +147,12 @@ impl Hub {
                     );
                     return true;
                 }
-                field.add_phone(publisher);
+                if let Err(error) = field.add_phone(publisher) {
+                    self.model.fail(error);
+                    return true;
+                }
                 self.model.page = Page::Field;
                 field.inspector_open = Some(true);
-            }
-            DeviceCommand::StartPhoneRecording(tab) => {
-                if let Err(error) = field.start_phone_recording(tab) {
-                    self.model.fail(error);
-                }
             }
         }
         true
