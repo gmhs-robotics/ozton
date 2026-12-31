@@ -95,28 +95,33 @@ impl Plan {
             plan: self,
             progress,
         };
-        let results = budget::pool()?.install(|| {
-            (0..lanes)
-                .into_par_iter()
-                .map(|_| {
-                    let mut runs = Vec::new();
-                    loop {
-                        check(&job.cancel)?;
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        if index >= self.total() {
-                            break;
-                        }
-                        let result = worker.run(index).inspect_err(|_| {
-                            next.store(self.total(), Ordering::Relaxed);
-                        })?;
-                        if retain {
-                            runs.push((index, result));
-                        }
-                    }
-                    Ok(runs)
-                })
-                .collect::<Result<Vec<_>, RunError>>()
-        })?;
+        let run_lane = || {
+            let mut runs = Vec::new();
+            loop {
+                check(&job.cancel)?;
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= self.total() {
+                    break;
+                }
+                let result = worker.run(index).inspect_err(|_| {
+                    next.store(self.total(), Ordering::Relaxed);
+                })?;
+                if retain {
+                    runs.push((index, result));
+                }
+            }
+            Ok(runs)
+        };
+        // Keep the coordinator off the shared pool. A worker joining a nested
+        // parallel iterator can start an unrelated job and delay completion
+        // of this one even after its last rollout has finished.
+        let mut lanes = (0..lanes).map(|_| Ok(Vec::new())).collect::<Vec<_>>();
+        budget::pool()?.in_place_scope_fifo(|scope| {
+            for lane in &mut lanes {
+                scope.spawn_fifo(|_| *lane = run_lane());
+            }
+        });
+        let results = lanes.into_iter().collect::<Result<Vec<_>, RunError>>()?;
         let mut runs = results.into_iter().flatten().collect::<Vec<_>>();
         runs.sort_unstable_by_key(|r| r.0);
         let readiness = job.data.lock().unwrap().results.readiness;
