@@ -10,106 +10,78 @@ use super::*;
 
 const SLOT: &str = "slot_2.bin";
 const BASE: &str = "slot_2.base.bin";
+const INI: &str = "slot_2.ini";
 
 #[derive(Default)]
 struct Brain {
-    old_patch: bool,
-    new_base: bool,
-    linked: bool,
-    finalized: bool,
-    lose_start_ack: bool,
-    cancel: CancellationToken,
-    cancel_after_base: bool,
-    ignore_erase: bool,
-    interrupt_at: Option<usize>,
-    commands: usize,
+    metadata: Vec<String>,
+    ini_crc: Option<u32>,
+    base_crc: Option<u32>,
+    writes: Vec<(String, u32, Vec<u8>)>,
+    actions: Vec<u8>,
+    links: Vec<String>,
     reply: Vec<u8>,
+    lose_exit: bool,
+    controller: bool,
 }
 
-impl Brain {
-    async fn upload(&mut self) -> V5Result<usize> {
-        let cancel = self.cancel.clone();
-        replace_base(
-            self,
-            SLOT,
-            BASE,
-            Some(b"firmware"),
-            FileExitAction::RunProgram,
-            Some(&cancel),
-            &mut |_| {},
-        )
-        .await
-    }
+fn name(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.iter().copied().take_while(|&v| v != 0).collect()).unwrap()
 }
 
 impl Connection for Brain {
     type Error = SerialError;
 
     fn connection_type(&self) -> ConnectionType {
-        ConnectionType::Controller
+        if self.controller {
+            ConnectionType::Controller
+        } else {
+            ConnectionType::Wired
+        }
     }
 
     async fn send(&mut self, packet: impl Encode) -> Result<(), SerialError> {
         let mut bytes = vec![0; packet.size()];
         packet.encode(&mut bytes);
-        // These small test packets all have a one-byte payload length.
         let [_, _, _, _, command, operation, length, rest @ ..] = bytes.as_slice() else {
             return Err(SerialError::Timeout);
         };
         let payload = &rest[..usize::from(*length)];
-        let mut ack = Cdc2Ack::Ack;
         let mut response = Vec::new();
-        self.commands += 1;
-        if self.interrupt_at == Some(self.commands) {
-            ack = Cdc2Ack::NackUninitializedTransfer;
-        } else {
-            match *operation {
-                FILE_ERASE => {
-                    assert!(payload[2..].starts_with(b"slot_2.bin\0"));
-                    if !self.old_patch {
-                        ack = Cdc2Ack::NackProgramFile;
-                    } else if !self.ignore_erase {
-                        self.old_patch = false;
-                    }
+        let mut ack = Cdc2Ack::Ack;
+        match *operation {
+            FILE_GET_INFO => {
+                let file = name(&payload[2..]);
+                let crc = match file.as_str() {
+                    INI => self.ini_crc,
+                    BASE => self.base_crc,
+                    _ => unreachable!("cargo-v5 does not probe the slot executable"),
+                };
+                self.metadata.push(file);
+                if let Some(crc) = crc {
+                    response = vec![0; 25];
+                    response[9..13].copy_from_slice(&crc.to_le_bytes());
+                } else {
+                    ack = Cdc2Ack::NackProgramFile;
                 }
-                FILE_GET_INFO => {
-                    assert!(payload[2..].starts_with(b"slot_2.bin\0"));
-                    if self.old_patch {
-                        response = vec![0; 25];
-                        response[0] = 1;
-                    } else {
-                        response.push(0xff);
-                    }
-                }
-                FILE_INIT => {
-                    let name = if self.new_base { SLOT } else { BASE };
-                    assert!(payload[28..].starts_with(name.as_bytes()));
-                    response = vec![0; 10];
-                    response[0] = 64;
-                }
-                FILE_LINK => {
-                    assert!(self.new_base);
-                    assert!(payload[2..].starts_with(BASE.as_bytes()));
-                    self.linked = true;
-                }
-                FILE_WRITE if self.new_base => {
-                    assert!(self.linked);
-                    assert_eq!(&payload[4..], DUMMY_PATCH_HEADER.to_le_bytes());
-                }
-                FILE_WRITE => assert_eq!(&payload[4..], b"firmware"),
-                FILE_EXIT if self.new_base => {
-                    assert_eq!(payload, [FileExitAction::RunProgram as u8]);
-                    self.finalized = true;
-                }
-                FILE_EXIT => {
-                    assert_eq!(payload, [FileExitAction::DoNothing as u8]);
-                    self.new_base = true;
-                    if self.cancel_after_base {
-                        self.cancel.cancel();
-                    }
-                }
-                _ => return Err(SerialError::Nack(Cdc2Ack::Nack)),
             }
+            FILE_INIT => {
+                self.writes.push((
+                    name(&payload[28..]),
+                    u32::from_le_bytes(payload[8..12].try_into().unwrap()),
+                    Vec::new(),
+                ));
+                response = vec![0; 10];
+                response[0] = 64;
+            }
+            FILE_LINK => self.links.push(name(&payload[2..])),
+            FILE_WRITE => {
+                let (_, address, data) = self.writes.last_mut().unwrap();
+                assert_eq!(payload[..4], (*address + data.len() as u32).to_le_bytes());
+                data.extend_from_slice(&payload[4..]);
+            }
+            FILE_EXIT => self.actions.push(payload[0]),
+            _ => unreachable!("unexpected operation {operation}, including slot erase"),
         }
         self.reply = REPLY_HEADER.to_vec();
         self.reply
@@ -120,9 +92,12 @@ impl Connection for Brain {
         Ok(())
     }
 
-    async fn recv<P: Decode + CheckHeader>(&mut self, _: Duration) -> Result<P, SerialError> {
-        if self.finalized && self.lose_start_ack {
-            return Err(SerialError::Timeout);
+    async fn recv<P: Decode + CheckHeader>(&mut self, timeout: Duration) -> Result<P, SerialError> {
+        if self.reply[4] == FILE_EXIT {
+            assert_eq!(timeout, Duration::from_secs(30));
+            if self.lose_exit {
+                return Err(SerialError::Timeout);
+            }
         }
         Ok(P::decode(&mut self.reply.as_slice())?)
     }
@@ -136,112 +111,148 @@ impl Connection for Brain {
     }
 }
 
+fn options() -> UploadOptions {
+    UploadOptions {
+        metadata: V5Metadata {
+            slot: 2,
+            upload_strategy: UploadStrategy::Differential,
+            ..V5Metadata::default()
+        },
+        after: AfterUpload::Run,
+        cold: false,
+    }
+}
+
 #[tokio::test]
-async fn interrupted_refresh_never_leaves_an_old_patch_on_a_new_base() -> V5Result<()> {
-    let mut complete = Brain {
-        old_patch: true,
+async fn cold_then_patch_matches_cargo_v5_even_when_patch_is_larger() -> V5Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("firmware.bin");
+    let old = b"firmware";
+    let new = b"next";
+    std::fs::write(&path, old)?;
+    let opts = options();
+    let mut brain = Brain::default();
+    let ini = opts.metadata.format_ini()?;
+    let compressed = gzip_compress(old)?;
+    let crc = VEX_CRC32.checksum(&compressed);
+    assert_eq!(
+        upload_to(&mut brain, &path, &opts, &mut |_| {}).await?,
+        (ini.len() + compressed.len() + 4, false)
+    );
+    assert_eq!(brain.metadata, [INI]);
+    assert_eq!(brain.writes.len(), 3);
+    assert_eq!(brain.writes[0].0, INI);
+    assert_eq!(&brain.writes[0].2[..ini.len()], ini.as_bytes());
+    assert_eq!(brain.writes[1].0, BASE);
+    assert_eq!(brain.writes[1].1, USER_PROGRAM_LOAD_ADDR);
+    assert_eq!(&brain.writes[1].2[..compressed.len()], compressed);
+    assert_eq!(
+        brain.writes[2],
+        (
+            SLOT.to_owned(),
+            DIFF_LOAD_ADDR,
+            0xB2DF_u32.to_le_bytes().to_vec()
+        )
+    );
+    assert_eq!(brain.links, [BASE]);
+    assert_eq!(
+        brain.actions,
+        [
+            FileExitAction::DoNothing as u8,
+            FileExitAction::DoNothing as u8,
+            FileExitAction::RunProgram as u8
+        ]
+    );
+    let cached = std::fs::read(dir.path().join(BASE))?;
+    assert_eq!(cached, [old.as_slice(), &crc.to_le_bytes()].concat());
+    std::fs::write(&path, new)?;
+    let mut brain = Brain {
+        controller: true,
+        ini_crc: Some(VEX_CRC32.checksum(ini.as_bytes())),
+        base_crc: Some(crc),
         ..Brain::default()
     };
-    assert_eq!(complete.upload().await?, 12);
-    assert!(complete.finalized);
-    for command in 1..=complete.commands {
+    let patch = gzip_compress(&build_patch(old, new)?)?;
+    assert!(patch.len() > gzip_compress(new)?.len());
+    assert_eq!(
+        upload_to(&mut brain, &path, &opts, &mut |_| {}).await?,
+        (patch.len(), true)
+    );
+    assert_eq!(brain.metadata, [INI, BASE]);
+    assert_eq!(brain.writes.len(), 1);
+    assert_eq!(brain.writes[0].0, SLOT);
+    assert_eq!(&brain.writes[0].2[..patch.len()], patch);
+    assert_eq!(brain.links, [BASE]);
+    assert_eq!(std::fs::read(dir.path().join(BASE))?, cached);
+    Ok(())
+}
+
+#[tokio::test]
+async fn stale_or_forced_base_overwrites_without_erasing_slot() -> V5Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("firmware.bin");
+    std::fs::write(&path, b"firmware")?;
+    for cold in [false, true] {
+        let mut opts = options();
+        opts.cold = cold;
+        opts.metadata.compress = false;
         let mut brain = Brain {
-            old_patch: true,
-            interrupt_at: Some(command),
+            ini_crc: Some(VEX_CRC32.checksum(opts.metadata.format_ini()?.as_bytes())),
+            base_crc: Some(1),
             ..Brain::default()
         };
-        assert!(matches!(
-            brain.upload().await,
-            Err(V5Error::Nack(Cdc2Ack::NackUninitializedTransfer))
-        ));
-        assert!(
-            !(brain.new_base && brain.old_patch),
-            "interrupted at command {command}"
+        std::fs::write(dir.path().join(BASE), b"old base\0\0\0\0")?;
+        assert_eq!(
+            upload_to(&mut brain, &path, &opts, &mut |_| {}).await?,
+            (12, false)
         );
-        assert!(!brain.finalized);
+        assert_eq!(brain.metadata.contains(&BASE.to_owned()), !cold);
+        assert_eq!(brain.writes[0].2, b"firmware");
+        assert_eq!(brain.links, [BASE]);
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn stale_slot_after_erase_blocks_the_base_write() {
+async fn monolith_does_not_repeat_a_lost_exit() -> V5Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("firmware.bin");
+    std::fs::write(&path, [42; 129])?;
+    let mut opts = options();
+    opts.metadata.upload_strategy = UploadStrategy::Monolith;
+    opts.metadata.compress = false;
     let mut brain = Brain {
-        old_patch: true,
-        ignore_erase: true,
+        lose_exit: true,
+        ini_crc: Some(VEX_CRC32.checksum(opts.metadata.format_ini()?.as_bytes())),
         ..Brain::default()
     };
+    let mut progress = Vec::new();
+    let result = upload_to(&mut brain, &path, &opts, &mut |event| {
+        progress.push(event.bytes_sent);
+    })
+    .await;
+    assert!(matches!(result, Err(V5Error::Serial(SerialError::Timeout))));
+    assert_eq!(brain.actions, [FileExitAction::RunProgram as u8]);
+    assert_eq!(brain.writes[0].0, SLOT);
+    assert_eq!(brain.writes[0].2.len(), 132);
+    assert_eq!(progress, [0, 64, 128, 129]);
+    assert!(brain.links.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelled_upload_does_not_open_a_device() {
+    let cancel = CancellationToken::new();
+    cancel.cancel();
     assert!(matches!(
-        brain.upload().await,
-        Err(V5Error::SlotStillPresent(_))
+        upload_program(
+            Some("missing"),
+            Path::new("missing"),
+            &options(),
+            Some(cancel),
+            |_| {}
+        )
+        .await,
+        Err(V5Error::Cancelled)
     ));
-    assert!(!brain.new_base);
-}
-
-#[tokio::test]
-async fn refresh_can_resume_with_no_slot_executable() -> V5Result<()> {
-    let mut brain = Brain::default();
-    assert_eq!(brain.upload().await?, 12);
-    assert!(brain.finalized);
-    Ok(())
-}
-
-#[tokio::test]
-async fn cancellation_before_refresh_preserves_the_existing_slot() {
-    let mut brain = Brain {
-        old_patch: true,
-        ..Brain::default()
-    };
-    brain.cancel.cancel();
-    assert!(matches!(brain.upload().await, Err(V5Error::Cancelled)));
-    assert_eq!(brain.commands, 0);
-    assert!(brain.old_patch);
-}
-
-#[tokio::test]
-async fn cancellation_after_base_transfer_leaves_no_patch_to_run() {
-    let mut brain = Brain {
-        old_patch: true,
-        cancel_after_base: true,
-        ..Brain::default()
-    };
-    assert!(matches!(brain.upload().await, Err(V5Error::Cancelled)));
-    assert!(brain.new_base);
-    assert!(!brain.old_patch);
-    assert!(!brain.finalized);
-}
-
-#[tokio::test]
-async fn missing_start_reply_is_never_replayed() {
-    let mut brain = Brain {
-        lose_start_ack: true,
-        ..Default::default()
-    };
-    let result = brain.upload().await;
-    assert!(matches!(result, Err(V5Error::StartUnconfirmed(_))));
-    assert!(brain.finalized);
-    assert_eq!(brain.commands, 9);
-    assert!(!result.is_err_and(|error| error.is_retryable()));
-}
-
-#[tokio::test]
-async fn verified_base_retry_replaces_only_the_linked_executable() -> V5Result<()> {
-    let mut brain = Brain {
-        new_base: true,
-        old_patch: true,
-        ..Default::default()
-    };
-    let bytes = replace_base(
-        &mut brain,
-        SLOT,
-        BASE,
-        None,
-        FileExitAction::RunProgram,
-        None,
-        &mut |_| {},
-    )
-    .await?;
-    assert_eq!(bytes, 4);
-    assert!(!brain.old_patch);
-    assert!(brain.linked && brain.finalized);
-    Ok(())
 }

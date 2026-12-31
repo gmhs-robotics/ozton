@@ -1,4 +1,6 @@
-mod cache;
+//! Port of vexide/cargo-v5 4bb0771413a617b1e1e9799df1d556fbd03e6f17
+//! src/commands/upload.rs (MIT, see LICENSE-cargo-v5).
+//! Hub supplies the staged binary, cancellation and progress sink.
 mod patch;
 #[cfg(test)]
 mod tests;
@@ -9,26 +11,24 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cache::{read_cached_base, save_cached_base};
 pub use patch::build_patch;
 use patch::{DIFF_MAX_SIZE, gzip_compress, validate_diff_size};
-use tokio::time::sleep;
+use tokio::io::AsyncWriteExt;
 pub(crate) use transfer::brain_file_metadata;
-use transfer::upload_file_chunked;
+use transfer::upload_file;
 use vex_v5_serial::{
     Connection,
     commands::file::USER_PROGRAM_LOAD_ADDR,
     protocol::{VEX_CRC32, cdc2::file::FileExitAction},
-    serial::{SerialConnection, SerialError},
+    serial::SerialError,
 };
 
 use crate::{
     CancellationToken,
     connection::open_device,
-    control::erase_user_file,
     error::{V5Error, V5Result},
     metadata::{AfterUpload, UploadStrategy, V5Metadata, fixed_name},
-    radio::switch_to_download_channel_on,
+    radio::switch_to_download_channel,
 };
 
 const DIFF_LOAD_ADDR: u32 = 0x07A0_0000;
@@ -60,22 +60,20 @@ pub struct UploadEvent {
     pub note: Option<String>,
 }
 
-/// Options controlling upload strategy, post-upload execution, and transient retries.
+/// Options controlling upload strategy, post-upload execution, and cache refresh.
 #[derive(Debug, Clone)]
 pub struct UploadOptions {
     pub metadata: V5Metadata,
     pub after: AfterUpload,
     pub cold: bool,
-    pub retries: usize,
 }
 
 impl UploadOptions {
     pub fn new(metadata: V5Metadata) -> Self {
         Self {
             metadata,
-            after: AfterUpload::Run,
+            after: AfterUpload::None,
             cold: false,
-            retries: 2,
         }
     }
 }
@@ -90,330 +88,197 @@ pub struct UploadSummary {
     pub elapsed: Duration,
 }
 
-/// Connects to USB/controller, switches to download channel if needed, and uploads `bin_path`.
+impl UploadEvent {
+    fn new(stage: UploadStage, file_name: &str) -> Self {
+        Self {
+            stage,
+            file_name: file_name.to_owned(),
+            bytes_sent: 0,
+            total_bytes: 0,
+            speed_bps: 0.,
+            eta_secs: 0.,
+            note: None,
+        }
+    }
+}
+
 pub async fn upload_program(
     preferred_port: Option<&str>,
-    bin_path: &Path,
+    path: &Path,
     opts: &UploadOptions,
     cancel: Option<CancellationToken>,
     mut on_event: impl FnMut(UploadEvent) + Send,
 ) -> V5Result<UploadSummary> {
     opts.metadata.validate()?;
     let started = Instant::now();
-    let max_attempts = opts.retries.saturating_add(1);
-
-    for attempt in 0..max_attempts {
-        check_cancel(cancel.as_ref())?;
+    let slot = opts.metadata.slot;
+    let name = format!("slot_{slot}.bin");
+    let cancel = cancel.unwrap_or_default();
+    let upload = async {
+        on_event(UploadEvent::new(UploadStage::Connecting, &name));
+        let (mut connection, device) = open_device(preferred_port)?;
+        let port = device.system_port;
         on_event(UploadEvent {
-            stage: UploadStage::Connecting,
-            file_name: format!("slot_{}.bin", opts.metadata.slot),
-            bytes_sent: 0,
-            total_bytes: 0,
-            speed_bps: 0.0,
-            eta_secs: 0.0,
-            note: (attempt > 0).then(|| {
-                format!(
-                    "Retrying upload (attempt {}/{max_attempts})...",
-                    attempt + 1
-                )
-            }),
+            note: Some(format!(
+                "Upload via {:?} on {port}",
+                connection.connection_type()
+            )),
+            ..UploadEvent::new(UploadStage::SwitchingRadio, &name)
         });
-
-        let (mut conn, info) = open_device(preferred_port)?;
-        let res = upload_once(
-            &mut conn,
-            &info.system_port,
-            bin_path,
-            opts,
-            attempt > 0,
-            started,
-            cancel.as_ref(),
-            &mut on_event,
-        )
-        .await;
-        drop(conn);
-        match res {
-            Ok(summary) => return Ok(summary),
-            Err(err) if matches!(err, V5Error::Cancelled) => return Err(err),
-            Err(err) if err.is_retryable() && attempt + 1 < max_attempts => {
-                // Recheck the Brain's base CRC on reconnect. A transport error alone
-                // says nothing about whether an existing base needs replacement.
-                on_event(UploadEvent {
-                    stage: UploadStage::Connecting,
-                    file_name: format!("slot_{}.bin", opts.metadata.slot),
-                    bytes_sent: 0,
-                    total_bytes: 0,
-                    speed_bps: 0.0,
-                    eta_secs: 0.0,
-                    note: Some(format!("Transient error ({err}); reconnecting...")),
-                });
-                sleep(Duration::from_millis(450)).await;
-            }
-            Err(err) => return Err(err),
-        }
+        switch_to_download_channel(&mut connection, None).await?;
+        let (bytes_uploaded, used_patch) =
+            upload_to(&mut connection, path, opts, &mut on_event).await?;
+        Ok(UploadSummary {
+            slot,
+            port,
+            used_patch,
+            bytes_uploaded,
+            elapsed: started.elapsed(),
+        })
+    };
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(V5Error::Cancelled),
+        result = upload => result,
     }
-
-    Err(V5Error::NoDeviceFound)
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn upload_once(
-    conn: &mut SerialConnection,
-    port_name: &str,
-    bin_path: &Path,
+async fn upload_to(
+    connection: &mut impl Connection<Error = SerialError>,
+    path: &Path,
     opts: &UploadOptions,
-    retrying: bool,
-    started: Instant,
-    cancel: Option<&CancellationToken>,
     on_event: &mut impl FnMut(UploadEvent),
-) -> V5Result<UploadSummary> {
-    on_event(UploadEvent {
-        stage: UploadStage::SwitchingRadio,
-        file_name: format!("slot_{}.bin", opts.metadata.slot),
-        bytes_sent: 0,
-        total_bytes: 0,
-        speed_bps: 0.0,
-        eta_secs: 0.0,
-        note: Some(format!(
-            "Upload via {:?} on {port_name}",
-            conn.connection_type()
-        )),
-    });
-    switch_to_download_channel_on(conn, Some(port_name), cancel).await?;
-
+) -> V5Result<(usize, bool)> {
     let slot = opts.metadata.slot;
-    let slot_bin = format!("slot_{slot}.bin");
-    let slot_ini = format!("slot_{slot}.ini");
-    let mut total_uploaded = 0usize;
-
+    let slot_file_name = format!("slot_{slot}.bin");
+    let ini_file_name = format!("slot_{slot}.ini");
     let ini = opts.metadata.format_ini()?;
-    let needs_ini = match brain_file_metadata(conn, fixed_name(&slot_ini)?).await? {
-        Some(meta) => meta.crc32 != VEX_CRC32.checksum(ini.as_bytes()),
-        None => true,
-    };
-    if needs_ini {
-        total_uploaded += upload_file_chunked(
-            conn,
+    let mut bytes = 0;
+    on_event(UploadEvent::new(
+        UploadStage::CheckingMetadata,
+        &ini_file_name,
+    ));
+    let needs_ini_upload = brain_file_metadata(connection, fixed_name(&ini_file_name)?)
+        .await?
+        .is_none_or(|meta| meta.crc32 != VEX_CRC32.checksum(ini.as_bytes()));
+    if needs_ini_upload {
+        bytes += upload_file(
+            connection,
             UploadStage::UploadingIni,
-            &slot_ini,
-            "ini",
+            &ini_file_name,
             ini.as_bytes(),
             USER_PROGRAM_LOAD_ADDR,
             None,
             FileExitAction::DoNothing,
-            cancel,
             on_event,
         )
         .await?;
     }
-
-    let raw_bin = tokio::fs::read(bin_path).await?;
-    let mut used_patch = false;
+    let compress = opts.metadata.compress;
+    let after = opts.after.into();
     match opts.metadata.upload_strategy {
         UploadStrategy::Monolith => {
-            let mut payload = raw_bin;
-            if opts.metadata.compress {
-                payload = gzip_compress(&payload)?;
+            let mut data = tokio::fs::read(path).await?;
+            if compress {
+                data = gzip_compress(&data)?;
             }
-            total_uploaded += upload_file_chunked(
-                conn,
+            bytes += upload_file(
+                connection,
                 UploadStage::UploadingMonolith,
-                &slot_bin,
-                "bin",
-                &payload,
+                &slot_file_name,
+                &data,
                 USER_PROGRAM_LOAD_ADDR,
                 None,
-                opts.after.into(),
-                cancel,
+                after,
                 on_event,
             )
             .await?;
         }
         UploadStrategy::Differential => {
-            let base_name = format!("slot_{slot}.base.bin");
-            let base_path = bin_path.with_file_name(&base_name);
-            let local_base = read_cached_base(&base_path).await;
-
-            on_event(UploadEvent {
-                stage: UploadStage::CheckingMetadata,
-                file_name: base_name.clone(),
-                bytes_sent: 0,
-                total_bytes: 0,
-                speed_bps: 0.0,
-                eta_secs: 0.0,
-                note: None,
-            });
-
-            let remote = if opts.cold {
+            let base_file_name = format!("slot_{slot}.base.bin");
+            let base_path = path.with_file_name(&base_file_name);
+            let base = if opts.cold {
                 None
             } else {
-                brain_file_metadata(conn, fixed_name(&base_name)?).await?
-            };
-            let need_cold = match (&local_base, &remote) {
-                (Some((_, cached_crc)), Some(meta)) => meta.crc32 != *cached_crc,
-                _ => true,
-            };
-
-            let mut cached_cold: Option<Vec<u8>> = None;
-            if !need_cold && let Some((base_raw, _)) = local_base {
-                validate_diff_size(base_raw.len(), raw_bin.len())?;
-                on_event(UploadEvent {
-                    stage: UploadStage::BuildingPatch,
-                    file_name: slot_bin.clone(),
-                    bytes_sent: 0,
-                    total_bytes: raw_bin.len(),
-                    speed_bps: 0.0,
-                    eta_secs: 0.0,
-                    note: None,
-                });
-                let patch_raw = build_patch(&base_raw, &raw_bin)?;
-                if patch_raw.len() <= DIFF_MAX_SIZE {
-                    let patch_gz = gzip_compress(&patch_raw)?;
-                    let cold_payload = if opts.metadata.compress {
-                        gzip_compress(&raw_bin)?
-                    } else {
-                        raw_bin.clone()
-                    };
-                    if patch_gz.len() < cold_payload.len() {
-                        total_uploaded += upload_file_chunked(
-                            conn,
-                            UploadStage::UploadingPatch,
-                            &slot_bin,
-                            "bin",
-                            &patch_gz,
-                            DIFF_LOAD_ADDR,
-                            Some(&base_name),
-                            opts.after.into(),
-                            cancel,
-                            on_event,
-                        )
-                        .await?;
-                        used_patch = true;
-                    } else {
-                        cached_cold = Some(cold_payload);
-                    }
+                match tokio::fs::read(&base_path).await {
+                    Ok(contents) => Some(contents),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(error) => return Err(error.into()),
                 }
-            }
+            };
 
-            if !used_patch {
-                validate_diff_size(raw_bin.len(), raw_bin.len())?;
-                let uploaded_base = match cached_cold {
-                    Some(bytes) => bytes,
-                    None if opts.metadata.compress => gzip_compress(&raw_bin)?,
-                    None => raw_bin.clone(),
-                };
-                // If the base committed but its reply or the header was lost,
-                // only the linked executable needs another transfer.
-                let resume = retrying
-                    && remote.is_some_and(|meta| {
-                        meta.linked_vendor.is_none()
-                            && meta.load_address == USER_PROGRAM_LOAD_ADDR
-                            && meta.size as usize == uploaded_base.len()
-                            && meta.crc32 == VEX_CRC32.checksum(&uploaded_base)
-                    });
-                total_uploaded += replace_base(
-                    conn,
-                    &slot_bin,
-                    &base_name,
-                    (!resume).then_some(uploaded_base.as_slice()),
-                    opts.after.into(),
-                    cancel,
+            // cargo-v5 stores the uncompressed base followed by the CRC of the
+            // bytes actually sent to flash, which can be gzip-compressed.
+            if let Some(contents) = &base
+                && let Some((base, crc)) = contents.split_last_chunk::<4>()
+                && let Some(meta) =
+                    brain_file_metadata(connection, fixed_name(&base_file_name)?).await?
+                && meta.crc32 == u32::from_le_bytes(*crc)
+            {
+                on_event(UploadEvent::new(
+                    UploadStage::BuildingPatch,
+                    &slot_file_name,
+                ));
+                let new = tokio::fs::read(path).await?;
+                validate_diff_size(base.len(), new.len())?;
+                let patch = build_patch(base, &new)?;
+                if patch.len() > DIFF_MAX_SIZE {
+                    return Err(V5Error::PatchTooLarge(patch.len()));
+                }
+                let patch = gzip_compress(&patch)?;
+                bytes += upload_file(
+                    connection,
+                    UploadStage::UploadingPatch,
+                    &slot_file_name,
+                    &patch,
+                    DIFF_LOAD_ADDR,
+                    Some(&base_file_name),
+                    after,
                     on_event,
                 )
                 .await?;
-                save_cached_base(&base_path, &raw_bin, VEX_CRC32.checksum(&uploaded_base)).await?;
+                return Ok((bytes, true));
             }
+
+            let mut base_data = tokio::fs::read(path).await?;
+            if base_data.len() > DIFF_MAX_SIZE {
+                return Err(V5Error::ProgramTooLarge(base_data.len()));
+            }
+            let mut base_file = tokio::fs::File::create(&base_path).await?;
+            base_file.write_all(&base_data).await?;
+            if compress {
+                base_data = gzip_compress(&base_data)?;
+            }
+            base_file
+                .write_all(&VEX_CRC32.checksum(&base_data).to_le_bytes())
+                .await?;
+            base_file.flush().await?;
+
+            bytes += upload_file(
+                connection,
+                UploadStage::UploadingBase,
+                &base_file_name,
+                &base_data,
+                USER_PROGRAM_LOAD_ADDR,
+                None,
+                FileExitAction::DoNothing,
+                on_event,
+            )
+            .await?;
+            // Overwrite any previous patch with an invalid header so vexide
+            // skips patching and uses the linked base unchanged.
+            bytes += upload_file(
+                connection,
+                UploadStage::Finalizing,
+                &slot_file_name,
+                &DUMMY_PATCH_HEADER.to_le_bytes(),
+                DIFF_LOAD_ADDR,
+                Some(&base_file_name),
+                after,
+                on_event,
+            )
+            .await?;
         }
     }
-
-    Ok(UploadSummary {
-        slot,
-        port: port_name.to_owned(),
-        used_patch,
-        bytes_uploaded: total_uploaded,
-        elapsed: started.elapsed(),
-    })
-}
-
-async fn replace_base(
-    conn: &mut impl Connection<Error = SerialError>,
-    slot_bin: &str,
-    base_name: &str,
-    uploaded_base: Option<&[u8]>,
-    after: FileExitAction,
-    cancel: Option<&CancellationToken>,
-    on_event: &mut impl FnMut(UploadEvent),
-) -> V5Result<usize> {
-    // Vexide applies the linked patch without checking which base it was built for.
-    // A disconnect after replacing the base must leave no old patch to launch.
-    check_cancel(cancel)?;
-    erase_user_file(conn, slot_bin).await?;
-    if brain_file_metadata(conn, fixed_name(slot_bin)?)
-        .await?
-        .is_some()
-    {
-        return Err(V5Error::SlotStillPresent(slot_bin.to_owned()));
-    }
-
-    let base_bytes = if let Some(uploaded_base) = uploaded_base {
-        on_event(UploadEvent {
-            stage: UploadStage::UploadingBase,
-            file_name: base_name.to_owned(),
-            bytes_sent: 0,
-            total_bytes: uploaded_base.len(),
-            speed_bps: 0.0,
-            eta_secs: 0.0,
-            note: Some(format!(
-                "Refreshing {base_name}. If interrupted, retry the upload before running this slot."
-            )),
-        });
-        upload_file_chunked(
-            conn,
-            UploadStage::UploadingBase,
-            base_name,
-            "bin",
-            uploaded_base,
-            USER_PROGRAM_LOAD_ADDR,
-            None,
-            FileExitAction::DoNothing,
-            cancel,
-            on_event,
-        )
-        .await?
-    } else {
-        on_event(UploadEvent {
-            stage: UploadStage::Finalizing,
-            file_name: base_name.to_owned(),
-            bytes_sent: 0,
-            total_bytes: 0,
-            speed_bps: 0.,
-            eta_secs: 0.,
-            note: Some(format!(
-                "Verified {base_name} on reconnect. Retrying the linked header."
-            )),
-        });
-        0
-    };
-    let header_bytes = upload_file_chunked(
-        conn,
-        UploadStage::Finalizing,
-        slot_bin,
-        "bin",
-        &DUMMY_PATCH_HEADER.to_le_bytes(),
-        DIFF_LOAD_ADDR,
-        Some(base_name),
-        after,
-        cancel,
-        on_event,
-    )
-    .await?;
-    Ok(base_bytes + header_bytes)
-}
-
-fn check_cancel(cancel: Option<&CancellationToken>) -> V5Result<()> {
-    if cancel.is_some_and(CancellationToken::is_cancelled) {
-        Err(V5Error::Cancelled)
-    } else {
-        Ok(())
-    }
+    Ok((bytes, false))
 }

@@ -38,7 +38,7 @@ Add `--features logging` for the project’s diagnostic preset. Cargo produces a
 - **No build shown** — check the project and clear the staged-build filter. Read the first compiler error if the build failed.
 - **Feature unavailable** — check the project’s `[features]` table and SDK path. A logging preset must exist in the project.
 - **Port busy** — close the capture or terminal and confirm another application is not using the Brain.
-- **Interrupted base refresh** — Hub removes the old patch before writing a new base. The slot may be unavailable until the upload finishes. Reconnect the Brain directly over USB, verify the slot and staged build, then retry **Upload to slot N**.
+- **Interrupted base refresh** — Hub follows cargo-v5 and writes the new base before replacing the linked patch. An interruption can leave an older patch linked to the new base. Keep the slot stopped until a fresh upload finishes. Reconnect the Brain directly over USB, verify the slot and staged build, then retry **Upload to slot N**.
 - **Differential base needs refreshing** — request a full image with **Firmware → Settings → Refresh differential base** and verify the destination again.
 
 For a field test, keep the selected build ID, route, side and start pose with your [recording](/docs/recording/).

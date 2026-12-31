@@ -74,7 +74,7 @@ pub fn upload_to_with_events(
         name: a.firmware.name.clone(),
         description: a.firmware.description.clone(),
         icon: ProgramIcon::from_slug(&a.firmware.icon),
-        program_type: "vexide".to_owned(),
+        program_type: "Rust".to_owned(),
         compress: a.firmware.compress,
         upload_strategy: if a.firmware.differential {
             UploadStrategy::Differential
@@ -86,7 +86,6 @@ pub fn upload_to_with_events(
         metadata: meta,
         after: after_action,
         cold,
-        retries: 2,
     };
 
     log(&format!("Uploading staged {} to slot {slot}", a.id));
