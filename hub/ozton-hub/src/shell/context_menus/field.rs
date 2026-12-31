@@ -529,10 +529,7 @@ impl Hub {
         };
         let ray = self.views.get(&id).and_then(|pane| pane.pick_ray(pos));
         let robot = current_robot_pose(tab).map(|pose| (pose, &tab.geometry.cfg));
-        let layout = match &tab.data {
-            Some(Data::Telemetry(data)) => tab.replay.field_layout(data.layout),
-            _ => tab.replay.field_layout(None),
-        };
+        let layout = tab.replay.field_layout();
         let override_field =
             tab.geometry.game.id() == "override" && layout != scene::FieldLayout::Empty;
         let details = override_field.then(|| override_details(tab)).flatten();

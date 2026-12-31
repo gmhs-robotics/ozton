@@ -39,11 +39,16 @@ impl Hub {
             .tabs
             .iter()
             .any(|t| Some(t.id) == selected && t.detached);
+        let session = selected.and_then(|id| field.session_id(id));
+        let overview = !detached && selected.is_some_and(|id| field.overview(id));
         let tabs = field.tabs.iter().filter(|tab| {
             if detached {
                 Some(tab.id) == selected
             } else {
-                !tab.detached && !tab.background && field.side(tab.id) == side
+                !tab.detached
+                    && !tab.background
+                    && field.side(tab.id) == side
+                    && field.session_id(tab.id) == session
             }
         });
         let strip = &mut self.session_strip.0[side];
@@ -51,7 +56,9 @@ impl Hub {
             strip.width = width;
             strip.active = selected;
             if let Some(index) = tabs.clone().position(|t| Some(t.id) == selected) {
-                strip.scroll.scroll_to_item(index);
+                strip
+                    .scroll
+                    .scroll_to_item(if overview { 0 } else { index + 1 });
             }
         }
         const ICON_INSET: f32 = 14.;
@@ -68,9 +75,21 @@ impl Hub {
             .border_color(p.border)
             .max_width(px(max_label_width + 58. + ICON_INSET))
             .when(!detached, |bar| bar.track_scroll(&strip.scroll));
+        if let Some(session) = session.filter(|_| !detached) {
+            bar = bar
+                .child(
+                    Tab::new()
+                        .label("Overview")
+                        .prefix(icon_sized("field", p.accent, 15.))
+                        .on_click(cx.listener(move |hub, _, window, cx| {
+                            hub.dispatch(Command::Overview(session), window, cx);
+                        })),
+                )
+                .when(overview, |bar| bar.selected_index(0));
+        }
         for (index, tab) in tabs.enumerate() {
             let id = tab.id;
-            let active = Some(id) == selected;
+            let active = !overview && Some(id) == selected;
             let focused = detached || Some(id) == field.active;
             let filename = tab.title();
             let title = tab.display_title();
@@ -116,9 +135,9 @@ impl Hub {
                         hub.open_context_menu(e.position, items, w, cx);
                     }),
                 );
-            bar = bar
-                .child(item)
-                .when(active, |bar| bar.selected_index(index));
+            bar = bar.child(item).when(active, |bar| {
+                bar.selected_index(index + usize::from(!detached))
+            });
         }
         if detached {
             return div().flex_none().child(
@@ -149,10 +168,85 @@ impl Hub {
                             cx.notify();
                         }
                     }))
-                    .when(width >= 640., |el| el.children(self.tab_prompts(p)))
+                    .when_some(selected, |el, view| {
+                        let Some(tab) = field.tabs.iter().find(|tab| tab.id == view) else {
+                            return el;
+                        };
+                        let Some(session) = session else { return el };
+                        let layout = tab.replay.field_layout();
+                        let locked = field.layout_locked(session);
+                        let estimate = tab.replay.estimate.borrow();
+                        let enabled = estimate.enabled;
+                        let supplied = field.supplies_field_objects(session);
+                        let label = if enabled {
+                            format!(
+                                "{} · {}",
+                                layout.label(),
+                                estimate.issue.as_deref().unwrap_or("Estimated physics")
+                            )
+                        } else {
+                            layout.label().to_owned()
+                        };
+                        let el = el.child(popup_button(
+                            GpuiButton::new(("session-field", view))
+                                .label(label)
+                                .tooltip("Session field")
+                                .child(icon("down", p.dim)),
+                            Anchor::TopRight,
+                            move |_| {
+                                use crate::scene::FieldLayout;
+                                [FieldLayout::Empty, FieldLayout::Skills, FieldLayout::Match]
+                                    .into_iter()
+                                    .map(|choice| {
+                                        crate::shell::context_menus::toggle_command(
+                                            choice.label(),
+                                            choice == layout,
+                                            Command::SetSessionLayout(session, choice),
+                                        )
+                                        .enabled(!locked)
+                                    })
+                                    .chain([crate::shell::context_menus::toggle_command(
+                                        "Estimate pieces and moving fixtures with physics",
+                                        enabled,
+                                        Command::EstimateField(session, !enabled),
+                                    )
+                                    .enabled(
+                                        layout != FieldLayout::Empty && (enabled || !supplied),
+                                    )])
+                                    .collect()
+                            },
+                            p,
+                            cx,
+                        ));
+                        let Some((status, recording, ready)) = field.recording_status(view) else {
+                            return el;
+                        };
+                        el.child(
+                            Button::Quiet
+                                .component(
+                                    ("record-session", view),
+                                    recording || ready && self.model.project.is_some(),
+                                    p,
+                                )
+                                .child(icon("record", if recording { p.red } else { p.muted }))
+                                .child(status)
+                                .tooltip(if recording {
+                                    "Stop recording"
+                                } else if self.model.project.is_none() {
+                                    "Open a project to record"
+                                } else if !ready {
+                                    "Waiting for live data"
+                                } else {
+                                    "Record session"
+                                })
+                                .on_click(cx.listener(move |hub, _, window, cx| {
+                                    hub.dispatch(Command::ToggleRecording(view), window, cx);
+                                })),
+                        )
+                    })
                     .child(self.source_button(
                         if side == 0 { "add" } else { "add-second" },
-                        width >= 540.,
+                        width >= 820.,
                         p,
                         cx,
                     ))

@@ -2,7 +2,7 @@
 mod alignment;
 mod capture;
 mod evidence;
-mod identities;
+
 mod inspector;
 mod lanes;
 mod options;
@@ -11,12 +11,11 @@ mod reopen;
 mod tests;
 mod views;
 
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{collections::BTreeMap, path::Path};
 
 use ozton_analysis::synchronized::{Anchor, ClockMap};
 
 use super::{Data, Source, Tab, Workspace};
-use crate::app::tasks::{Loaded, StreamingRun};
 
 #[derive(Clone, Copy)]
 struct Input {
@@ -28,11 +27,19 @@ struct Input {
 #[derive(Default)]
 pub(super) struct Sessions {
     inputs: BTreeMap<u64, Input>,
-    captures: BTreeMap<u64, capture::Capture>,
-    excluded: std::collections::BTreeSet<u64>,
-    finishing: BTreeMap<u64, capture::Finished>,
-    saved: BTreeMap<u64, std::path::PathBuf>,
+    open: BTreeMap<u64, Session>,
+    errors: Vec<String>,
     next: u64,
+}
+
+#[derive(Default)]
+struct Session {
+    sources: Vec<u64>,
+    layout: std::rc::Rc<std::cell::Cell<crate::scene::FieldLayout>>,
+    estimate: super::estimate::Shared,
+    capture: capture::Capture,
+    controls: Option<super::competition::Settings>,
+    overview: bool,
 }
 
 fn anchor(elapsed_us: i64, session_us: i64) -> ClockMap {
@@ -47,28 +54,41 @@ fn anchor(elapsed_us: i64, session_us: i64) -> ClockMap {
 }
 
 impl Sessions {
-    pub(super) fn insert(&mut self, id: u64) {
-        self.next += 1;
+    pub(super) fn insert(&mut self, id: u64, session: Option<u64>) {
+        let session = session
+            .filter(|key| self.open.contains_key(key))
+            .unwrap_or_else(|| {
+                self.next += 1;
+                self.open.insert(
+                    self.next,
+                    Session {
+                        overview: true,
+                        ..Default::default()
+                    },
+                );
+                self.next
+            });
+        if let Some(state) = self.open.get_mut(&session) {
+            state.sources.push(id);
+        }
         self.inputs.insert(
             id,
             Input {
-                session: self.next,
-                entity: self.next,
+                session,
+                entity: session,
                 clock: Some(anchor(0, 0)),
             },
         );
     }
 
     pub(super) fn remove(&mut self, id: u64) {
-        self.excluded.remove(&id);
         if let Some(input) = self.inputs.remove(&id) {
             self.ensure_origin(input.session);
-            if !self
-                .inputs
-                .values()
-                .any(|other| other.session == input.session)
-            {
-                self.saved.remove(&input.session);
+            if let Some(state) = self.open.get_mut(&input.session) {
+                state.sources.retain(|&source| source != id);
+                if state.sources.is_empty() {
+                    self.open.remove(&input.session);
+                }
             }
         }
     }
@@ -84,100 +104,211 @@ impl Sessions {
             }
         }
     }
-
-    fn join(&mut self, primary: u64, other: u64) {
-        let session = self.inputs[&primary].session;
-        let Some(input) = self.inputs.get_mut(&other) else {
-            return;
-        };
-        if input.session == session {
-            return;
-        }
-        let old = input.session;
-        self.next += 1;
-        *input = Input {
-            session,
-            entity: self.next,
-            clock: None,
-        };
-        self.ensure_origin(old);
-    }
 }
 
 impl Workspace {
-    pub(super) fn multi_source(&self, view: u64) -> bool {
-        let Some(tab) = self.tabs.iter().find(|tab| tab.id == view) else {
-            return false;
+    pub(super) fn bind_layout(&mut self, id: u64) {
+        let Some(session) = self
+            .session_id(id)
+            .and_then(|id| self.sessions.open.get(&id))
+        else {
+            return;
         };
-        let session = self.sessions.inputs[&tab.input].session;
-        self.sessions
-            .inputs
-            .iter()
-            .any(|(&key, input)| key != tab.input && input.session == session)
+        let layout = session.layout.clone();
+        let estimate = session.estimate.clone();
+        if let Some(tab) = self.tab_mut(id) {
+            tab.replay.layout = layout.clone();
+            tab.replay.estimate = estimate;
+            tab.source.set_layout(layout.get());
+        }
     }
 
-    pub(crate) fn live_targets(&self, view: u64) -> Vec<u64> {
-        let Some(tab) = self.tabs.iter().find(|t| t.id == view) else {
-            return Vec::new();
-        };
-        let Some(owner) = self.owner_view(tab.input) else {
-            return Vec::new();
-        };
-        if matches!(owner.source, Source::Replay { .. }) {
-            return Vec::new();
-        }
-        let Some(input) = self.sessions.inputs.get(&tab.input) else {
-            return Vec::new();
-        };
+    pub(crate) fn layout_locked(&self, id: u64) -> bool {
         self.tabs
             .iter()
-            .filter(|other| {
-                self.sessions
-                    .inputs
-                    .get(&other.input)
-                    .is_some_and(|i| i.session == input.session)
-                    && match &other.source {
-                        Source::Simulation(sim) => sim.running(),
-                        Source::Usb(live) => live.connected(),
-                        _ => false,
-                    }
-            })
-            .map(|t| t.id)
-            .collect()
+            .any(|tab| self.session_id(tab.id) == Some(id) && tab.source.locks_layout())
     }
 
+    pub(crate) fn set_session_layout(&mut self, id: u64, layout: crate::scene::FieldLayout) {
+        if self.layout_locked(id) {
+            return;
+        }
+        if let Some(state) = self.sessions.open.get(&id) {
+            let enabled =
+                state.estimate.borrow().enabled && layout != crate::scene::FieldLayout::Empty;
+            state.estimate.borrow_mut().reset(enabled);
+            state.layout.set(layout);
+            for tab in &mut self.tabs {
+                if state.sources.contains(&tab.input) {
+                    tab.source.set_layout(layout);
+                }
+            }
+        }
+    }
+    pub(crate) fn supplies_field_objects(&self, id: u64) -> bool {
+        self.tabs
+            .iter()
+            .filter(|tab| self.session_id(tab.id) == Some(id))
+            .any(|tab| {
+                if let Some(Data::Telemetry(data)) = &tab.data {
+                    data.sample_viewport(&tab.replay).is_some()
+                        || data.scene_session(tab.replay.follow_live).is_some_and(|s| {
+                            s.streams.contains_key(crate::sim_events::FIELD_OBJECTS)
+                        })
+                } else {
+                    false
+                }
+            })
+    }
+
+    pub(crate) fn set_estimate(&self, id: u64, enabled: bool) {
+        if let Some(state) = self.sessions.open.get(&id) {
+            state
+                .estimate
+                .borrow_mut()
+                .reset(enabled && state.layout.get() != crate::scene::FieldLayout::Empty);
+        }
+    }
+    pub(crate) fn session_id(&self, view: u64) -> Option<u64> {
+        let tab = self.tabs.iter().find(|tab| tab.id == view)?;
+        self.sessions
+            .inputs
+            .get(&tab.input)
+            .map(|input| input.session)
+    }
+
+    pub(crate) fn session_views(&self) -> impl Iterator<Item = (u64, &Tab)> {
+        self.sessions
+            .open
+            .iter()
+            .filter_map(|(&id, _)| self.primary(id).map(|tab| (id, tab)))
+    }
+
+    fn primary(&self, session: u64) -> Option<&Tab> {
+        self.sessions
+            .open
+            .get(&session)?
+            .sources
+            .iter()
+            .filter_map(|&key| self.owner_view(key))
+            .min_by_key(|tab| {
+                (
+                    tab.detached,
+                    !tab.source.provider().is_some_and(|p| p.claims.robot),
+                )
+            })
+    }
+
+    pub(crate) fn overview(&self, view: u64) -> bool {
+        self.session_id(view)
+            .and_then(|id| self.sessions.open.get(&id))
+            .is_some_and(|state| state.overview)
+    }
+    pub(super) fn busy_session(&self, id: u64) -> bool {
+        self.sessions
+            .open
+            .get(&id)
+            .is_some_and(|session| session.capture.busy())
+    }
+    pub(crate) fn show_overview(&mut self, id: u64) {
+        if let Some(view) = self.primary(id).map(|tab| tab.id) {
+            self.focus(view);
+            if let Some(session) = self.sessions.open.get_mut(&id) {
+                session.overview = true;
+            }
+        }
+    }
+    pub(crate) fn inspect_source(&mut self, id: u64) {
+        self.focus(id);
+        if let Some(state) = self
+            .session_id(id)
+            .and_then(|id| self.sessions.open.get_mut(&id))
+        {
+            state.overview = false;
+        }
+    }
+    pub(crate) fn close_session(&mut self, id: u64) {
+        self.finish_capture(id, None);
+        let views = self
+            .tabs
+            .iter()
+            .filter(|tab| self.session_id(tab.id) == Some(id))
+            .map(|tab| tab.id)
+            .collect::<Vec<_>>();
+        for view in views {
+            self.close(view);
+        }
+    }
+    pub(crate) fn recording_status(&self, view: u64) -> Option<(&'static str, bool, bool)> {
+        let session = self.sessions.open.get(&self.session_id(view)?)?;
+        let mut ready = true;
+        for &key in &session.sources {
+            let tab = self.owner_view(key)?;
+            if !tab.source.provider()?.claims.recordable {
+                return None;
+            }
+            ready &= tab.feed().is_some();
+        }
+        let capture = &session.capture;
+        Some((
+            capture.status(),
+            capture.recording(),
+            ready && !capture.busy() && !capture.failed,
+        ))
+    }
+    pub(crate) fn capture_path(&self, view: u64) -> Option<&Path> {
+        Some(
+            &self
+                .sessions
+                .open
+                .get(&self.session_id(view)?)?
+                .capture
+                .writer
+                .as_ref()?
+                .path,
+        )
+    }
+    pub(crate) fn toggle_recording(
+        &mut self,
+        view: u64,
+        root: Option<&Path>,
+    ) -> Result<(), crate::HubError> {
+        let session = self.session_id(view).ok_or("Session closed")?;
+        match self.recording_status(view) {
+            Some((_, true, _)) => self.finish_capture(session, None),
+            Some((_, false, true)) => {
+                self.start_capture(session, root.ok_or("Open a project to record")?)?
+            }
+            _ => return Err("Recording unavailable".into()),
+        }
+        Ok(())
+    }
+    pub(crate) fn live_targets(&self, view: u64) -> Vec<u64> {
+        let Some(session) = self
+            .session_id(view)
+            .and_then(|id| self.sessions.open.get(&id))
+        else {
+            return Vec::new();
+        };
+        session
+            .sources
+            .iter()
+            .filter_map(|&input| self.owner_view(input))
+            .filter(|tab| tab.source.has_field_control())
+            .map(|tab| tab.id)
+            .collect()
+    }
+    pub(super) fn control_settings(
+        &mut self,
+        view: u64,
+    ) -> Option<&mut Option<super::competition::Settings>> {
+        let session = self.session_id(view)?;
+        Some(&mut self.sessions.open.get_mut(&session)?.controls)
+    }
     fn owner_view(&self, key: u64) -> Option<&Tab> {
         self.tabs
             .iter()
             .find(|t| t.input == key && !matches!(t.source, Source::Shared { .. }))
-    }
-
-    pub(super) fn review_in_place(&mut self, id: u64, path: &Path) -> bool {
-        let Some(tab) = self.tabs.iter().find(|t| t.id == id) else {
-            return false;
-        };
-        let input = tab.input;
-        let session = self.sessions.inputs[&input].session;
-        if !self.sessions.captures.contains_key(&session)
-            && !self
-                .tabs
-                .iter()
-                .any(|t| t.id != id && self.sessions.inputs[&t.input].session == session)
-        {
-            return false;
-        }
-        let Some(tab) = self.tab_mut(id) else {
-            return false;
-        };
-        tab.source = Source::Replay {
-            run: Arc::new(Loaded::placeholder(path.to_owned())),
-            index: 0,
-            loader: Some(StreamingRun::start(path.to_owned(), false)),
-        };
-        tab.data = None;
-        tab.replay.seek(0.);
-        self.last_replay = Some(id);
-        true
     }
 
     pub(super) fn update_views(&mut self, dt: f64) {
@@ -195,9 +326,7 @@ impl Workspace {
             };
             let snapshot = match &owner.data {
                 Some(Data::Telemetry(data)) => Some(data.clone()),
-                Some(Data::Camera(camera)) => {
-                    camera.recording_session().map(super::Telemetry::camera)
-                }
+                Some(Data::Camera(camera)) => camera.history().map(super::Telemetry::camera),
                 None => None,
             };
             let tab = &mut self.tabs[index];

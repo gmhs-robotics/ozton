@@ -1,6 +1,5 @@
 use std::{
     io,
-    path::Path,
     sync::{Arc, Mutex},
 };
 
@@ -9,22 +8,25 @@ use ozton_log::Decoder;
 use ozton_simulator::protocol::MSG_OZLOG;
 
 use super::{SimStatus, SimView};
-use crate::replay::capture::SimulationRecording;
+use crate::replay::capture::SimulationHistory;
 
 pub(super) struct Capture {
-    pub file: SimulationRecording,
+    pub history: SimulationHistory,
+    feed: ozton_workspace::field::Feed,
 }
 
 impl Capture {
     pub fn open(
-        path: &Path,
+        feed: ozton_workspace::field::Feed,
         view: Arc<Mutex<Arc<SimView>>>,
         clock: &SimulationClock,
     ) -> io::Result<Self> {
         let mut source = Vec::new();
         clock.encode_source(&mut source)?;
+        feed.set_metadata(source.clone());
         Ok(Self {
-            file: SimulationRecording::open(path, view, &source)?,
+            history: SimulationHistory::open(view, &source)?,
+            feed,
         })
     }
 }
@@ -37,7 +39,7 @@ pub(super) fn record(
         crate::app::journal::event(
             "ERROR",
             "sim",
-            format!("writing simulation recording: {error}"),
+            format!("updating simulation history: {error}"),
         );
         *capture = Err(error);
     }
@@ -71,10 +73,13 @@ impl Telemetry {
                         st.hardware.receive(&packet);
                     }
                 }
-                record(capture, |cap| cap.file.append(packet.bytes()));
+                record(capture, |cap| {
+                    cap.feed.publish(packet.bytes());
+                    cap.history.append(packet.bytes())
+                });
             }
             if let Ok(cap) = capture.as_mut() {
-                cap.file.set_rejected(self.receiver.corrupt() as u64);
+                cap.history.set_rejected(self.receiver.corrupt() as u64);
             }
             return;
         }
@@ -83,7 +88,10 @@ impl Telemetry {
             Ok(None) => return,
             Err(error) => return record(capture, |_| Err(error)),
         };
-        record(capture, |cap| cap.file.append(group.records));
+        record(capture, |cap| {
+            cap.feed.publish(group.records);
+            cap.history.append(group.records)
+        });
         let Some(frame) = group.frame else { return };
         match frame {
             SceneFrame::Hardware(stats) => {

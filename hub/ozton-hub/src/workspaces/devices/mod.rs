@@ -9,8 +9,6 @@ mod navigation;
 mod pairing;
 mod v5;
 
-use std::{path::PathBuf, sync::mpsc};
-
 use gpui::*;
 use gpui_component::input::InputState;
 
@@ -18,16 +16,6 @@ use crate::{
     companion,
     theme::{mono_font, ui_px, Palette},
 };
-
-#[derive(Default)]
-pub(crate) enum CombinedCapture {
-    #[default]
-    Idle,
-    Recording {
-        publishers: Vec<String>,
-    },
-    Fusing(mpsc::Receiver<Result<PathBuf, crate::HubError>>),
-}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum PairingPanel {
@@ -42,11 +30,9 @@ pub(crate) enum PairingPanel {
 pub(crate) struct DevicesState {
     category: category::DeviceCategory,
     pub(crate) selected_cameras: Vec<String>,
-    pub(crate) combined_capture: CombinedCapture,
+
     pub(crate) pairing: PairingPanel,
     pub(crate) address_input: Option<Entity<InputState>>,
-    pub(crate) last_fused_recording: Option<PathBuf>,
-    pub(crate) last_fusion_error: Option<String>,
 }
 
 impl DevicesState {
@@ -60,64 +46,6 @@ impl DevicesState {
         } else if self.selected_cameras.len() < companion::MAX_CAMERAS {
             self.selected_cameras.push(publisher.to_owned());
         }
-    }
-
-    pub(crate) fn is_recording(&self) -> bool {
-        matches!(self.combined_capture, CombinedCapture::Recording { .. })
-    }
-
-    pub(crate) fn is_fusing(&self) -> bool {
-        matches!(self.combined_capture, CombinedCapture::Fusing(_))
-    }
-
-    pub(crate) fn begin_combined_recording(&mut self, publishers: Vec<String>) {
-        self.last_fusion_error = None;
-        self.combined_capture = CombinedCapture::Recording { publishers };
-    }
-
-    pub(crate) fn take_recording_publishers(&mut self) -> Option<Vec<String>> {
-        match std::mem::take(&mut self.combined_capture) {
-            CombinedCapture::Recording { publishers } => Some(publishers),
-            other => {
-                self.combined_capture = other;
-                None
-            }
-        }
-    }
-
-    pub(crate) fn begin_fusing(
-        &mut self,
-        receiver: mpsc::Receiver<Result<PathBuf, crate::HubError>>,
-    ) {
-        self.combined_capture = CombinedCapture::Fusing(receiver);
-    }
-
-    pub(crate) fn reset_capture(&mut self) {
-        self.combined_capture = CombinedCapture::Idle;
-    }
-
-    pub(crate) fn poll_combined(&mut self) -> Option<Result<PathBuf, crate::HubError>> {
-        let CombinedCapture::Fusing(rx) = &self.combined_capture else {
-            return None;
-        };
-        let outcome = match rx.try_recv() {
-            Ok(res) => res,
-            Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err("Multi-iPhone recording fusion stopped unexpectedly".into())
-            }
-        };
-        self.combined_capture = CombinedCapture::Idle;
-        match &outcome {
-            Ok(path) => {
-                self.last_fused_recording = Some(path.clone());
-                self.last_fusion_error = None;
-            }
-            Err(err) => {
-                self.last_fusion_error = Some(err.to_string());
-            }
-        }
-        Some(outcome)
     }
 }
 

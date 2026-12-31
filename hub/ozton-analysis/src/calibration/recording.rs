@@ -1,12 +1,21 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use ozton_log::Source;
-
-use super::{Dataset, Run};
+use super::{phone::Reference, Dataset, Report, Run};
 use crate::log::{self, Session};
 
 impl Run {
     pub(super) fn recording(path: &Path) -> Result<(Session, [u8; 32]), String> {
+        let (mut sessions, digest) = Self::inputs(path)?;
+        if sessions.len() == 1 {
+            return Ok((sessions.pop().ok_or("Empty recording")?, digest));
+        }
+        Ok((
+            Session::timeline(&sessions).ok_or("Unaligned session inputs")?,
+            digest,
+        ))
+    }
+
+    fn inputs(path: &Path) -> Result<(Vec<Session>, [u8; 32]), String> {
         use sha2::{Digest, Sha256};
         struct Recording {
             file: std::fs::File,
@@ -24,58 +33,185 @@ impl Run {
             file,
             digest: Sha256::new(),
         };
-        let mut sessions =
+        let sessions =
             log::parse(std::io::BufReader::new(&mut input)).map_err(|e| e.to_string())?;
-        let session = sessions.pop().ok_or("Empty recording")?;
-        if !sessions.is_empty() {
-            return Err("Choose a single recording session.".into());
+        if sessions.is_empty() {
+            return Err("Empty recording".into());
         }
-        if session.recording_integrity.is_some_and(|i| i.is_damaged()) {
-            return Err("Damaged or incomplete recording. Finish capture and retry.".into());
+        if sessions.iter().any(|session| {
+            session.recording_integrity.is_some_and(|i| i.is_damaged()) || session.skipped != 0
+        }) {
+            return Err("Damaged or incomplete session. Finish capture and retry.".into());
         }
-        Ok((session, input.digest.finalize().into()))
+        Ok((sessions, input.digest.finalize().into()))
     }
 }
 
-impl Dataset {
-    /// Keep independent observations unpaired until the operator identifies
-    /// their corresponding run, even if multiple executions look identical.
-    pub fn import(&mut self, path: &Path) -> Result<(), String> {
-        let (session, digest) = Run::recording(path)?;
-        if session
-            .stream_sources
-            .values()
-            .any(|s| *s == Some(Source::ExternalObservation))
-            && !session
-                .stream_sources
-                .values()
-                .any(|s| matches!(s, Some(Source::PhysicalHardware | Source::Simulation)))
-        {
-            if !session
+#[derive(Default)]
+pub struct SessionFit {
+    pub report: Option<Report>,
+    pub issues: Vec<String>,
+    pub sessions: Vec<PathBuf>,
+}
+
+pub fn fit_sessions(
+    paths: &[PathBuf],
+    root: &Path,
+    current: &ozton_robot::calibration::Calibration,
+) -> SessionFit {
+    let mut result = SessionFit::default();
+    let mut dataset = Dataset::default();
+    let mut recordings = Vec::new();
+    let mut digests = std::collections::BTreeSet::new();
+    for path in paths {
+        let (inputs, digest) = match Run::inputs(path) {
+            Ok(value) => value,
+            Err(error) => {
+                result.issues.push(format!("{} · {error}", path.display()));
+                continue;
+            }
+        };
+        if !digests.insert(digest) {
+            result
+                .issues
+                .push(format!("{} · Duplicate session", path.display()));
+            continue;
+        }
+        let mut robot = None;
+        for (index, source) in inputs.iter().enumerate() {
+            if !source
                 .rows
                 .iter()
-                .any(|row| row.pose_role() == Some("camera"))
+                .any(|r| matches!(r.pose_role(), Some("robot" | "truth")))
             {
-                return Err(
-                    "No robot-tag observations. Keep the robot tag visible while recording.".into(),
-                );
+                continue;
             }
-            if self.pending.iter().any(|p| p == path)
-                || self.runs.iter().any(|r| r.camera_path() == Some(path))
-            {
-                return Err("Phone recording already included.".into());
+            match Run::from_session(path, source.clone(), digest).and_then(|run| dataset.add(run)) {
+                Ok(()) => robot = Some((dataset.runs.len() - 1, index)),
+                Err(error) => result.issues.push(format!("{} · {error}", path.display())),
             }
-            self.pending.push(path.into());
-            return Ok(());
         }
-        self.add(Run::from_session(path, session, digest)?)
+        result.sessions.push(path.clone());
+        recordings.push((path, inputs, robot));
     }
-
-    pub fn pending_cameras(&self) -> &[std::path::PathBuf] {
-        &self.pending
+    for (path, inputs, owner) in &recordings {
+        for camera in inputs
+            .iter()
+            .filter(|s| s.rows.iter().any(|r| r.pose_role() == Some("camera")))
+        {
+            let mut matches = Vec::new();
+            let mut reason = String::from("No compatible robot session");
+            for (_, sources, source) in &recordings {
+                let Some((index, input)) = *source else {
+                    continue;
+                };
+                if owner.is_some() && owner != source {
+                    continue;
+                }
+                let run = &dataset.runs[index];
+                if run.simulation {
+                    continue;
+                }
+                match Reference::align(run, &sources[input], camera, path) {
+                    Ok(track) => matches.push((index, track)),
+                    Err(error) => reason = error,
+                }
+            }
+            match matches.len() {
+                1 => {
+                    if let Some((index, track)) = matches.pop() {
+                        dataset.runs[index].references.push(track);
+                    }
+                }
+                0 if dataset.runs.iter().any(|run| !run.simulation) => {
+                    result.issues.push(format!("{} · {reason}", path.display()))
+                }
+                0 => {}
+                _ => result.issues.push(format!(
+                    "{} · Ambiguous motion across sessions. Excluded from fit.",
+                    path.display()
+                )),
+            }
+        }
     }
-
-    pub fn dismiss_camera(&mut self, path: &Path) {
-        self.pending.retain(|p| p != path);
+    let mut comparisons = super::comparison::session_errors(&dataset.runs);
+    // Independent pose sessions can be compared even without firmware route events.
+    for (i, (path, inputs, owner)) in recordings.iter().enumerate() {
+        for (other, sources, other_owner) in recordings.iter().skip(i + 1) {
+            if owner.is_some() && other_owner.is_some() {
+                continue;
+            }
+            for left in inputs {
+                for right in sources {
+                    let (a, b) = if left.duration <= right.duration {
+                        (left, right)
+                    } else {
+                        (right, left)
+                    };
+                    let label = |path: &Path| {
+                        path.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned()
+                    };
+                    let (first, second) = if left.duration <= right.duration {
+                        (path, other)
+                    } else {
+                        (other, path)
+                    };
+                    match super::alignment::motion(a, b) {
+                        Ok(error) => comparisons.push(format!(
+                            "{} ↔ {} · {error}",
+                            label(first),
+                            label(second)
+                        )),
+                        Err(reason) => {
+                            if owner.is_none() && other_owner.is_none() {
+                                result.issues.push(format!(
+                                    "{} ↔ {} · {reason}",
+                                    label(first),
+                                    label(second)
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+    let (sim, physical) = dataset.counts();
+    let mut report = Report {
+        profile: Default::default(),
+        sections: Vec::new(),
+    };
+    if sim > 0 && physical > 0 {
+        match dataset.solve_project(root, current) {
+            Ok(fit) => report = fit,
+            Err(reason) => result.issues.push(reason),
+        }
+    } else {
+        let lines: Vec<_> = dataset
+            .runs
+            .iter()
+            .flat_map(|run| {
+                run.references
+                    .iter()
+                    .map(|reference| reference.summary.clone())
+            })
+            .collect();
+        if !lines.is_empty() {
+            report
+                .sections
+                .push(("Independent observations".into(), lines));
+        }
+    }
+    if !comparisons.is_empty() {
+        report
+            .sections
+            .insert(0, ("Session alignment".into(), comparisons));
+    }
+    if !report.sections.is_empty() {
+        result.report = Some(report);
+    }
+    result
 }

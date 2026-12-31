@@ -12,22 +12,20 @@ impl Hub {
     pub(crate) fn calibration_view(&self, p: Palette, cx: &Context<Self>) -> impl IntoElement {
         let state = &self.model.calibration;
         let busy = state.job.is_some();
-        let (sim, real) = state.dataset.counts();
+        let count = state.fit.sessions.len();
         let current = self
             .model
             .project
             .as_ref()
             .and_then(|p| p.calibration.as_ref());
         let status = if busy {
-            "Reading recordings and fitting…"
-        } else if sim == 0 || real == 0 {
-            "Add at least one of each."
-        } else if real == 1 {
-            "Training fit only. Add another real run for validation."
+            "Aligning sessions…"
+        } else if count < 2 {
+            "Select sessions to compare."
         } else {
-            "Last real run held out for validation."
+            "Alignment uses recorded motion and route start events."
         };
-        let instruction = "Use completed runs of one route from the same physical start. Recorded starts must be within 75 mm and 5°.";
+        let instruction="Use the same route, build and starting pose. Include simulated and measured sessions to fit hardware. With multiple physical runs, the last one is held out for validation.";
         let mut body = div()
             .flex()
             .flex_col()
@@ -36,22 +34,20 @@ impl Hub {
             .p_4()
             .child(div().text_color(p.muted).child(instruction))
             .child(div().text_color(p.dim).child("Command replay needs two real runs with clean starts from rest. Log motor requests and shaft feedback for each takeoff, coast and turn."))
-            .child(div().text_color(p.dim).child("Optional · Attach an iPhone robot-tag recording to its real run. Capture the full route for motion-based clock alignment."))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_3()
                     .flex_wrap()
-                    .child(counter("Simulation", sim, p))
-                    .child(counter("Real robot", real, p))
+                    .child(counter("Sessions",count,p))
                     .child(div().text_color(p.dim).child(status)),
             );
-        for issue in &state.issues {
+        for issue in &state.fit.issues {
             body = body.child(div().text_color(p.yellow).child(issue.clone()));
         }
         body = self.calibration_recordings(body, p, cx);
-        if let Some(report) = &state.report {
+        if let Some(report) = &state.fit.report {
             let mut merged = current.cloned().unwrap_or_default();
             merged.merge(&report.profile);
             let available = report.profile != Calibration::default();
@@ -161,7 +157,7 @@ impl Hub {
                         Button::Secondary
                             .component("add-calibration", !busy, p)
                             .child(icon("plus", p.text))
-                            .child("Add recordings…")
+                            .child("Add sessions…")
                             .on_click(cx.listener(|hub, _, _, cx| {
                                 hub.model.import_calibration();
                                 cx.notify();

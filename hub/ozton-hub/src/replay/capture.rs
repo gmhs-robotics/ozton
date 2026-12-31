@@ -1,29 +1,23 @@
-//! A recording writer and a background inspector that follows its flushed bytes.
-
+//! A bounded, memory-only inspection window independent of the session writer.
 use std::{
-    fs::File,
     io,
-    path::Path,
-    sync::{Arc, Condvar, Mutex},
-    thread::{self, JoinHandle},
+    sync::{mpsc, Arc, Mutex},
+    thread,
 };
-
-use ozton_analysis::log::RecordingFile;
-use ozton_log as wire;
 
 mod live_scene;
 mod preview;
-mod reader;
+
 mod simulation;
 mod window;
 
 pub(crate) use preview::Preview;
-pub(crate) use simulation::SimulationRecording;
+pub(crate) use simulation::SimulationHistory;
 
 #[derive(Clone, Default)]
 pub struct View {
     pub rows: u64,
-    pub native_bytes: u64,
+
     pub bytes: u64,
     pub session: Arc<crate::log::Session>,
     pub report: Arc<serde_json::Value>,
@@ -32,136 +26,98 @@ pub struct View {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Checkpoint {
-    bytes: u64,
     stored: u64,
     rejected: u64,
 }
 
-#[derive(Default)]
-struct Progress {
-    latest: Checkpoint,
-    closed: bool,
+pub(crate) struct History {
+    sender: Option<mpsc::SyncSender<(Vec<u8>, Checkpoint)>>,
+    worker: Option<thread::JoinHandle<()>>,
+    pending: Vec<u8>,
+    progress: Checkpoint,
 }
 
-type Publication = Arc<(Mutex<Progress>, Condvar)>;
-
-pub(crate) struct Recording {
-    file: RecordingFile,
-    written: Checkpoint,
-    publication: Publication,
-    inspector: Option<JoinHandle<io::Result<()>>>,
-    source: &'static str,
-}
-
-impl Recording {
-    pub fn open(
-        path: &Path,
-        view: Arc<Mutex<Arc<View>>>,
-        source: &'static str,
-        metadata_frames: &[u8],
-    ) -> io::Result<Self> {
-        let file = RecordingFile::compact(path, metadata_frames)?;
-        let stored = file.committed_bytes();
-        let publication = Publication::default();
-        let reader = File::open(path)?;
-        let progress = Arc::clone(&publication);
-        let recorded_path = path.to_path_buf();
-        let inspector = thread::Builder::new()
-            .name(format!("ozton-{source}-history"))
+impl History {
+    pub fn open(view: Arc<Mutex<Arc<View>>>, metadata: &[u8]) -> io::Result<Self> {
+        let (sender, receiver) = mpsc::sync_channel::<(Vec<u8>, Checkpoint)>(1);
+        let worker = thread::Builder::new()
+            .name("ozton-live-history".into())
             .spawn(move || {
-                reader::follow(reader, progress, view).inspect_err(|error| {
-                    crate::app::journal::event(
-                        "ERROR",
-                        source,
-                        format!("reading history of {}: {error}", recorded_path.display()),
-                    );
-                })
+                let mut window = window::Window::default();
+                let mut decoder = ozton_log::Decoder::default();
+                for (frames, checkpoint) in receiver {
+                    decoder.push(&frames);
+                    for packet in decoder.by_ref() {
+                        window.push(&packet);
+                    }
+                    let mut next = window.snapshot(checkpoint);
+                    let mut current = view.lock().unwrap_or_else(|error| error.into_inner());
+                    next.live_scene.clone_from(&current.live_scene);
+                    let old = std::mem::replace(&mut *current, Arc::new(next));
+                    drop(current);
+                    drop(old);
+                }
             })?;
         Ok(Self {
-            file,
-            written: Checkpoint {
-                bytes: (wire::FILE_HEADER.len() + metadata_frames.len()) as u64,
-                stored,
-                rejected: 0,
-            },
-            publication,
-            inspector: Some(inspector),
-            source,
+            sender: Some(sender),
+            worker: Some(worker),
+            pending: metadata.to_vec(),
+            progress: Checkpoint::default(),
         })
     }
 
     pub fn append(&mut self, frames: &[u8]) -> io::Result<()> {
-        self.file.append(frames)?;
-        self.written.bytes += frames.len() as u64;
-        Ok(())
-    }
-
-    pub fn append_now(&mut self, frames: &[u8]) -> io::Result<()> {
-        self.file.append_now(frames)?;
-        self.written.bytes += frames.len() as u64;
-        self.notify();
+        self.progress.stored += frames.len() as u64;
+        if self.pending.len() + frames.len() > 4 * 1024 * 1024 {
+            self.publish()?;
+        }
+        self.pending.extend_from_slice(frames);
         Ok(())
     }
 
     pub fn bytes(&self) -> u64 {
-        self.file.committed_bytes()
+        self.progress.stored
     }
-
     pub fn set_rejected(&mut self, rejected: u64) {
-        self.written.rejected = rejected;
+        self.progress.rejected = rejected;
     }
-
     pub fn publish(&mut self) -> io::Result<()> {
-        self.file.flush()?;
-        self.notify();
-        Ok(())
-    }
-
-    fn notify(&mut self) {
-        self.written.stored = self.file.committed_bytes();
-        let (progress, changed) = &*self.publication;
-        let mut progress = progress.lock().unwrap();
-        if progress.latest != self.written {
-            progress.latest = self.written;
-            changed.notify_all();
+        if self.pending.is_empty() {
+            return Ok(());
         }
-    }
-
-    pub fn sync(&mut self) -> io::Result<()> {
-        self.publish()?;
-        self.file.sync()
-    }
-
-    pub fn finish(&mut self) -> io::Result<()> {
-        let mut result = self.sync();
-        self.close_reader();
-        if let Some(inspector) = self.inspector.take() {
-            let read = inspector
-                .join()
-                .unwrap_or_else(|_| Err(io::Error::other("recording reader panicked")));
-            result = result.and(read);
-        }
-        result
-    }
-
-    fn close_reader(&self) {
-        let (progress, changed) = &*self.publication;
-        progress.lock().unwrap().closed = true;
-        changed.notify_all();
-    }
-}
-
-impl Drop for Recording {
-    fn drop(&mut self) {
-        if self.inspector.is_some() {
-            if let Err(error) = self.sync() {
-                crate::app::journal::event(
-                    "ERROR",
-                    self.source,
-                    format!("final recording checkpoint: {error}"),
-                );
+        let sender = self
+            .sender
+            .as_ref()
+            .ok_or_else(|| io::Error::other("History closed"))?;
+        let batch = (std::mem::take(&mut self.pending), self.progress);
+        match sender.try_send(batch) {
+            Ok(()) => Ok(()),
+            Err(mpsc::TrySendError::Full((bytes, _))) => {
+                if bytes.len() < 4 * 1024 * 1024 {
+                    self.pending = bytes;
+                } else {
+                    self.progress.rejected += 1;
+                }
+                Ok(())
             }
-            self.close_reader();
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                Err(io::Error::other("History worker stopped"))
+            }
         }
+    }
+    pub fn finish(&mut self) -> io::Result<()> {
+        if let Some(sender) = self.sender.take() {
+            if !self.pending.is_empty() {
+                sender
+                    .send((std::mem::take(&mut self.pending), self.progress))
+                    .map_err(|_| io::Error::other("History worker stopped"))?;
+            }
+        }
+        if let Some(worker) = self.worker.take() {
+            worker
+                .join()
+                .map_err(|_| io::Error::other("History worker failed"))?;
+        }
+        Ok(())
     }
 }
