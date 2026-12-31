@@ -176,6 +176,10 @@ fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
         assert!(notices.iter().all(Result::is_ok), "{notices:?}");
     };
     poll(&mut field);
+    let first_phone = field.tabs[0].id;
+    assert_eq!(field.add_phone("first".into()), first_phone);
+    assert_eq!(field.open_phone("first".into()), first_phone);
+    assert_eq!(field.tabs.len(), 2);
     let session = field.sessions.inputs[&field.tabs[0].input].session;
     assert!(field.sessions.ready(&field.tabs, session));
     assert!(field

@@ -69,6 +69,7 @@ pub(crate) struct Workspace {
     listen_address: String,
     listener_error: String,
     checked_pairing: bool,
+    offline_phones: Vec<String>,
     last_snapshot: Option<std::time::Instant>,
     retry_pairing: Option<std::time::Instant>,
     publishers: std::collections::BTreeMap<String, companion::Camera>,
@@ -144,15 +145,56 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn paired_phones(&self) -> std::collections::BTreeMap<String, bool> {
+        match &self.listener {
+            Some(listener) => listener.paired_phones(),
+            None => self
+                .offline_phones
+                .iter()
+                .cloned()
+                .map(|id| (id, false))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn remove_phone(&mut self, id: &str) -> Result<(), crate::HubError> {
+        if let Some(listener) = &self.listener {
+            listener.remove_phone(id)?;
+        } else {
+            companion::remove_saved_phone(id)?;
+        }
+        self.publishers.remove(id);
+        self.offline_phones.retain(|phone| phone != id);
+        self.devices.selected_cameras.retain(|phone| phone != id);
+        Ok(())
+    }
+
+    pub(crate) fn pause_companion_listener(&mut self) -> Result<(), crate::HubError> {
+        if let Some(listener) = &self.listener {
+            listener.pause()?;
+        }
+        self.retry_pairing = None;
+        self.checked_pairing = true;
+        self.stop_listener();
+        self.hide_pairing_code();
+        Ok(())
+    }
+
     pub(crate) fn stop_companion_listener(&mut self) -> Result<(), crate::HubError> {
         self.retry_pairing = None;
         self.stop_listener();
         self.hide_pairing_code();
         self.listener_error.clear();
-        companion::forget()
+        companion::forget()?;
+        self.offline_phones.clear();
+        self.devices.selected_cameras.clear();
+        Ok(())
     }
 
     pub(crate) fn hide_pairing_code(&mut self) {
+        if let Some(listener) = &self.listener {
+            listener.cancel_invitation();
+        }
         self.pairing_code = None;
         self.devices.pairing = Default::default();
     }

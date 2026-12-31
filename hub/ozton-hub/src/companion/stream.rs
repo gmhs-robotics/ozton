@@ -41,7 +41,19 @@ fn response(stream: impl Stream<Item = Result<Vec<u8>, Infallible>> + Send + 'st
         .into_response()
 }
 
-pub(super) async fn events(State(state): State<Connection>) -> Response {
+pub(super) async fn events(
+    State(state): State<Connection>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if headers
+        .get("ozton-subscription")
+        .is_some_and(|value| value == "presence")
+    {
+        return response(stream::unfold(clock(HEARTBEAT), |mut timer| async move {
+            timer.tick().await;
+            Some((Ok(wire::Wire::event(b"{}").ok()?), timer))
+        }));
+    }
     response(stream::unfold(
         (state, clock(STATUS_INTERVAL), Vec::new()),
         |(state, mut timer, previous)| async move {

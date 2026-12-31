@@ -18,7 +18,7 @@ pub(super) struct CameraSlot {
 impl Data {
     fn prune_cameras(&mut self) {
         self.cameras.retain(|_, slot| {
-            // An upload holds the writer reference from lookup through publication.
+            // Only explicit revocation can retire a slot during an upload.
             slot.snapshot.active()
                 || slot.snapshot.recording_enabled
                 || Arc::strong_count(&slot.writer) > 1
@@ -54,12 +54,20 @@ pub(super) fn store(
     let _writing = writer
         .lock()
         .expect("companion camera writer lock poisoned");
-    let mut camera = lock_data().cameras[&id].snapshot.clone();
+    let current = |slot: &&mut CameraSlot| Arc::ptr_eq(&slot.writer, &writer);
+    let mut camera = lock_data()
+        .cameras
+        .get_mut(&id)
+        .filter(current)
+        .ok_or(StatusCode::UNAUTHORIZED)?
+        .snapshot
+        .clone();
     let result = update(&mut camera, runs.as_deref(), &id);
     lock_data()
         .cameras
         .get_mut(&id)
-        .expect("slot retained through upload")
+        .filter(current)
+        .ok_or(StatusCode::UNAUTHORIZED)?
         .snapshot = camera;
     result
 }

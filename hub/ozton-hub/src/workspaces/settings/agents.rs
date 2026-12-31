@@ -181,7 +181,7 @@ impl Hub {
             setting_row(
                 "iPhone approvals",
                 if listener.is_some() {
-                    "Let all devices with this pairing allow or deny MCP connections. Applies immediately."
+                    "Let all paired phones allow or deny MCP connections. Applies immediately."
                 } else {
                     "Start an HTTPS listener in Devices → Tracking to enable remote approvals."
                 },
@@ -192,7 +192,7 @@ impl Hub {
             .into_any_element(),
             setting_row(
                 "iPhone playback and jobs",
-                "Allow devices with this HTTPS pairing to control replay and cancel simulation jobs in this project.",
+                "Allow all paired phones to control replay and cancel simulation jobs in this project.",
                 false,
                 controls,
                 p,
@@ -200,7 +200,7 @@ impl Hub {
             .into_any_element(),
             setting_row(
                 "iPhone 60 FPS mode",
-                "Share 3D display meshes with all devices using this HTTPS pairing for local rendering.",
+                "Share 3D display meshes with all paired phones for local rendering.",
                 false,
                 motion,
                 p,

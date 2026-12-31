@@ -28,7 +28,13 @@ If you see **No fix**, bring more wall geometry into view, reduce glare and chec
 3. For manual pairing, copy the displayed URL, token and certificate fingerprint. Use the desktop address shown for the chosen interface. A loopback address refers to the phone itself.
 4. Open **Hub → Watch sessions** to confirm the connection. **Simulation jobs** shows workers and completed seeds.
 
-Keep the QR code private. **Disconnect** keeps a saved pairing. **Forget Hub** removes it on the phone. **Stop and forget** on the desktop revokes that pairing for all connected phones.
+Keep the QR code private. Choose **Pair iPhone** again for each additional phone. Match the short ID next to **This phone** with its row in desktop **Devices**.
+
+To add a desktop, tap the current connection in the Hub tab and scan the other desktop’s code. Tap a row in **Saved Hubs** to switch. Ozton keeps the other Hubs connected while the app is open. Only the selected Hub receives poses. Switching stops sharing, so start it again when ready. Repeated scans and manual pose sends use the same source.
+
+- On iPhone, **Disconnect** keeps the pairing. **Forget Hub** removes just that Hub from the phone.
+- On desktop, **Stop listener** keeps all phones saved until you start the listener again at the same address. **Revoke** removes one phone. **Stop and forget** resets all access.
+- If you previously shared one pairing token, use **Stop and forget** once and pair each phone separately to move all phones to individual credentials.
 
 ## Measure the robot
 
