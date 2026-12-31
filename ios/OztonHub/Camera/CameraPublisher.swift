@@ -22,8 +22,9 @@ final class CameraPublisher {
     private let now: @Sendable () -> Date
     private var session: Session?
     private var generation = 0
-    private var nextPoseSequence: UInt64 = 1
-    private var lastExposureUnixUs: Int64?
+    private var sequences: [URL: UInt64] = [:]
+    private(set) var cameraID = CompanionProtocol.newCameraID()
+    private(set) var lastExposureUnixUs: Int64?
     @ObservationIgnored private var deliveryTask: Task<Void, Never>?
     @ObservationIgnored private var manualTask: Task<Void, Error>?
 
@@ -47,19 +48,36 @@ final class CameraPublisher {
         manualTask?.cancel()
     }
 
+    func selectCamera(_ id: String, at url: URL, lastSequence: UInt64?) {
+        cameraID = id
+        // Older Hubs don't report the last sequence. Seed once, then count by
+        // one so recording analysis can distinguish lost observations.
+        let initial = lastSequence ?? UInt64(now().timeIntervalSince1970 * 1_000_000)
+        sequences[url] = max(sequences[url] ?? initial, lastSequence ?? 0)
+    }
+
+    func claimManualSequence(at url: URL, exposure: Int64) -> UInt64? {
+        guard !isPublishing, exposure > (lastExposureUnixUs ?? 0) else { return nil }
+        lastExposureUnixUs = exposure
+        return nextSequence(at: url)
+    }
+
+    func nextSequence(at url: URL) -> UInt64 {
+        sequences[url, default: 0] &+= 1
+        return sequences[url, default: 0]
+    }
+
     func start(
         configuration: CompanionConfiguration,
         isRobotReferenceVerified: @escaping (String) -> Bool = { _ in true },
         onAuthorizationFailure: ((CompanionError) -> Void)? = nil
     ) -> String {
         stop()
-        let id = CompanionProtocol.newCameraID()
+        let id = cameraID
         session = Session(
             configuration: configuration, cameraID: id,
             isRobotReferenceVerified: isRobotReferenceVerified, onAuthorizationFailure: onAuthorizationFailure
         )
-        nextPoseSequence = 1
-        lastExposureUnixUs = nil
         stats = PublisherStats()
         lastErrorMessage = nil
         isPublishing = true
@@ -87,8 +105,8 @@ final class CameraPublisher {
         captureTimeUnixUs: Int64?,
         takeRobotReference: (() -> RobotReference?)? = nil
     ) {
-        guard session != nil, let pose = admit(
-            estimate, capturedAt: capturedAt, captureTimeUnixUs: captureTimeUnixUs,
+        guard let session, let pose = admit(
+            estimate, destination: session.configuration.baseURL, capturedAt: capturedAt, captureTimeUnixUs: captureTimeUnixUs,
             takeRobotReference: takeRobotReference
         ) else { return }
         let dropped = pending.append(pose, capturedAt: capturedAt, now: now())
@@ -99,10 +117,10 @@ final class CameraPublisher {
     /// Reserve the same POST lane as streaming. Recheck the fix when the lane opens.
     func sendManualPose(
         configuration: CompanionConfiguration,
-        cameraID: String,
         makeObservation: @escaping @MainActor () -> PoseObservation?
     ) async throws {
         guard manualTask == nil else { throw CompanionError.rateLimitedLocally }
+        let cameraID = self.cameraID
         let preceding = deliveryTask
         let task = Task { [transport] in
             await preceding?.value
@@ -124,7 +142,7 @@ final class CameraPublisher {
     }
 
     private func admit(
-        _ estimate: GpsPoseEstimate,
+        _ estimate: GpsPoseEstimate, destination: URL,
         capturedAt: Date,
         captureTimeUnixUs: Int64?,
         takeRobotReference: (() -> RobotReference?)?
@@ -138,8 +156,7 @@ final class CameraPublisher {
             return nil
         }
         lastExposureUnixUs = exposure
-        let sequence = nextPoseSequence
-        nextPoseSequence &+= 1
+        let sequence = nextSequence(at: destination)
         stats.lastPoseSequence = sequence
         // Claim ownership while the capture is known.
         // Relay it only if it belongs to this exact exposure.

@@ -93,7 +93,12 @@ final class CompanionStore {
     private var approvalRevision = 0
     private(set) var batches: [HubBatch] = []
     private(set) var pairingNotice: String?
-    private(set) var hasSavedPairing = false
+    private var pairings: HubPairing?
+    var savedHubs: [URL] { pairings?.hubs.map(\.baseURL) ?? [] }
+    var selectedHub: URL? { activeConfiguration?.baseURL }
+    private(set) var onlineHubs: Set<URL> = []
+    private var pausedHubs: Set<URL> = []
+    @ObservationIgnored private var presence: [URL: Task<Void, Never>] = [:]
     private var restoredPairing = false
     private var pendingSave = false
     private(set) var sessions: [HubSession] = []
@@ -185,9 +190,6 @@ final class CompanionStore {
     private var frameTask: Task<Void, Never>?
     private var publishRequestedAt = Date.distantFuture
     private(set) var isSceneActive = true
-    private var oneShotCameraID: String?
-    private var oneShotPoseSeq: UInt64 = 0
-    private var lastOneShotExposure: Int64?
 
     init(
         client: CompanionClient = CompanionClient(),
@@ -288,8 +290,8 @@ final class CompanionStore {
         if case .calibrating = tripodState { return false }
         if case .invalidated = tripodState { return false }
         guard liveFrame?.analysis.pose?.fieldMap != nil,
-              let exposure = liveFrame?.exposureUnixUs, exposure > (lastOneShotExposure ?? 0) else { return false }
-        return isConnected
+              let exposure = liveFrame?.exposureUnixUs, exposure > (publisher.lastExposureUnixUs ?? 0) else { return false }
+        return isConnected && !publisher.isPublishing
             && isCurrentPoseFresh(now: now)
             && sendPoseState != .sending
     }
@@ -304,7 +306,7 @@ final class CompanionStore {
     }
 
     func connect() async {
-        disconnect()
+        clearSelection()
         pairingNotice = nil
         let generation = connectionGeneration
 
@@ -323,9 +325,9 @@ final class CompanionStore {
         hubURLInput = configuration.baseURL.absoluteString
         activeConfiguration = configuration
         pendingSave = true
-        oneShotCameraID = nil
-        oneShotPoseSeq = 0
-        lastOneShotExposure = nil
+        if configuration.tlsPin != nil { loadPairings() }
+        pausedHubs.remove(configuration.baseURL)
+        updatePresence()
         sendPoseState = .idle
         connectionState = .connecting
         statusErrorMessage = nil
@@ -343,26 +345,89 @@ final class CompanionStore {
         return true
     }
 
-    func restoreHub() {
-        guard let saved = HubPairing.load() else { return }
-        disconnect(clearToken: true)
+    private func loadPairings() {
+        guard pairings == nil else { return }
+        do {
+            pairings = try HubPairing.load()
+        } catch {
+            pairingNotice = "Couldn’t read saved Hubs. Unlock your phone and try again."
+        }
+    }
+
+    private func restoreHub() {
+        loadPairings()
+        let preferred = defaults.string(forKey: Self.savedHubURLKey)
+        if let url = savedHubs.first(where: { $0.absoluteString == preferred }) ?? savedHubs.first {
+            selectHub(url)
+        }
+    }
+
+    func selectHub(_ url: URL) {
+        guard let saved = pairings?.hubs.first(where: { $0.baseURL == url }) else { return }
+        clearSelection(clearToken: true)
+        pausedHubs.remove(url)
         pairingNotice = nil
-        hasSavedPairing = true
-        hubURLInput = saved.baseURL.absoluteString
+        hubURLInput = url.absoluteString
         activeConfiguration = saved
         connectionState = .connecting
+        updatePresence()
         startPolling(immediate: true)
     }
 
-    func forgetHub() {
-        disconnect(clearToken: true)
-        if HubPairing.forget() {
-            hasSavedPairing = false
-            defaults.removeObject(forKey: Self.savedHubURLKey)
-            hubURLInput = ""
+    func forgetHub(_ url: URL) {
+        guard var updated = pairings else { return }
+        updated.forget(url)
+        do {
+            try updated.save()
+            pairings = updated
+            if selectedHub == url { clearSelection(clearToken: true) }
+            if defaults.string(forKey: Self.savedHubURLKey) == url.absoluteString {
+                defaults.removeObject(forKey: Self.savedHubURLKey)
+            }
+            if hubURLInput == url.absoluteString { hubURLInput = "" }
+            pausedHubs.remove(url)
+            updatePresence()
+            Task { [client] in await client.release(url) }
             pairingNotice = nil
-        } else {
+        } catch {
             pairingNotice = "Couldn’t remove the saved pairing. Unlock your phone and try again."
+        }
+    }
+
+    private func updatePresence() {
+        let idle = (pairings?.hubs ?? []).filter {
+            isSceneActive && $0.baseURL != selectedHub && !pausedHubs.contains($0.baseURL)
+        }
+        let wanted = Set(idle.map(\.baseURL))
+        for url in Set(presence.keys).subtracting(wanted) {
+            presence.removeValue(forKey: url)?.cancel()
+            onlineHubs.remove(url)
+        }
+        for hub in idle where presence[hub.baseURL] == nil {
+            let url = hub.baseURL
+            presence[url] = Task { [weak self, client] in
+                var delay = 1
+                while !Task.isCancelled, self != nil {
+                    do {
+                        let feed = try await client.packets(hub, view: nil, presenceOnly: true)
+                        for try await _ in feed {
+                            guard !Task.isCancelled, let self else { return }
+                            if !self.onlineHubs.contains(url) { self.onlineHubs.insert(url) }
+                            delay = 1
+                        }
+                    } catch let error as CompanionError where error.isAuthorizationFailure {
+                        guard !Task.isCancelled else { return }
+                        self?.onlineHubs.remove(url)
+                        return
+                    } catch {
+                        // Retry offline Hubs independently without delaying the selected Hub.
+                    }
+                    guard !Task.isCancelled else { return }
+                    self?.onlineHubs.remove(url)
+                    try? await Task.sleep(for: .seconds(delay))
+                    delay = min(delay * 2, 30)
+                }
+            }
         }
     }
 
@@ -410,6 +475,12 @@ final class CompanionStore {
     }
 
     func disconnect(clearToken: Bool = false) {
+        if let selectedHub { pausedHubs.insert(selectedHub) }
+        clearSelection(clearToken: clearToken)
+        updatePresence()
+    }
+
+    private func clearSelection(clearToken: Bool = false) {
         stopStreamingToHub()
         poller.stop()
         companionDiagnostics.stop()
@@ -426,7 +497,6 @@ final class CompanionStore {
         schemaVersion = nil
         lastStatusUpdatedAt = nil
         statusErrorMessage = nil
-        oneShotCameraID = nil
         sendPoseState = .idle
         connectionState = .disconnected
         if clearToken {
@@ -558,17 +628,14 @@ final class CompanionStore {
         let reference = frame.robotReference
         sendPoseState = .sending
 
-        let cameraID = oneShotCameraID ?? CompanionProtocol.newCameraID()
-        oneShotCameraID = cameraID
         do {
-            try await publisher.sendManualPose(configuration: configuration, cameraID: cameraID) { [weak self] in
+            try await publisher.sendManualPose(configuration: configuration) { [weak self] in
                 guard let self, self.connectionGeneration == generation, self.captureGeneration == captureGeneration,
                       self.isConnected,
                       (0...0.5).contains(Date().timeIntervalSince(capturedAt)) else { return nil }
-                self.oneShotPoseSeq &+= 1
-                self.lastOneShotExposure = exposure
+                guard let sequence = self.publisher.claimManualSequence(at: configuration.baseURL, exposure: exposure) else { return nil }
                 return pose.asPoseObservation(
-                    sequence: self.oneShotPoseSeq, captureTimeUnixUs: exposure,
+                    sequence: sequence, captureTimeUnixUs: exposure,
                     robotReference: self.takeRobotReference(reference, exposure: exposure)
                 )
             }
@@ -777,9 +844,10 @@ final class CompanionStore {
 
     func handleScenePhaseChange(isActive: Bool) {
         isSceneActive = isActive
+        updatePresence()
         if isActive {
             refreshCameraAvailability()
-            if !restoredPairing {
+            if !restoredPairing || (pairings == nil && activeConfiguration == nil) {
                 restoredPairing = true
                 if activeConfiguration == nil { restoreHub() }
             } else if canRetry {
@@ -816,10 +884,15 @@ final class CompanionStore {
         batches = status.batches ?? []
         if pendingSave {
             pendingSave = false
-            let saved = HubPairing.save(configuration)
-            hasSavedPairing = saved || hasSavedPairing
-            pairingNotice = saved ? nil :
-                "Connected for this session. To save a pairing, scan a pinned HTTPS code with your phone unlocked."
+            do {
+                guard var updated = pairings else { throw CompanionError.invalidResponse }
+                try updated.remember(configuration)
+                try updated.save()
+                pairings = updated
+                pairingNotice = nil
+            } catch {
+                pairingNotice = "Connected for this session. To save a pairing, scan a pinned HTTPS code with your phone unlocked."
+            }
             pairingTokenInput = ""
             certificateFingerprintInput = ""
             isHubSheetPresented = false
@@ -834,7 +907,7 @@ final class CompanionStore {
             defaults.set(configuration.baseURL.absoluteString, forKey: Self.savedHubURLKey)
         }
         if !companionDiagnostics.isPaired {
-            companionDiagnostics.start(configuration: configuration)
+            companionDiagnostics.start(configuration: configuration, cameraID: publisher.cameraID)
             companionDiagnostics.record(.info, .connection, "Hub paired")
         }
         connectionState = .connected
@@ -877,8 +950,10 @@ final class CompanionStore {
         let generation = connectionGeneration
         let revision = approvalRevision
         do {
-            let status = try await client.fetchStatus(configuration: configuration)
+            let id = pairings?.cameraID ?? publisher.cameraID
+            let status = try await client.fetchStatus(configuration: configuration, cameraID: id)
             guard !Task.isCancelled, connectionGeneration == generation else { return false }
+            publisher.selectCamera(id, at: configuration.baseURL, lastSequence: status.cameraSequence)
             apply(status, configuration: configuration, revision: revision)
             return true
         } catch is CancellationError {
