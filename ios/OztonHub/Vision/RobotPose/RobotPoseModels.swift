@@ -70,8 +70,8 @@ struct RobotReference: Hashable, Codable, Sendable {
     }
 }
 
-/// Geometric fit result of a horizontal up-facing chassis tag against a camera pose.
-struct RobotTagFit: Equatable, Sendable {
+/// Geometric fit of a surveyed chassis tag against a camera pose.
+struct RobotTagFit: Equatable, Codable, Sendable {
     let tagID: UInt32
     let xM: Double
     let yM: Double

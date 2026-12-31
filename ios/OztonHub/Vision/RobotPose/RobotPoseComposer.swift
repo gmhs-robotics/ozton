@@ -69,40 +69,65 @@ enum RobotPoseComposer {
         guard minimumEdgePixels >= minEdgePixels else { return nil }
 
         // Fit the known square to the XY intersections at the surveyed corner heights.
-        let center = (plane[0] + plane[1] + plane[2] + plane[3]) * 0.25
+        var center = (plane[0] + plane[1] + plane[2] + plane[3]) * 0.25
         let horizontal = plane[1] + plane[2] - plane[0] - plane[3]
         let vertical = plane[0] + plane[1] - plane[2] - plane[3]
         if !sideMount && horizontal.x * vertical.y - horizontal.y * vertical.x <= 0 { return nil }
         let direction = sideMount ? horizontal : horizontal + SIMD2(vertical.y, -vertical.x)
         guard simd_length_squared(direction) > edge * edge else { return nil }
-        let axis = simd_normalize(direction)
-        let top = sideMount ? SIMD2<Double>.zero : SIMD2(-axis.y, axis.x)
-        let normal = sideMount ? SIMD3(axis.y, -axis.x, 0) : SIMD3(0, 0, 1)
-        let toEye = eye - SIMD3(center.x, center.y, height)
-        let incidence = simd_dot(simd_normalize(toEye), normal)
-        guard incidence > minIncidence else { return nil }
-        grazing = min(grazing, incidence)
-        let offsets: [SIMD2<Double>] = [-axis + top, axis + top, axis - top, -axis - top]
+        var angle = atan2(direction.y, direction.x)
 
-        var planeError = 0.0
-        var pixelError = 0.0
-        for k in 0..<4 {
-            let xy = center + (edge * 0.5) * offsets[k]
-            planeError += simd_length_squared(plane[k] - xy)
-            let delta = SIMD3(xy.x, xy.y, cornerHeights[k]) - eye
-            let z = simd_dot(delta, forward)
-            guard z > 0 else { return nil }
-            let proj = SIMD2(
-                intrinsics.fx * simd_dot(delta, right) / z + intrinsics.cx,
-                intrinsics.fy * simd_dot(delta, -up) / z + intrinsics.cy
-            )
-            pixelError += simd_length_squared(corners[k] - proj)
+        // Intersecting rays with a height plane amplifies vertical pixel errors at
+        // shallow angles. Fit the three rigid degrees of freedom in the image,
+        // keeping the surveyed size, heights and independent plane check fixed.
+        func evaluate(center: SIMD2<Double>, angle: Double) -> Reprojection? {
+            let axis = SIMD2(cos(angle), sin(angle))
+            let top = sideMount ? SIMD2<Double>.zero : SIMD2(-axis.y, axis.x)
+            let normal = sideMount ? SIMD3(axis.y, -axis.x, 0) : SIMD3(0, 0, 1)
+            let toEye = eye - SIMD3(center.x, center.y, height)
+            let incidence = simd_dot(simd_normalize(toEye), normal)
+            guard incidence > minIncidence else { return nil }
+            var result = Reprojection(incidence: incidence)
+            let offsets = [-axis + top, axis + top, axis - top, -axis - top]
+            for k in 0..<4 {
+                let offset = (edge * 0.5) * offsets[k]
+                let xy = center + offset
+                result.planeError += simd_length_squared(plane[k] - xy)
+                let delta = SIMD3(xy.x, xy.y, cornerHeights[k]) - eye
+                let depth = simd_dot(delta, forward)
+                guard depth > 0 else { return nil }
+                let u = simd_dot(delta, right) / depth
+                let v = simd_dot(delta, -up) / depth
+                result.add(
+                    residual: corners[k].x - (intrinsics.fx * u + intrinsics.cx),
+                    gradient: (intrinsics.fx / depth) * (right - u * forward), offset: offset
+                )
+                result.add(
+                    residual: corners[k].y - (intrinsics.fy * v + intrinsics.cy),
+                    gradient: (intrinsics.fy / depth) * (-up - v * forward), offset: offset
+                )
+            }
+            guard result.pixelError.isFinite,
+                  sqrt(result.planeError * 0.25) / edge <= maxRelativePlaneError else { return nil }
+            return result
         }
-        let rms = sqrt(pixelError * 0.25)
-        let relativeError = sqrt(planeError * 0.25) / edge
-        guard rms.isFinite, rms <= maxRMSEPx, relativeError <= maxRelativePlaneError else { return nil }
 
-        let yaw = atan2(axis.y, axis.x) - mount.topYawRad
+        guard var fit = evaluate(center: center, angle: angle) else { return nil }
+        for _ in 0..<5 {
+            guard simd_determinant(fit.normal) > 0 else { break }
+            let step = simd_inverse(fit.normal) * fit.rhs
+            let next = center + SIMD2(step.x, step.y)
+            guard let trial = evaluate(center: next, angle: angle + step.z),
+                  trial.pixelError < fit.pixelError else { break }
+            center = next
+            angle += step.z
+            fit = trial
+        }
+        let rms = sqrt(fit.pixelError * 0.25)
+        guard rms <= maxRMSEPx else { return nil }
+        let relativeError = sqrt(fit.planeError * 0.25) / edge
+        grazing = min(grazing, fit.incidence)
+        let yaw = angle - mount.topYawRad
         let wrapped = atan2(sin(yaw), cos(yaw))
         let heading = min(max(wrapped, -piInsideWireRange), piInsideWireRange)
         let chassisForward = SIMD2(-sin(heading), cos(heading))
@@ -119,6 +144,22 @@ enum RobotPoseComposer {
             confidence: min(max(confidence, 0.0), 1.0),
             reprojectionRMSEPx: rms
         )
+    }
+
+    private struct Reprojection {
+        let incidence: Double
+        var planeError = 0.0
+        var pixelError = 0.0
+        var normal = simd_double3x3(diagonal: .zero)
+        var rhs = SIMD3<Double>.zero
+
+        mutating func add(residual: Double, gradient: SIMD3<Double>, offset: SIMD2<Double>) {
+            let yaw = offset.x * gradient.y - offset.y * gradient.x
+            let row = SIMD3(gradient.x, gradient.y, yaw)
+            normal = normal + simd_double3x3(row.x * row, row.y * row, row.z * row)
+            rhs += residual * row
+            pixelError += residual * residual
+        }
     }
 
     /// Evaluates every configured chassis tag mount and selects the highest-confidence fit

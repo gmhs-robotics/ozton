@@ -1,3 +1,4 @@
+import CoreMedia
 import CoreVideo
 import ImageIO
 import Metal
@@ -146,6 +147,24 @@ final class ScannerVisionTests: XCTestCase {
         return frame
     }
 
+    func testExposureClockRecoversAfterClockChangesWithoutRetimingOldFrames() {
+        var clock = CameraExposureClock()
+        func timestamp(_ exposure: Int64, host: Int64, wall: Double) -> Int64? {
+            clock.unixMicroseconds(
+                for: CMTime(value: exposure, timescale: 1000),
+                hostNow: CMTime(value: host, timescale: 1000),
+                wallNow: Date(timeIntervalSince1970: wall)
+            )
+        }
+        XCTAssertEqual(timestamp(950, host: 1000, wall: 100), 99_950_000)
+        XCTAssertEqual(timestamp(1050, host: 1100, wall: 100.101), 100_050_000)
+        XCTAssertNil(timestamp(1050, host: 1100, wall: 102))
+        XCTAssertNil(timestamp(1100, host: 1800, wall: 102.7))
+        XCTAssertEqual(timestamp(1750, host: 1800, wall: 102.7), 102_650_000)
+        XCTAssertNil(timestamp(1850, host: 1900, wall: 102.5))
+        XCTAssertEqual(timestamp(2150, host: 2200, wall: 102.8), 102_750_000)
+    }
+
     func testAutomaticAndManualCapture() throws {
         let automatic = try XCTUnwrap(CameraCapturePreference(storageKey: "auto"))
         XCTAssertEqual(automatic, .automatic)
@@ -206,6 +225,22 @@ final class ScannerVisionTests: XCTestCase {
             XCTAssertEqual(reference.headingRad, 0, accuracy: 0.002)
             XCTAssertNil(frame.analysis.diagnostics)
         }
+    }
+
+    func testWideMotionBlurReacquiresAtNewLocationWithCurrentExposure() throws {
+        let initial = try analyze(image(centers: [1700]), mode: locked, time: 100_000)
+        XCTAssertLessThan(try XCTUnwrap(initial.robotReference).xM, 0)
+        let missing = try analyze(image(centers: [], clutter: true), mode: locked, time: 300_000)
+        XCTAssertNil(missing.robotReference)
+        let blurred = try analyze(
+            image(blur: 6, centers: [2160], clutter: true, showStrip: false), mode: locked, time: 800_000
+        )
+        let reacquired = try XCTUnwrap(blurred.robotReference)
+        XCTAssertEqual(reacquired.captureUnixUs, 800_000)
+        XCTAssertEqual(reacquired.xM, 0.2, accuracy: 0.01)
+        XCTAssertEqual(reacquired.yM, cameraY + 2, accuracy: 0.01)
+        let duplicate = try analyze(image(blur: 6, centers: [1700, 2160]), mode: locked, time: 950_000)
+        XCTAssertNil(duplicate.robotReference)
     }
 
     func testMissDuplicateAndReacquisition() throws {

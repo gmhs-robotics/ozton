@@ -138,6 +138,42 @@ final class TripodCalibrationTests: XCTestCase {
         }
     }
 
+    func testObliqueSideMountRefinesYawInPixelsAndRejectsInconsistentCorners() throws {
+        let camera = makePose(x: 0, y: 0)
+        let intrinsics = makeIntrinsics()
+        let angle = 0.65
+        let mount = ChassisTagMount(
+            id: 204, sizeM: 0.08, heightM: 0.4, rightM: -0.15, forwardM: -0.1,
+            topYawRad: angle, sideMount: true
+        )
+        func fit(verticalError: Double) -> RobotTagFit? {
+            func corner(_ side: Double, _ top: Double) -> CGPoint {
+                let x = 0.45 + side * cos(angle) * mount.sizeM / 2
+                let depth = 2.5 + side * sin(angle) * mount.sizeM / 2
+                let down = camera.zM - mount.heightM - top * mount.sizeM / 2
+                let u = intrinsics.cx + intrinsics.fx * x / depth
+                let v = intrinsics.cy + intrinsics.fy * down / depth + side * verticalError
+                return CGPoint(
+                    x: (u + 0.5) / Double(intrinsics.width),
+                    y: (v + 0.5) / Double(intrinsics.height)
+                )
+            }
+            let tag = FieldOutline(kind: .robotTag, id: mount.id, corners: [
+                corner(-1, 1), corner(1, 1), corner(1, -1), corner(-1, -1)
+            ])
+            return RobotPoseComposer.fit(
+                cameraPose: camera, tagOutlines: [tag], intrinsics: intrinsics, mount: mount
+            )
+        }
+
+        let result = try XCTUnwrap(fit(verticalError: 1.36))
+        XCTAssertLessThan(result.reprojectionRMSEPx, 1.3)
+        XCTAssertEqual(result.headingRad, 0, accuracy: 0.03)
+        XCTAssertEqual(result.xM, 0.60, accuracy: 0.005)
+        XCTAssertEqual(result.yM, 2.60, accuracy: 0.005)
+        XCTAssertNil(fit(verticalError: 4))
+    }
+
     func testRespectsMinimumSpanAndSampleIntervalAtHighFrameRate() {
         var calibrator = TripodGPSCalibrator()
         let startUs: Int64 = 1_700_000_000_000_000
