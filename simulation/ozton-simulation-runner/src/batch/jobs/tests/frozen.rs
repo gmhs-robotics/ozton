@@ -74,6 +74,13 @@ fn chassis_constraints_are_checked_against_rapier_properties() {
             .to_array(),
         [0.02, 0.04, 0.04]
     );
+    spec.bodies[0].mass_kg = 0.025;
+    spec.bodies[1].mass_kg = 0.003;
+    plan.physics_overrides = json!({"mass_kg":0.028}).as_object().cloned();
+    let (params, _) = physics::resolve(&plan, &spec, &Default::default()).unwrap();
+    let properties = chassis::balance(&spec, params).properties;
+    assert!((properties.mass() - 0.025).abs() < 1e-12);
+    assert!((properties.principal_inertia().x - 0.01).abs() < 1e-12);
     spec.bodies.pop();
     plan.physics_overrides = json!({"inertia_diag_kg_m2":[1,1,3]}).as_object().cloned();
     assert!(physics::resolve(&plan, &spec, &Default::default()).is_err());

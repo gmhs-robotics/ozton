@@ -499,8 +499,8 @@ mod tests {
             json!({"kind":"readiness","count":257}),
             json!({"kind":"single","uncertainty":{}}),
             json!({"uncertainty":{"grip_scale":[1.2,0.8]}}),
-            json!({"uncertainty":{"battery_resistance_ohm":[-0.05,0.1]}}),
-            json!({"uncertainty":{"velocity_response_s":[0.0,0.1]}}),
+            json!({"uncertainty":{"battery_resistance_scale":[-0.05,0.1]}}),
+            json!({"uncertainty":{"velocity_response_delta_s":[0.1,0.0]}}),
             json!({"uncertainty":{"unexpected":[1,2]}}),
         ] {
             assert!(build_submit_plan(&root, &invalid).is_err(), "{invalid}");

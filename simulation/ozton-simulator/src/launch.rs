@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Perturbation {
     pub grip_scale: f64,
-    pub battery_resistance_ohm: f64,
+    pub battery_resistance_scale: f64,
     pub motor_friction_scale: f64,
-    pub velocity_response_s: f64,
+    pub velocity_response_delta_s: f64,
     pub imu_scale_error: f64,
 }
 
@@ -39,24 +39,29 @@ impl PhysicsInput {
             }
         };
         robot.physics.tire_grip_scale *= sample.grip_scale;
-        robot.physics.imu_scale_error += sample.imu_scale_error;
+        // Compose fractional gains. Adding the two errors could reverse a slow gyro.
+        let perturbed = |baseline: f64| (1. + baseline).mul_add(sample.imu_scale_error, baseline);
+        robot.physics.imu_scale_error = perturbed(robot.physics.imu_scale_error);
         for imu in robot.components.imus.values_mut() {
             if let Some(error) = &mut imu.scale_error {
-                *error += sample.imu_scale_error;
+                *error = perturbed(*error);
             }
         }
         robot
             .battery
             .get_or_insert_default()
             .model
-            .internal_resistance_ohm = sample.battery_resistance_ohm;
+            .internal_resistance_ohm *= sample.battery_resistance_scale;
         for motor in &robot.motors {
             let profile = robot.components.motors.entry(motor.id.clone()).or_default();
             let friction = profile
                 .friction_current_a
                 .unwrap_or_else(|| motor.gearset.no_load_current_a());
             profile.friction_current_a = Some(friction * sample.motor_friction_scale);
-            profile.velocity_response_s = Some(sample.velocity_response_s);
+            let response =
+                profile.velocity_response_s.unwrap_or_default() + sample.velocity_response_delta_s;
+            // No extra reference filter is the fastest possible installed response.
+            profile.velocity_response_s = (response > 0.).then_some(response);
         }
     }
 }

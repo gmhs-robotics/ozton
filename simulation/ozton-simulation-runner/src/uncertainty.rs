@@ -7,9 +7,9 @@ use crate::RunError;
 #[serde(default, deny_unknown_fields)]
 pub struct UncertaintyConfig {
     pub grip_scale: [f64; 2],
-    pub battery_resistance_ohm: [f64; 2],
+    pub battery_resistance_scale: [f64; 2],
     pub motor_friction_scale: [f64; 2],
-    pub velocity_response_s: [f64; 2],
+    pub velocity_response_delta_s: [f64; 2],
     pub imu_scale_error: [f64; 2],
 }
 
@@ -17,9 +17,9 @@ impl Default for UncertaintyConfig {
     fn default() -> Self {
         Self {
             grip_scale: [0.80, 1.10],
-            battery_resistance_ohm: [0.05, 0.13],
+            battery_resistance_scale: [0.8, 1.2],
             motor_friction_scale: [0.8, 1.2],
-            velocity_response_s: [0.02, 0.05],
+            velocity_response_delta_s: [-0.015, 0.015],
             imu_scale_error: [-0.02, 0.02],
         }
     }
@@ -30,18 +30,29 @@ impl UncertaintyConfig {
     pub const HEADING_JITTER_DEG: f64 = 3.;
 
     pub fn validate(self) -> Result<(), RunError> {
-        for (name, [low, high], lower_bound) in [
-            ("grip_scale", self.grip_scale, 0.),
-            ("battery_resistance_ohm", self.battery_resistance_ohm, 0.),
-            ("motor_friction_scale", self.motor_friction_scale, 0.),
-            ("velocity_response_s", self.velocity_response_s, 0.),
-            ("imu_scale_error", self.imu_scale_error, -1.),
+        for (name, [low, high]) in [
+            ("grip_scale", self.grip_scale),
+            ("battery_resistance_scale", self.battery_resistance_scale),
+            ("motor_friction_scale", self.motor_friction_scale),
+            ("velocity_response_delta_s", self.velocity_response_delta_s),
+            ("imu_scale_error", self.imu_scale_error),
         ] {
-            if !low.is_finite() || !high.is_finite() || low <= lower_bound || high < low {
+            if !low.is_finite() || !high.is_finite() || high < low {
                 return Err(RunError::Sim(format!(
-                    "Expected finite {name} range with {lower_bound} < min <= max"
+                    "Expected a finite, ordered {name} range"
                 )));
             }
+        }
+        if self.grip_scale[0] < 0.
+            || self.battery_resistance_scale[0] < 0.
+            || self.motor_friction_scale[0] < 0.
+        {
+            return Err(RunError::Sim(
+                "Grip, resistance and friction multipliers must be nonnegative".into(),
+            ));
+        }
+        if self.imu_scale_error[0] <= -1. {
+            return Err(RunError::Sim("IMU sensitivity must stay positive".into()));
         }
         Ok(())
     }
@@ -52,9 +63,9 @@ impl UncertaintyConfig {
         let mut sample = |[low, high]: [f64; 2]| random.uniform(low, high);
         Perturbation {
             grip_scale: sample(self.grip_scale),
-            battery_resistance_ohm: sample(self.battery_resistance_ohm),
+            battery_resistance_scale: sample(self.battery_resistance_scale),
             motor_friction_scale: sample(self.motor_friction_scale),
-            velocity_response_s: sample(self.velocity_response_s),
+            velocity_response_delta_s: sample(self.velocity_response_delta_s),
             imu_scale_error: sample(self.imu_scale_error),
         }
     }
@@ -109,7 +120,7 @@ impl Readiness {
 #[test]
 fn samples_stay_in_bounds_and_allow_fixed_overrides() {
     let config = UncertaintyConfig {
-        velocity_response_s: [0.034; 2],
+        velocity_response_delta_s: [0.034; 2],
         ..Default::default()
     };
     config.validate().unwrap();
@@ -117,9 +128,15 @@ fn samples_stay_in_bounds_and_allow_fixed_overrides() {
         let draw = config.sample(seed);
         for (value, [min, max]) in [
             (draw.grip_scale, config.grip_scale),
-            (draw.battery_resistance_ohm, config.battery_resistance_ohm),
+            (
+                draw.battery_resistance_scale,
+                config.battery_resistance_scale,
+            ),
             (draw.motor_friction_scale, config.motor_friction_scale),
-            (draw.velocity_response_s, config.velocity_response_s),
+            (
+                draw.velocity_response_delta_s,
+                config.velocity_response_delta_s,
+            ),
             (draw.imu_scale_error, config.imu_scale_error),
         ] {
             assert!((min..=max).contains(&value));
