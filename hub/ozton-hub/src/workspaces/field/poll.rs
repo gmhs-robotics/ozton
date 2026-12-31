@@ -203,6 +203,9 @@ impl Workspace {
             self.remove_tab(id);
         }
         self.poll_captures(&mut notices);
+        if let Some(root) = root {
+            self.auto_record(root, &mut notices);
+        }
         notices
     }
 

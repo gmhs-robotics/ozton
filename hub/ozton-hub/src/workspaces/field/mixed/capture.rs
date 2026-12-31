@@ -14,6 +14,7 @@ pub(super) struct Capture {
     feeds: Vec<(u64, Feed)>,
     saving: Option<mpsc::Receiver<()>>,
     pub(super) failed: bool,
+    pub(super) paused: bool,
 }
 
 impl Capture {
@@ -62,7 +63,9 @@ impl Tab {
         match (&self.source, &self.data) {
             (Source::Usb(live), _) => live.feed(),
             (Source::Simulation(sim), _) => Some(sim.feed()),
-            (_, Some(Data::Camera(camera))) if camera.active() => Some(camera.feed.clone()),
+            (_, Some(Data::Camera(camera))) if camera.active() || camera.recording_enabled() => {
+                Some(camera.feed.clone())
+            }
             _ => None,
         }
     }
@@ -77,14 +80,17 @@ impl Workspace {
         let mut inputs = Vec::new();
         let mut feeds = Vec::new();
         let state = self.sessions.open.get(&session).ok_or("Session closed")?;
-        if state.capture.busy() || state.capture.failed {
+        if state.capture.saving.is_some() || state.capture.failed {
             return Err("Recorder unavailable".into());
         }
         for &key in &state.sources {
             let tab = self.owner_view(key).ok_or("Missing source")?;
-            let feed = tab
-                .feed()
-                .ok_or_else(|| format!("Waiting for {}", tab.title()))?;
+            if self.closing.contains(&tab.id)
+                || state.capture.feeds.iter().any(|(source, _)| *source == key)
+            {
+                continue;
+            }
+            let Some(feed) = tab.feed() else { continue };
             let input = self.sessions.inputs.get(&key).ok_or("Missing input")?;
             let mut info = InputInfo::new(
                 format!("{}-{key}", tab.source.kind()),
@@ -97,6 +103,9 @@ impl Workspace {
             inputs.push((info, feed.clone()));
             feeds.push((key, feed));
         }
+        if inputs.is_empty() {
+            return Ok(());
+        }
         let capture = &mut self
             .sessions
             .open
@@ -104,14 +113,21 @@ impl Workspace {
             .ok_or("Session closed")?
             .capture;
         if let Some(writer) = &mut capture.writer {
-            if let Err(error) = writer.resume(inputs) {
-                capture.failed = true;
-                return Err(error.into());
+            if capture.feeds.is_empty() {
+                if let Err(error) = writer.resume(inputs) {
+                    capture.failed = true;
+                    return Err(error.into());
+                }
+            } else {
+                for (info, feed) in inputs {
+                    writer.include(info, &feed)?;
+                }
             }
         } else {
             capture.writer = Some(Recorder::start(root, inputs)?);
         }
-        capture.feeds = feeds;
+        capture.paused = false;
+        capture.feeds.extend(feeds);
         Ok(())
     }
 
@@ -124,8 +140,15 @@ impl Workspace {
 
     pub(crate) fn finish_sessions(&mut self) {
         for session in self.sessions.open.keys().copied().collect::<Vec<_>>() {
-            self.finish_capture(session, None);
+            self.pause_capture(session);
         }
+    }
+
+    pub(super) fn pause_capture(&mut self, session: u64) {
+        if let Some(state) = self.sessions.open.get_mut(&session) {
+            state.capture.paused = true;
+        }
+        self.finish_capture(session, None);
     }
 
     pub(in crate::workspaces::field) fn finish_capture(
@@ -153,6 +176,47 @@ impl Workspace {
         if let Some(error) = failure {
             capture.failed = true;
             self.sessions.errors.push(error);
+        }
+    }
+
+    pub(in crate::workspaces::field) fn auto_record(
+        &mut self,
+        root: &Path,
+        notices: &mut Vec<Result<&'static str, HubError>>,
+    ) {
+        let ready = self
+            .sessions
+            .open
+            .iter()
+            .filter_map(|(&id, session)| {
+                let capture = &session.capture;
+                if capture.paused
+                    || capture.failed
+                    || capture.saving.is_some()
+                    || capture.feeds.len() == session.sources.len()
+                {
+                    return None;
+                }
+                session
+                    .sources
+                    .iter()
+                    .any(|key| {
+                        !capture.feeds.iter().any(|(source, _)| source == key)
+                            && self.owner_view(*key).is_some_and(|tab| {
+                                !self.closing.contains(&tab.id) && tab.feed().is_some()
+                            })
+                    })
+                    .then_some(id)
+            })
+            .collect::<Vec<_>>();
+        for id in ready {
+            if let Err(error) = self.start_capture(id, root) {
+                self.finish_capture(id, None);
+                if let Some(state) = self.sessions.open.get_mut(&id) {
+                    state.capture.failed = true;
+                }
+                notices.push(Err(error));
+            }
         }
     }
 

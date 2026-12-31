@@ -271,6 +271,27 @@ impl Recorder {
         Ok(())
     }
 
+    pub fn include(&mut self, mut info: InputInfo, feed: &Feed) -> Result<(), WorkspaceError> {
+        let interval = self.interval.as_ref().ok_or("Not recording")?;
+        // Publish locks the feed before the interval. Keep that order so the new
+        // input, metadata and subscription are atomic with respect to producers.
+        let mut publisher = feed.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut state = interval.lock().unwrap_or_else(|error| error.into_inner());
+        let owner = state.owner.as_mut().ok_or("Missing session writer")?;
+        info.epoch = self.epoch - 1;
+        if let Some(clock) = &mut info.clock {
+            let elapsed = self.origin.elapsed().as_micros().min(i64::MAX as u128) as i64;
+            clock.first.session_us = clock.first.session_us.saturating_add(elapsed);
+        }
+        let handle = owner.attach(info, Arc::default())?;
+        owner.include(&handle)?;
+        if !publisher.metadata.is_empty() {
+            owner.frames(&handle, &publisher.metadata)?;
+        }
+        publisher.listeners.push((Arc::downgrade(interval), handle));
+        Ok(())
+    }
+
     pub fn failure(&self) -> Option<String> {
         let state = self
             .interval

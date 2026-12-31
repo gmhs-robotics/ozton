@@ -177,7 +177,7 @@ impl Hub {
                         let locked = field.layout_locked(session);
                         let estimate = tab.replay.estimate.borrow();
                         let enabled = estimate.enabled;
-                        let supplied = field.supplies_field_objects(session);
+
                         let label = if enabled {
                             format!(
                                 "{} · {}",
@@ -187,37 +187,47 @@ impl Hub {
                         } else {
                             layout.label().to_owned()
                         };
-                        let el = el.child(popup_button(
-                            GpuiButton::new(("session-field", view))
-                                .label(label)
-                                .tooltip("Session field")
-                                .child(icon("down", p.dim)),
-                            Anchor::TopRight,
-                            move |_| {
-                                use crate::scene::FieldLayout;
-                                [FieldLayout::Empty, FieldLayout::Skills, FieldLayout::Match]
-                                    .into_iter()
-                                    .map(|choice| {
-                                        crate::shell::context_menus::toggle_command(
-                                            choice.label(),
-                                            choice == layout,
-                                            Command::SetSessionLayout(session, choice),
+                        let el = if locked {
+                            el.child(
+                                div()
+                                    .text_color(p.muted)
+                                    .max_w(ui_px(200.))
+                                    .truncate()
+                                    .child(label),
+                            )
+                        } else {
+                            let supplied = field.supplies_field_objects(session);
+                            el.child(popup_button(
+                                GpuiButton::new(("session-field", view))
+                                    .label(label)
+                                    .tooltip("Session field")
+                                    .child(icon("down", p.dim)),
+                                Anchor::TopRight,
+                                move |_| {
+                                    use crate::scene::FieldLayout;
+                                    [FieldLayout::Empty, FieldLayout::Skills, FieldLayout::Match]
+                                        .into_iter()
+                                        .map(|choice| {
+                                            crate::shell::context_menus::toggle_command(
+                                                choice.label(),
+                                                choice == layout,
+                                                Command::SetSessionLayout(session, choice),
+                                            )
+                                        })
+                                        .chain([crate::shell::context_menus::toggle_command(
+                                            "Estimate pieces and moving fixtures with physics",
+                                            enabled,
+                                            Command::EstimateField(session, !enabled),
                                         )
-                                        .enabled(!locked)
-                                    })
-                                    .chain([crate::shell::context_menus::toggle_command(
-                                        "Estimate pieces and moving fixtures with physics",
-                                        enabled,
-                                        Command::EstimateField(session, !enabled),
-                                    )
-                                    .enabled(
-                                        layout != FieldLayout::Empty && (enabled || !supplied),
-                                    )])
-                                    .collect()
-                            },
-                            p,
-                            cx,
-                        ));
+                                        .enabled(
+                                            layout != FieldLayout::Empty && (enabled || !supplied),
+                                        )])
+                                        .collect()
+                                },
+                                p,
+                                cx,
+                            ))
+                        };
                         let Some((status, recording, ready)) = field.recording_status(view) else {
                             return el;
                         };

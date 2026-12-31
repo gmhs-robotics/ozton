@@ -7,7 +7,7 @@ use crate::{shell::Page, App, Form};
 
 impl App {
     pub(crate) fn field_inspector(&mut self, ui: &mut Form) {
-        if self.field.draft.is_some() {
+        if self.field.draft.is_some() && !self.field.choosing_field() {
             let root = self.root().map(std::path::Path::to_owned);
             let occupied = self.field.occupied_ports(0);
             let blocked = self.terminal.busy() || self.deployment.busy() || self.sim_building();
@@ -21,13 +21,6 @@ impl App {
                     }
                     Some(Source::Simulation(sim)) => {
                         ui.heading("Add simulation");
-                        use crate::scene::FieldLayout;
-                        ui.select(
-                            "Session field",
-                            &mut self.field.draft_layout,
-                            [FieldLayout::Empty, FieldLayout::Skills, FieldLayout::Match]
-                                .map(|choice| (choice, choice.label().to_owned())),
-                        );
                         sim.set_field_layout(self.field.draft_layout);
                         sim.configure_source(ui, root.as_deref(), blocked);
                         commit = ui.enabled(!sim.locked(), |ui| ui.primary("Add simulation"));
@@ -62,7 +55,7 @@ impl App {
                 self.run_comparison_ui(ui);
             } else {
                 ui.panel(|ui| {
-                    ui.weak("Add a source to inspect this session.");
+                    ui.weak("Select a source to see its controls here.");
                 });
             }
             return;
@@ -82,13 +75,14 @@ impl App {
                     ozton_simulator::MatchMode::HeadToHead,
                 );
                 self.field.field_controls(ui, id, timing, true);
-                self.source_controls(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
                     if !matches!(tab.source, Source::Simulation(_)) {
                         tab.summary_inspector(ui);
                     }
                     tab.game_section(ui);
-                    tab.control_section(ui);
+                    if matches!(tab.source, Source::Simulation(_)) {
+                        tab.control_section(ui);
+                    }
                 }
             }
             // 1: Display

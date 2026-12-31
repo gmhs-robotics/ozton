@@ -52,7 +52,7 @@ Enable **Robot tag pose** in **Field scan**. Keep both wall strips and the tag v
 
 ## Record and review
 
-In Hub choose **Field → Add source → iPhone…** and pick the phone sharing poses. Hub shows live data immediately. Use the session recording control to save phone observations. For [a supervised run](/docs/recording/#supervised-autonomous-run), add the USB robot to the same session and choose **Record session** once for both sources. The phone sends timestamped observations without camera frames. Expect gaps if detection or connectivity drops.
+In Hub choose **Field → Add source → iPhone…** and pick the phone sharing poses. Hub shows live data immediately. With a project open, Hub automatically records phone observations. For [a supervised run](/docs/recording/#supervised-autonomous-run), add the USB robot to the same session and check the recording indicator. The phone sends timestamped observations without camera frames. Expect gaps if detection or connectivity drops.
 
 Adding the same phone again selects its source in the current session. You can also use it in a separate session. If you revoke a phone or pause the listener, sessions that lose a source stay open and pause recording after saving the last accepted observations. Reconnect the sources and resume recording to continue in the same file.
 

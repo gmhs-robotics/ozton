@@ -83,6 +83,7 @@ impl Hub {
             if scene {
                 let mut stage = div().flex_1().flex().flex_col().min_h_0().min_w_0();
                 if page == Page::Field
+                    && self.model.field.active.is_some()
                     && self.model.field.split_mode() == crate::workspaces::field::SplitMode::Single
                 {
                     let width = vw / self.model.prefs.ui_scale()
