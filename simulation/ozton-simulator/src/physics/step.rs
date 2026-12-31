@@ -115,7 +115,7 @@ impl PhysicsWorld {
             body.add_torque(torque, false);
         }
         self.robot_physics.capture(&self.engine.sim);
-        self.robot_physics.flex.solve(&mut self.engine.sim, dt);
+        self.robot_physics.solve_flex(&mut self.engine.sim, dt);
         self.step_contact_surfaces(dt);
         self.solve_chain_contacts(dt);
         for (_, cable) in &mut self.robot_physics.cables {

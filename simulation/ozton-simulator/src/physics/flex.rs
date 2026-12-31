@@ -2,13 +2,16 @@
 //! Rapier retains the rigid limit at the hub. Treads can be mounted on any link.
 
 mod contact;
-use contact::{apply, compress};
+use contact::{Patch, compress};
 use rapier3d_f64::prelude::*;
 
 use crate::{components::wheel::Tread, protocol::TreadPatch};
 
 #[derive(Default)]
-pub(super) struct Treads(Vec<Mounted>);
+pub(super) struct Treads {
+    mounted: Vec<Mounted>,
+    contacts: Vec<Patch>,
+}
 
 struct Mounted {
     collider: ColliderHandle,
@@ -27,8 +30,8 @@ impl Treads {
         tread: Tread,
         wheel: crate::components::wheel::Wheel,
     ) {
-        super::contact_materials::bind_index(surface, self.0.len());
-        self.0.push(Mounted {
+        super::contact_materials::bind_index(surface, self.mounted.len());
+        self.mounted.push(Mounted {
             collider,
             occurrence,
             tread,
@@ -41,18 +44,19 @@ impl Treads {
         if super::contact_materials::is_wheel(collider) {
             return None;
         }
-        super::contact_materials::binding_index(collider).filter(|&index| index < self.0.len())
+        super::contact_materials::binding_index(collider)
+            .filter(|&index| index < self.mounted.len())
     }
 
     pub fn stroke(&self, col: &Collider, normal: Vector) -> f64 {
         self.index(col).map_or(0., |index| {
-            self.0[index].tread.stroke * radial(col, normal).length()
+            self.mounted[index].tread.stroke * radial(col, normal).length()
         })
     }
 
     pub fn patches(&self, sim: &PhysicsWorld, body: RigidBodyHandle) -> Vec<TreadPatch> {
         let mut out = Vec::new();
-        for m in &self.0 {
+        for m in &self.mounted {
             let c = &sim.colliders[m.collider];
             if c.parent() != Some(body) {
                 continue;
@@ -75,12 +79,13 @@ impl Treads {
         out
     }
 
-    pub fn solve(&mut self, sim: &mut PhysicsWorld, dt: f64) {
-        for m in &mut self.0 {
+    fn prepare(&mut self, sim: &PhysicsWorld, dt: f64) {
+        self.contacts.clear();
+        for m in &mut self.mounted {
             m.patches.clear();
         }
-        for i in 0..self.0.len() {
-            let h = self.0[i].collider;
+        for i in 0..self.mounted.len() {
+            let h = self.mounted[i].collider;
             let a = &sim.colliders[h];
             for (pair, other, first) in
                 super::contact_materials::active_contacts(&sim.narrow_phase, h)
@@ -98,8 +103,8 @@ impl Treads {
                     };
                     let ra = radial(a, n);
                     let rb = radial(b, -n);
-                    let a_tread = self.0[i].tread;
-                    let b_tread = j.map(|k| self.0[k].tread);
+                    let a_tread = self.mounted[i].tread;
+                    let b_tread = j.map(|k| self.mounted[k].tread);
                     let mut depth = 0_f64;
                     let mut center = Vector::ZERO;
                     let mut weight = 0.;
@@ -126,27 +131,29 @@ impl Treads {
                     let shift = n * load.x;
                     let point = a.position().transform_point(center / weight) - shift;
                     if load.x > 0. {
-                        self.0[i].patches.push((n, load.x));
+                        self.mounted[i].patches.push((n, load.x));
                     }
                     if let Some(j) = j
                         && load.y > 0.
                     {
-                        self.0[j].patches.push((-n, load.y));
+                        self.mounted[j].patches.push((-n, load.y));
                     }
                     let friction = super::contact_materials::tire_friction(
                         a,
                         b,
-                        self.0[i].wheel.foam_grip_scale.unwrap_or(1.),
+                        self.mounted[i].wheel.foam_grip_scale.unwrap_or(1.),
                     );
-                    apply(
-                        &mut sim.bodies,
+                    if let Some(patch) = Patch::new(
+                        &sim.bodies,
                         [a, b],
                         point,
                         n,
                         load,
                         dt,
-                        (self.0[i].wheel, friction),
-                    );
+                        (self.mounted[i].wheel, friction),
+                    ) {
+                        self.contacts.push(patch);
+                    }
                 }
             }
         }
@@ -156,4 +163,28 @@ impl Treads {
 fn radial(c: &Collider, n: Vector) -> Vector {
     let axle = c.rotation() * Vector::Y;
     n - axle * axle.dot(n)
+}
+
+impl super::robot::RobotPhysics {
+    pub(super) fn solve_flex(&mut self, sim: &mut PhysicsWorld, dt: f64) {
+        self.flex.prepare(sim, dt);
+        if self.flex.contacts.is_empty() {
+            return;
+        }
+        // A free roller recoils much more than the same roller on its axle.
+        // Project each sweep before measuring slip on the next one.
+        for pass in 0..sim.integration_parameters.num_solver_iterations {
+            let patches = &mut self.flex.contacts;
+            if pass % 2 == 0 {
+                for patch in patches {
+                    patch.solve(&mut sim.bodies);
+                }
+            } else {
+                for patch in patches.iter_mut().rev() {
+                    patch.solve(&mut sim.bodies);
+                }
+            }
+            self.project(sim);
+        }
+    }
 }
