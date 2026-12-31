@@ -164,7 +164,7 @@ impl Hub {
                             })),
                     ),
             )
-            .when(!self.model.field.listener_error().is_empty(), |el| {
+            .when(!self.model.field.listener_error().is_empty() || !self.model.field.paired_phones().is_empty(), |el| {
                 el.child(Button::Quiet.component("devices-forget-pairing", true, p)
                     .label("Stop and forget")
                     .on_click(cx.listener(|hub, _, window, cx| {

@@ -40,7 +40,9 @@ impl DeviceCategory {
                 if listener.address.ip().is_loopback() {
                     ("Local only".to_owned(), p.dim)
                 } else if phone_count == 0 {
-                    if hub.model.field.companion_sync_status().1 {
+                    if listener.connected_phone_count() > 0
+                        || hub.model.field.companion_sync_status().1
+                    {
                         ("Connected".into(), p.green)
                     } else {
                         ("Waiting for iPhone".into(), p.yellow)

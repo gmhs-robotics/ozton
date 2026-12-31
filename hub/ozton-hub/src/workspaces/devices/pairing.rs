@@ -104,7 +104,7 @@ impl Hub {
             div()
                 .text_size(ui_px(12.))
                 .text_color(p.muted)
-                .child("Keep pairing details private. They grant access to this Hub."),
+                .child("Use a new code for each phone. Unused codes expire after five minutes."),
         )
     }
 }

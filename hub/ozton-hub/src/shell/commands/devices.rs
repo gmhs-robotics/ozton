@@ -13,6 +13,8 @@ pub(crate) enum DeviceCommand {
     SetListenAddress(String),
     StartListener,
     StopListener,
+    PauseListener,
+    RemovePhone(String),
     ShowPairingCode,
     HidePairingCode,
     ShowPhones,
@@ -47,6 +49,16 @@ impl Hub {
                 Ok(message) => self.model.succeed(message),
                 Err(error) => self.model.fail(error),
             },
+            DeviceCommand::PauseListener => match field.pause_companion_listener() {
+                Ok(()) => self
+                    .model
+                    .notify("Listener stopped. Paired phones are saved."),
+                Err(error) => self.model.fail(error),
+            },
+            DeviceCommand::RemovePhone(id) => match field.remove_phone(&id) {
+                Ok(()) => self.model.notify("iPhone access revoked"),
+                Err(error) => self.model.fail(error),
+            },
             DeviceCommand::StopListener => match field.stop_companion_listener() {
                 Ok(()) => self.model.notify("Companion stopped and pairings removed"),
                 Err(error) => self.model.fail(error),
@@ -75,7 +87,13 @@ impl Hub {
                 };
                 let (text, message) = match value {
                     PairingValue::Url => (listener.url(), "Hub URL copied"),
-                    PairingValue::Token => (listener.token.clone(), "Pairing token copied"),
+                    PairingValue::Token => match listener.invitation() {
+                        Ok(token) => (token, "Pairing token copied"),
+                        Err(error) => {
+                            self.model.fail(error);
+                            return false;
+                        }
+                    },
                     PairingValue::Fingerprint => {
                         let Some(fingerprint) = listener.certificate_fingerprint.clone() else {
                             return false;

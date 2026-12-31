@@ -11,6 +11,7 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
     let combined_ready = state.selected_cameras.len() >= 2 && !state.is_fusing();
     let mut items = [
         ("Manage iPhones in Devices", D::ShowPhones, true),
+        ("Stop iPhone listener", D::PauseListener, listening),
         ("Open input settings in Devices", D::ShowInputs, true),
         ("Refresh controllers", D::RefreshControllers, true),
         (
