@@ -84,7 +84,7 @@ kernel void aprilTagEdges(texture2d<half, access::sample> luma [[texture(0)]],
         rows |= 1u << j;
     }
     if (rows != 0) {
-        uint index = atomic_fetch_add_explicit(tileCount, 1u, memory_order_relaxed);
+        uint index = atomic_fetch_add_explicit(&tileCount, 1u, memory_order_relaxed);
         tiles[index] = uint2(tile.x, (tile.y << 8) | rows);
     }
 }
@@ -98,7 +98,7 @@ kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
                            device const uint2 *tiles [[buffer(5)]],
                            device const atomic_uint &tileCount [[buffer(6)]],
                            uint tileIndex [[thread_position_in_grid]]) {
-    if (tileIndex >= atomic_load_explicit(tileCount, memory_order_relaxed)) return;
+    if (tileIndex >= atomic_load_explicit(&tileCount, memory_order_relaxed)) return;
     uint2 tile = tiles[tileIndex];
     int longEdge = int(max(luma.get_width(), luma.get_height()));
     int contourRadius = max(280, 280 * longEdge / 1920);
