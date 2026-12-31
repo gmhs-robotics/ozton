@@ -80,11 +80,21 @@ pub(super) fn is_optically_clear(collider: &Collider) -> bool {
     collider.user_data & OPTICAL_CLEAR_FLAG != 0
 }
 
+pub(super) fn tire_friction(a: &Collider, b: &Collider, grip_scale: f64) -> crate::FrictionPair {
+    let surfaces = [material(a), material(b)];
+    let mut pair = friction_between(surfaces[0], surfaces[1]);
+    if surfaces.contains(&ContactMaterial::EVA_FOAM) {
+        pair.peak *= grip_scale;
+        pair.sliding *= grip_scale;
+    }
+    pair
+}
+
 pub(super) struct MaterialHooks<'a> {
     pub robot: &'a super::robot::RobotPhysics,
     pub dt: f64,
     pub parts: Option<&'a crate::field::setup::FieldComponents>,
-    pub wheel_slip: bool,
+    pub params: &'a crate::PhysicsParams,
     pub bounds: &'a super::bounds::Bounds,
 }
 
@@ -172,12 +182,9 @@ impl PhysicsHooks for MaterialHooks<'_> {
             } else {
                 (context.collider2, a)
             };
-            let Some(entry) = self
-                .robot
-                .wheel_colliders
-                .iter()
-                .find(|e| e.collider == handle && e.rigid_friction(self.wheel_slip))
-            else {
+            let Some(entry) = self.robot.wheel_colliders.iter().find(|e| {
+                e.collider == handle && e.rigid_friction(self.params.fidelity.wheel_slip)
+            }) else {
                 *contacts.friction = 0.;
                 return;
             };
@@ -202,8 +209,8 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 let relative = relative_velocity(point) + point.tangent_velocity;
                 slip.max((relative - normal * relative.dot(normal)).length())
             });
-        let pair = friction_between(material(a), material(b));
         *contacts.friction = if let Some((entry, floor)) = wheel {
+            let pair = tire_friction(a, b, self.params.tire_grip_scale);
             let grip = if floor
                 && let Some(parts) = self.parts
                 && !contacts.solver_contacts.is_empty()
@@ -217,7 +224,7 @@ impl PhysicsHooks for MaterialHooks<'_> {
             };
             entry.wheel.traction(slip, pair) * grip
         } else {
-            pair.at_slip(slip, DEFAULT_PEAK_SLIP_MPS)
+            friction_between(material(a), material(b)).at_slip(slip, DEFAULT_PEAK_SLIP_MPS)
         };
     }
 }
@@ -240,7 +247,12 @@ fn robot_clearance_is_solved_when_it_can_close_within_the_step() {
                 ),
             );
         }
-        scene.step(0.001, &super::robot::RobotPhysics::default(), None, true);
+        scene.step(
+            0.001,
+            &super::robot::RobotPhysics::default(),
+            None,
+            &Default::default(),
+        );
         scene
             .sim
             .narrow_phase

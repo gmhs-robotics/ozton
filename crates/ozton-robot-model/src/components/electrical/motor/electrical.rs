@@ -16,11 +16,15 @@ impl MotorGearset {
     pub fn armature_resistance_ohm(self) -> f64 {
         self.model().resistance_ohm
     }
+
+    pub fn no_load_current_a(self) -> f64 {
+        self.model().free_current_a
+    }
 }
 
 impl MotorState {
     fn no_load_current_a(&self) -> f64 {
-        self.gearset.model().free_current_a
+        self.gearset.no_load_current_a()
     }
 
     fn electrical_free_speed_rpm(&self) -> f64 {
@@ -37,16 +41,11 @@ impl MotorState {
     }
 
     pub(super) fn circuit_resistance_ohm(&self) -> f64 {
-        self.armature_resistance_ohm() + self.profile.series_resistance_ohm
+        self.armature_resistance_ohm() + self.profile.path_resistance_ohm()
     }
 
     pub(super) fn torque_per_amp(&self) -> f64 {
-        self.stall_torque_nm() / (self.gearset.rated_current_a() - self.no_load_current_a())
-    }
-
-    /// A measured or authored installed loss already includes the bearings.
-    pub fn has_installed_friction(&self) -> bool {
-        self.profile.friction_current_a.is_some()
+        self.stall_torque_nm() / (self.gearset.stall_current_limit_a() - self.no_load_current_a())
     }
 
     /// Coulomb limit for the mechanical solver, even with the bridge open.
@@ -64,7 +63,7 @@ impl MotorState {
             Curve::Exp => {
                 let fraction = (rpm.abs() / (exp::KNEE_RPM * self.speed_scale)).min(1.);
                 let torque = exp::STALL_NM + fraction * (exp::KNEE_NM - exp::STALL_NM);
-                Some(torque / exp::STALL_TORQUE_NM * exp::RATED_CURRENT_A)
+                Some(torque / exp::STALL_TORQUE_NM * self.gearset.stall_current_limit_a())
             }
         }
     }

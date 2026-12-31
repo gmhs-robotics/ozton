@@ -3,3 +3,19 @@ aliases = ["brain", "cortex"]
 box_m = [0.14, 0.097, 0.035]
 mass_kg = 0.38
 idle_draw_a = 0.45
+# TPS25927 typical on-resistance (Brain teardown, VEX Forum 55122).
+efuse_ohm = 0.028
+# Estimate, two 4P4C terminations at 20 milliohm per termination.
+contacts_ohm = 0.040
+# Estimate for two 24 AWG copper conductors at 0.085 ohm/m each.
+cable_loop_ohm_per_m = 0.17
+# VEXos 1.0.9 limits for 9 through 20 connected motors (VEX Forum 72650/4).
+motor_caps_a = [2.39, 2.29, 2.20, 2.12, 2.04, 1.98, 1.91, 1.85, 1.80, 1.74, 1.69, 1.65]
+# VEX Forum 140960, reported pack current threshold.
+high_current_a = 16.0
+# VEX Forum 72650/4, sustained high-current delay.
+high_current_s = 2.0
+# VEX Forum 72650/4, throttled cap with up to eight motors.
+throttled_cap_a = 2.0
+# VEX Forum 72650/4, reduction from the table above eight motors.
+throttle_reduction_a = 0.2

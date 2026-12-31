@@ -137,7 +137,12 @@ fn sustained_tension_below_static_friction_does_not_ratchet_the_drum() {
         reversed: false,
         firmware_reversed: false,
     });
-    robot.physics.bearing_stiction_nm = 0.05;
+    robot
+        .components
+        .motors
+        .entry("winch".into())
+        .or_default()
+        .friction_current_a = Some(0.25);
     let mut world = super::PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
     let spool = world.robot_physics.links["rotor"];
     let force = Vector::Z * 0.01;

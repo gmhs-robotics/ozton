@@ -129,8 +129,7 @@ fn restitution_follows_source_indices_across_an_omitted_proxy() {
     let body = spec.bodies.iter_mut().find(|body| body.is_chassis).unwrap();
     body.colliders[0].restitution = 0.17;
     body.colliders[1].restitution = 0.25;
-    body.colliders[2].restitution = PhysicsParams::default().restitution;
-    spec.physics.restitution = 0.33;
+    body.colliders[2].restitution = 0.33;
     let mut w = PhysicsWorld::new(spec, "empty", (0., 0., 0.), 1).unwrap();
     let bindings = &mut w.robot_physics.colliders;
     let i = bindings
@@ -145,11 +144,11 @@ fn restitution_follows_source_indices_across_an_omitted_proxy() {
     assert_eq!(w.engine.sim.colliders[custom].restitution(), 0.25);
     assert_eq!(w.engine.sim.colliders[default].restitution(), 0.33);
     w.set_physics_params(PhysicsParams {
-        restitution: 0.41,
+        tire_grip_scale: 0.8,
         ..w.robot.physics
     });
     assert_eq!(w.engine.sim.colliders[custom].restitution(), 0.25);
-    assert_eq!(w.engine.sim.colliders[default].restitution(), 0.41);
+    assert_eq!(w.engine.sim.colliders[default].restitution(), 0.33);
 }
 
 #[test]

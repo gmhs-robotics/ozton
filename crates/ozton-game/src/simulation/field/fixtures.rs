@@ -57,7 +57,8 @@ impl FieldSpec {
             bind(
                 ColliderBuilder::cuboid(x + 2.0 * t, y + 2.0 * t, 0.05)
                     .translation(-Vector::Z * 0.05)
-                    .restitution(f.floor_restitution),
+                    .restitution(f.floor_restitution)
+                    .restitution_combine_rule(CoefficientCombineRule::Max),
                 FLOOR,
                 f.floor_material,
             ),
@@ -131,7 +132,9 @@ impl FieldSpec {
         ] {
             sim.insert_collider(
                 bind(
-                    ColliderBuilder::new(wall.shape(scale)),
+                    ColliderBuilder::new(wall.shape(scale))
+                        .restitution(crate::catalog::field::PORTABLE_WALL_RESTITUTION)
+                        .restitution_combine_rule(CoefficientCombineRule::Max),
                     WALL,
                     self.wall_material,
                 ),

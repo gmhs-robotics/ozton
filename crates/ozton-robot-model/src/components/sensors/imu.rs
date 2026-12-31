@@ -9,6 +9,8 @@ use crate::{SimRng, components::smart_port::Report, engineering::imu_device};
 pub struct Imu {
     /// Stationary zero-rate output before calibration.
     pub bias_dps: f64,
+    /// Fractional gyro sensitivity error. Stationary calibration only estimates bias.
+    pub scale_error: Option<f64>,
     /// RMS noise at the report rate.
     pub noise_dps: Option<f64>,
     /// Measured calibration duration for this device, overriding the catalog.
@@ -65,6 +67,10 @@ impl InertialUnit {
         self.integration.elapsed = 0.;
     }
     pub fn observe(&mut self, local_gyro: Vector, dt: f64) {
+        self.observe_with_scale(local_gyro, dt, 0.);
+    }
+    pub fn observe_with_scale(&mut self, local_gyro: Vector, dt: f64, default_error: f64) {
+        let local_gyro = local_gyro * (1. + self.spec.scale_error.unwrap_or(default_error));
         let state = &mut self.integration;
         // Calibration can end between Smart Port reports. A turn after the
         // ready signal must not enter the zero-rate estimate for that report.
@@ -130,6 +136,30 @@ mod tests {
 
     fn report(imu: &mut InertialUnit) {
         imu.sample(Rotation::IDENTITY, Vector::ZERO, 9.81, Some(0.));
+    }
+
+    #[test]
+    fn stationary_calibration_removes_bias_and_preserves_sensitivity_error() {
+        let mut imu = InertialUnit::new(
+            Imu {
+                scale_error: Some(0.02),
+                bias_dps: 3.,
+                ..Default::default()
+            },
+            0.,
+            SimRng::new(1),
+        );
+        imu.calibrate();
+        imu.observe(Vector::ZERO, 2.);
+        report(&mut imu);
+        imu.observe(Vector::Z, 1.);
+        let Report::Imu { heading, gyro, .. } =
+            imu.sample(Rotation::IDENTITY, Vector::ZERO, 9.81, Some(0.))
+        else {
+            unreachable!()
+        };
+        assert!((heading - 1.02).abs() < 1e-10);
+        assert!((gyro[2].to_radians() - 1.02).abs() < 1e-10);
     }
 
     #[test]

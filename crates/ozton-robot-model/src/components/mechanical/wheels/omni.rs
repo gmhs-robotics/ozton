@@ -99,7 +99,11 @@ impl RollerContact<'_> {
 }
 
 pub(super) fn resistance(c: &Contact, p: &PhysicsParams) -> f64 {
-    p.roller_resistance.max(0.) * c.normal_impulse
+    if p.fidelity.drag_and_stiction {
+        DEFAULT_RESISTANCE * p.omni_lateral_scale.max(0.) * c.normal_impulse
+    } else {
+        0.
+    }
 }
 
 pub(super) fn lateral(

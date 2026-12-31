@@ -37,11 +37,7 @@ pub use overrides::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{
-    battery::BatteryModelSpec,
-    components::mechanical::wheels::{self, omni},
-    motor::MotorGearset,
-};
+use crate::{battery::BatteryModelSpec, components::mechanical::wheels, motor::MotorGearset};
 
 pub const INCH_M: f64 = 0.0254;
 pub const LBS_TO_KG: f64 = 0.453_592_37;

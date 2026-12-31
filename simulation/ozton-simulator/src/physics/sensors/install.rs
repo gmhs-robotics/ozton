@@ -76,7 +76,7 @@ impl Sampling {
                                     .unwrap_or_default(),
                             ),
                         ),
-                        10,
+                        rotation::DEFAULT_PERIOD_MS,
                     )
                 }
                 SensorKind::Radio => continue,

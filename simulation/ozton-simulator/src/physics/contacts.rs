@@ -15,7 +15,6 @@ use crate::WheelSurfaceKind;
 pub(super) struct AnisotropicCollider {
     pub collider: ColliderHandle,
     pub body: RigidBodyHandle,
-    pub parent_body: Option<RigidBodyHandle>,
     pub rollers: Option<crate::components::wheel::omni::RollerBank>,
     pub wheel: crate::components::wheel::Wheel,
     pub kind: WheelSurfaceKind,
@@ -37,7 +36,9 @@ impl PhysicsWorld {
             return;
         }
 
-        let mut supported = self.robot_physics.flex.solve(&mut self.engine.sim, dt);
+        self.robot_physics
+            .flex
+            .solve(&mut self.engine.sim, dt, params.tire_grip_scale);
         let ch_pose = *self.engine.sim.bodies[self.robot_physics.chassis].position();
         let mut slip_l = 0.0_f64;
         let mut slip_r = 0.0_f64;
@@ -72,8 +73,8 @@ impl PhysicsWorld {
                 &self.engine.sim.colliders,
                 &self.engine.sim.narrow_phase,
                 self.field_impl.as_ref(),
+                params.tire_grip_scale,
             ) {
-                supported |= floor_load > 0.;
                 let bodies = &self.engine.sim.bodies;
                 let wheel = &bodies[entry.body];
                 let other = other_body_h.map(|h| &bodies[h]);
@@ -143,23 +144,6 @@ impl PhysicsWorld {
                     let wb_mut = &mut self.engine.sim.bodies[entry.body];
                     wb_mut.apply_impulse_at_point(j_tan, p_world, true);
 
-                    if !solved
-                        && fidelity.drag_and_stiction
-                        && !other_is_dynamic
-                        && params.contact_scrub_radius_m > 0.0
-                    {
-                        let target = entry.parent_body.unwrap_or(entry.body);
-                        let body = &mut self.engine.sim.bodies[target];
-                        let w_n = body.angvel().dot(n);
-                        let inv_i = n.dot(body.mass_properties().effective_world_inv_inertia * n);
-                        if inv_i > 0. {
-                            let cap = params.contact_scrub_radius_m * traction_load;
-                            let impulse =
-                                (cap * libm::tanh(w_n / 0.35)).abs().min(w_n.abs() / inv_i);
-                            body.apply_torque_impulse(-w_n.signum() * impulse * n, true);
-                        }
-                    }
-
                     if other_is_dynamic && let Some(oh) = other_body_h {
                         self.engine.sim.bodies[oh].apply_impulse_at_point(-j_tan, p_world, true);
                     }
@@ -185,16 +169,6 @@ impl PhysicsWorld {
             } else {
                 slip_r = slip_r.max(max_wheel_slip);
             }
-        }
-
-        let ch = &mut self.engine.sim.bodies[self.robot_physics.chassis];
-        if fidelity.drag_and_stiction && params.viscous_lin_drag > 0.0 {
-            let planar = ch.linvel().with_z(0.);
-            ch.apply_impulse(-planar * params.viscous_lin_drag * dt, true);
-        }
-        if supported && fidelity.drag_and_stiction && params.viscous_yaw_drag > 0.0 {
-            let torque = -params.viscous_yaw_drag * ch.angvel().z;
-            ch.apply_torque_impulse(Vector::Z * (torque * dt), true);
         }
 
         self.robot_physics.slip_left_mps = slip_l;

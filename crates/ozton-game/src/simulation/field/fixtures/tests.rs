@@ -211,3 +211,35 @@ fn goal_housings_meet_their_bases_and_leave_the_bore_open() {
         assert!((lip - goal.opening_radius_m).abs() < 0.001, "{lip}");
     }
 }
+
+#[test]
+fn portable_wall_rebounds_faster_than_foam_in_rapier() {
+    let (_, field) = crate::simulation::field::FieldRegistry::resolve("empty").unwrap();
+    let rebound = |direction: Vector, center: Vector| {
+        let mut world = PhysicsWorld {
+            gravity: Vector::ZERO,
+            ..Default::default()
+        };
+        world.integration_parameters.dt = 0.001;
+        field.install_fixtures(&mut world, |builder, _, _| builder);
+        let (ball, _) = world.insert(
+            RigidBodyBuilder::dynamic()
+                .translation(center)
+                .linvel(direction),
+            ColliderBuilder::ball(0.025).mass(0.1).restitution(0.1),
+        );
+        for _ in 0..100 {
+            world.step();
+        }
+        -world.bodies[ball].linvel().dot(direction)
+    };
+    let wall = rebound(
+        Vector::X,
+        Vector::new(field.half_extents_m[0] - 0.075, 0., 0.1),
+    );
+    let floor = rebound(-Vector::Z, Vector::Z * 0.075);
+    assert!(
+        (wall - 0.50).abs() < 0.05 && (floor - 0.15).abs() < 0.05,
+        "{wall} vs {floor}"
+    );
+}

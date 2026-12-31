@@ -9,8 +9,9 @@ use super::{
 use crate::{
     SimRng,
     components::{
-        distance::Distance,
+        distance::{Distance, Echo},
         imu::InertialUnit,
+        polycarbonate::{IR_REFLECTION, IR_TRANSMISSION},
         rotation,
         smart_port::{Link, Report},
     },
@@ -103,6 +104,23 @@ impl PhysicsWorld {
         }
     }
 
+    pub fn set_rotation_interval_ms(&mut self, port: u8, requested_ms: u32) {
+        if let Some(device) = self
+            .robot_physics
+            .sensors
+            .devices
+            .iter_mut()
+            .find(|d| d.port == port)
+            && let Sensor::Rotation(_, encoder) = &mut device.sensor
+        {
+            let period = (requested_ms / 5).max(1) * 5;
+            if period != encoder.period_ms {
+                encoder.period_ms = period;
+                device.next = ((self.sim_time_s * 1000. + 1e-7) as u32).saturating_add(period);
+            }
+        }
+    }
+
     pub(super) fn sample_sensors(&mut self, dt: f64) {
         if !self.brain.is_powered {
             return;
@@ -120,7 +138,7 @@ impl PhysicsWorld {
                 // A contact solve can span several ticks. Its final angular
                 // velocity misses changes during the solve and persists on idle ticks.
                 let end = body.position().rotation * d.orientation;
-                imu.observe(gyro_delta(*start, end) / dt, dt);
+                imu.observe_with_scale(gyro_delta(*start, end) / dt, dt, params.imu_scale_error);
             }
             if now >= d.next {
                 let body = &sim.bodies[d.body];
@@ -136,7 +154,7 @@ impl PhysicsWorld {
                         ),
                     ),
                     Sensor::Rotation(i, encoder) => (
-                        10,
+                        encoder.period_ms,
                         encoder.measure(self.joints[*i].position, self.sim_time_s),
                     ),
                     Sensor::Distance(spec, rng) => {
@@ -147,46 +165,7 @@ impl PhysicsWorld {
                             pose.rotation * d.orientation,
                             rng,
                             noise.then_some(params.distance_noise_m),
-                            |dir| {
-                                let filter = QueryFilter::default()
-                                    .exclude_sensors()
-                                    // The mounting body can include the sensor housing. Other
-                                    // moving assemblies, including the intake, can block the beam.
-                                    .exclude_rigid_body(d.body);
-                                let mut start = origin;
-                                let mut traveled = 0.0;
-                                let max_toi = 2.05;
-                                for _ in 0..4 {
-                                    let remaining = max_toi - traveled;
-                                    if remaining <= 1e-4 {
-                                        return None;
-                                    }
-                                    let (h, hit) = sim.cast_ray_and_get_normal(
-                                        &Ray::new(start, dir),
-                                        remaining,
-                                        false,
-                                        filter,
-                                    )?;
-                                    let dist = traveled + hit.time_of_impact;
-                                    let collider = &sim.colliders[h];
-                                    // Clear polycarbonate transmits ~89% of 940 nm IR at near-normal
-                                    // incidence (within ~60° of normal) while reflecting at grazing angles.
-                                    if super::contact_materials::is_optically_clear(collider)
-                                        && hit.normal.dot(dir).abs() > 0.5
-                                    {
-                                        let step = hit.time_of_impact + 0.0025;
-                                        traveled += step;
-                                        start += dir * step;
-                                        continue;
-                                    }
-                                    return Some((
-                                        dist,
-                                        hit.normal,
-                                        super::contact_materials::tag(collider) >= PIECE,
-                                    ));
-                                }
-                                None
-                            },
+                            |dir| distance_echo(sim, d.body, spec, Ray::new(origin, dir)),
                         );
                         (33, Report::Distance(out))
                     }
@@ -197,6 +176,77 @@ impl PhysicsWorld {
             d.link.deliver(now, d.port, &mut self.sensors);
         }
     }
+}
+
+fn distance_echo(
+    sim: &rapier3d_f64::prelude::PhysicsWorld,
+    housing: RigidBodyHandle,
+    sensor: &Distance,
+    ray: Ray,
+) -> Option<Echo> {
+    let mut crossed = Vec::new();
+    let mut strength = 1.;
+    loop {
+        // Exclude both faces of sheets already crossed, independent of CAD thickness.
+        let unseen = |handle, _: &Collider| !crossed.contains(&handle);
+        let filter = QueryFilter::default()
+            .exclude_sensors()
+            .exclude_rigid_body(housing)
+            .predicate(&unseen);
+        let (handle, hit) = sim.cast_ray_and_get_normal(&ray, Distance::MAX_M, false, filter)?;
+        let collider = &sim.colliders[handle];
+        let clear = super::contact_materials::is_optically_clear(collider);
+        let echo = sensor.echo(
+            hit.time_of_impact,
+            hit.normal.dot(ray.dir),
+            super::contact_materials::tag(collider) >= PIECE,
+            if clear {
+                strength * IR_REFLECTION
+            } else {
+                strength
+            },
+        );
+        if !clear || echo.is_some() {
+            return echo;
+        }
+        crossed.push(handle);
+        strength *= IR_TRANSMISSION.powi(2);
+    }
+}
+
+#[test]
+fn a_weak_clear_sheet_echo_allows_a_more_distant_return() {
+    let mut sim = rapier3d_f64::prelude::PhysicsWorld::default();
+    let housing = sim.insert_body(RigidBodyBuilder::fixed());
+    for (distance, clear) in [(1., true), (1.5, false)] {
+        let panel =
+            ColliderBuilder::cuboid(0.1, 0.005, 0.1).translation(Vector::Y * (distance + 0.005));
+        sim.insert_collider(
+            super::contact_materials::robot_collider_material(
+                panel,
+                super::world::ROBOT,
+                Default::default(),
+                false,
+                clear,
+            ),
+            None,
+        );
+    }
+    sim.step();
+    let read = |min_return| {
+        let sensor = Distance {
+            min_return,
+            ..Default::default()
+        };
+        sensor
+            .measure(1, 0, Rotation::IDENTITY, &mut SimRng::new(1), None, |dir| {
+                distance_echo(&sim, housing, &sensor, Ray::new(Vector::ZERO, dir))
+            })
+            .distance_mm
+    };
+    assert_eq!(read(0.), 1000);
+    assert_eq!(read(0.1), 1500);
+    assert_eq!(read(0.4), 9999);
 }
 
 #[test]
@@ -239,6 +289,7 @@ fn rotation_tare_uses_live_shaft_and_discards_older_reports() {
         w.sample_sensors(0.001);
     };
     sample(&mut w, 10);
+    assert_eq!(w.robot_physics.sensors.devices[0].next, 20);
     w.joints[0].position = std::f64::consts::PI;
     w.set_rotation_position_cdeg(21, 123);
     for ms in [15, 20, 25] {
@@ -247,8 +298,10 @@ fn rotation_tare_uses_live_shaft_and_discards_older_reports() {
     }
     assert_eq!(w.sensors.rotations[&21].timestamp_ms, 20);
     w.joints[0].position += std::f64::consts::FRAC_PI_2;
+    w.set_rotation_interval_ms(21, 7);
     for ms in [30, 35] {
         sample(&mut w, ms);
     }
+    assert_eq!(w.sensors.rotations[&21].timestamp_ms, 30);
     assert_eq!(w.sensors.rotations[&21].position_cdeg, 123 - 9000);
 }
