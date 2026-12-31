@@ -1,16 +1,18 @@
-# https://www.vexforum.com/t/11w-5-5w-v5-motor-torque-speed-curves-based-on-real-world-data/145625
+# Official VEX V5 Smart Motor 5.5W (276-4842) spec: 114 g (0.25 lb), 0.5 Nm stall.
+# Curve fit: https://www.vexforum.com/t/11w-5-5w-v5-motor-torque-speed-curves-based-on-real-world-data/145625
 # Thermal model = heat capacity (J/C), resistance (C/W), heating fraction.
-skus = ["276-7040"]
+skus = ["276-4842"]
 aliases = ["5.5", "exp"]
 box_m = [0.033, 0.046, 0.04]
-mass_kg = 0.095
+mass_kg = 0.114
 
 stall_nm = 0.47
 knee_rpm = 190.0
 knee_nm = 0.26
 free_rpm = 305.0
 max_rpm = 200.0
-stall_torque_nm = 0.525
+# Official VEX 276-4842 stall torque spec (0.50 Nm); empirical test reported ~0.47 Nm above.
+stall_torque_nm = 0.5
 nominal_voltage_v = 8.0
 rated_current_a = 1.2
 max_power_w = 5.5

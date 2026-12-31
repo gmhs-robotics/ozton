@@ -10,8 +10,10 @@ shaft_inertia_kg_m2 = 0.001
 motor_torque_scale = 1.0
 motor_speed_scale = 1.0
 restitution = 0.1
-imu_gyro_noise_dps = 0.0
-distance_noise_m = 0.0
+# TDK InvenSense ICM-20602 datasheet: 4 mdps/sqrt(Hz) * sqrt(100 Hz BW) = 0.04 dps-rms (quiet bench baseline).
+imu_gyro_noise_dps = 0.04
+# ST VL53L1X datasheet (DS12385): +/-0.15% to +/-1.0% repeatability range; 0.006 midpoint scales with range in distance.rs.
+distance_noise_m = 0.006
 footprint_half_width_in = 7.5
 footprint_height_m = 0.25
 mass_kg = 5.44310844 # 12 lb

@@ -1,0 +1,6 @@
+# Solid rigid uPVC wall properties (SpecialChem / Perspex / kg-m3 datasheets: 1380-1420 kg/m^3).
+density_kg_m3 = 1400.0
+surface = "pvc"
+# Rigid PVC self-contact dry COF (Ficient Design / ASTM D1894 ranges: mu_s 0.45-0.60, mu_k 0.40-0.60).
+mu_s = 0.48
+mu_k = 0.40
