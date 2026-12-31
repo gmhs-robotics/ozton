@@ -1,5 +1,5 @@
 ---
-title: "Calibrate from paired runs"
+title: "Calibrate from sessions"
 description: "Use a simulated run and repeated physical runs to test whether a change improves the model on data it has not seen."
 ---
 
@@ -30,12 +30,12 @@ Ordinary telemetry records when the program polls a device. Polling gaps alone c
 
 Hub reads the `SMART_PORT` rows, estimates latency from the minimum delay and jitter from the delay range, and checks the estimates against the held-out capture. Source counter gaps support a loss estimate only in recordings without telemetry gaps. A device clock with an unknown offset cannot establish latency. Review the skip reasons in the device section before applying the result.
 
-## Load and pair the evidence
+## Align sessions
 
-1. Open the matching project. Choose **Calibration → Add recordings…** and select the OZLOG files.
-2. Review the **Sim**, **Real** and **Holdout** labels. Check the recorded revision, duration and start pose. Resolve any rejected recordings before comparing values.
-3. If an [iPhone](/docs/ios/) observed the real robot, attach its robot-tag recording to that specific run. Include the full route so Hub can align clocks from motion.
-4. Review the proposed changes. The available evidence determines which parameters can be estimated. **No supported changes from these runs** is a reason to inspect the selected channels and manoeuvres.
+1. Open **Calibration** and choose **Include** beside each saved session, **Use all sessions**, or **Add sessions…** to load files from elsewhere.
+2. Review the session offsets and position and heading errors. Completed runs use route start events. Independent pose tracks use matching motion and must cover the same trajectory. Include a distinctive turn to help separate possible clock offsets.
+3. A combined file already contains its robot and camera observations. Standalone phone sessions enter the same list. Hub excludes ambiguous matches from hardware fitting and reports insufficient evidence. No simulated field estimates enter calibration.
+4. Include comparable physical and simulation sessions to fit hardware parameters. Check the reported validation results before staging changes.
 
 ## Decide whether to apply the fit
 

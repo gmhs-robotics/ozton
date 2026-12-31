@@ -31,7 +31,7 @@ impl Hub {
         });
         let pane_focus = self.views.get(&id).and_then(|v| v.focus.clone());
         let lanes = self.model.field.lanes(id, duration);
-        let can_stop = self.model.field.last_live_view(id);
+
         let tab = self.model.field.tab_mut(id).unwrap();
         let detached = tab.detached;
         let focus_pane = move |hub: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
@@ -151,15 +151,6 @@ impl Hub {
                     "Go live",
                     Button::Quiet,
                     Command::Replay(id, ReplayCommand::GoLive),
-                ))
-            })
-            .when(live && can_stop && r.follow_live, |el| {
-                el.child(btn(
-                    ("stop-live", id),
-                    "stop",
-                    if compact { "" } else { "Stop & review" },
-                    Button::Quiet,
-                    Command::StopAndReview(id),
                 ))
             })
             .when(!compact, |el| {

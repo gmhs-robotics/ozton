@@ -1,14 +1,5 @@
-//! Live and offline multi-iPhone pose fusion across simultaneous companion publishers.
-use std::{
-    collections::{BTreeMap, HashSet},
-    fs::File,
-    path::{Path, PathBuf},
-};
-
-use ozton_analysis::{
-    log,
-    pose_comparison::{self, Alignment, FusionOptions, Recording},
-};
+//! Live multi-iPhone pose fusion across simultaneous companion publishers.
+use std::collections::{BTreeMap, HashSet};
 
 use super::{Camera, RobotReference, MAX_CAMERAS};
 
@@ -17,12 +8,6 @@ use super::{Camera, RobotReference, MAX_CAMERAS};
 const RMSE_FLOOR_PX: f64 = 0.5;
 const MIN_STD_M: f64 = 0.005;
 const MIN_STD_RAD: f64 = 0.005;
-
-/// Default diagonal measurement variance per single camera recording when
-/// combining synchronized multi-iPhone `.log` recordings offline.
-const CAMERA_POS_VAR_M2: f64 = 0.02 * 0.02;
-const CAMERA_HEADING_VAR_RAD2: f64 = 0.035 * 0.035;
-const OFFLINE_FUSION_MAX_GAP_S: f64 = 0.25;
 
 /// Combined planar robot pose fused from one or more active iPhone publishers.
 #[derive(Clone, Debug, PartialEq)]
@@ -204,115 +189,4 @@ fn quality_weight(reference: &RobotReference) -> f64 {
     let conf = f64::from(reference.confidence).clamp(1e-3, 1.0);
     let rmse = f64::from(reference.reprojection_rmse_px).max(0.0);
     conf / (rmse * rmse + RMSE_FLOOR_PX * RMSE_FLOOR_PX)
-}
-
-/// Pairwise-fuse 2 or more synchronized iPhone `.log` recordings into a single
-/// fused `.log` recording using [`ozton_analysis::pose_comparison::fuse_to_recording`].
-pub(crate) fn fuse_recordings(
-    paths: &[PathBuf],
-    output_dir: &Path,
-) -> Result<PathBuf, crate::HubError> {
-    if paths.len() < 2 {
-        return Err("At least two saved camera recordings are required to fuse".into());
-    }
-    std::fs::create_dir_all(output_dir)
-        .map_err(|e| format!("Could not prepare output dir: {e}"))?;
-
-    let mut current_path = paths[0].clone();
-    let mut current_source = "camera";
-    let mut temp_files: Vec<PathBuf> = Vec::new();
-
-    for (idx, next_path) in paths.iter().enumerate().skip(1) {
-        let is_final = idx + 1 == paths.len();
-        let out_path = if is_final {
-            output_dir.join(crate::workspaces::field::capture_name("fused"))
-        } else {
-            let tmp = output_dir.join(crate::workspaces::field::capture_name("fused-stage"));
-            temp_files.push(tmp.clone());
-            tmp
-        };
-
-        let left_sessions = log::parse(
-            File::open(&current_path)
-                .map_err(|e| format!("Could not open {}: {e}", current_path.display()))?,
-        )
-        .map_err(|e| format!("Could not parse {}: {e}", current_path.display()))?;
-        let right_sessions = log::parse(
-            File::open(next_path)
-                .map_err(|e| format!("Could not open {}: {e}", next_path.display()))?,
-        )
-        .map_err(|e| format!("Could not parse {}: {e}", next_path.display()))?;
-
-        let left_session = left_sessions
-            .first()
-            .ok_or_else(|| format!("Recording {} has no sessions", current_path.display()))?;
-        let right_session = right_sessions
-            .first()
-            .ok_or_else(|| format!("Recording {} has no sessions", next_path.display()))?;
-
-        let left_path_str = current_path.to_string_lossy();
-        let right_path_str = next_path.to_string_lossy();
-        let left_rec = Recording {
-            path: &left_path_str,
-            session_index: 0,
-            session: left_session,
-            source: current_source,
-        };
-        let right_rec = Recording {
-            path: &right_path_str,
-            session_index: 0,
-            session: right_session,
-            source: "camera",
-        };
-
-        let alignment = aligned_camera_origins(left_session, right_session);
-        // Scale left variance & covariance-intersection weight by number of cameras already fused.
-        let fused_count = idx as f64;
-        let left_weight = fused_count / (fused_count + 1.0);
-        let options = FusionOptions {
-            left_variance: [
-                CAMERA_POS_VAR_M2 / fused_count,
-                CAMERA_POS_VAR_M2 / fused_count,
-                CAMERA_HEADING_VAR_RAD2 / fused_count,
-            ],
-            right_variance: [
-                CAMERA_POS_VAR_M2,
-                CAMERA_POS_VAR_M2,
-                CAMERA_HEADING_VAR_RAD2,
-            ],
-            left_weight,
-            offset: 0,
-            limit: 1,
-        };
-
-        if let Err(err) = pose_comparison::fuse_to_recording(
-            left_rec,
-            right_rec,
-            alignment,
-            OFFLINE_FUSION_MAX_GAP_S,
-            options,
-            &out_path,
-        ) {
-            for tmp in temp_files {
-                let _ = std::fs::remove_file(tmp);
-            }
-            return Err(err.into());
-        }
-
-        current_path = out_path;
-        current_source = "fusion";
-    }
-
-    for tmp in temp_files {
-        let _ = std::fs::remove_file(tmp);
-    }
-    Ok(current_path)
-}
-
-/// Align two synchronized Unix-microsecond iPhone recordings to their common wall-clock epoch.
-fn aligned_camera_origins(left: &log::Session, right: &log::Session) -> Alignment {
-    let common_ms = left.origin.max(right.origin);
-    let left_s = ((common_ms - left.origin) / 1000.0).max(0.0);
-    let right_s = ((common_ms - right.origin) / 1000.0).max(0.0);
-    Alignment::ElapsedOrigins { left_s, right_s }
 }

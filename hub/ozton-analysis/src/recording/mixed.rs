@@ -15,11 +15,21 @@ pub struct MixedWriter {
     associations: super::Associations,
     inputs: Vec<InputInfo>,
     next_stream: u64,
+    decoder: wire::Decoder,
     frame: Vec<u8>,
 }
 
 impl MixedWriter {
     pub fn create(path: &Path) -> io::Result<Self> {
+        Self::open(path, RecordingFile::create)
+    }
+    pub fn compact(path: &Path) -> io::Result<Self> {
+        Self::open(path, RecordingFile::compact)
+    }
+    fn open(
+        path: &Path,
+        create: fn(&Path, &[u8]) -> io::Result<RecordingFile>,
+    ) -> io::Result<Self> {
         let mut frame = Vec::new();
         wire::encode(
             &mut frame,
@@ -29,9 +39,10 @@ impl MixedWriter {
         )?;
         Ok(Self {
             associations: Default::default(),
-            file: RecordingFile::create(path, &frame)?,
+            file: create(path, &frame)?,
             inputs: Vec::new(),
             next_stream: 1,
+            decoder: Default::default(),
             frame,
         })
     }
@@ -96,28 +107,35 @@ impl MixedWriter {
             .get_mut(index)
             .ok_or("Unregistered recording input")?;
         self.associations.observe(&input.entity, row)?;
-        let stream = if let Some(&stream) = input.streams.get(&row.stream_id) {
-            stream
-        } else {
-            let stream = self.next_stream;
-            wire::encode(
-                &mut self.frame,
-                mixed::STREAM,
-                None,
-                [
-                    ("index", Value::Unsigned(index as u64)),
-                    ("local", Value::Unsigned(row.stream_id)),
-                    ("stream", Value::Unsigned(stream)),
-                ],
-            )?;
-            self.file.append(&self.frame)?;
-            self.next_stream += 1;
-            input.streams.insert(row.stream_id, stream);
-            stream
-        };
+        let stream = self.stream(index, row.stream_id)?;
         encode_row(&mut self.frame, stream, row)?;
         self.file.append(&self.frame)?;
         Ok(())
+    }
+
+    fn stream(&mut self, index: usize, local: u64) -> Result<u64, AnalysisError> {
+        let input = self
+            .inputs
+            .get_mut(index)
+            .ok_or("Unregistered recording input")?;
+        if let Some(&stream) = input.streams.get(&local) {
+            return Ok(stream);
+        }
+        let stream = self.next_stream;
+        wire::encode(
+            &mut self.frame,
+            mixed::STREAM,
+            None,
+            [
+                ("index", Value::Unsigned(index as u64)),
+                ("local", Value::Unsigned(local)),
+                ("stream", Value::Unsigned(stream)),
+            ],
+        )?;
+        self.file.append(&self.frame)?;
+        self.next_stream += 1;
+        input.streams.insert(local, stream);
+        Ok(stream)
     }
 
     /// Include all initial declarations and retained rows before appending new arrivals.
@@ -129,6 +147,49 @@ impl MixedWriter {
             self.append(index, row)?;
         }
         Ok(index)
+    }
+
+    /// Returns the timed range of a native batch in the original producer clock.
+    pub fn append_frames(
+        &mut self,
+        index: usize,
+        frames: &[u8],
+    ) -> Result<Option<(u64, u64)>, AnalysisError> {
+        let mut decoder = std::mem::take(&mut self.decoder);
+        let mut range: Option<(u64, u64)> = None;
+        decoder.push(frames);
+        let mut consumed = 0;
+        for packet in decoder.by_ref() {
+            consumed += packet.bytes().len();
+            if let Some(time) = packet.micros() {
+                range =
+                    Some(range.map_or((time, time), |(min, max)| (min.min(time), max.max(time))));
+            }
+            if matches!(packet.kind(), wire::Source::KIND | "ROBOT_POSE") {
+                let input = self
+                    .inputs
+                    .get(index)
+                    .ok_or("Unregistered recording input")?;
+                self.associations
+                    .observe(&input.entity, &Row::from_packet(&packet, 0))?;
+            }
+            let stream = self.stream(index, packet.stream_id())?;
+            if packet.kind() == mixed::ORIGINAL
+                || wire::remap_stream(&mut self.frame, &packet, stream).is_err()
+            {
+                mixed::encode_original(&mut self.frame, stream, &packet)?;
+            }
+            self.file.append(&self.frame)?;
+        }
+        if consumed != frames.len() {
+            return Err("Incomplete native recording batch".into());
+        }
+        self.decoder = decoder;
+        Ok(range)
+    }
+
+    pub fn sync(&mut self) -> io::Result<()> {
+        self.file.sync()
     }
 
     pub fn flush(&mut self) -> io::Result<()> {

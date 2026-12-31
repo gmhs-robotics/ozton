@@ -192,7 +192,7 @@ carries a lowercase UUID for the current tag mount session. Its position is the 
 surveyed tag mount. Heading is in [-π, π]. Confidence is a geometry quality
 score in [0, 1] and reprojection RMS is in full capture pixels. Omit the reference
 when a calibrated camera pose or matching tag pose is unavailable. During recording,
-Hub writes the accepted native frames to the project's `runs/`.
+Hub interleaves accepted native frames with the other sources in the session’s single OZLOG file. Preview alone creates no file. The session ID in status and playback controls refers to the whole session, independent of the selected source tab.
 
 ## Live field viewpoint
 

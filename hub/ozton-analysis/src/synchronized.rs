@@ -10,9 +10,6 @@ use crate::{
 mod clock;
 pub use clock::{Anchor, ClockMap, ClockSegment};
 
-mod manifest;
-pub use manifest::{Input, Manifest};
-
 #[derive(Clone)]
 pub struct SynchronizedSession {
     inputs: BTreeMap<(String, u64), Mounted>,
@@ -36,6 +33,10 @@ pub struct TimedRow<'a> {
 }
 
 impl SynchronizedSession {
+    pub fn open(path: &Path) -> Result<Self, crate::AnalysisError> {
+        Self::from_sessions(path, crate::log::read(path)?)
+    }
+
     pub fn new() -> Self {
         Self {
             inputs: BTreeMap::new(),
@@ -59,7 +60,7 @@ impl SynchronizedSession {
         )
     }
 
-    /// Reuse already decoded inputs. A legacy single recording defines its own zero.
+    /// Reuse already decoded inputs. A single recording defines its own zero.
     pub fn from_sessions(
         path: &Path,
         sessions: Vec<Session>,
@@ -127,7 +128,18 @@ impl SynchronizedSession {
         id: &str,
         selector: &'a str,
     ) -> Result<(Recording<'a>, ClockMap), crate::AnalysisError> {
-        let mut matching = self.inputs.values().filter(|input| input.info.id == id);
+        self.pose_epoch(id, None, selector)
+    }
+
+    pub fn pose_epoch<'a>(
+        &'a self,
+        id: &str,
+        epoch: Option<u64>,
+        selector: &'a str,
+    ) -> Result<(Recording<'a>, ClockMap), crate::AnalysisError> {
+        let mut matching = self.inputs.values().filter(|input| {
+            input.info.id == id && epoch.is_none_or(|value| value == input.info.epoch)
+        });
         let input = matching
             .next()
             .ok_or_else(|| format!("No synchronized input {id}"))?;

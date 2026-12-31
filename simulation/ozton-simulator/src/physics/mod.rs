@@ -14,6 +14,8 @@ mod flex;
 mod interfaces;
 mod judging;
 mod mechanics;
+mod observed_field;
+pub use observed_field::ObservedField;
 mod piece_drag;
 mod posing;
 pub use posing::JointPreview;

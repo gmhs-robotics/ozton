@@ -257,6 +257,9 @@ impl Workspace {
                 }
                 _ => continue,
             };
+            let Some(settings) = self.control_settings(target) else {
+                continue;
+            };
             ui.scope(("fc", target), |ui| {
                 let controls = |ui: &mut Form| {
                     if !sidebar {
@@ -264,7 +267,7 @@ impl Workspace {
                     }
                     ui.colored_label(if warning { p.yellow } else { p.muted }, detail);
                     if controllable {
-                        tab.controls
+                        settings
                             .get_or_insert_with(|| Settings {
                                 timing: standard,
                                 ..Default::default()

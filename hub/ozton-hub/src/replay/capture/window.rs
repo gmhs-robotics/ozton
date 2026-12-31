@@ -98,7 +98,7 @@ impl Window {
         View {
             rows: self.total as u64,
             bytes: checkpoint.stored,
-            native_bytes: checkpoint.bytes,
+
             session,
             report,
             live_scene: None,

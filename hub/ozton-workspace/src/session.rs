@@ -99,3 +99,18 @@ pub(crate) fn dispatch(
     };
     Ok(json!({"schema_version": 1, "command": cmd, "result": result}))
 }
+
+pub(crate) fn calibrate(
+    root: &std::path::Path,
+    input: &Value,
+) -> Result<Value, crate::WorkspaceError> {
+    let paths: Vec<std::path::PathBuf> = input.arg("sessions")?;
+    if paths.is_empty() {
+        return Err("Select at least one recorded session".into());
+    }
+    let current = crate::project::load(root)?.calibration.unwrap_or_default();
+    let fit = ozton_analysis::calibration::fit_sessions(&paths, root, &current);
+    Ok(
+        json!({"sessions":fit.sessions,"issues":fit.issues,"report":fit.report.map(|report|json!({"profile":report.profile,"sections":report.sections}))}),
+    )
+}

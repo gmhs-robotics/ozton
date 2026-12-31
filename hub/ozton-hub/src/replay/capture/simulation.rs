@@ -1,15 +1,14 @@
-//! Keep scene decoding and disk writes off the simulator command path.
+//! Keep scene decoding and history updates off the simulator command path.
 use std::{
     io,
-    path::Path,
     sync::{mpsc, Arc, Mutex},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
-use super::{preview::Preview, Recording, RecordingFile, View};
+use super::{preview::Preview, History, View};
 
-// Coalesce history rebuilds and disk checkpoints independently of the live scene.
+// Coalesce history rebuilds independently of the live scene.
 const HISTORY_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
@@ -18,34 +17,32 @@ struct Batch {
     rejected: u64,
 }
 
-pub(crate) struct SimulationRecording {
+pub(crate) struct SimulationHistory {
     pending: Batch,
     sender: Option<mpsc::SyncSender<Batch>>,
     worker: Option<JoinHandle<io::Result<()>>>,
 }
 
-impl SimulationRecording {
-    pub fn open(path: &Path, view: Arc<Mutex<Arc<View>>>, metadata: &[u8]) -> io::Result<Self> {
-        let mut file = Recording::open(path, Arc::clone(&view), "sim", metadata)?;
+impl SimulationHistory {
+    pub fn open(view: Arc<Mutex<Arc<View>>>, metadata: &[u8]) -> io::Result<Self> {
+        let mut history = History::open(Arc::clone(&view), metadata)?;
         let mut preview = Preview::new(view, metadata);
-        // One batch can wait while the previous one is being processed. A slow
-        // disk applies backpressure instead of losing records or growing a queue.
         let (sender, receiver) = mpsc::sync_channel::<Batch>(1);
         let worker = thread::Builder::new()
-            .name("ozton-sim-capture".into())
+            .name("ozton-sim-history".into())
             .spawn(move || {
                 let mut last_checkpoint = Instant::now();
                 for batch in receiver {
                     preview.append(&batch.frames);
                     preview.publish();
-                    file.set_rejected(batch.rejected);
-                    file.append(&batch.frames)?;
+                    history.set_rejected(batch.rejected);
+                    history.append(&batch.frames)?;
                     if last_checkpoint.elapsed() >= HISTORY_INTERVAL {
-                        file.publish()?;
+                        history.publish()?;
                         last_checkpoint = Instant::now();
                     }
                 }
-                file.finish()?;
+                history.finish()?;
                 preview.publish();
                 Ok(())
             })?;
@@ -64,7 +61,8 @@ impl SimulationRecording {
         // Keep bursts bounded even when the simulator runs faster than real time.
         // Never split one incoming group of native records.
         if !self.pending.frames.is_empty()
-            && self.pending.frames.len() + frames.len() > RecordingFile::COMPACT_BLOCK_BYTES
+            && self.pending.frames.len() + frames.len()
+                > ozton_analysis::log::RecordingFile::COMPACT_BLOCK_BYTES
         {
             self.publish()?;
         }
@@ -78,11 +76,11 @@ impl SimulationRecording {
             rejected: self.pending.rejected,
         };
         let Some(sender) = &self.sender else {
-            return Err(io::Error::other("Simulator recording is already closed"));
+            return Err(io::Error::other("Simulator preview is already closed"));
         };
         if sender.send(batch).is_err() {
             self.join()?;
-            return Err(io::Error::other("Simulator recording stopped early"));
+            return Err(io::Error::other("Simulator preview stopped early"));
         }
         Ok(())
     }
@@ -92,7 +90,7 @@ impl SimulationRecording {
         if let Some(worker) = self.worker.take() {
             worker
                 .join()
-                .map_err(|_| io::Error::other("Simulator recorder panicked"))??;
+                .map_err(|_| io::Error::other("Simulator preview worker panicked"))??;
         }
         Ok(())
     }
@@ -103,11 +101,11 @@ impl SimulationRecording {
     }
 }
 
-impl Drop for SimulationRecording {
+impl Drop for SimulationHistory {
     fn drop(&mut self) {
         if self.worker.is_some() {
             if let Err(error) = self.finish() {
-                crate::app::journal::event("ERROR", "sim", format!("Closing recording: {error}"));
+                crate::app::journal::event("ERROR", "sim", format!("Closing preview: {error}"));
             }
         }
     }

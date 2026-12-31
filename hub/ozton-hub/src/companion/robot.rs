@@ -115,8 +115,7 @@ impl ViewRequest {
                     source: None,
                     policy: Default::default(),
                     clockwise: false,
-                    layout: crate::sim_events::recorded_layout(s)
-                        .unwrap_or(scene::FieldLayout::Match),
+                    layout: scene::FieldLayout::Empty,
                 },
             )
         });

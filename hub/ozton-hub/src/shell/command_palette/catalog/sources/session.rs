@@ -158,16 +158,7 @@ fn simulation(hub: &Hub, id: u64, sim: &Sim) -> Vec<MenuItem> {
             S::RunBehaviorBatch,
             model.project.is_some() && sim.can_run_behavior_batch(&model.behaviors),
         ),
-        (
-            "Stop simulation and review",
-            S::Stop { setup_again: false },
-            running,
-        ),
-        (
-            "Stop simulation and return to setup",
-            S::Stop { setup_again: true },
-            running,
-        ),
+        ("Stop simulation", S::Stop, running),
         (
             "Switch simulation to practice",
             S::SwitchToPractice,

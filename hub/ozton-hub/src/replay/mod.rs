@@ -33,7 +33,8 @@ pub struct Replay {
     pub(crate) follow: bool,
     pub(crate) show_gizmos: bool,
     pub(crate) gizmos: scene::Gizmos,
-    pub(crate) layout: Option<scene::FieldLayout>,
+    pub(crate) estimate: crate::workspaces::field::estimate::Shared,
+    pub(crate) layout: std::rc::Rc<std::cell::Cell<scene::FieldLayout>>,
     pub(crate) scoring: bool,
     pub(crate) scene_view: Option<SceneView>,
     az: f32,
@@ -70,7 +71,8 @@ impl Default for Replay {
             follow: false,
             show_gizmos: true,
             gizmos: scene::Gizmos::replay(),
-            layout: None,
+            layout: Default::default(),
+            estimate: Default::default(),
             scoring: true,
             scene_view: None,
             az: DEFAULT_CAMERA_AZIMUTH,
@@ -124,6 +126,8 @@ impl Replay {
     pub fn reset(&mut self) {
         *self = Self {
             policy: self.policy,
+            layout: self.layout.clone(),
+            estimate: self.estimate.clone(),
             effects: self.effects,
             gizmos: self.gizmos,
             show_gizmos: self.show_gizmos,
@@ -216,29 +220,10 @@ impl Replay {
         });
     }
 
-    pub(crate) fn field_layout(&self, recorded: Option<scene::FieldLayout>) -> scene::FieldLayout {
-        self.layout
-            .or(recorded)
-            .unwrap_or(scene::FieldLayout::Match)
+    pub(crate) fn field_layout(&self) -> scene::FieldLayout {
+        self.layout.get()
     }
 
-    pub(crate) fn field_picker(
-        &mut self,
-        ui: &mut Form,
-        game: ozton_simulator::games::ProjectGame,
-        recorded: Option<scene::FieldLayout>,
-    ) {
-        crate::theme::inspector_control_row(ui, "Field", |ui| {
-            ui.menu(self.field_layout(recorded).label(), |ui| {
-                ui.choice(&mut self.layout, None, "Automatic");
-                for layout in game.layouts() {
-                    if let Some(mode) = crate::sim_events::field_layout(layout.id) {
-                        ui.choice(&mut self.layout, Some(mode), layout.label);
-                    }
-                }
-            });
-        });
-    }
     fn driver_views(&mut self, ui: &mut Form) {
         for side in DriverSide::ALL {
             if ui.button(side.label()) {

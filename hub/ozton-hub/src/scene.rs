@@ -5,27 +5,13 @@ mod trail;
 
 pub use ozton_analysis::project::Config;
 pub use ozton_scene::{field::Piece as DynamicPiece, simulation::TruthPose3D};
+pub use ozton_workspace::field::FieldLayout;
 pub(crate) use trail::Trail;
 
 use crate::{
     log::{Row, Session},
     render3d::*,
 };
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FieldLayout {
-    Match,
-    Skills,
-    Empty,
-}
-impl FieldLayout {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Match => "Match",
-            Self::Skills => "Skills",
-            Self::Empty => "Perimeter only",
-        }
-    }
-}
 #[derive(Clone, Copy)]
 pub struct Pose {
     pub x: f32,

@@ -1,6 +1,6 @@
 //! Compare independently recorded robot pose observations on an explicit time basis.
 mod camera;
-pub use camera::CameraTrack;
+pub use camera::PoseTrack;
 mod fusion;
 mod metadata;
 mod recording;
