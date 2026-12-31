@@ -20,25 +20,22 @@ impl Workspace {
 
     pub(in crate::workspaces::field) fn commit_draft(&mut self) -> Result<(), crate::HubError> {
         let source = self.draft.take().ok_or("Setup cancelled")?;
-        let layout = self.draft_layout;
-        let new = self.active.is_none();
-        let view = self.attach(source)?;
-        if new {
-            if let Some(session) = self.session_id(view) {
-                self.set_session_layout(session, layout);
-            }
-        }
+        self.attach(source)?;
         Ok(())
     }
     pub(crate) fn configure(&mut self, source: Source) {
-        self.draft_layout = self
-            .tabs
-            .iter()
-            .find(|tab| Some(tab.id) == self.active)
-            .map(|tab| tab.replay.field_layout())
-            .unwrap_or_default();
+        if matches!(source, Source::Simulation(_)) && self.active.is_some() {
+            // The command palette can start a private simulation from a live session.
+            self.begin_live();
+        }
         self.draft = Some(source);
         self.select_inspector(0);
+    }
+
+    pub(in crate::workspaces::field) fn choosing_field(&self) -> bool {
+        self.active.is_none()
+            && !self.choosing_sources
+            && matches!(self.draft, None | Some(Source::Simulation(_)))
     }
 
     pub(crate) fn begin_live(&mut self) {
@@ -46,6 +43,9 @@ impl Workspace {
         self.active = None;
         self.draft = None;
         self.draft_layout = Default::default();
+        self.draft_estimate = false;
+        self.choosing_sources = false;
+        self.tiled = false;
         self.comparison.open = false;
         self.inspector_tab = 0;
     }

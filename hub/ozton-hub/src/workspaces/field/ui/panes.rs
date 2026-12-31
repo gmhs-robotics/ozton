@@ -65,7 +65,7 @@ impl Tab {
         }
     }
 
-    pub(super) fn control_section(&mut self, ui: &mut Form) {
+    pub(in crate::workspaces::field) fn control_section(&mut self, ui: &mut Form) {
         match &self.data {
             Some(Data::Telemetry(_)) => {
                 if let Source::Simulation(sim) = &mut self.source {
@@ -107,11 +107,8 @@ impl Tab {
                     }
                 });
             }
-            Some(Data::Camera(camera)) => {
-                if let Source::Camera(view) = &mut self.source {
-                    view.controls(ui);
-                    view.inspector(ui, camera);
-                }
+            Some(Data::Camera(_)) => {
+                ui.panel(|ui| self.replay.display_inspector_rows(ui, None));
             }
             None => {
                 ui.panel(|ui| ui.weak("No active telemetry view."));

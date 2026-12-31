@@ -90,9 +90,6 @@ impl Workspace {
         let Some(session) = self.active.and_then(|view| self.session_id(view)) else {
             return Ok(());
         };
-        if self.busy_session(session) {
-            return Err("Stop recording before adding a source");
-        }
         provider.claims.admit(
             self.tabs
                 .iter()

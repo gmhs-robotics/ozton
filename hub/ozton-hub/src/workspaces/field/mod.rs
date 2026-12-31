@@ -60,6 +60,8 @@ pub(crate) struct Workspace {
     closing: std::collections::BTreeSet<u64>,
     pub(crate) draft: Option<Source>,
     pub(crate) draft_layout: crate::scene::FieldLayout,
+    draft_estimate: bool,
+    choosing_sources: bool,
     sessions: mixed::Sessions,
     tiled: bool,
     /// None follows the layout default until the user opens or closes the inspector.
@@ -283,8 +285,9 @@ impl Workspace {
         self.next_id += 1;
         let id = self.next_id;
         let follow_live = !matches!(&source, Source::Replay { .. });
+        let simulation = matches!(source, Source::Simulation(_));
         let mut replay = Replay::default();
-        if matches!(source, Source::Simulation(_)) {
+        if simulation {
             replay.gizmos = crate::scene::Gizmos::simulation();
             self.select_inspector(0);
         }
@@ -309,6 +312,11 @@ impl Workspace {
             background: false,
         });
         self.sessions.insert(id, session);
+        if session.is_none() && self.active.is_none() && self.choosing_sources {
+            self.sessions
+                .configure_new(id, self.draft_layout, self.draft_estimate && !simulation);
+            self.choosing_sources = false;
+        }
         self.bind_layout(id);
         self.draft = None;
         self.join_focused_group(id);

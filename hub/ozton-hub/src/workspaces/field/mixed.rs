@@ -81,6 +81,25 @@ impl Sessions {
         );
     }
 
+    pub(super) fn configure_new(
+        &self,
+        input: u64,
+        layout: crate::scene::FieldLayout,
+        estimate: bool,
+    ) {
+        if let Some(state) = self
+            .inputs
+            .get(&input)
+            .and_then(|input| self.open.get(&input.session))
+        {
+            state.layout.set(layout);
+            state
+                .estimate
+                .borrow_mut()
+                .reset(estimate && layout != crate::scene::FieldLayout::Empty);
+        }
+    }
+
     pub(super) fn remove(&mut self, id: u64) {
         if let Some(input) = self.inputs.remove(&id) {
             self.ensure_origin(input.session);
@@ -124,9 +143,11 @@ impl Workspace {
     }
 
     pub(crate) fn layout_locked(&self, id: u64) -> bool {
-        self.tabs
-            .iter()
-            .any(|tab| self.session_id(tab.id) == Some(id) && tab.source.locks_layout())
+        self.busy_session(id)
+            || self.tabs.iter().any(|tab| {
+                self.session_id(tab.id) == Some(id)
+                    && (tab.source.locks_layout() || tab.connected())
+            })
     }
 
     pub(crate) fn set_session_layout(&mut self, id: u64, layout: crate::scene::FieldLayout) {
@@ -162,6 +183,9 @@ impl Workspace {
     }
 
     pub(crate) fn set_estimate(&self, id: u64, enabled: bool) {
+        if self.layout_locked(id) {
+            return;
+        }
         if let Some(state) = self.sessions.open.get(&id) {
             state
                 .estimate
@@ -241,13 +265,13 @@ impl Workspace {
     }
     pub(crate) fn recording_status(&self, view: u64) -> Option<(&'static str, bool, bool)> {
         let session = self.sessions.open.get(&self.session_id(view)?)?;
-        let mut ready = true;
+        let mut ready = false;
         for &key in &session.sources {
             let tab = self.owner_view(key)?;
             if !tab.source.provider()?.claims.recordable {
                 return None;
             }
-            ready &= tab.feed().is_some();
+            ready |= tab.feed().is_some();
         }
         let capture = &session.capture;
         Some((
@@ -275,7 +299,7 @@ impl Workspace {
     ) -> Result<(), crate::HubError> {
         let session = self.session_id(view).ok_or("Session closed")?;
         match self.recording_status(view) {
-            Some((_, true, _)) => self.finish_capture(session, None),
+            Some((_, true, _)) => self.pause_capture(session),
             Some((_, false, true)) => {
                 self.start_capture(session, root.ok_or("Open a project to record")?)?
             }

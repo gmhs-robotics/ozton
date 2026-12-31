@@ -41,7 +41,14 @@ fn source_row(ui: &mut Form, tab: &Tab, selected: bool) -> bool {
         _ => ("Waiting", p.yellow),
     };
     let title = match &tab.source {
-        Source::Camera(view) => view.publisher.clone(),
+        Source::Camera(view) => {
+            let publisher = &view.publisher;
+            if publisher.len() == 36 && publisher.chars().filter(|c| *c == '-').count() == 4 {
+                format!("iPhone · {}", publisher.chars().take(8).collect::<String>())
+            } else {
+                publisher.clone()
+            }
+        }
         Source::Usb(live) => live.active_port().map_or_else(
             || "USB robot".to_owned(),
             |port| format!("V5 · {}", port.trim_start_matches("/dev/")),
@@ -100,6 +107,18 @@ fn source_row(ui: &mut Form, tab: &Tab, selected: bool) -> bool {
 
 impl App {
     pub(crate) fn session_controls(&mut self, ui: &mut Form, id: u64) {
+        ui.card_section("Sources", true, |ui| {
+            self.source_list(ui, id);
+            self.source_controls(ui, id);
+            if let Some(tab) = self.field.tab_mut(id) {
+                if !matches!(tab.source, Source::Simulation(_)) {
+                    tab.control_section(ui);
+                }
+            }
+        });
+    }
+
+    fn source_list(&mut self, ui: &mut Form, id: u64) {
         let field = &mut self.field;
         let Some(primary) = field.tabs.iter().find(|t| t.id == id) else {
             return;
@@ -117,71 +136,48 @@ impl App {
             })
             .collect::<Vec<_>>();
 
-        ui.card_section("Sources", true, |ui| {
-            ui.item_list(|ui| {
-                for &other in &inputs {
-                    if source_row(ui, other, other.input == selected) && !other.detached {
-                        focus = Some(other.id);
-                    }
+        let time = base.clock.and_then(|clock| primary.session_time(clock));
+        ui.item_list(|ui| {
+            for other in inputs {
+                let key = other.input;
+                if source_row(ui, other, key == selected) && !other.detached {
+                    focus = Some(other.id);
                 }
-            });
-            ui.collapsing("Session options", |ui| {
-                let time = base.clock.and_then(|clock| primary.session_time(clock));
-                let observed = primary.history().and_then(|session| {
-                    pose(&session, primary.cursor(), primary.replay.policy).ok()
-                });
-                if let Some(t) = time {
-                    ui.readout("Session time", format!("{:.3} s", t as f64 / 1e6));
-                } else {
-                    ui.weak("Independent clock. Align matching events in Source options.");
+                if key == selected {
+                    continue;
                 }
-                for &other in &inputs {
-                    let key = other.input;
-                    let input = field.sessions.inputs[&key];
-                    ui.scope(key, |ui| {
-                        let history = other.history();
-                        ui.strong(other.title());
-                        if let Some(s) = &history {
-                            ui.readout(
-                                &format!("Robot {}", input.entity),
-                                format!("0 – {:.3} s", s.duration),
-                            );
+                ui.scope(key, |ui| {
+                    ui.collapsing("Timing and overlay", |ui| {
+                        let input = field.sessions.inputs[&key];
+                        if let Some(t) = time {
+                            ui.readout("Session time", format!("{:.3} s", t as f64 / 1e6));
                         }
-                        if key == selected {
-                            if matches!(primary.source, Source::Shared { .. })
-                                && ui.button("Show control view")
-                            {
-                                focus = Some(other.id);
-                            }
-                            return;
+                        if let Some(history) = other.history() {
+                            ui.readout("Duration", format!("{:.3} s", history.duration));
                         }
-                        if !other.detached && ui.button("Make primary") {
-                            focus = Some(other.id);
-                        }
-                        let compatible = primary.compatible(other);
-                        if !compatible {
+                        if !primary.compatible(other) {
                             ui.weak("Different fields · overlay unavailable");
-                        }
-                        if let Some(clock) = input.clock {
+                        } else if let Some(clock) = input.clock {
+                            let observed = primary.history().and_then(|session| {
+                                pose(&session, primary.cursor(), primary.replay.policy).ok()
+                            });
                             super::evidence::inspect(
                                 ui,
                                 clock,
                                 time,
                                 other,
                                 primary,
-                                observed.as_ref().map(|(p, _)| *p),
+                                observed.map(|(position, _)| position),
                             );
                         } else {
                             ui.weak("Independent clock");
                         }
-                        ui.menu("Source options", |ui| {
-                            if field.sessions.source_options(ui, primary, other) {
-                                toggle = Some(key);
-                            }
-                        });
+                        if field.sessions.source_options(ui, primary, other) {
+                            toggle = Some(key);
+                        }
                     });
-                }
-            });
+                });
+            }
         });
         if let Some(key) = toggle {
             let Some(tab) = field.tab_mut(id) else { return };

@@ -138,9 +138,9 @@ The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code 
 
 ## Field sessions
 
-Use **+** beside **Sessions** to start a session. Choose **Add source** to configure a simulation, select a USB port, choose a paired iPhone or load an immutable recording. The Overview tab combines compatible sources. A Controller connection or running simulator provides field control throughout the session.
+Use **+** beside **Sessions** to start a session. Choose the field and optional physics estimates, then use **Choose sources → Add source** to configure a simulation, select a USB port, choose a paired iPhone or load an immutable recording. The Overview tab combines compatible sources. A Controller connection or running simulator provides field control throughout the session.
 
-Live preview works with recording off. The first recording creates one OZLOG in the project’s **runs** directory. Stopping and restarting recording appends later observations to the same file. Each producer retains its own clock and stream identities. No preview samples are copied into the file.
+The first ready live source starts recording automatically in the open project’s **runs** directory. Later sources join the same OZLOG. Field and physics controls lock during live use. Without a project, Hub previews only. Stopping and restarting recording appends later observations to the same file. Each producer retains its own clock and stream identities. No preview samples are copied into the file.
 
 MCP exposes sessions and source capabilities in **workspace_state**. Use **hub_field** with an approved desktop connection to select sessions, configure sources and field physics, record, manage simulations and review calibration. Remote field control is limited to simulation. **calibrate_sessions** accepts a project and a list of saved session paths and returns a read-only report.
 
@@ -152,6 +152,6 @@ Hub automatically stores desktop events and connected iPhone diagnostics in a pe
 
 Adjust **Interface scale** in **Settings → General**. Hub saves your choice from 80% to 200%. Reset returns it to 100%.
 
-Controller USB captures tolerate temporary `USER_READ` timeouts and negative replies while waiting for firmware. Hub keeps the same file open and records retry and recovery in the diagnostic journal. Serial errors end capture.
+Controller USB capture retries missing, negative and malformed `USER_READ` replies. Hub discards corrupted packets, records a telemetry gap, and keeps the same file open. Check the diagnostic journal for retries and recovery. Serial I/O errors end capture. Field control commands never retry automatically.
 
 The desktop **FC** bar shares the Controller USB connection with telemetry. **Start match** runs the game preset or the sequence edited in **Timing**. **Disabled**, **Auton** and **Driver** take over directly. Manual periods support unlimited time (∞), 15 seconds or an entered number of seconds. The simulator uses its own clock for the same sequence. A direct Brain cable supports monitoring only. See [recording and field control](../../docs/src/content/docs/recording.md) for the mixed-session workflow and USB loss limitations.
