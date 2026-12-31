@@ -33,7 +33,20 @@ impl Workspace {
                 tab.input
             };
             if let Some(metadata) = self.sessions.inputs.get_mut(&input) {
-                entities.insert(&info.entity, metadata.session);
+                if entities.insert(&info.entity, metadata.session).is_none() {
+                    let session = self
+                        .sessions
+                        .open
+                        .get(&metadata.session)
+                        .filter(|state| !state.layout_selected);
+                    let layout = info
+                        .references
+                        .get("operator_field")
+                        .and_then(|name| crate::sim_events::field_layout(name));
+                    if let (Some(session), Some(layout)) = (session, layout) {
+                        session.layout.set(layout);
+                    }
+                }
                 metadata.clock = info.clock;
             }
         }
