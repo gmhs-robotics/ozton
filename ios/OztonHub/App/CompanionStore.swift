@@ -96,8 +96,9 @@ final class CompanionStore {
     private var pairings: HubPairing?
     var savedHubs: [URL] { pairings?.hubs.map(\.baseURL) ?? [] }
     var selectedHub: URL? { activeConfiguration?.baseURL }
+    var phoneLabel: String? { pairings.map { "iPhone · \($0.cameraID.prefix(8))" } }
     private(set) var onlineHubs: Set<URL> = []
-    private var pausedHubs: Set<URL> = []
+    private(set) var pausedHubs: Set<URL> = []
     @ObservationIgnored private var presence: [URL: Task<Void, Never>] = [:]
     private var restoredPairing = false
     private var pendingSave = false
@@ -306,10 +307,6 @@ final class CompanionStore {
     }
 
     func connect() async {
-        clearSelection()
-        pairingNotice = nil
-        let generation = connectionGeneration
-
         let configuration: CompanionConfiguration
         do {
             configuration = try CompanionConfiguration(
@@ -318,10 +315,13 @@ final class CompanionStore {
                 rawFingerprint: certificateFingerprintInput
             )
         } catch {
-            connectionState = .error(error.errorDescription ?? "Invalid Hub settings.")
+            pairingNotice = error.errorDescription ?? "Invalid Hub settings."
             return
         }
 
+        clearSelection()
+        pairingNotice = nil
+        let generation = connectionGeneration
         hubURLInput = configuration.baseURL.absoluteString
         activeConfiguration = configuration
         pendingSave = true
@@ -369,6 +369,7 @@ final class CompanionStore {
         pairingNotice = nil
         hubURLInput = url.absoluteString
         activeConfiguration = saved
+        isHubSheetPresented = false
         connectionState = .connecting
         updatePresence()
         startPolling(immediate: true)
@@ -474,10 +475,14 @@ final class CompanionStore {
         decisionNotice = notice
     }
 
-    func disconnect(clearToken: Bool = false) {
-        if let selectedHub { pausedHubs.insert(selectedHub) }
-        clearSelection(clearToken: clearToken)
+    func disconnectHub(_ url: URL) {
+        pausedHubs.insert(url)
+        if selectedHub == url { clearSelection(clearToken: true) }
         updatePresence()
+    }
+
+    func disconnect() {
+        if let selectedHub { disconnectHub(selectedHub) }
     }
 
     private func clearSelection(clearToken: Bool = false) {
