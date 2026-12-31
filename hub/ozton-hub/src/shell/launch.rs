@@ -158,7 +158,7 @@ impl Hub {
                 button(
                     "open-log",
                     "record",
-                    "Open recording…",
+                    "Open recordings…",
                     p,
                     cx,
                     Command::Action(Action::OpenRecording),

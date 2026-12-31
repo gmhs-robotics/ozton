@@ -29,6 +29,7 @@ pub(crate) mod viewport;
 use std::sync::Arc;
 
 pub(crate) use mixed::CaptureStatus;
+pub(crate) use poll::{file_label, format_batch_summary, partition_recording_paths};
 pub(crate) use tab::{Data, Source, Tab, Telemetry};
 
 use crate::{
@@ -81,6 +82,8 @@ pub(crate) struct Workspace {
     publishers: std::collections::BTreeMap<String, companion::Camera>,
     pub(crate) devices: crate::workspaces::devices::DevicesState,
     pub pending_recordings: std::collections::VecDeque<std::path::PathBuf>,
+    recording_batches: Vec<poll::RecordingOpenBatch>,
+    recording_batch_notices: Vec<Result<String, crate::HubError>>,
     comparison: comparison::Comparison,
 }
 
@@ -370,6 +373,7 @@ impl Workspace {
             self.detached_controller = None;
         }
         self.closing.remove(&id);
+        self.cancel_batch_tab(id);
         let removed = self.tabs.remove(index);
         if !self.tabs.iter().any(|t| t.input == removed.input) {
             self.sessions.remove(removed.input);

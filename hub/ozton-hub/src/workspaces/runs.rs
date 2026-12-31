@@ -455,19 +455,15 @@ impl Hub {
                     .child(
                         Button::Primary
                             .component("runs-open-dialog", !busy, p)
+                            .tooltip("Select one or more .log files to open as separate sessions")
                             .when(!busy, |el| {
                                 el.on_click(cx.listener(|hub, _, w, cx| {
-                                    let before = hub.model.field.pending_recordings.len();
                                     hub.dispatch(Command::Action(Action::OpenRecording), w, cx);
-                                    if hub.model.field.pending_recordings.len() > before {
-                                        hub.model.page = Page::Field;
-                                        hub.close_settings(w, cx);
-                                    }
                                     cx.notify();
                                 }))
                             })
                             .child(icon("record", if busy { p.muted } else { p.on_action }))
-                            .child("Open recording…"),
+                            .child("Open recordings…"),
                     )
                     .child(toolbar_btn(
                         "runs-import",
@@ -551,7 +547,7 @@ impl Hub {
                             .child(if has_project {
                                 "Field sessions record automatically when a source is ready. You can also import .log files."
                             } else {
-                                "Open a project to browse its library, or use Open recording… for any standalone log."
+                                "Open a project to browse its library, or use Open recordings… for standalone logs."
                             }),
                     ),
             );
