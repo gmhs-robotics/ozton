@@ -1,7 +1,7 @@
 name: Robot Hub
 on:
   push:
-    branches: [main, 'integration/**', 'feat/**']
+    branches: [main]
     paths:
       - 'hub/**'
       - 'tools/xtask/**'
@@ -63,11 +63,69 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/linux-desktop
       - uses: ./.github/actions/setup-rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: hub-linux-check
+          cache-bin: 'false'
+      - run: cargo check --workspace --all-targets --locked
+
+  generated-and-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: hub-generated-and-sdk
+          workspaces: |
+            . -> target
+            simulation/vex-sdk-mock -> target
+          cache-bin: 'false'
       - run: cargo xtask themes --check
       - run: cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --check
-      - run: cargo check --workspace --all-targets --locked
-      - run: cargo test --workspace --lib --locked
       - run: cargo check --manifest-path simulation/vex-sdk-mock/Cargo.toml --all-targets --locked
+        env:
+          CARGO_TARGET_DIR: simulation/vex-sdk-mock/target
+
+  tests:
+    name: Linux tests (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: desktop
+            packages: -p ozton-hub
+          - suite: workspace
+            packages: --workspace --exclude ozton-hub
+    env:
+      # The local dev profile optimizes dependencies for interactive simulation.
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+      RUSTFLAGS: '-C link-arg=-fuse-ld=lld'
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-desktop
+        if: matrix.suite == 'desktop'
+      - uses: ./.github/actions/setup-rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: hub-linux-tests-${{ matrix.suite }}
+          cache-bin: 'false'
+      - name: Run library tests
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          read -r -a packages <<< "$PACKAGES"
+          cargo test --lib --locked "${packages[@]}"
 
   windows:
     runs-on: windows-2025
