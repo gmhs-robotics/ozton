@@ -307,13 +307,18 @@ impl Recorder {
         })
     }
 
-    pub fn pause(&mut self) -> Result<std::sync::mpsc::Receiver<()>, WorkspaceError> {
+    fn detach(&mut self) -> Result<(), WorkspaceError> {
         let interval = self.interval.take().ok_or("Not recording")?;
         let mut state = interval.lock().unwrap_or_else(|error| error.into_inner());
         self.owner = state.owner.take();
         if let Some(error) = state.failure.take() {
             return Err(error.into());
         }
+        Ok(())
+    }
+
+    pub fn pause(&mut self) -> Result<std::sync::mpsc::Receiver<()>, WorkspaceError> {
+        self.detach()?;
         self.owner
             .as_ref()
             .ok_or("Missing session writer")?
@@ -321,10 +326,18 @@ impl Recorder {
     }
 
     pub fn finish(mut self) -> Result<(), WorkspaceError> {
-        if self.interval.is_some() {
-            self.pause()?;
-        }
-        self.owner.as_mut().ok_or("Missing session writer")?.stop()
+        // Closing the queue drains accepted frames and syncs the file even when
+        // a producer failed or there is no room for another checkpoint.
+        let detached = if self.interval.is_some() {
+            self.detach()
+        } else {
+            Ok(())
+        };
+        self.owner
+            .as_mut()
+            .ok_or("Missing session writer")?
+            .stop()?;
+        detached
     }
 }
 

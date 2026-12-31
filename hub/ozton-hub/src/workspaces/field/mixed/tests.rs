@@ -368,10 +368,16 @@ fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
             poll(field);
         }
     };
-    field.toggle_recording(first, Some(root.path())).unwrap();
-    wait_for_save(&mut field);
-    assert!(field.pending_recordings.is_empty());
     let path = field.capture_path(first).unwrap().to_owned();
+    assert_eq!(field.capture_state(&path), Some(CaptureStatus::Recording));
+    field.toggle_recording(first, Some(root.path())).unwrap();
+    assert_eq!(field.capture_state(&path), Some(CaptureStatus::Saving));
+    assert!(field.capture_busy(&path));
+    wait_for_save(&mut field);
+    assert_eq!(field.capture_state(&path), Some(CaptureStatus::Paused));
+    assert!(!field.capture_busy(&path));
+    assert!(field.pending_recordings.is_empty());
+    assert_eq!(field.capture_path(first), Some(path.as_path()));
     let saved = ozton_analysis::log::read(&path).unwrap();
     assert_eq!(saved.len(), 2);
     for source in saved {
@@ -573,4 +579,101 @@ fn setup_locks_both_choices_and_late_phone_joins_without_interrupting_recording(
             .collect::<Vec<_>>(),
         [2, 1]
     );
+}
+
+fn camera_session() -> (tempfile::TempDir, Workspace, u64) {
+    let root = tempfile::tempdir().unwrap();
+    let mut field = Workspace {
+        companion_project: Some(root.path().to_owned()),
+        listen_address: "127.0.0.1:0".into(),
+        ..Default::default()
+    };
+    field.start_companion_listener().unwrap();
+    publish_pose(&field, "tripod", 1);
+    let view = field.add_phone("tripod".into()).unwrap();
+    (root, field, view)
+}
+
+#[test]
+fn closing_the_only_camera_publishes_the_final_batch_and_save_notice() {
+    let (root, mut field, view) = camera_session();
+    let notices = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(notices.iter().all(Result::is_ok));
+    let path = field.capture_path(view).unwrap().to_owned();
+    assert!(path
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("field-camera-"));
+    for sequence in 2..=16 {
+        publish_pose(&field, "tripod", sequence);
+    }
+    field.close(view);
+    assert!(field.capture_state(&path).is_none());
+    let notices = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(notices
+        .iter()
+        .any(|notice| matches!(notice, Ok("Recording saved to runs/"))));
+    let saved = crate::log::read(&path).unwrap();
+    let times = saved[0]
+        .rows
+        .iter()
+        .filter(|row| row.kind == "CAMERA_POSE")
+        .filter_map(|row| row.timestamp_us)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        times,
+        (2..=16)
+            .map(|sequence| sequence * 10_000)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn failed_start_is_visible_and_can_be_retried_without_repeated_auto_attempts() {
+    let (root, mut field, view) = camera_session();
+    let blocked = root.path().join("runs");
+    std::fs::write(&blocked, b"").unwrap();
+    let first = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(first.iter().any(Result::is_err));
+    std::fs::remove_file(blocked).unwrap();
+    assert!(field.capture_failure(view).is_some());
+    let next = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(next.is_empty());
+    assert!(field.capture_path(view).is_none());
+    field.toggle_recording(view, Some(root.path())).unwrap();
+    assert!(field.capture_failure(view).is_none());
+    assert_eq!(
+        field.recording_status(view).unwrap().0,
+        CaptureStatus::Recording
+    );
+}
+
+#[test]
+fn a_failed_checkpoint_reports_the_cause_instead_of_a_saved_run() {
+    let (root, mut field, view) = camera_session();
+    let notices = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(notices.iter().all(Result::is_ok));
+    let path = field.capture_path(view).unwrap().to_owned();
+    let feed = field.tab_mut(view).unwrap().feed().unwrap();
+    assert!(feed.publish(&[0xff]));
+    field.toggle_recording(view, Some(root.path())).unwrap();
+    let mut notices = Vec::new();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        field.poll_captures(&mut notices);
+        if !field.recording_sessions() {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(matches!(notices.as_slice(), [Err(_)]));
+    assert_eq!(field.capture_state(&path), Some(CaptureStatus::Failed));
+    assert!(field
+        .capture_failure(view)
+        .unwrap()
+        .contains("Incomplete native recording batch"));
+    assert!(!feed.recording());
 }

@@ -28,6 +28,7 @@ pub(crate) mod viewport;
 
 use std::sync::Arc;
 
+pub(crate) use mixed::CaptureStatus;
 pub(crate) use tab::{Data, Source, Tab, Telemetry};
 
 use crate::{

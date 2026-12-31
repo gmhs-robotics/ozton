@@ -1,6 +1,7 @@
 //! Input identities survive changes of view, split, and the handoff from capture to review.
 mod alignment;
 mod capture;
+pub(crate) use capture::CaptureStatus;
 mod evidence;
 
 mod inspector;
@@ -28,7 +29,7 @@ struct Input {
 pub(super) struct Sessions {
     inputs: BTreeMap<u64, Input>,
     open: BTreeMap<u64, Session>,
-    errors: Vec<String>,
+    notices: Vec<Result<&'static str, crate::HubError>>,
     next: u64,
 }
 
@@ -108,6 +109,9 @@ impl Sessions {
             if let Some(state) = self.open.get_mut(&input.session) {
                 state.sources.retain(|&source| source != id);
                 if state.sources.is_empty() {
+                    if let Some(result) = state.capture.close() {
+                        self.notices.push(result);
+                    }
                     self.open.remove(&input.session);
                 }
             }
@@ -266,7 +270,7 @@ impl Workspace {
             self.close(view);
         }
     }
-    pub(crate) fn recording_status(&self, view: u64) -> Option<(&'static str, bool, bool)> {
+    pub(crate) fn recording_status(&self, view: u64) -> Option<(CaptureStatus, bool, bool)> {
         let session = self.sessions.open.get(&self.session_id(view)?)?;
         let mut ready = false;
         for &key in &session.sources {
@@ -280,21 +284,36 @@ impl Workspace {
         Some((
             capture.status(),
             capture.recording(),
-            ready && !capture.busy() && !capture.failed,
+            ready && !capture.busy() && (capture.failure.is_none() || capture.path().is_none()),
         ))
     }
     pub(crate) fn capture_path(&self, view: u64) -> Option<&Path> {
-        Some(
-            &self
-                .sessions
-                .open
-                .get(&self.session_id(view)?)?
-                .capture
-                .writer
-                .as_ref()?
-                .path,
-        )
+        self.sessions
+            .open
+            .get(&self.session_id(view)?)?
+            .capture
+            .path()
     }
+
+    pub(crate) fn capture_failure(&self, view: u64) -> Option<&str> {
+        self.sessions
+            .open
+            .get(&self.session_id(view)?)?
+            .capture
+            .failure
+            .as_deref()
+    }
+
+    pub(crate) fn capture_state(&self, path: &Path) -> Option<CaptureStatus> {
+        self.sessions.open.values().find_map(|session| {
+            (session.capture.path() == Some(path)).then(|| session.capture.status())
+        })
+    }
+
+    pub(crate) fn capture_busy(&self, path: &Path) -> bool {
+        self.capture_state(path).is_some_and(CaptureStatus::busy)
+    }
+
     pub(crate) fn toggle_recording(
         &mut self,
         view: u64,

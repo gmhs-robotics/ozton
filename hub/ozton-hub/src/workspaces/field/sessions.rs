@@ -25,6 +25,71 @@ struct Strip {
 }
 
 impl Hub {
+    fn session_recording_button(
+        &self,
+        view: u64,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement> {
+        use super::CaptureStatus;
+        let field = &self.model.field;
+        let (status, _, _) = field.recording_status(view)?;
+        let (label, glyph, color, hint) = if self.model.project.is_none() {
+            (
+                "Preview only",
+                "record",
+                p.muted,
+                "Open a project to record",
+            )
+        } else {
+            match status {
+                CaptureStatus::Recording => (
+                    status.label(),
+                    "record",
+                    p.red,
+                    "Recording automatically to runs/ · Pause and save",
+                ),
+                CaptureStatus::Saving => {
+                    (status.label(), "save", p.muted, "Finishing the recording")
+                }
+                CaptureStatus::Paused | CaptureStatus::Saved => (
+                    status.label(),
+                    "save",
+                    p.green,
+                    "Open recording, show in folder or save a copy",
+                ),
+                CaptureStatus::Failed => (
+                    status.label(),
+                    "record",
+                    p.danger,
+                    field.capture_failure(view).unwrap_or("Recording failed"),
+                ),
+                CaptureStatus::Waiting => (
+                    status.label(),
+                    "record",
+                    p.muted,
+                    "Recording starts automatically with live data",
+                ),
+            }
+        };
+        let hint = match field.capture_path(view) {
+            Some(path) => format!("{hint}\n{}", path.display()),
+            None => hint.to_owned(),
+        };
+        Some(popup_button(
+            GpuiButton::new(("record-session", view))
+                .accessibility_label(label)
+                .tooltip(hint)
+                .child(icon(glyph, color))
+                .child(label)
+                .child(icon("down", p.dim)),
+            Anchor::TopRight,
+            move |hub| hub.session_recording_items(view),
+            p,
+            cx,
+        ))
+    }
+
     pub(crate) fn sessions(
         &mut self,
         selected: Option<u64>,
@@ -142,16 +207,24 @@ impl Hub {
         if detached {
             return div().flex_none().child(
                 bar.suffix(
-                    Button::Quiet
-                        .component("reattach", true, p)
-                        .accessibility_label("Move to main window")
-                        .tooltip("Move to main window")
-                        .child(icon("popout", p.muted))
-                        .on_click(cx.listener(move |hub, _, w, cx| {
-                            if let Some(id) = selected {
-                                hub.dispatch(Command::DetachFieldTab(id, false), w, cx);
-                            }
-                        })),
+                    div()
+                        .flex()
+                        .items_center()
+                        .children(
+                            selected.and_then(|view| self.session_recording_button(view, p, cx)),
+                        )
+                        .child(
+                            Button::Quiet
+                                .component("reattach", true, p)
+                                .accessibility_label("Move to main window")
+                                .tooltip("Move to main window")
+                                .child(icon("popout", p.muted))
+                                .on_click(cx.listener(move |hub, _, w, cx| {
+                                    if let Some(id) = selected {
+                                        hub.dispatch(Command::DetachFieldTab(id, false), w, cx);
+                                    }
+                                })),
+                        ),
                 ),
             );
         }
@@ -228,31 +301,7 @@ impl Hub {
                                 cx,
                             ))
                         };
-                        let Some((status, recording, ready)) = field.recording_status(view) else {
-                            return el;
-                        };
-                        el.child(
-                            Button::Quiet
-                                .component(
-                                    ("record-session", view),
-                                    recording || ready && self.model.project.is_some(),
-                                    p,
-                                )
-                                .child(icon("record", if recording { p.red } else { p.muted }))
-                                .child(status)
-                                .tooltip(if recording {
-                                    "Stop recording"
-                                } else if self.model.project.is_none() {
-                                    "Open a project to record"
-                                } else if !ready {
-                                    "Waiting for live data"
-                                } else {
-                                    "Record session"
-                                })
-                                .on_click(cx.listener(move |hub, _, window, cx| {
-                                    hub.dispatch(Command::ToggleRecording(view), window, cx);
-                                })),
-                        )
+                        el.children(self.session_recording_button(view, p, cx))
                     })
                     .child(self.source_button(
                         if side == 0 { "add" } else { "add-second" },

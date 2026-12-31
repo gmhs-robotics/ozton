@@ -60,7 +60,7 @@ Connect a paired **V5 Controller** as a USB source. Find **Field control** under
 1. With the project open, choose **Field → Sessions → +**, select the field and physics, then choose **Choose sources**. Add **USB**, then **iPhone** and pick the phone sharing poses. Overview shows the combined session. Either source can be added first.
 2. In **Field control**, choose **Disabled** and verify the Controller shows Pause. Start your program on the Brain and select the route.
 3. Check both readings in **Sources**. **Connected** means the USB link is open. **Tag locked** means the phone has a fresh robot observation. Check that **Recording** appears above the scene.
-4. For an untimed run, choose **∞** and **Auton**. When finished, choose **Disabled**, verify the robot has stopped, then choose **Stop recording**. Open the saved file as a Recording to review it.
+4. For an untimed run, choose **∞** and **Auton**. When finished, choose **Disabled**, verify the robot has stopped, then choose **Recording → Pause and Save**. When the menu shows **Paused · Saved**, choose **Open Recording** to review the run.
 
 The PC sends timed transitions over USB. A disconnected cable or a stopped PC can prevent the next command, including Disabled. Keep the field clear and the physical stop accessible. Verify the mode on the hardware if Hub reports a failed command.
 
@@ -70,7 +70,9 @@ With a project open, Hub starts recording automatically when the first live sour
 
 Select a source row in **Sources** to make it primary and manage its controls. Expand **Timing and overlay** beneath another source to compare clocks or toggle its overlay.
 
-Use **Stop recording** to flush a readable file. Live viewing continues and recording stays off until you resume it. Start again in the same session to append to that file with a gap. No samples from before recording or from the gap are saved. Closing the session finalizes the file.
+Choose **Recording → Pause and Save** above the field. Live viewing continues. When the menu shows **Paused · Saved**, use **Open Recording**, **Show in Folder** or **Save Copy…**. **Resume Recording** appends to the same file with a gap. No samples from before recording or from the gap are saved. Closing the session finalizes the file.
+
+Find past runs in **Settings → Recordings**. Search by source name, UTC start time or filename. The library protects recordings from deletion while their Field session is open, including during a pause.
 
 ## Investigate a missed turn
 

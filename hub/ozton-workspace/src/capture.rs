@@ -138,10 +138,16 @@ impl SessionOwner {
         let runs = self.project.join("runs");
         std::fs::create_dir_all(&runs)?;
         let runs = runs.canonicalize()?;
-        if !runs.starts_with(&self.project) {
+        if runs == self.project || !runs.starts_with(&self.project) {
             return Err("Recording directory is outside the active project".into());
         }
-        let path = runs.join(crate::capture_name("mixed"));
+        let prefix = match initial.as_slice() {
+            [(_, info, _)] if info.id.starts_with("camera-") => "field-camera",
+            [(_, info, _)] if info.id.starts_with("usb-") => "field-usb",
+            [(_, info, _)] if info.id.starts_with("simulation-") => "field-simulation",
+            _ => "field",
+        };
+        let path = runs.join(crate::capture_name(prefix));
         self.recording = Some(Worker::start(&path, initial, capacity)?);
         Ok(path)
     }

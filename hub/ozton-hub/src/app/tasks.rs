@@ -21,6 +21,7 @@ pub(crate) struct RunEntry {
     pub path: PathBuf,
     pub bytes: u64,
     pub modified_unix_ms: Option<u64>,
+    pub display: (String, &'static str),
 }
 
 pub struct Loaded {
@@ -245,9 +246,15 @@ impl Job {
 
 impl App {
     pub(crate) fn refresh_runs(&mut self) {
+        let previous = std::mem::take(&mut self.runs);
         self.runs = self
             .root()
-            .and_then(|root| fs::read_dir(root.join("runs")).ok())
+            .and_then(|root| {
+                let root = root.canonicalize().ok()?;
+                let runs = root.join("runs").canonicalize().ok()?;
+                (runs != root && runs.starts_with(root)).then_some(runs)
+            })
+            .and_then(|runs| fs::read_dir(runs).ok())
             .into_iter()
             .flatten()
             .filter_map(Result::ok)
@@ -259,13 +266,28 @@ impl App {
                 {
                     return None;
                 }
-                let metadata = fs::metadata(&path).ok()?;
+                let metadata = entry.metadata().ok()?;
+                if !metadata.is_file() {
+                    return None;
+                }
                 let modified_unix_ms = metadata
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_millis() as u64);
-                metadata.is_file().then_some(RunEntry {
+                let display = previous
+                    .binary_search_by(|entry| entry.path.cmp(&path))
+                    .ok()
+                    .and_then(|index| previous.get(index))
+                    .filter(|entry| {
+                        entry.modified_unix_ms == modified_unix_ms && entry.bytes == metadata.len()
+                    })
+                    .map(|entry| entry.display.clone())
+                    .unwrap_or_else(|| {
+                        crate::workspaces::runs::library_display_name(&path, modified_unix_ms)
+                    });
+                Some(RunEntry {
+                    display,
                     path,
                     bytes: metadata.len(),
                     modified_unix_ms,
@@ -280,6 +302,11 @@ impl App {
     }
 
     pub(crate) fn start_streaming_run(&mut self, path: PathBuf, autoplay: bool) {
+        let path = path.canonicalize().unwrap_or(path);
+        if self.field.capture_busy(&path) {
+            self.fail("Pause recording and wait for saving to finish before opening it");
+            return;
+        }
         let placeholder = Arc::new(Loaded::placeholder(path.clone()));
         let loader = StreamingRun::start(path, autoplay);
         let id = self.field.add(Source::Replay {
@@ -379,8 +406,11 @@ impl App {
         if let Some(root) = root.as_deref() {
             self.behaviors.load_once(root);
         }
-        for result in self.field.poll(root.as_deref(), dt, self.behaviors.draft()) {
+        let notices = self.field.poll(root.as_deref(), dt, self.behaviors.draft());
+        if !notices.is_empty() {
             self.refresh_runs();
+        }
+        for result in notices {
             match result {
                 Ok(message) => self.succeed(message),
                 Err(error) => {
