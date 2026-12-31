@@ -47,12 +47,25 @@ impl BatteryModelSpec {
         if !self.idle_draw_a.is_finite() || self.idle_draw_a < 0.0 {
             return Err("battery idle_draw_a must be non-negative".into());
         }
-        if !self.cutoff_v.is_finite() || self.cutoff_v < 0.0 || self.cutoff_v >= 13.0 {
-            return Err("battery cutoff_v must be in [0.0, 13.0)".into());
+        if !self.cutoff_v.is_finite() || self.cutoff_v < 0. {
+            return Err("battery cutoff_v must be nonnegative and finite".into());
         }
         if !self.ambient_temp_c.is_finite() {
             return Err("battery ambient_temp_c must be finite".into());
         }
         Ok(())
     }
+}
+
+#[test]
+fn high_cutoff_browns_out_instead_of_rejecting_the_model() {
+    let model = BatteryModelSpec {
+        cutoff_v: super::ocv_for_soc(1.) + 1.,
+        ..Default::default()
+    };
+    model.validate().unwrap();
+    let mut pack = super::BatteryState::new(model);
+    assert!(pack.is_dead);
+    pack.recharge();
+    assert!(pack.is_dead);
 }

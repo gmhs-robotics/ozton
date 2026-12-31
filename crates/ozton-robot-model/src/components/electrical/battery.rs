@@ -59,7 +59,10 @@ pub struct BatteryState {
 
 impl BatteryState {
     pub fn new(spec: BatteryModelSpec) -> Self {
-        let soc = spec.initial_soc.clamp(0.0, 1.0);
+        Self::at_charge(spec, spec.initial_soc.clamp(0., 1.))
+    }
+
+    fn at_charge(spec: BatteryModelSpec, soc: f64) -> Self {
         let ocv = ocv_for_soc(soc);
         let r_eff = effective_resistance(spec.internal_resistance_ohm, soc);
         let idle = spec.idle_draw_a.max(0.0);
@@ -81,18 +84,9 @@ impl BatteryState {
         (self.soc * 100.0).clamp(0.0, 100.0)
     }
 
-    /// Instantly recharge the simulated V5 battery pack back to 100% SoC and ambient temperature,
-    /// recovering cleanly from brownout / depletion.
+    /// A fully charged pack can still brown out under the installed idle load.
     pub fn recharge(&mut self) {
-        self.soc = 1.0;
-        self.energy_used_wh = 0.0;
-        self.temperature_c = self.spec.ambient_temp_c;
-        self.open_circuit_v = ocv_for_soc(1.0);
-        let r_eff = effective_resistance(self.spec.internal_resistance_ohm, 1.0);
-        let idle = self.spec.idle_draw_a.max(0.0);
-        self.terminal_v = (self.open_circuit_v - idle * r_eff).max(0.0);
-        self.current_a = idle;
-        self.is_dead = false;
+        *self = Self::at_charge(self.spec, 1.);
     }
 
     /// Advance battery discharge, voltage sag, self-heating, and brownout detection.

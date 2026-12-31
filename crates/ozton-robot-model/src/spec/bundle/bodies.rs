@@ -1,5 +1,6 @@
 use super::{DrivetrainOrigin, RobotCadBundle};
 use crate::{
+    components::chassis::body_mass_kg,
     spec::{BodySpec, ColliderShape, ColliderSpec, ColliderSurface, PhysicsParams, identity_quat},
     vex_specs::{MassMode, VEX_BATTERY_MASS_KG, VEX_BRAIN_MASS_KG},
 };
@@ -54,7 +55,7 @@ impl RobotCadBundle {
         self.constraints
             .mass_breakdown
             .onshape_reported_kg
-            .filter(|&m| m.is_finite() && total.is_finite() && m > 0.05 && total > 0.05)
+            .filter(|&m| m.is_finite() && total.is_finite() && m > 0. && total > 0.)
             .map(|m| m / total)
     }
 
@@ -191,13 +192,14 @@ impl RobotCadBundle {
             } else {
                 cb.com_local_m
             };
-            let base_mass = (cb.mass_kg * mass_scale).max(0.01);
-            let final_mass = if cb.is_chassis {
-                (base_mass + additional_mass_kg + poly_mass_delta_kg).max(0.01)
+            let base_mass = body_mass_kg(cb.mass_kg);
+            let devices = if cb.is_chassis {
+                additional_mass_kg
             } else {
-                (base_mass + poly_mass_delta_kg).max(0.01)
+                0.
             };
-            let inertia_factor = final_mass / cb.mass_kg.max(1e-6);
+            let final_mass = body_mass_kg(base_mass * mass_scale + devices + poly_mass_delta_kg);
+            let inertia_factor = final_mass / base_mass;
             let inertia_diag_kg_m2 = cb
                 .inertia_diag_kg_m2
                 .map(|i| (i * inertia_factor).max(1e-5));
