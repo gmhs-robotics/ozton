@@ -1,6 +1,8 @@
 //! Headless simulation runs and batches.
 
 pub mod batch;
+mod uncertainty;
+pub use uncertainty::{Condition, Readiness, Trial, UncertaintyConfig};
 mod host_build;
 use std::path::{Path, PathBuf};
 
@@ -10,7 +12,7 @@ pub use host_build::{
     check_toolchain,
 };
 pub use ozton_analysis::recording;
-use ozton_simulator::{PhysicsParams, ScoreRecord};
+use ozton_simulator::{ScoreRecord, launch::PhysicsInput};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -70,6 +72,8 @@ pub struct RangeMetrics {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RolloutOutcome {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial: Option<Trial>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behavior: Option<ozton_simulator::behavior::Report>,
     #[serde(default)]
     pub success: Option<bool>,
@@ -117,6 +121,8 @@ pub struct RolloutOutcome {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BatchReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<Readiness>,
     #[serde(default)]
     pub inputs: serde_json::Value,
     #[serde(default)]
@@ -131,7 +137,7 @@ pub struct BatchReport {
     pub outcomes: Vec<RolloutOutcome>,
 }
 
-fn save_physics_params(path: &Path, params: &PhysicsParams) -> Result<(), RunError> {
+fn save_physics_params(path: &Path, params: &PhysicsInput) -> Result<(), RunError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {

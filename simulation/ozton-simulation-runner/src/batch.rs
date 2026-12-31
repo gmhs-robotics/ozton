@@ -75,6 +75,7 @@ pub mod jobs;
 fn summarize_batch(
     features: crate::HostFeatures,
     inputs: serde_json::Value,
+    readiness: Option<crate::Readiness>,
     outcomes: &[RolloutOutcome],
     field_id: &str,
     route: &str,
@@ -103,6 +104,7 @@ fn summarize_batch(
 
     BatchReport {
         host_features: Some(features),
+        readiness,
         inputs,
         success_rate: goal::success_rate(outcomes),
         total_runs,

@@ -100,6 +100,9 @@ impl Job {
             "best_summary": d.results.best(),
             "cancelling": self.cancel.is_cancelled() && d.state == "running"
         });
+        if let Some(readiness) = d.results.readiness {
+            view["readiness"] = json!(readiness);
+        }
         if full {
             view["workers"] = json!(d.workers.values().collect::<Vec<_>>());
             d.results.detail(&mut view);

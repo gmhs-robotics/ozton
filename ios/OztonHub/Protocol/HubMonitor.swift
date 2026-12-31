@@ -11,7 +11,12 @@ struct HubBatch: Identifiable, Codable, Hashable, Sendable {
     let failed: Int
 }
 
+struct ReadinessTrial: Decodable, Sendable {
+    let variant: String
+}
+
 struct SeedResult: Identifiable, Decodable, Sendable {
+    let trial: ReadinessTrial?
     let id: Int
     let seed: UInt64
     let completed: Bool
@@ -24,6 +29,12 @@ struct SeedResult: Identifiable, Decodable, Sendable {
     let releases: Int?
     let contacts: Int?
     let pose: [Double]?
+
+    var seedLabel: String {
+        let label = "Seed \(String(seed))"
+        if let trial { return "\(label) · \(trial.variant.capitalized)" }
+        return label
+    }
 
     var outcome: String {
         if let success { return success ? "Passed" : "Failed" }
@@ -63,6 +74,7 @@ struct SimulationJob: Identifiable, Codable, Hashable, Sendable {
 struct JobReport: Decodable, Sendable {
     struct Worker: Identifiable, Decodable, Sendable {
         let index: Int
+        let trial: ReadinessTrial?
         let seed: UInt64
         let route: String
         let candidate: Int
@@ -71,7 +83,20 @@ struct JobReport: Decodable, Sendable {
         var id: Int { index }
     }
 
+    struct Readiness: Decodable, Sendable {
+        let nominalPassRate: Double?
+        let perturbedPassRate: Double?
+        let retentionRate: Double?
+
+        enum CodingKeys: String, CodingKey {
+            case nominalPassRate = "nominal_pass_rate"
+            case perturbedPassRate = "perturbed_pass_rate"
+            case retentionRate = "retention_rate"
+        }
+    }
+
     struct Rank: Decodable, Sendable {
+        let readiness: Readiness?
         let route: String
         let candidate: Int
         let params: [String: String]
@@ -81,7 +106,7 @@ struct JobReport: Decodable, Sendable {
         let meanScore: Double?
 
         enum CodingKeys: String, CodingKey {
-            case route, candidate, params, runs, passed, failed
+            case route, candidate, params, runs, passed, failed, readiness
             case meanScore = "mean_score"
         }
     }

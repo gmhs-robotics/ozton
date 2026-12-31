@@ -5,6 +5,8 @@ pub(super) struct Results {
     pub inputs: Value,
     pub runs: Vec<Value>,
     pub passed: usize,
+    pub readiness: Option<crate::Readiness>,
+    pending: BTreeMap<usize, bool>,
     pub failed: usize,
     reasons: BTreeMap<String, usize>,
     pub logs: Vec<PathBuf>,
@@ -21,6 +23,8 @@ struct Rank {
     candidate: usize,
     params: BTreeMap<String, String>,
     runs: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    readiness: Option<crate::Readiness>,
     passed: usize,
     failed: usize,
     mean_score: Option<f64>,
@@ -51,6 +55,25 @@ impl Results {
                 params: plan.candidates[candidate].clone(),
                 ..Default::default()
             });
+        if let Some(trial) = o.trial {
+            let summary = self.readiness.get_or_insert_default();
+            let route_summary = rank.readiness.get_or_insert_default();
+            // A stopped run fails. A completed run without assertions is ungraded.
+            let verdict = if o.completed { o.success } else { Some(false) };
+            if let Some(passed) = verdict {
+                if let Some(other) = self.pending.remove(&trial.pair_id) {
+                    let (nominal, perturbed) = if trial.perturbed() {
+                        (other, passed)
+                    } else {
+                        (passed, other)
+                    };
+                    summary.record(nominal, perturbed);
+                    route_summary.record(nominal, perturbed);
+                } else {
+                    self.pending.insert(trial.pair_id, passed);
+                }
+            }
+        }
         rank.runs += 1;
         if o.success == Some(true) && o.completed {
             rank.passed += 1;
@@ -81,7 +104,7 @@ impl Results {
             self.logs.push(log.clone());
         }
         let behavior = o.behavior.as_ref();
-        self.runs.push(json!({
+        let mut run = json!({
             "id": index, "candidate": candidate, "selection": selection,
             "seed": o.seed, "route": route.label, "field": route.field,
             "completed": o.completed, "success": o.success, "seconds": o.duration_s, "execution_s": o.execution_s,
@@ -91,7 +114,11 @@ impl Results {
             "contacts": behavior.map(|b| b.contacts),
             "releases": behavior.map(|b| b.releases),
             "captures": behavior.map(|b| b.captures)
-        }));
+        });
+        if let Some(trial) = o.trial {
+            run["trial"] = json!(trial);
+        }
+        self.runs.push(run);
     }
 
     fn ranked(&self) -> Vec<&Rank> {

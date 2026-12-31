@@ -17,12 +17,14 @@ impl Context<'_> {
         check(&job.cancel)?;
         let plan = self.plan;
         let cfg = &plan.cfg;
-        // Interleave routes and candidates within each common seed.
-        let selection = index % plan.routes.len();
+        let plan::RunInputs {
+            selection,
+            candidate,
+            seed,
+            jitter,
+            trial,
+        } = plan.run_inputs(index);
         let route = &plan.routes[selection];
-        let group = index / plan.routes.len();
-        let candidate = group % plan.candidates.len();
-        let seed = cfg.seeds[group / plan.candidates.len()];
         let parameters = &plan.candidates[candidate];
         {
             let mut data = job.data.lock().unwrap();
@@ -46,6 +48,7 @@ impl Context<'_> {
                     route: route.label.clone(),
                     field: route.field.clone(),
                     candidate,
+                    trial,
                     frame: None,
                     watched: None,
                     pose: None,
@@ -70,6 +73,7 @@ impl Context<'_> {
             };
         let monitor = live::Monitor {
             cancel: &job.cancel,
+            trial,
             route,
             binding: route.binding.as_ref(),
             parameters,
@@ -93,8 +97,6 @@ impl Context<'_> {
                     .join(format!("{index}-{seed}.log"))
             })
         });
-        let jitter = (cfg.pose_jitter_m > 0. || cfg.heading_jitter_rad > 0.)
-            .then(|| pose_jitter_for_seed(seed, cfg.pose_jitter_m, cfg.heading_jitter_rad));
         let req = SingleRolloutRequest {
             binary: &self.binary.path,
             project_root: frozen.model.root(),
@@ -122,7 +124,14 @@ impl Context<'_> {
         {
             job.data.lock().unwrap().results.logs.push(path);
         }
-        let mut outcome = result?;
+        let mut outcome = result.map_err(|error| match trial {
+            Some(trial) => RunError::Sim(format!(
+                "Run {index}, seed {seed}, selection {selection}, candidate {candidate}, {}: {error}",
+                json!(trial)
+            )),
+            None => error,
+        })?;
+        outcome.trial = trial;
         if matches!(plan.logs, Logs::Failures)
             && !failed(&outcome)
             && let Some(path) = outcome.log_path.take()

@@ -8,6 +8,59 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Perturbation {
+    pub grip_scale: f64,
+    pub battery_resistance_ohm: f64,
+    pub motor_friction_scale: f64,
+    pub velocity_response_s: f64,
+    pub imu_scale_error: f64,
+}
+
+// A pair cannot be mistaken for a bare PhysicsParams object by an older SDK,
+// which would otherwise silently ignore the battery and motor overrides.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum PhysicsInput {
+    Nominal(crate::PhysicsParams),
+    Perturbed(crate::PhysicsParams, Perturbation),
+}
+
+impl PhysicsInput {
+    pub fn apply(self, robot: &mut crate::SimRobotSpec) {
+        let sample = match self {
+            Self::Nominal(params) => {
+                robot.physics = params;
+                return;
+            }
+            Self::Perturbed(params, sample) => {
+                robot.physics = params;
+                sample
+            }
+        };
+        robot.physics.tire_grip_scale *= sample.grip_scale;
+        robot.physics.imu_scale_error += sample.imu_scale_error;
+        for imu in robot.components.imus.values_mut() {
+            if let Some(error) = &mut imu.scale_error {
+                *error += sample.imu_scale_error;
+            }
+        }
+        robot
+            .battery
+            .get_or_insert_default()
+            .model
+            .internal_resistance_ohm = sample.battery_resistance_ohm;
+        for motor in &robot.motors {
+            let profile = robot.components.motors.entry(motor.id.clone()).or_default();
+            let friction = profile
+                .friction_current_a
+                .unwrap_or_else(|| motor.gearset.no_load_current_a());
+            profile.friction_current_a = Some(friction * sample.motor_friction_scale);
+            profile.velocity_response_s = Some(sample.velocity_response_s);
+        }
+    }
+}
+
 #[derive(Default, Deserialize, Serialize)]
 pub struct Settings {
     values: BTreeMap<String, String>,
