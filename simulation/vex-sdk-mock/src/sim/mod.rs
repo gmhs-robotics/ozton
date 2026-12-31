@@ -157,6 +157,18 @@ impl SimWorld {
         if now_ms < at_ms {
             return;
         }
+        // A practice launch requests an initialized robot. Explicit field
+        // commands and scheduled matches keep their own timing.
+        if matches!(target, RunMode::Autonomous | RunMode::Driver)
+            && self
+                .physics
+                .sensors
+                .imus
+                .values()
+                .any(|imu| now_ms < f64::from(imu.calib_until_ms))
+        {
+            return;
+        }
         match target {
             RunMode::Match(timing) => {
                 self.apply_competition(timing.snapshot((now_ms - at_ms) as u64))
