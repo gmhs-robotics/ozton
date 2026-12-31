@@ -6,9 +6,15 @@ use crate::{app::tasks::Loaded, workspaces::field::Telemetry};
 #[test]
 fn reopening_mixed_history_keeps_focus_and_restores_entity_and_clock() {
     use ozton_analysis::recording::InputInfo;
-    let history = |name, offset| crate::log::Session {
-        input: Some(InputInfo::new(name, "robot", Some(anchor(0, offset)))),
-        ..Default::default()
+    let history = |name, offset| {
+        let mut input = InputInfo::new(name, "robot", Some(anchor(0, offset)));
+        input
+            .references
+            .insert("operator_field".into(), "override_match".into());
+        crate::log::Session {
+            input: Some(input),
+            ..Default::default()
+        }
     };
     let run = Arc::new(Loaded::from_partial(
         "mixed.log".into(),
@@ -20,8 +26,12 @@ fn reopening_mixed_history_keeps_focus_and_restores_entity_and_clock() {
         index: 0,
         loader: None,
     });
-    field.reopen_inputs(id, run);
+    field.reopen_inputs(id, run.clone());
     field.update_views(0.);
+    assert!(field
+        .tabs
+        .iter()
+        .all(|tab| tab.replay.field_layout() == crate::scene::FieldLayout::Match));
     assert_eq!(field.active, Some(id));
     assert_eq!(field.tabs.len(), 2);
     let [first, second] = [0, 1].map(|i| field.sessions.inputs[&field.tabs[i].input]);
@@ -29,6 +39,20 @@ fn reopening_mixed_history_keeps_focus_and_restores_entity_and_clock() {
     assert_eq!(first.entity, second.entity);
     assert_eq!(first.clock.unwrap().first.session_us, 0);
     assert_eq!(second.clock.unwrap().first.session_us, 50_000);
+
+    field.begin_live();
+    field.choosing_sources = true;
+    field.draft_layout = crate::scene::FieldLayout::Empty;
+    let view = field.add(Source::Replay {
+        run: run.clone(),
+        index: 0,
+        loader: None,
+    });
+    field.reopen_inputs(view, run);
+    assert_eq!(
+        field.tab_mut(view).unwrap().replay.field_layout(),
+        crate::scene::FieldLayout::Empty
+    );
 }
 
 #[test]

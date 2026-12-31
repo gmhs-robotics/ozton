@@ -36,6 +36,7 @@ pub(super) struct Sessions {
 struct Session {
     sources: Vec<u64>,
     layout: std::rc::Rc<std::cell::Cell<crate::scene::FieldLayout>>,
+    layout_selected: bool,
     estimate: super::estimate::Shared,
     capture: capture::Capture,
     controls: Option<super::competition::Settings>,
@@ -82,7 +83,7 @@ impl Sessions {
     }
 
     pub(super) fn configure_new(
-        &self,
+        &mut self,
         input: u64,
         layout: crate::scene::FieldLayout,
         estimate: bool,
@@ -90,8 +91,9 @@ impl Sessions {
         if let Some(state) = self
             .inputs
             .get(&input)
-            .and_then(|input| self.open.get(&input.session))
+            .and_then(|input| self.open.get_mut(&input.session))
         {
+            state.layout_selected = true;
             state.layout.set(layout);
             state
                 .estimate
@@ -154,7 +156,8 @@ impl Workspace {
         if self.layout_locked(id) {
             return;
         }
-        if let Some(state) = self.sessions.open.get(&id) {
+        if let Some(state) = self.sessions.open.get_mut(&id) {
+            state.layout_selected = true;
             let enabled =
                 state.estimate.borrow().enabled && layout != crate::scene::FieldLayout::Empty;
             state.estimate.borrow_mut().reset(enabled);
