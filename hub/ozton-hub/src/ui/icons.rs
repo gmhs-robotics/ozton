@@ -1,10 +1,11 @@
-//! Brand lockups, Lucide font icons, and hand-drawn VEX V5 Brain/Controller glyphs.
+//! Brand lockups, Lucide font icons, bundled asset icons, and hand-drawn VEX V5 Brain/Controller glyphs.
 use std::borrow::Cow;
 
 use gpui::{
     div, img, svg, App, Div, FontWeight, Image, ImageFormat, IntoElement, ParentElement, Rgba,
     Styled,
 };
+use gpui_kit_assets::IconName;
 use lucide_icons::{Icon, LUCIDE_FONT_BYTES};
 
 use crate::theme::ui_px;
@@ -148,6 +149,14 @@ fn custom_hardware_svg(name: &str) -> Option<&'static [u8]> {
     }
 }
 
+fn bundled_asset_icon(name: &str) -> Option<IconName> {
+    match name {
+        // Lucide 1.95 removed brand icons; gpui-kit-assets retains github.svg in the default bundle.
+        "github" => Some(IconName::Github),
+        _ => None,
+    }
+}
+
 pub(crate) fn icon(name: &str, color: Rgba) -> impl IntoElement {
     icon_sized(name, color, 16.)
 }
@@ -163,6 +172,21 @@ pub(crate) fn icon_sized(name: &str, color: Rgba, size_px: f32) -> impl IntoElem
             .child(
                 svg()
                     .data(svg_bytes)
+                    .size(ui_px(size_px))
+                    .flex_none()
+                    .text_color(color),
+            );
+    }
+    if let Some(asset) = bundled_asset_icon(name) {
+        return div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(ui_px(size_px))
+            .child(
+                svg()
+                    .path(asset.path())
                     .size(ui_px(size_px))
                     .flex_none()
                     .text_color(color),

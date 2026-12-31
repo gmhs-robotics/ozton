@@ -146,7 +146,7 @@ impl Hub {
             .child(
                 button(
                     "clone-repo",
-                    "link",
+                    "github",
                     "Clone from GitHub…",
                     p,
                     cx,
