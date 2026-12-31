@@ -11,6 +11,36 @@ use crate::{components::wheel::Tread, protocol::TreadPatch};
 pub(super) struct Treads {
     mounted: Vec<Mounted>,
     contacts: Vec<Patch>,
+    indentations: Vec<Indentation>,
+}
+
+struct Indentation {
+    normal: Vector,
+    point: Vector,
+    depth: f64,
+}
+
+// Tread::response integrates the whole compressed segment across the wheel
+// width. Adjacent hulls of one compound can sample that same segment. Keep
+// its deepest plane once, preserving contacts on other parts of the rim.
+fn distinct_segments(samples: &mut Vec<Indentation>, radius: f64) {
+    if samples.len() < 2 {
+        return;
+    }
+    samples.sort_unstable_by(|a, b| b.depth.total_cmp(&a.depth));
+    let mut count = 0;
+    for i in 0..samples.len() {
+        let sample = &samples[i];
+        if samples[..count].iter().any(|other| {
+            let cosine = other.normal.dot(sample.normal);
+            cosine > 0. && radius * (1. - cosine) <= other.depth
+        }) {
+            continue;
+        }
+        samples.swap(i, count);
+        count += 1;
+    }
+    samples.truncate(count);
 }
 
 struct Mounted {
@@ -101,16 +131,15 @@ impl Treads {
                     continue;
                 }
                 let b = &sim.colliders[other];
+                let a_tread = self.mounted[i].tread;
+                let b_tread = j.map(|k| self.mounted[k].tread);
+                self.indentations.clear();
                 for manifold in pair.solver_manifolds() {
                     let n = if first {
                         manifold.data.normal
                     } else {
                         -manifold.data.normal
                     };
-                    let ra = radial(a, n);
-                    let rb = radial(b, -n);
-                    let a_tread = self.mounted[i].tread;
-                    let b_tread = j.map(|k| self.mounted[k].tread);
                     let mut depth = 0_f64;
                     let mut center = Vector::ZERO;
                     let mut weight = 0.;
@@ -127,6 +156,21 @@ impl Treads {
                     if weight == 0. {
                         continue;
                     }
+                    self.indentations.push(Indentation {
+                        normal: n,
+                        point: a.position().transform_point(center / weight),
+                        depth,
+                    });
+                }
+                distinct_segments(&mut self.indentations, a_tread.radius);
+                for &Indentation {
+                    normal: n,
+                    point,
+                    depth,
+                } in &self.indentations
+                {
+                    let ra = radial(a, n);
+                    let rb = radial(b, -n);
                     let Some(load) = compress(
                         (a_tread, ra.length()),
                         b_tread.map(|t| (t, rb.length())),
@@ -135,7 +179,7 @@ impl Treads {
                         continue;
                     };
                     let shift = n * load.x;
-                    let point = a.position().transform_point(center / weight) - shift;
+                    let point = point - shift;
                     if load.x > 0. {
                         self.mounted[i].patches.push((n, load.x));
                     }
@@ -195,4 +239,25 @@ impl super::robot::RobotPhysics {
         }
         self.mechanics.end_flex();
     }
+}
+
+#[test]
+fn compound_seams_share_one_tread_segment() {
+    let sample = |angle: f64, depth| Indentation {
+        normal: Vector::new(angle.cos(), 0., angle.sin()),
+        point: Vector::ZERO,
+        depth,
+    };
+    let mut samples = vec![
+        sample(0.1, 0.001),
+        sample(0., 0.003),
+        sample(0., 0.003),
+        sample(0.9, 0.001),
+        sample(std::f64::consts::PI, 0.002),
+    ];
+    distinct_segments(&mut samples, 0.025);
+    assert_eq!(samples.len(), 3);
+    assert_eq!(samples[0].depth, 0.003);
+    assert_eq!(samples[1].depth, 0.002);
+    assert_eq!(samples[2].depth, 0.001);
 }
