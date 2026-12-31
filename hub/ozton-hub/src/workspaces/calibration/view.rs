@@ -35,6 +35,7 @@ impl Hub {
             .gap_3()
             .p_4()
             .child(div().text_color(p.muted).child(instruction))
+            .child(div().text_color(p.dim).child("Command replay needs two real runs with clean starts from rest. Log motor requests and shaft feedback for each takeoff, coast and turn."))
             .child(div().text_color(p.dim).child("Optional · Attach an iPhone robot-tag recording to its real run. Capture the full route for motion-based clock alignment."))
             .child(
                 div()
@@ -80,11 +81,17 @@ impl Hub {
                     .child(div().text_color(p.muted).child(status)),
             );
             for (name, lines) in &report.sections {
-                body = body.child(heading(name.clone(), p)).children(
-                    lines
-                        .iter()
-                        .map(|line| div().text_color(p.muted).child(line.clone())),
-                );
+                body = body
+                    .child(heading(name.clone(), p))
+                    .children(lines.iter().map(|line| {
+                        div()
+                            .text_color(if line.starts_with("Skipped ") {
+                                p.yellow
+                            } else {
+                                p.muted
+                            })
+                            .child(line.clone())
+                    }));
             }
         }
         if let Some(saved) = current {
@@ -108,9 +115,24 @@ impl Hub {
             if let Some(r) = saved.battery_resistance_ohm {
                 body = body.child(format!("Battery and wiring · {:.1} mΩ", r * 1000.));
             }
+            if let Some(grip) = saved.tire_grip_scale {
+                body = body.child(format!("Tire grip · {grip:.3}×"));
+            }
+            if let Some(lateral) = saved.omni_lateral_scale {
+                body = body.child(format!("Omni lateral resistance · {lateral:.3}×"));
+            }
+            for (port, motor) in &saved.motors {
+                if let Some(response) = motor.velocity_response_s {
+                    body = body.child(format!(
+                        "Port {port} · velocity response {:.1} ms",
+                        response * 1000.
+                    ));
+                }
+            }
             let counts = format!(
-                "{} motors · {} range sensors · {} IMUs · {} pods",
+                "{} motors · {} damped joints · {} range sensors · {} IMUs · {} pods",
                 saved.motors.len(),
+                saved.joint_damping_nm_s_rad.len(),
                 saved.ranges.len(),
                 saved.gyro_sigma_rad_s.len(),
                 saved.wheel_lever_m.len()

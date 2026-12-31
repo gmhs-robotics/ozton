@@ -134,7 +134,7 @@ impl Hub {
                                     if let Some(root) =
                                         hub.model.root().map(std::path::PathBuf::from)
                                     {
-                                        hub.model.calibration.update(root, vec![path.clone()]);
+                                        hub.model.fit_calibration(root, vec![path.clone()], None);
                                     }
                                     cx.notify();
                                 })),
