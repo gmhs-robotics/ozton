@@ -5228,6 +5228,7 @@ dependencies = [
 name = "ozton-analysis"
 version = "1.0.0"
 dependencies = [
+ "cargo_metadata",
  "dirs",
  "getrandom 0.4.4",
  "gltf",
