@@ -17,7 +17,6 @@ mod row;
 mod unindex;
 mod writer;
 
-pub(crate) use blocks::has_recording_header;
 pub use blocks::RecordingReader;
 pub use builder::SessionBuilder;
 pub use convert::convert;

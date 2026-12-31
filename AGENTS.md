@@ -44,7 +44,7 @@
 ### One format, one code path
 * `OZLOG v5` (`crates/ozton-log/schema/ozlog.fbs`) is the single format for live telemetry, SD/USB `.log` recordings, simulator captures, and iPhone pose streams. Files and live streams are transports wrapping `OZLOG`, not separate formats.
 * When replacing or unifying an implementation, retire the old path in the same change. Do not keep parallel streaming stacks, duplicate physics/playback worker threads, or compatibility branches alive side by side.
-* Route shared commands, settings, and event models through one backend (`ozton-workspace`) across desktop Hub, headless `ozton --mcp`, USB, Replay, and Simulation. Keep one Field workspace (Live vs Recorded) and one project-wide save action.
+* Route shared commands, settings, and event models through one backend (`ozton-workspace`) across desktop Hub, headless `ozton --mcp`, USB, Replay, and Simulation. Field sessions own one robot and one operator-selected field. Source capabilities govern admission and controls. Live preview stays in memory. Recording interleaves native OZLOG frames into one file per session and resumes in place. Keep one project-wide save action.
 
 ### Define hardware and physical data once
 * Keep robot-specific ports, dimensions, tuned gains, and match routines in robot application repos, never in Ozton library defaults.
@@ -67,7 +67,7 @@
 
 ### Hub UI, scope, and iOS companion
 * Keep the Robot workspace contextual (feature tree above selection-specific properties; hide controls irrelevant to the selection) and separate project settings from robot settings. Reuse the main viewport/camera instead of spawning extra cameras or popups.
-* What is rendered must reflect physical/recorded truth: never fabricate poses across sample gaps or infer contact/scoring from estimated pose alone.
+* What is rendered must reflect physical/recorded truth: never fabricate poses across sample gaps. Optional field physics may visualize unobserved pieces and fixtures. Keep estimates separate from measured events, contact judgments, scoring and calibration.
 * Do not turn Ozton into a general CAD editor; only author what CAD cannot express (wiring, bands, strings, manual AprilTag placement, behaviors). AprilTag placement is manual only—do not add an automatic packing solver.
 * iOS live views default to 60 Hz Metal pose streaming over cached display meshes; JPEG rendering is for inspection/picking stills and oversized-mesh fallback.
 

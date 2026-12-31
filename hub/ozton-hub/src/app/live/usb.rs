@@ -1,5 +1,4 @@
 use std::{
-    path::{Path, PathBuf},
     sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
@@ -23,7 +22,7 @@ use vex_v5_serial::{
 
 use super::control::{self, Control, Report};
 pub(crate) use crate::replay::capture::View;
-use crate::replay::capture::{Preview, Recording};
+use crate::replay::capture::{History, Preview};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(300);
@@ -110,12 +109,12 @@ pub(super) struct Stream {
     pub events: mpsc::Receiver<Event>,
     pub latest: Arc<Mutex<Option<Sample>>>,
     pub view: Arc<Mutex<Arc<View>>>,
-    pub capture: PathBuf,
+    pub feed: ozton_workspace::field::Feed,
     stop: Option<mpsc::Sender<()>>,
 }
 
 impl Stream {
-    pub fn open(port: String, capture: PathBuf) -> Self {
+    pub fn open(port: String) -> Self {
         let (send, events) = mpsc::channel();
         let (stop, cancel) = mpsc::channel();
         let latest = Arc::new(Mutex::new(None));
@@ -125,13 +124,10 @@ impl Stream {
         let system_port = port.clone();
         let view = Arc::new(Mutex::new(Arc::new(View::default())));
         let published = Arc::clone(&view);
-        let capture_path = capture.clone();
+        let feed = ozton_workspace::field::Feed::default();
+        let producer = feed.clone();
         thread::spawn(move || {
-            crate::app::journal::event(
-                "INFO",
-                "usb",
-                format!("opening port={system_port} capture={}", capture.display()),
-            );
+            crate::app::journal::event("INFO", "usb", format!("opening port={system_port}"));
             let run = || -> Result<(), crate::HubError> {
                 let rt = ozton_analysis::io_runtime()?;
                 rt.block_on(async {
@@ -148,13 +144,13 @@ impl Stream {
                     );
                     let state = || field.lock().map_err(|_| "Field control state unavailable");
                     state()?.controller = !direct;
-                    let mut recording = Capture::open(&capture, published)?;
+                    let mut recording = Capture::open(producer, published)?;
                     crate::app::journal::event("INFO", "usb", format!("opened direct_brain={direct}"));
                     if send.send(Event::Opened).is_err() {
                         return Ok(());
                     }
                     let mut buffer = [0u8; 4096];
-                    let mut last_sync = Instant::now();
+
                     let mut last_history = Instant::now();
                     let mut last_scene = Instant::now();
                     let mut last_diagnostic = Instant::now();
@@ -304,23 +300,17 @@ impl Stream {
                         if last_diagnostic.elapsed() >= Duration::from_secs(5) {
                             let rate = interval_bytes as f64 / last_diagnostic.elapsed().as_secs_f64();
                             let pose_age_ms = last_pose_time.map(|t| t.elapsed().as_millis());
-                            crate::app::journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} rate_Bps={rate:.1} polls={polls} nonempty={nonempty} zero_padding={padding} max_chunk={peak_chunk} poses={poses} pose_age_ms={pose_age_ms:?} saved_bytes={} rows={} rejected={} timeouts={timeouts}", recording.file.bytes(), recording.rows, recording.receiver.rejected));
+                            crate::app::journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} rate_Bps={rate:.1} polls={polls} nonempty={nonempty} zero_padding={padding} max_chunk={peak_chunk} poses={poses} pose_age_ms={pose_age_ms:?} received_bytes={} rows={} rejected={} timeouts={timeouts}", recording.history.bytes(), recording.rows, recording.receiver.rejected));
                             last_diagnostic = Instant::now();
                             interval_bytes = 0;
                         }
-                        let sync = last_sync.elapsed() >= Duration::from_secs(1);
-                        let checkpoint = sync || last_history.elapsed() >= HISTORY_INTERVAL;
+                        let checkpoint = last_history.elapsed() >= HISTORY_INTERVAL;
                         if checkpoint || last_scene.elapsed() >= SCENE_INTERVAL {
                             recording.preview.publish();
                             last_scene = Instant::now();
                         }
                         if checkpoint {
-                            if sync {
-                                recording.file.sync()?;
-                                last_sync = Instant::now();
-                            } else {
-                                recording.file.publish()?;
-                            }
+                            recording.history.publish()?;
                             last_history = Instant::now();
                         }
                         if !direct || data.is_empty() {
@@ -343,7 +333,7 @@ impl Stream {
                         }
                     }
                     drop(serial);
-                    let saved = recording.file.finish();
+                    let saved = recording.history.finish();
                     if let Err(error) = stopped {
                         return Err(format!("Disable unconfirmed. Check the robot immediately. {error}").into());
                     }
@@ -353,15 +343,13 @@ impl Stream {
             };
             let result = run();
             match &result {
-                Ok(()) => crate::app::journal::event(
-                    "INFO",
-                    "usb",
-                    format!("closed port={system_port} capture={}", capture.display()),
-                ),
+                Ok(()) => {
+                    crate::app::journal::event("INFO", "usb", format!("closed port={system_port}"))
+                }
                 Err(error) => crate::app::journal::event(
                     "ERROR",
                     "usb",
-                    format!("port={system_port} capture={}: {error}", capture.display()),
+                    format!("port={system_port}: {error}"),
                 ),
             }
             let _ = send.send(Event::Closed(result));
@@ -372,7 +360,7 @@ impl Stream {
             events,
             latest,
             view,
-            capture: capture_path,
+            feed,
             stop: Some(stop),
         }
     }
@@ -404,26 +392,32 @@ type RawReply = Cdc2ReplyPacket<USER_CDC, USER_READ, RawPayload>;
 struct Capture {
     report: Report,
     receiver: Receiver,
-    file: Recording,
+    history: History,
+    feed: ozton_workspace::field::Feed,
     preview: Preview,
     rows: u64,
 }
 impl Capture {
-    fn open(path: &Path, view: Arc<Mutex<Arc<View>>>) -> std::io::Result<Self> {
+    fn open(
+        feed: ozton_workspace::field::Feed,
+        view: Arc<Mutex<Arc<View>>>,
+    ) -> std::io::Result<Self> {
         let mut metadata = Vec::new();
         wire::Source::PhysicalHardware.encode(&mut metadata, 0)?;
+        feed.set_metadata(metadata.clone());
         Ok(Self {
             report: Report::default(),
             receiver: Receiver::default(),
             preview: Preview::new(view.clone(), &metadata),
-            file: Recording::open(path, view, "usb", &metadata)?,
+            history: History::open(view, &metadata)?,
+            feed,
             rows: 0,
         })
     }
     fn push(&mut self, data: &[u8]) -> std::io::Result<Option<Sample>> {
         let mut result = Ok(());
         let mut latest = None;
-        let file = &mut self.file;
+        let file = &mut self.history;
         let rows = &mut self.rows;
         let rejected = self.receiver.rejected;
         self.receiver.push(data, |packet| {
@@ -434,6 +428,7 @@ impl Capture {
             }
             self.report.observe(&packet, Instant::now());
             if result.is_ok() {
+                self.feed.publish(packet.bytes());
                 result = file.append(packet.bytes());
                 if result.is_ok() {
                     self.preview.push_usb(&packet);
@@ -444,7 +439,7 @@ impl Capture {
                 latest = Some(pose);
             }
         });
-        self.file.set_rejected(self.receiver.rejected);
+        self.history.set_rejected(self.receiver.rejected);
         result?;
         let lost = self.receiver.rejected.saturating_sub(rejected);
         if lost > 0 {
@@ -455,7 +450,8 @@ impl Capture {
                 None,
                 [("corrupt_frames", Value::Unsigned(lost))],
             )?;
-            self.file.append(&gap)?;
+            self.feed.publish(&gap);
+            self.history.append(&gap)?;
             self.preview.append(&gap);
             self.rows += 1;
         }
@@ -469,7 +465,7 @@ impl Drop for Capture {
             "usb",
             format!(
                 "capture closed bytes={} rows={} rejected={}",
-                self.file.bytes(),
+                self.history.bytes(),
                 self.rows,
                 self.receiver.rejected
             ),
@@ -495,9 +491,8 @@ fn pose(frame: &Packet) -> Option<Sample> {
 
 #[test]
 fn usb_motion_reaches_the_view_before_a_disk_checkpoint() {
-    let temp = tempfile::tempdir().unwrap();
     let view = Arc::new(Mutex::new(Arc::new(View::default())));
-    let mut capture = Capture::open(&temp.path().join("test.log"), view.clone()).unwrap();
+    let mut capture = Capture::open(Default::default(), view.clone()).unwrap();
     let mut frame = Vec::new();
     let mut bytes = Vec::new();
     for ms in [20, 40] {
@@ -522,16 +517,15 @@ fn usb_motion_reaches_the_view_before_a_disk_checkpoint() {
         .expect("motion still waits for history");
     assert_eq!(scene.streams["SHAFTS"].len(), 2);
     assert_eq!(scene.duration, 0.020);
-    capture.file.finish().unwrap();
+    capture.history.finish().unwrap();
     assert_eq!(view.lock().unwrap().session.streams["SHAFTS"].len(), 2);
 }
 
 #[test]
 fn fragmented_robot_status_reaches_field_control_and_recording() {
     use ozton_log::{CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
-    let temp = tempfile::tempdir().unwrap();
     let view = Arc::new(Mutex::new(Arc::new(View::default())));
-    let mut capture = Capture::open(&temp.path().join("control.log"), view.clone()).unwrap();
+    let mut capture = Capture::open(Default::default(), view.clone()).unwrap();
     let mut frame = Vec::new();
     let mut bytes = Vec::new();
     for (source, mode) in [
@@ -562,7 +556,7 @@ fn fragmented_robot_status_reaches_field_control_and_recording() {
         Some(CompetitionMode::Disabled)
     );
     assert_eq!(control.status(now + super::STALE_AFTER).reported, None);
-    capture.file.finish().unwrap();
+    capture.history.finish().unwrap();
     let snapshot = view.lock().unwrap();
     for source in ["robot", "field"] {
         let key = format!("COMPETITION_STATUS [source={source}]");

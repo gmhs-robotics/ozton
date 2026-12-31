@@ -3,7 +3,7 @@ use super::{Command, Tool};
 pub(super) const COMMANDS: &[Command] = &[
     Command {
         name: "workspace-state",
-        tool: tool!("Inspect the currently running Ozton Hub instance: open project, active recording or live USB capture, session index, and playback cursor.", false, true;),
+        tool: tool!("Inspect the currently running Ozton Hub instance: open project, Field sessions, source capabilities, recording, operator layout, physics estimates, devices, calibration and playback cursor.", false, true;),
     },
     Command {
         name: "inspect",
@@ -87,30 +87,34 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "session",
-        tool: tool!("Query telemetry and provenance on a shared timeline. Pass a mixed OZLOG .log file or a session manifest as manifest.", false, true;
-            manifest: String,
+        tool: tool!("Query telemetry and provenance on a shared timeline. Pass the session OZLOG file as log.", false, true;
+            log: String,
             start_us: i64,
             end_us: i64,
         ),
     },
     Command {
         name: "session-compare",
-        tool: tool!("Compare two pose streams using clocks from a mixed OZLOG .log file or session manifest.", false, true;
-            manifest: String,
+        tool: tool!("Compare two pose streams using clocks from one OZLOG file.", false, true;
+            log: String,
             left_input: String,
+            left_epoch:Option<u64>,
             left_source: String,
             right_input: String,
+            right_epoch:Option<u64>,
             right_source: String,
             max_gap_s: f64,
         ),
     },
     Command {
         name: "session-fuse",
-        tool: tool!("Fuse two aligned pose streams from a mixed OZLOG .log file or session manifest into a new OZLOG recording.", false, false;
-            manifest: String,
+        tool: tool!("Fuse two aligned pose streams from one OZLOG file into a new OZLOG recording.", false, false;
+            log: String,
             left_input: String,
+            left_epoch:Option<u64>,
             left_source: String,
             right_input: String,
+            right_epoch:Option<u64>,
             right_source: String,
             max_gap_s: f64,
             options: serde_json::Map<String, serde_json::Value>,

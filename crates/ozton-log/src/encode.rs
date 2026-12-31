@@ -48,6 +48,39 @@ pub fn encode_record(
     })
 }
 
+/// Copy the payload graph intact. FlatBuffers references in the graph are
+/// relative, so only the root needs a new stream ID and frame checksum.
+pub fn remap_stream(
+    output: &mut Vec<u8>,
+    packet: &super::Packet,
+    stream: StreamId,
+) -> io::Result<()> {
+    let record = packet.record();
+    let payload = record.payload();
+    let bytes = payload.buf();
+    let distance = bytes.len() - payload.loc();
+    let root = record._tab;
+    let end = root.loc() + root.vtable().object_inline_num_bytes();
+    // The native builder emits the root last, ahead of the payload. Keep
+    // the entire graph for producers that share a vtable with the root.
+    let start = if end <= payload.loc()
+        && payload.vtable().as_bytes().as_ptr() >= bytes.as_ptr().wrapping_add(end)
+    {
+        end & !7
+    } else {
+        0
+    };
+    encode_record(
+        output,
+        stream,
+        packet.micros().map(Duration::from_micros),
+        |builder| {
+            builder.create_vector(&bytes[start..]);
+            Ok((record.payload_type(), WIPOffset::new(distance as u32)))
+        },
+    )
+}
+
 pub fn encode(
     output: &mut Vec<u8>,
     kind: &str,

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use ozton_analysis::{log::Session, synchronized::ClockMap};
 use ozton_scene::resolution::{Policy, Query};
 
-use super::{Data, Source, Tab, Workspace};
+use super::{Data, Tab, Workspace};
 
 pub(super) fn micros(t: f64) -> i64 {
     (t * 1e6).round() as i64
@@ -34,10 +34,10 @@ impl Tab {
         active.unwrap_or(clock).session_us(t)
     }
 
-    pub(super) fn history(&self) -> Option<Arc<Session>> {
+    pub(in crate::workspaces::field) fn history(&self) -> Option<Arc<Session>> {
         match self.data.as_ref()? {
             Data::Telemetry(t) => t.session.clone(),
-            Data::Camera(c) => c.recording_session(),
+            Data::Camera(c) => c.history(),
         }
     }
     pub(super) fn cursor(&self) -> f64 {
@@ -47,20 +47,8 @@ impl Tab {
             self.replay.t
         }
     }
-    fn registered_layout(&self) -> Option<crate::scene::FieldLayout> {
-        match self.data.as_ref()? {
-            Data::Telemetry(t) => t.layout.or(self.replay.layout),
-            Data::Camera(_) => self.replay.layout,
-        }
-    }
     pub(super) fn compatible(&self, other: &Tab) -> bool {
-        self.registered_layout()
-            .zip(other.registered_layout())
-            .is_none_or(|(a, b)| a == b)
-    }
-    pub(super) fn simulated(&self) -> bool {
-        matches!(self.source, Source::Simulation(_))
-            || matches!(&self.data,Some(Data::Telemetry(t)) if t.simulator)
+        self.replay.field_layout() == other.replay.field_layout()
     }
 }
 
@@ -95,6 +83,10 @@ impl Workspace {
             let base = inputs[&primary.input];
             let time = base.clock.and_then(|c| primary.session_time(c));
             let mut overlays = Vec::new();
+            if !self.overview(primary.id) {
+                self.tabs[index].overlays.clear();
+                continue;
+            }
             if let Some(time) = time {
                 for (&id, input) in inputs {
                     if id == primary.input
@@ -108,6 +100,17 @@ impl Workspace {
                     };
                     if !primary.compatible(other) {
                         continue;
+                    }
+                    if primary.replay.follow_live {
+                        if let Some(Data::Camera(camera)) = &other.data {
+                            if let Some(pose) = camera.current_reference() {
+                                overlays.push((
+                                    other.title(),
+                                    [pose.x_m, pose.y_m, pose.heading_rad].map(f64::from),
+                                ));
+                            }
+                            continue;
+                        }
                     }
                     let Some(history) = other.history() else {
                         continue;

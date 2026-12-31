@@ -8,7 +8,7 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
     let field = &hub.model.field;
     let listening = field.listener().is_some();
     let state = &field.devices;
-    let combined_ready = state.selected_cameras.len() >= 2 && !state.is_fusing();
+    let combined_ready = state.selected_cameras.len() >= 2;
     let mut items = [
         ("Manage iPhones in Devices", D::ShowPhones, true),
         ("Stop iPhone listener", D::PauseListener, listening),
@@ -57,16 +57,6 @@ pub(in crate::shell::command_palette::catalog) fn devices(hub: &Hub) -> Vec<Menu
             "Open selected iPhones as an array",
             D::OpenPhoneArray(state.selected_cameras.clone()),
             combined_ready,
-        ),
-        (
-            "Start combined iPhone recording",
-            D::StartCombinedRecording,
-            combined_ready && !state.is_recording(),
-        ),
-        (
-            "Stop and fuse combined iPhone recording",
-            D::StopCombinedRecording,
-            state.is_recording(),
         ),
     ]
     .into_iter()

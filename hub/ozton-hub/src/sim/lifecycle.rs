@@ -1,5 +1,5 @@
 //! Coordinate the robot process and recorder without blocking the UI on a live worker.
-use std::{path::PathBuf, time::Instant};
+use std::time::Instant;
 
 use ozton_simulator::{local_socket::STOP_GRACE, protocol::ControllerInput};
 
@@ -87,7 +87,7 @@ impl Sim {
         }
     }
 
-    pub fn take_finished_capture(&mut self) -> Option<Result<PathBuf, crate::HubError>> {
+    pub fn take_finished_run(&mut self) -> Option<Result<(), crate::HubError>> {
         if self.child.is_some() || !self.bridge.as_ref()?.worker.is_finished() {
             return None;
         }
@@ -109,7 +109,7 @@ impl Sim {
         Some(match (result, exit_error) {
             (Err(error), _) => Err(error),
             (Ok(()), Some(error)) => Err(error.into()),
-            (Ok(()), None) => Ok(bridge.capture_path),
+            (Ok(()), None) => Ok(()),
         })
     }
 }

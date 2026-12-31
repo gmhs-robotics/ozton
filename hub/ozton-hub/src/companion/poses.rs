@@ -1,5 +1,5 @@
 //! Ordered batches of small, timestamped camera and robot poses.
-use std::{path::Path, sync::Arc, time::Instant};
+use std::{sync::Arc, time::Instant};
 
 use axum::{
     extract::{Path as Route, Request, State},
@@ -8,8 +8,7 @@ use axum::{
 
 use super::{
     cameras::store,
-    http::{body, validate_id, Connection},
-    recording::Recording,
+    http::{body, upload_revocation, validate_id, Connection},
     AlignedFrame, Camera, Pose, RobotReference, Sample,
 };
 use crate::field_map::Identity;
@@ -26,15 +25,15 @@ pub(super) async fn ingest(
     let permit = Arc::clone(&state.uploads)
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let revoked = upload_revocation(&request);
     let bytes = body(request, super::pose_wire::MEDIA_TYPE, MAX_BODY).await?;
     let poses = super::pose_wire::decode(&bytes)?;
 
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        store(&state.data, id, |camera, runs, publisher| {
+        store(&state.data, id, revoked.as_deref(), |camera, publisher| {
             store_poses(
                 camera,
-                runs,
                 publisher,
                 poses,
                 &bytes[ozton_log::FILE_HEADER.len()..],
@@ -47,7 +46,6 @@ pub(super) async fn ingest(
 
 fn store_poses(
     camera: &mut Camera,
-    runs: Option<&Path>,
     publisher: &str,
     poses: Vec<Pose>,
     frames: &[u8],
@@ -60,9 +58,38 @@ fn store_poses(
     let map = &crate::field_map::field_map().identity;
     validate(camera, &poses, camera.last_reference.as_ref(), map)?;
 
-    // Keep the live state unchanged unless the whole batch has been written.
-    if let Some(runs) = runs.filter(|_| camera.recording_enabled) {
-        record(camera, runs, publisher, frames)?;
+    {
+        let mut history = camera
+            .history
+            .lock()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let history = &mut history.rows;
+        if history.is_empty() {
+            let mut metadata = Vec::new();
+            ozton_log::encode(
+                &mut metadata,
+                "STREAM_CONTEXT",
+                None,
+                [
+                    ("publisher", ozton_log::Value::Text(publisher)),
+                    ("clock", ozton_log::Value::Text("unix_microseconds")),
+                ],
+            )
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            camera.feed.set_metadata(metadata);
+        }
+        if !camera.feed.publish(frames) {
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        let mut decoder = ozton_log::Decoder::default();
+        decoder.push(frames);
+        for packet in decoder {
+            let ordinal = history.back().map_or(1, |row| row.line + 1);
+            if history.len() >= 2048 {
+                history.pop_front();
+            }
+            history.push_back(crate::log::Row::from_packet(&packet, ordinal));
+        }
     }
     let received = Instant::now();
     if let Some(frame) = &camera.frame {
@@ -153,37 +180,6 @@ fn validate<'a>(
         }
         sequence = pose.sequence;
         exposure = Some(capture);
-    }
-    Ok(())
-}
-
-fn record(
-    camera: &mut Camera,
-    runs: &Path,
-    publisher: &str,
-    frames: &[u8],
-) -> Result<(), StatusCode> {
-    let disk_error = |error: std::io::Error| {
-        crate::app::journal::event("ERROR", "camera recording", error.to_string());
-        StatusCode::SERVICE_UNAVAILABLE
-    };
-    if camera.recording.is_none() {
-        let recording = Recording::create(runs, publisher).map_err(disk_error)?;
-        crate::app::journal::event(
-            "INFO",
-            "camera recording",
-            recording.path.display().to_string(),
-        );
-        camera.recording = Some(Arc::new(recording));
-    }
-    let result = camera
-        .recording
-        .as_ref()
-        .expect("recording opened")
-        .append(frames);
-    if let Err(error) = result {
-        camera.recording = None;
-        return Err(disk_error(error));
     }
     Ok(())
 }

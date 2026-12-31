@@ -9,7 +9,7 @@ mod journal;
 mod pairing;
 mod pose_wire;
 mod poses;
-mod recording;
+
 mod robot;
 mod stream;
 pub(crate) use controls::Control;
@@ -109,6 +109,12 @@ impl Sample<AlignedFrame> {
     }
 }
 
+#[derive(Default)]
+struct CameraHistory {
+    rows: std::collections::VecDeque<crate::log::Row>,
+    snapshot: Option<(Instant, usize, Arc<crate::log::Session>)>,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Camera {
     pub frame: Option<Sample<Arc<Frame>>>,
@@ -116,8 +122,8 @@ pub(crate) struct Camera {
     pub alignment: Option<Arc<Sample<AlignedFrame>>>,
     last_pose_batch: Option<Arc<Vec<Pose>>>,
     last_reference: Option<RobotReference>,
-    recording: Option<Arc<recording::Recording>>,
-    recording_enabled: bool,
+    pub feed: ozton_workspace::field::Feed,
+    history: Arc<Mutex<CameraHistory>>,
 }
 
 impl Camera {
@@ -129,20 +135,22 @@ impl Camera {
         sample.value.robot_reference.as_ref()
     }
 
-    pub(crate) fn recording_checkpoint(&self) -> Option<u64> {
-        self.recording.as_ref()?.native_bytes()
+    pub fn history(&self) -> Option<Arc<ozton_analysis::log::Session>> {
+        let history = self.history.lock().ok()?;
+        let line = history.rows.back()?.line;
+        if let Some((when, through, session)) = &history.snapshot {
+            if *through == line || when.elapsed() < Duration::from_millis(100) {
+                return Some(session.clone());
+            }
+        }
+        let rows = history.rows.iter().cloned().collect();
+        drop(history);
+        let session = Arc::new(crate::log::Session::from_rows(rows, 0));
+        self.history.lock().ok()?.snapshot = Some((Instant::now(), line, session.clone()));
+        Some(session)
     }
-
-    pub fn recording_session(&self) -> Option<Arc<ozton_analysis::log::Session>> {
-        self.recording.as_ref()?.session()
-    }
-
-    pub fn recording_path(&self) -> Option<&Path> {
-        Some(&self.recording.as_ref()?.path)
-    }
-
     pub fn recording_enabled(&self) -> bool {
-        self.recording_enabled
+        self.feed.recording()
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -220,8 +228,6 @@ impl Listener {
     }
 
     pub fn start_recording(address: SocketAddr, project: &Path) -> Result<Self, crate::HubError> {
-        let runs = project.join("runs");
-        std::fs::create_dir_all(&runs)?;
         Self::bind(address, Some(project.canonicalize()?.join("runs")))
     }
 
@@ -300,112 +306,6 @@ impl Listener {
             .lock()
             .expect("companion data lock poisoned")
             .camera_snapshots()
-    }
-
-    pub fn start_camera(&self, publisher: &str) -> Result<(), crate::HubError> {
-        cameras::store(&self.data, publisher.to_owned(), |camera, _, _| {
-            if !camera.active() || camera.recording_enabled {
-                return Err(axum::http::StatusCode::CONFLICT);
-            }
-            camera.recording_enabled = true;
-            Ok(axum::http::StatusCode::NO_CONTENT)
-        })
-        .map(|_| ())
-        .map_err(|_| "Camera is unavailable or already recording".into())
-    }
-
-    pub fn stop_camera(
-        &self,
-        publisher: String,
-    ) -> std::sync::mpsc::Receiver<Result<Option<PathBuf>, crate::HubError>> {
-        let data = Arc::clone(&self.data);
-        let (send, receive) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut recording = None;
-            let result = cameras::store(&data, publisher, |camera, _, _| {
-                camera.recording_enabled = false;
-                recording = camera.recording.take();
-                Ok(axum::http::StatusCode::NO_CONTENT)
-            })
-            .map_err(|status| {
-                crate::HubError::from(format!("Could not close camera recording ({status})"))
-            })
-            .and_then(|_| {
-                recording
-                    .map(|recording| recording.finish().map(|()| recording.path.clone()))
-                    .transpose()
-                    .map_err(|error| {
-                        crate::HubError::from(format!("Could not save camera recording: {error}"))
-                    })
-            });
-            let _ = send.send(result);
-        });
-        receive
-    }
-
-    /// Start synchronized recording across all selected active iPhones together.
-    /// Returns the number of cameras that began recording.
-    pub fn start_cameras(&self, publishers: &[String]) -> Result<usize, crate::HubError> {
-        let unique = fusion::normalize_selection(publishers);
-        if unique.is_empty() {
-            return Err("Select at least one iPhone camera".into());
-        }
-        let mut started = 0usize;
-        for publisher in unique {
-            let ok = cameras::store(&self.data, publisher, |camera, _, _| {
-                if !camera.active() || camera.recording_enabled {
-                    return Err(axum::http::StatusCode::CONFLICT);
-                }
-                camera.recording_enabled = true;
-                Ok(axum::http::StatusCode::NO_CONTENT)
-            })
-            .is_ok();
-            if ok {
-                started += 1;
-            }
-        }
-        if started == 0 {
-            Err("No selected iPhone cameras are active and available to record".into())
-        } else {
-            Ok(started)
-        }
-    }
-
-    /// Stop recording cleanly across all selected iPhones and return every saved `.log` path.
-    pub fn stop_cameras(
-        &self,
-        publishers: Vec<String>,
-    ) -> std::sync::mpsc::Receiver<Vec<Result<Option<PathBuf>, crate::HubError>>> {
-        let data = Arc::clone(&self.data);
-        let unique = fusion::normalize_selection(&publishers);
-        let (send, receive) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut results = Vec::with_capacity(unique.len());
-            for publisher in unique {
-                let mut recording = None;
-                let result = cameras::store(&data, publisher, |camera, _, _| {
-                    camera.recording_enabled = false;
-                    recording = camera.recording.take();
-                    Ok(axum::http::StatusCode::NO_CONTENT)
-                })
-                .map_err(|status| {
-                    crate::HubError::from(format!("Could not close camera recording ({status})"))
-                })
-                .and_then(|_| {
-                    recording
-                        .map(|recording| recording.finish().map(|()| recording.path.clone()))
-                        .transpose()
-                        .map_err(|error| {
-                            crate::HubError::from(format!(
-                                "Could not save camera recording: {error}"
-                            ))
-                        })
-                });
-                results.push(result);
-            }
-            let _ = send.send(results);
-        });
-        receive
     }
 
     pub fn has_motion_sessions(&self) -> bool {

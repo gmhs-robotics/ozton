@@ -232,13 +232,8 @@ impl Listener {
             .map_err(|_| "Phone list unavailable")?
             .remove(id)?;
         let mut data = self.data.lock().map_err(|_| "Camera list unavailable")?;
-        if data
-            .cameras
-            .get(id)
-            .is_some_and(|slot| !slot.snapshot.recording_enabled)
-        {
-            data.cameras.remove(id);
-        }
+        // Field keeps its recorder and flushes queued batches when the feed disappears.
+        data.cameras.remove(id);
         Ok(())
     }
 
@@ -256,6 +251,15 @@ mod tests {
 
     use super::*;
     use crate::companion::stream::tests::{client, read_packet};
+
+    impl Listener {
+        pub(crate) fn pair_test_phone(&self, id: &str) -> String {
+            let mut phones = self.phones.lock().unwrap();
+            let token = phones.invite().unwrap();
+            phones.enroll(&token, Some(id.to_owned())).unwrap();
+            token
+        }
+    }
 
     #[test]
     fn phones_enroll_independently_and_revocation_stops_only_their_streams() {
@@ -327,8 +331,20 @@ mod tests {
             status(&second, "b"),
             Err(ureq::Error::StatusCode(401))
         ));
+        let uploading = hub
+            .phones
+            .lock()
+            .unwrap()
+            .authenticate(&first, Some("a"), Some("a"))
+            .unwrap();
         hub.remove_phone("a").unwrap();
-        assert!(hub.cameras().is_empty());
+        assert_eq!(
+            super::super::cameras::store(&hub.data, "a".into(), Some(&uploading), |_, _| {
+                Ok(StatusCode::NO_CONTENT)
+            }),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+        assert!(hub.data.lock().unwrap().cameras.is_empty());
         assert_eq!(stream.read(&mut [0]).unwrap(), 0);
         assert!(matches!(
             status(&first, "a"),

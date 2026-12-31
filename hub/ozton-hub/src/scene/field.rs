@@ -19,6 +19,7 @@ pub(crate) fn draw_obstacles(cfg: &Config) {
 pub(crate) struct FieldState<'a> {
     pub fixtures: bool,
     pub pieces: &'a [DynamicPiece],
+    fixtures_state: Option<&'a ozton_simulator::ScoreRecord>,
     pub score: Option<&'a ozton_simulator::ScoreRecord>,
 }
 
@@ -41,13 +42,26 @@ impl<'a> FieldState<'a> {
             fixtures,
             pieces,
             score,
+            fixtures_state: score,
         }
     }
 
+    pub fn with_estimate(
+        mut self,
+        frame: Option<&'a crate::workspaces::field::estimate::Frame>,
+    ) -> Self {
+        if let Some(frame) =
+            frame.filter(|_| self.fixtures && self.pieces.is_empty() && self.score.is_none())
+        {
+            self.pieces = &frame.pieces;
+            self.fixtures_state = frame.fixtures.as_ref();
+        }
+        self
+    }
     pub fn draw(&self, assets: &crate::models::Assets) {
         if self.fixtures {
             assets.draw_field_dynamic(self.pieces);
-            assets.draw_moving(self.score);
+            assets.draw_moving(self.fixtures_state);
         } else {
             assets.draw_field(FieldLayout::Empty);
         }

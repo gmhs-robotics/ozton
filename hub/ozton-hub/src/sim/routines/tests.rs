@@ -62,6 +62,6 @@ fn explicit_pose_launch_preserves_the_selected_callback_and_start() {
         ["--ozton-route", "Blue Tower", "match\tblue\tright"]
     );
     assert_eq!(settings.get("OZTON_SIM_START_POSE"), Some("0.8,0.6,0"));
-    assert_eq!(settings.get("OZTON_SIM_FIELD"), Some("override_match"));
+    assert_eq!(settings.get("OZTON_SIM_FIELD"), Some("empty"));
     assert_eq!(settings.get("OZTON_SIM_PLACEMENT"), Some("Renamed start"));
 }

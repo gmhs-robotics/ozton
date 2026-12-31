@@ -7,6 +7,44 @@ use crate::{shell::Page, App, Form};
 
 impl App {
     pub(crate) fn field_inspector(&mut self, ui: &mut Form) {
+        if self.field.draft.is_some() {
+            let root = self.root().map(std::path::Path::to_owned);
+            let occupied = self.field.occupied_ports(0);
+            let blocked = self.terminal.busy() || self.deployment.busy() || self.sim_building();
+            let mut commit = false;
+            let mut cancel = false;
+            ui.panel(|ui| {
+                match self.field.draft.as_mut() {
+                    Some(Source::Usb(live)) => {
+                        ui.heading("Add USB source");
+                        live.toolbar(ui, 0, blocked, &occupied);
+                    }
+                    Some(Source::Simulation(sim)) => {
+                        ui.heading("Add simulation");
+                        use crate::scene::FieldLayout;
+                        ui.select(
+                            "Session field",
+                            &mut self.field.draft_layout,
+                            [FieldLayout::Empty, FieldLayout::Skills, FieldLayout::Match]
+                                .map(|choice| (choice, choice.label().to_owned())),
+                        );
+                        sim.set_field_layout(self.field.draft_layout);
+                        sim.configure_source(ui, root.as_deref(), blocked);
+                        commit = ui.enabled(!sim.locked(), |ui| ui.primary("Add simulation"));
+                    }
+                    _ => {}
+                }
+                cancel = ui.button("Cancel");
+            });
+            if cancel {
+                self.field.draft = None;
+            } else if commit {
+                if let Err(error) = self.field.commit_draft() {
+                    self.fail(error);
+                }
+            }
+            return;
+        }
         if self.field.comparison.open {
             if let Some((id, time)) = self.field.comparison.ui(ui, &self.field.tabs) {
                 self.field.focus(id);
@@ -24,12 +62,7 @@ impl App {
                 self.run_comparison_ui(ui);
             } else {
                 ui.panel(|ui| {
-                    if self.field.live_setup {
-                        ui.strong("Sources");
-                        ui.weak("Live readings and field controls will appear here.");
-                    } else {
-                        ui.weak("Choose Live to connect sources or Recorded to open a log.");
-                    }
+                    ui.weak("Add a source to inspect this session.");
                 });
             }
             return;

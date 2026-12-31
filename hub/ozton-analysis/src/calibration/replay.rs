@@ -186,10 +186,9 @@ impl Replay {
                 .min_by(|a, b| (a.0 - time).abs().total_cmp(&(b.0 - time).abs()))
                 .filter(|(t, _)| (t - time).abs() <= 0.01)
                 .map(|(_, h)| *h);
-                let forward = run
-                    .camera
-                    .as_ref()
-                    .and_then(|camera| camera.straight_travel(slice.first()?.time, time));
+                let forward = slice
+                    .first()
+                    .and_then(|frame| run.observed_travel(frame.time, time));
                 let stopped = motors.values().all(|m| m.demand == 0 && m.rpm.abs() <= 3.);
                 slice.push(Frame {
                     time,

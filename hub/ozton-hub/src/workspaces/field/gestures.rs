@@ -270,12 +270,7 @@ impl Hub {
     ) -> Option<ozton_simulator::games::override_game::wire::Details> {
         let sim = self.live_field_sim(id)?;
         let tab = self.model.field.tabs.iter().find(|t| t.id == id)?;
-        let layout = match &tab.data {
-            Some(crate::workspaces::field::Data::Telemetry(data)) => {
-                tab.replay.field_layout(data.layout)
-            }
-            _ => tab.replay.field_layout(None),
-        };
+        let layout = tab.replay.field_layout();
         if layout == scene::FieldLayout::Empty {
             return None;
         }

@@ -1,10 +1,12 @@
 //! Independent field sessions and the common view of their data.
 pub(crate) mod brain_overlay;
 mod camera;
+pub(crate) mod capabilities;
 pub(super) mod companion_network;
 mod comparison;
 pub(crate) mod competition;
 mod display;
+pub(crate) mod estimate;
 pub(crate) mod evidence;
 pub(crate) mod field_controls;
 pub(crate) mod field_preview;
@@ -26,7 +28,6 @@ pub(crate) mod viewport;
 
 use std::sync::Arc;
 
-pub(crate) use ozton_workspace::capture_name;
 pub(crate) use tab::{Data, Source, Tab, Telemetry};
 
 use crate::{
@@ -56,7 +57,9 @@ pub(crate) struct Workspace {
     split: Option<groups::Split>,
     pub last_replay: Option<u64>,
     next_id: u64,
-    pub(crate) live_setup: bool,
+    closing: std::collections::BTreeSet<u64>,
+    pub(crate) draft: Option<Source>,
+    pub(crate) draft_layout: crate::scene::FieldLayout,
     sessions: mixed::Sessions,
     tiled: bool,
     /// None follows the layout default until the user opens or closes the inspector.
@@ -219,119 +222,37 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn start_phone_recording(&mut self, id: u64) -> Result<(), crate::HubError> {
-        if self.companion_project.is_none() {
-            return Err("Open a project to record iPhone poses".into());
-        }
-        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
-            return Err("Camera session is no longer open".into());
-        };
-        let Source::Camera(view) = &mut tab.source else {
-            return Err("Selected session is not a camera".into());
-        };
-        if !matches!(view.capture, camera::Capture::Setup) {
-            return Err("Camera recording is already active".into());
-        }
-        let Some(listener) = self
-            .listener
-            .as_ref()
-            .filter(|_| self.publishers.contains_key(&view.publisher))
-        else {
-            return Err("Connect the selected camera before recording".into());
-        };
-        listener.start_camera(&view.publisher)?;
-        view.capture = camera::Capture::Recording;
-        Ok(())
-    }
-
     pub(crate) fn open_phone(&mut self, publisher: String) -> u64 {
-        if let Some(id) = self.tabs.iter().find_map(|tab| match &tab.source {
-            Source::Camera(view) if !view.is_combined() && view.publisher == publisher => {
-                Some(tab.id)
-            }
-            _ => None,
-        }) {
-            self.focus(id);
+        let existing = self.session_phone(&publisher).or_else(|| {
+            self.tabs.iter().find_map(|tab| match &tab.source {
+                Source::Camera(view) if view.publisher == publisher => Some(tab.id),
+                _ => None,
+            })
+        });
+        if let Some(id) = existing {
+            self.inspect_source(id);
             return id;
         }
         self.add(Source::Camera(camera::CameraView::new(publisher)))
     }
 
-    pub(crate) fn open_combined_phones(&mut self, publishers: Vec<String>) -> u64 {
-        let normalized = companion::fusion::normalize_selection(&publishers);
-        if let Some(id) = self.tabs.iter().find_map(|tab| match &tab.source {
-            Source::Camera(view) if view.is_combined() && view.publishers == normalized => {
-                Some(tab.id)
-            }
-            _ => None,
+    pub(crate) fn open_combined_phones(
+        &mut self,
+        publishers: Vec<String>,
+    ) -> Result<(), crate::HubError> {
+        let names = companion::fusion::normalize_selection(&publishers);
+        if names.iter().any(|name| {
+            !self
+                .publishers
+                .get(name)
+                .is_some_and(|camera| camera.active())
         }) {
-            self.focus(id);
-            return id;
+            return Err("An iPhone disconnected".into());
         }
-        self.add(Source::Camera(camera::CameraView::combined(normalized)))
-    }
-
-    pub(crate) fn start_combined_recording(&mut self) -> Result<usize, crate::HubError> {
-        if self.companion_project.is_none() {
-            return Err("Open a robot project before recording and fusing iPhone sessions".into());
+        self.begin_live();
+        for name in names {
+            self.add_phone(name)?;
         }
-        let Some(listener) = &self.listener else {
-            return Err("Start the companion listener first".into());
-        };
-        let selected = companion::fusion::normalize_selection(&self.devices.selected_cameras);
-        if selected.len() < 2 {
-            return Err("Select at least 2 iPhones for a combined recording".into());
-        }
-        let started = listener.start_cameras(&selected)?;
-        self.devices.begin_combined_recording(selected);
-        Ok(started)
-    }
-
-    pub(crate) fn stop_and_fuse_combined_recording(&mut self) -> Result<(), crate::HubError> {
-        let Some(listener) = &self.listener else {
-            self.devices.reset_capture();
-            return Err("Companion listener is not running".into());
-        };
-        let Some(project) = self.companion_project.clone() else {
-            self.devices.reset_capture();
-            return Err("Open a robot project to save fused recordings".into());
-        };
-        let Some(publishers) = self.devices.take_recording_publishers() else {
-            return Err("No combined multi-iPhone recording is active".into());
-        };
-        let stop_rx = listener.stop_cameras(publishers);
-        let runs_dir = project.join("runs");
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let outcome = match stop_rx.recv() {
-                Ok(results) => {
-                    let mut paths = Vec::new();
-                    let mut errors = Vec::new();
-                    for res in results {
-                        match res {
-                            Ok(Some(path)) => paths.push(path),
-                            Ok(None) => {}
-                            Err(err) => errors.push(err.to_string()),
-                        }
-                    }
-                    if paths.len() >= 2 {
-                        companion::fusion::fuse_recordings(&paths, &runs_dir)
-                    } else if paths.len() == 1 {
-                        Err(
-                            "Only 1 iPhone captured poses during the run; open its recording in Recordings or ensure 2+ cameras see the robot tag."
-                                .into(),
-                        )
-                    } else if !errors.is_empty() {
-                        Err(errors.join(" · ").into())
-                    } else {
-                        Err("No poses were captured by the selected iPhones".into())
-                    }
-                }
-                Err(_) => Err("Combined camera recording stopped before saving".into()),
-            };
-            let _ = tx.send(outcome);
-        });
-        self.devices.begin_fusing(rx);
         Ok(())
     }
 
@@ -346,15 +267,19 @@ impl Workspace {
             .count()
     }
 
-    pub(crate) fn add_phone(&mut self, publisher: String) -> u64 {
+    pub(crate) fn add_phone(&mut self, publisher: String) -> Result<u64, crate::HubError> {
         if let Some(id) = self.session_phone(&publisher) {
-            self.focus(id);
-            return id;
+            self.inspect_source(id);
+            return Ok(id);
         }
         self.attach(Source::Camera(camera::CameraView::new(publisher)))
     }
 
     pub fn add(&mut self, source: Source) -> u64 {
+        self.mount(source, None)
+    }
+
+    fn mount(&mut self, source: Source, session: Option<u64>) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         let follow_live = !matches!(&source, Source::Replay { .. });
@@ -370,7 +295,6 @@ impl Workspace {
         );
         replay.follow_live = follow_live;
         self.tabs.push(Tab {
-            controls: None,
             id,
             input: id,
             entity: id,
@@ -384,8 +308,9 @@ impl Workspace {
             detached: false,
             background: false,
         });
-        self.sessions.insert(id);
-        self.live_setup = false;
+        self.sessions.insert(id, session);
+        self.bind_layout(id);
+        self.draft = None;
         self.join_focused_group(id);
         id
     }
@@ -400,10 +325,10 @@ impl Workspace {
         if self.release_view(id) {
             return;
         }
-        if let Some(session) = self.phone_capture_session(id) {
+        if let Some(session) = self.session_id(id) {
             self.finish_capture(session, None);
         }
-        let listener = self.listener.as_ref();
+        self.closing.insert(id);
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
             match &mut tab.source {
                 Source::Usb(live) if live.active() => {
@@ -413,18 +338,6 @@ impl Workspace {
                 Source::Simulation(sim) if sim.running() || sim.finishing() => {
                     if sim.running() {
                         sim.stop();
-                    }
-                    return;
-                }
-                Source::Camera(view) if !view.is_combined() && view.capture.started() => {
-                    if matches!(view.capture, camera::Capture::Recording) {
-                        if let Some(listener) = listener {
-                            view.capture = camera::Capture::Saving(
-                                listener.stop_camera(view.publisher.clone()),
-                            );
-                        } else {
-                            self.remove_tab(id);
-                        }
                     }
                     return;
                 }
@@ -447,6 +360,7 @@ impl Workspace {
         if self.detached_controller == Some(id) {
             self.detached_controller = None;
         }
+        self.closing.remove(&id);
         let removed = self.tabs.remove(index);
         if !self.tabs.iter().any(|t| t.input == removed.input) {
             self.sessions.remove(removed.input);
@@ -494,10 +408,9 @@ impl Workspace {
     }
 
     fn statuses(&self, sample_live: bool) -> Vec<SessionStatus> {
-        self.tabs
-            .iter()
-            .map(|tab| SessionStatus {
-                id: tab.id,
+        self.session_views()
+            .map(|(id, tab)| SessionStatus {
+                id,
                 title: tab.title(),
                 kind: tab.source.kind(),
                 frame: tab.companion_frame(sample_live),

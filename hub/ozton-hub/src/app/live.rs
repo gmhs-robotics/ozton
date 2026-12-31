@@ -37,7 +37,7 @@ pub struct Live {
     connected: bool,
     retrying: bool,
     scanned: bool,
-    review_ready: Option<PathBuf>,
+
     pending_autoconnect: Option<ConnectTarget>,
 }
 
@@ -48,8 +48,18 @@ impl Live {
             .and_then(|stream| stream.view.lock().ok().map(|v| Arc::clone(&v)))
     }
 
-    pub fn capture_path(&self) -> Option<&Path> {
-        self.stream.as_ref().map(|stream| stream.capture.as_path())
+    pub(crate) fn feed(&self) -> Option<ozton_workspace::field::Feed> {
+        self.stream
+            .as_ref()
+            .filter(|_| self.connected)
+            .map(|stream| stream.feed.clone())
+    }
+
+    pub(crate) fn devices(&self) -> Vec<serde_json::Value> {
+        self.ports
+            .iter()
+            .map(|device| serde_json::json!({"port":device.system_port,"label":device.label()}))
+            .collect()
     }
 
     pub fn port(&self) -> Option<&str> {
@@ -69,10 +79,6 @@ impl Live {
             self.connected = false;
             stream.disconnect();
         }
-    }
-
-    pub fn take_review(&mut self) -> Option<PathBuf> {
-        self.review_ready.take()
     }
 
     pub fn active(&self) -> bool {
@@ -152,7 +158,7 @@ impl Live {
 
     pub fn poll(
         &mut self,
-        root: Option<&Path>,
+        _root: Option<&Path>,
         occupied: &[String],
     ) -> Option<Result<&'static str, crate::HubError>> {
         if let Some(scan) = &self.scan {
@@ -201,17 +207,7 @@ impl Live {
                     .into()));
                 }
                 self.selected = Some(port.clone());
-                let name = crate::workspaces::field::capture_name("usb");
-                let path = if let Some(root) = root {
-                    let runs = root.join("runs");
-                    if let Err(error) = std::fs::create_dir_all(&runs) {
-                        return Some(Err(format!("Could not create runs folder: {error}").into()));
-                    }
-                    runs.join(name)
-                } else {
-                    std::env::temp_dir().join(name)
-                };
-                self.connect(port, path);
+                self.connect(port);
             }
         }
         let stream = self.stream.as_ref()?;
@@ -242,14 +238,14 @@ impl Live {
         };
         self.connected = false;
         self.retrying = false;
-        self.review_ready = Some(stream.capture.clone());
+
         self.stream = None;
         Some(result)
     }
 
-    fn connect(&mut self, port: String, path: PathBuf) {
+    fn connect(&mut self, port: String) {
         self.selected = Some(port.clone());
-        self.stream = Some(usb::Stream::open(port, path));
+        self.stream = Some(usb::Stream::open(port));
     }
 
     fn latest(&self) -> Option<usb::Sample> {
@@ -273,7 +269,7 @@ impl Live {
     pub(crate) fn toolbar(&mut self, ui: &mut Form, id: u64, uploading: bool, occupied: &[String]) {
         let p = ui.p;
         if let Some(stream) = self.stream.as_mut() {
-            ui.weak("USB log");
+            ui.weak("USB telemetry");
             if self.retrying {
                 ui.colored_label(p.yellow, "Waiting for radio reply · retrying");
             }
@@ -283,7 +279,7 @@ impl Live {
             ui.command_button(
                 !stream.stopping(),
                 false,
-                "Disconnect & review",
+                "Disconnect",
                 Command::Session(id, SessionCommand::Usb(UsbCaptureCommand::Stop)),
             );
         } else {
@@ -324,7 +320,11 @@ impl Live {
                             .is_some_and(|port| !occupied.contains(port))
                         && self.scan.is_none(),
                     Button::Primary,
-                    "Connect",
+                    if id == 0 {
+                        "Add and connect"
+                    } else {
+                        "Connect"
+                    },
                     Command::Session(id, SessionCommand::Usb(UsbCaptureCommand::Connect)),
                 );
             } else if self.scan.is_none() && self.scanned {
@@ -336,7 +336,7 @@ impl Live {
     pub(crate) fn dispatch_capture(
         &mut self,
         command: UsbCaptureCommand,
-        root: Option<&Path>,
+        _root: Option<&Path>,
         blocked: bool,
         occupied: &[String],
     ) -> Result<bool, crate::HubError> {
@@ -353,21 +353,7 @@ impl Live {
                 else {
                     return Ok(false);
                 };
-                let name = crate::workspaces::field::capture_name("usb");
-                let capture = if let Some(root) = root {
-                    let runs = root.join("runs");
-                    std::fs::create_dir_all(&runs)?;
-                    Some(runs.join(&name))
-                } else {
-                    rfd::FileDialog::new()
-                        .set_file_name(&name)
-                        .add_filter("Ozton recording", &["log"])
-                        .save_file()
-                };
-                let Some(path) = capture else {
-                    return Ok(false);
-                };
-                self.connect(port, path);
+                self.connect(port);
             }
             _ => return Ok(false),
         }
@@ -443,8 +429,8 @@ impl App {
             return;
         }
         match std::fs::copy(&source, &destination) {
-            Ok(_) => self.succeed(format!("USB log copied to {}", destination.display())),
-            Err(error) => self.fail(format!("Could not copy USB log: {error}")),
+            Ok(_) => self.succeed(format!("USB telemetry copied to {}", destination.display())),
+            Err(error) => self.fail(format!("Could not copy USB telemetry: {error}")),
         }
     }
 }
@@ -463,7 +449,7 @@ mod tests {
         assert!(live.active());
         assert!(matches!(live.poll(None, &[]), Some(Err(_))));
         assert!(!live.active());
-        assert!(live.capture_path().is_none());
+        assert!(live.feed().is_none());
         live.pending_autoconnect = Some(ConnectTarget::Port("uploaded".into()));
         live.stop();
         assert!(!live.active());
@@ -493,24 +479,18 @@ mod tests {
     }
 
     #[test]
-    fn live_views_resolve_the_controller_in_their_own_session_only() {
+    fn no_control_without_an_acknowledged_controller_link() {
         use crate::workspaces::field::{Source, Workspace};
         let mut field = Workspace::default();
-        let id = field.attach(Source::Usb(Live {
-            connected: true,
-            ..Default::default()
-        }));
-        let phone = field.add_phone("Tripod".into());
-        assert_eq!(field.visible(), [id, phone]);
-        assert_eq!(field.add_phone("Tripod".into()), phone);
-        assert_eq!(field.tabs.len(), 2);
-        assert_eq!(field.live_targets(phone), [id]);
-        assert_eq!(field.live_targets(id), [id]);
+        let first = field.attach(Source::Usb(Live::default())).unwrap();
+        let phone = field.add_phone("Tripod".into()).unwrap();
+        assert_eq!(field.visible(), [first]);
+        assert_eq!(field.add_phone("Tripod".into()).unwrap(), phone);
+        assert!(field.live_targets(phone).is_empty());
+        assert!(field.attach(Source::Usb(Live::default())).is_err());
         field.begin_live();
-        let other_phone = field.add_phone("Tripod".into());
-        assert_ne!(phone, other_phone);
-        assert!(field.live_targets(other_phone).is_empty());
-        let second = field.attach(Source::Usb(Live::default()));
-        assert_eq!(field.visible(), [other_phone, second]);
+        let other = field.add_phone("Tripod".into()).unwrap();
+        assert_ne!(field.session_id(phone), field.session_id(other));
+        assert!(field.attach(Source::Usb(Live::default())).is_ok());
     }
 }

@@ -141,7 +141,6 @@ fn invoke(
             "log",
             "directory",
             "robot_json",
-            "manifest",
             "left_log",
             "right_log",
             "out_log",
@@ -149,6 +148,20 @@ fn invoke(
         ] {
             if let Some(serde_json::Value::String(path)) = arguments.get_mut(key) {
                 *path = std::path::absolute(&*path)?.to_string_lossy().into_owned();
+            }
+        }
+        let sessions = match name {
+            "calibrate_sessions" => arguments.get_mut("sessions"),
+            "hub_field" => arguments
+                .get_mut("action")
+                .and_then(|action| action.get_mut("sessions")),
+            _ => None,
+        };
+        if let Some(serde_json::Value::Array(paths)) = sessions {
+            for value in paths {
+                if let serde_json::Value::String(path) = value {
+                    *path = std::path::absolute(&*path)?.to_string_lossy().into_owned();
+                }
             }
         }
         let request = Request {
