@@ -8,8 +8,8 @@ use ozton_simulator::SimRobotSpec;
 use super::{replay::Replay, Data};
 
 enum Target {
-    Response(Vec<(u8, MotorKind)>),
-    Damping(Vec<String>),
+    Response(Vec<(u8, MotorKind, f64)>),
+    Damping(Vec<(String, f64)>),
     Grip,
     Lateral,
 }
@@ -19,14 +19,13 @@ struct Parameter {
     name: String,
     baseline: f64,
     step: f64,
-    bounds: [f64; 2],
 }
 
 impl Parameter {
     fn set(&self, profile: &mut Calibration, value: f64) {
         match &self.target {
             Target::Response(motors) => {
-                for &(port, gearset) in motors {
+                for &(port, gearset, offset) in motors {
                     profile
                         .motors
                         .entry(port)
@@ -36,12 +35,14 @@ impl Parameter {
                             feedforward: None,
                             velocity_response_s: None,
                         })
-                        .velocity_response_s = Some(value);
+                        .velocity_response_s = Some(value + offset);
                 }
             }
             Target::Damping(joints) => {
-                for id in joints {
-                    profile.joint_damping_nm_s_rad.insert(id.clone(), value);
+                for (id, offset) in joints {
+                    profile
+                        .joint_damping_nm_s_rad
+                        .insert(id.clone(), value + offset);
                 }
             }
             Target::Grip => profile.tire_grip_scale = Some(value),
@@ -76,7 +77,7 @@ fn parameters(
                     .any(|j| Some(&j.id) == motor.joint_id.as_ref())
             })
             .collect();
-        let (Some(first), Some(joint)) = (motors.first(), joints.first()) else {
+        if motors.is_empty() || joints.is_empty() {
             continue;
         };
         let ports: Vec<_> = motors.iter().map(|motor| motor.port).collect();
@@ -87,24 +88,30 @@ fn parameters(
                 .and_then(|m| m.velocity_response_s)
                 .unwrap_or_default()
         };
-        let baseline = response(&first.id);
+        // A single correction per shaft keeps existing differences between
+        // members. Use the smallest value as the coordinate so offsets stay nonnegative.
+        let baseline = motors
+            .iter()
+            .map(|motor| response(&motor.id))
+            .fold(f64::INFINITY, f64::min);
         let name = format!("Ports {ports:?} · velocity_response_s");
         if !train.excited(&ports, true) || !test.excited(&ports, true) {
             lines.push(format!("Skipped {name} · need velocity commands with ≤50 ms feedback in training and holdout."));
-        } else if motors.iter().any(|m| response(&m.id) != baseline) {
-            lines.push(format!(
-                "Skipped {name} · different installed response times on one shaft."
-            ));
         } else {
             parameters.push(Parameter {
                 name,
                 baseline,
-                step: 0.04,
-                bounds: [0.001, 0.5],
+                step: (baseline * 0.2).max(0.04),
                 target: Target::Response(
                     motors
                         .iter()
-                        .map(|m| (m.port, m.gearset.robot_kind()))
+                        .map(|motor| {
+                            (
+                                motor.port,
+                                motor.gearset.robot_kind(),
+                                response(&motor.id) - baseline,
+                            )
+                        })
                         .collect(),
                 ),
             });
@@ -114,17 +121,21 @@ fn parameters(
             lines.push(format!(
                 "Skipped {name} · need shaft travel in training and holdout."
             ));
-        } else if joints.iter().any(|j| j.damping != joint.damping) {
-            lines.push(format!(
-                "Skipped {name} · different installed damping values on one shaft."
-            ));
         } else {
+            let baseline = joints
+                .iter()
+                .map(|joint| joint.damping)
+                .fold(f64::INFINITY, f64::min);
             parameters.push(Parameter {
                 name,
-                baseline: joint.damping,
-                step: 0.001,
-                bounds: [0., 0.05],
-                target: Target::Damping(joints.iter().map(|j| j.id.clone()).collect()),
+                baseline,
+                step: (baseline * 0.2).max(0.001),
+                target: Target::Damping(
+                    joints
+                        .iter()
+                        .map(|joint| (joint.id.clone(), joint.damping - baseline))
+                        .collect(),
+                ),
             });
         }
     }
@@ -139,8 +150,7 @@ fn parameters(
             name: "tire_grip_scale".into(),
             baseline: spec.physics.tire_grip_scale,
             // Probe toward slip, since extra grip can leave a sticking tire unchanged.
-            step: -0.2,
-            bounds: [0.25, 2.],
+            step: -0.2 * spec.physics.tire_grip_scale.max(1.),
             target: Target::Grip,
         });
     } else {
@@ -150,8 +160,7 @@ fn parameters(
         parameters.push(Parameter {
             name: "omni_lateral_scale".into(),
             baseline: spec.physics.omni_lateral_scale,
-            step: 0.2,
-            bounds: [0.25, 2.],
+            step: 0.2 * spec.physics.omni_lateral_scale.max(1.),
             target: Target::Lateral,
         });
     } else {
@@ -181,6 +190,29 @@ fn evaluate(
     replay.residuals(&trial)
 }
 
+// A wall hit or brownout can be local to a probe. Reuse the same complete
+// slices on both sides of the baseline so the residuals remain comparable.
+fn probe(
+    value: f64,
+    step: f64,
+    mut evaluate: impl FnMut(f64) -> Result<DVector<f64>, String>,
+) -> Result<(DVector<f64>, f64), String> {
+    let mut reason = String::from("no representable step");
+    for fraction in [1., 0.5, 0.25] {
+        for direction in [step, -step] {
+            let trial = value + fraction * direction;
+            if !trial.is_finite() || trial <= 0. || trial == value {
+                continue;
+            }
+            match evaluate(trial) {
+                Ok(errors) => return Ok((errors, trial - value)),
+                Err(error) => reason = error,
+            }
+        }
+    }
+    Err(reason)
+}
+
 impl Data<'_> {
     pub(super) fn dynamics(
         &self,
@@ -208,21 +240,37 @@ impl Data<'_> {
         let mut errors = train.residuals(spec)?;
         let before = test.residuals(spec)?;
         let initial = errors.norm();
-        for iteration in 0..5 {
+        // Limit expensive Rapier replays per fit, independently of the robot's size.
+        'iterations: for iteration in 0..5 {
             let mut columns = Vec::new();
             let mut index = 0;
             while index < parameters.len() {
                 let parameter = &parameters[index];
                 let mut trial = values.clone();
                 let step = parameter.step / (1 << iteration.min(2)) as f64;
-                let [lower, upper] = parameter.bounds;
-                let step = if (lower..=upper).contains(&(trial[index] + step)) {
-                    step
-                } else {
-                    -step
+                let (probed, step) = match probe(values[index], step, |value| {
+                    trial[index] = value;
+                    evaluate(spec, &train, &parameters, &trial)
+                }) {
+                    Ok(result) => result,
+                    Err(reason) if iteration == 0 => {
+                        lines.push(format!(
+                            "Skipped {} · all trial steps failed. {reason}",
+                            parameter.name
+                        ));
+                        parameters.remove(index);
+                        values.remove(index);
+                        continue;
+                    }
+                    Err(reason) => {
+                        lines.push(format!(
+                            "Stopped refining {} · checking the last clean fit. {reason}",
+                            parameter.name
+                        ));
+                        break 'iterations;
+                    }
                 };
-                trial[index] += step;
-                let difference = evaluate(spec, &train, &parameters, &trial)? - &errors;
+                let difference = probed - &errors;
                 if iteration == 0 && difference.amax() < 1e-4 {
                     lines.push(format!(
                         "Skipped {} · no measurable simulator response.",
@@ -251,22 +299,29 @@ impl Data<'_> {
                 ));
             };
             let mut improved = false;
-            for fraction in [1., 0.5, 0.25] {
-                let trial: Vec<_> = parameters
+            let mut failure = None;
+            for fraction in [1., 0.5, 0.25, 0.125] {
+                let trial: Vec<_> = values
                     .iter()
-                    .zip(&values)
                     .zip(delta.iter())
-                    .map(|((p, value), change)| {
-                        (value + fraction * change).clamp(p.bounds[0], p.bounds[1])
-                    })
+                    .map(|(value, change)| (value + fraction * change).max(0.))
                     .collect();
-                let next = evaluate(spec, &train, &parameters, &trial)?;
+                let next = match evaluate(spec, &train, &parameters, &trial) {
+                    Ok(next) => next,
+                    Err(reason) => {
+                        failure = Some(reason);
+                        continue;
+                    }
+                };
                 if next.norm() < errors.norm() {
                     values = trial;
                     errors = next;
                     improved = true;
                     break;
                 }
+            }
+            if let Some(reason) = failure {
+                lines.push(format!("Rejected a trial step during refinement. {reason}"));
             }
             if !improved || errors.norm() < 1e-8 {
                 break;
@@ -322,4 +377,41 @@ fn coupled_responses_must_be_independent() {
         &response
     )
     .is_none());
+}
+
+#[test]
+fn probes_retry_both_sides_without_losing_clean_slices() {
+    let mut attempts = Vec::new();
+    let (errors, step) = probe(1., -0.2, |value| {
+        attempts.push(value);
+        if value < 1. {
+            Err("perimeter".into())
+        } else if value > 1.15 {
+            Err("brownout".into())
+        } else {
+            Ok(DVector::from_vec(vec![value]))
+        }
+    })
+    .unwrap();
+    assert_eq!(attempts, [0.8, 1.2, 0.9, 1.1]);
+    assert_eq!(errors[0], 1. + step);
+    assert_eq!(
+        probe(0., 0.1, |_| Err("brownout".into())).unwrap_err(),
+        "brownout"
+    );
+}
+
+#[test]
+fn shared_damping_preserves_offsets_above_previous_lift_limit() {
+    let parameter = Parameter {
+        name: "lift".into(),
+        target: Target::Damping(vec![("drive".into(), 0.), ("output".into(), 0.04)]),
+        baseline: 0.08,
+        step: 0.016,
+    };
+    let mut profile = Calibration::default();
+    parameter.set(&mut profile, 0.09);
+    assert_eq!(profile.joint_damping_nm_s_rad["drive"], 0.09);
+    assert_eq!(profile.joint_damping_nm_s_rad["output"], 0.13);
+    profile.validate().unwrap();
 }
