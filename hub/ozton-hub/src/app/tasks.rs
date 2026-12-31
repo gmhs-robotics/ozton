@@ -301,11 +301,13 @@ impl App {
         self.start_streaming_run(path, false);
     }
 
-    pub(crate) fn start_streaming_run(&mut self, path: PathBuf, autoplay: bool) {
+    fn start_recording_tab(&mut self, path: PathBuf, autoplay: bool) -> Result<u64, String> {
         let path = path.canonicalize().unwrap_or(path);
         if self.field.capture_busy(&path) {
-            self.fail("Pause recording and wait for saving to finish before opening it");
-            return;
+            return Err(format!(
+                "{}: Pause recording and wait for saving to finish before opening it",
+                crate::workspaces::field::file_label(&path)
+            ));
         }
         let placeholder = Arc::new(Loaded::placeholder(path.clone()));
         let loader = StreamingRun::start(path, autoplay);
@@ -320,6 +322,53 @@ impl App {
                 .map(crate::workspaces::field::Data::Telemetry);
         }
         self.page = Page::Field;
+        Ok(id)
+    }
+
+    pub(crate) fn start_streaming_run(&mut self, path: PathBuf, autoplay: bool) -> bool {
+        match self.start_recording_tab(path, autoplay) {
+            Ok(_) => true,
+            Err(error) => {
+                self.fail(error);
+                false
+            }
+        }
+    }
+
+    pub(crate) fn open_recordings(
+        &mut self,
+        paths: Vec<PathBuf>,
+        mut failures: Vec<String>,
+    ) -> usize {
+        if paths.is_empty() && failures.is_empty() {
+            return 0;
+        }
+        if failures.is_empty() && paths.len() == 1 {
+            return paths
+                .into_iter()
+                .next()
+                .map_or(0, |path| usize::from(self.start_streaming_run(path, false)));
+        }
+        let total = paths.len() + failures.len();
+        let mut pending = std::collections::BTreeSet::new();
+        for path in paths {
+            match self.start_recording_tab(path, false) {
+                Ok(id) => {
+                    pending.insert(id);
+                }
+                Err(error) => failures.push(error),
+            }
+        }
+        let opened = pending.len();
+        if !pending.is_empty() {
+            self.field
+                .register_recording_batch(total, pending, failures);
+        } else if let Err(error) =
+            crate::workspaces::field::format_batch_summary(0, total, &failures)
+        {
+            self.fail(error);
+        }
+        opened
     }
 
     pub(crate) fn run_recording(&mut self) {
@@ -422,9 +471,16 @@ impl App {
                 }
             }
         }
+        for result in self.field.take_recording_batch_notices() {
+            match result {
+                Ok(message) => self.succeed(message),
+                Err(error) => self.fail(error),
+            }
+        }
         if !self.finish_transition() && !self.loading_project() {
-            while let Some(path) = self.field.pending_recordings.pop_front() {
-                self.load_run(path);
+            let paths: Vec<_> = self.field.pending_recordings.drain(..).collect();
+            if !paths.is_empty() {
+                self.open_recordings(paths, Vec::new());
             }
         }
         if let Some(result) = self.recordings.poll() {

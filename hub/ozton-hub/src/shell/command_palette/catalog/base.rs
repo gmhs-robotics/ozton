@@ -158,8 +158,8 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Recordings,
             glyph: "record",
-            title: "Open recording…".into(),
-            subtitle: None,
+            title: "Open recordings…".into(),
+            subtitle: Some("Select one or more .log files as separate sessions".into()),
             command: Command::Action(Action::OpenRecording),
         },
         PaletteItem {
