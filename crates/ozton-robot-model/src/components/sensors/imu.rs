@@ -11,7 +11,7 @@ pub struct Imu {
     pub bias_dps: f64,
     /// RMS noise at the report rate.
     pub noise_dps: Option<f64>,
-    /// Override the simulator's accelerated calibration interval.
+    /// Measured calibration duration for this device, overriding the catalog.
     pub calibration_ms: Option<u32>,
 }
 
@@ -23,7 +23,8 @@ struct Integration {
     previous_velocity: Vector,
     correction: f64,
     calibration_s: f64,
-    calibration_angle: f64,
+    calibration_degrees: f64,
+    report_calibration_rad: f64,
     remaining_s: f64,
 }
 
@@ -51,7 +52,8 @@ impl InertialUnit {
             .calibration_ms
             .unwrap_or(imu_device::CALIBRATION_MS as u32);
         let state = &mut self.integration;
-        state.calibration_angle = 0.;
+        state.calibration_degrees = 0.;
+        state.report_calibration_rad = 0.;
         state.calibration_s = 0.;
         state.remaining_s = f64::from(ms) * 0.001;
         ms
@@ -59,12 +61,18 @@ impl InertialUnit {
     pub fn zero(&mut self, heading: f64) {
         self.heading = heading;
         self.integration.angle = Vector::ZERO;
+        self.integration.report_calibration_rad = 0.;
         self.integration.elapsed = 0.;
     }
     pub fn observe(&mut self, local_gyro: Vector, dt: f64) {
-        self.integration.angle += local_gyro * dt;
-        self.integration.elapsed += dt;
-        self.integration.accel_elapsed += dt;
+        let state = &mut self.integration;
+        // Calibration can end between Smart Port reports. A turn after the
+        // ready signal must not enter the zero-rate estimate for that report.
+        let calibrating = (state.remaining_s - state.elapsed).clamp(0., dt);
+        state.report_calibration_rad += local_gyro.z * calibrating;
+        state.angle += local_gyro * dt;
+        state.elapsed += dt;
+        state.accel_elapsed += dt;
     }
     pub fn sample(
         &mut self,
@@ -76,6 +84,8 @@ impl InertialUnit {
         let state = &mut self.integration;
         let dt = state.elapsed;
         let mut dps = (state.angle / dt).to_array().map(f64::to_degrees);
+        let physical_rate = dps[2];
+        let turn = state.angle.z - state.report_calibration_rad;
         state.angle = Vector::ZERO;
         state.elapsed = 0.;
         if let Some(default) = noise {
@@ -88,15 +98,18 @@ impl InertialUnit {
             }
         }
         // Movement during the reference interval becomes part of the estimated bias.
+        let sensor_error = dps[2] - physical_rate;
         let calibration = dt.min(state.remaining_s);
         if calibration > 0. {
-            state.calibration_angle += dps[2] * calibration;
+            state.calibration_degrees +=
+                state.report_calibration_rad.to_degrees() + sensor_error * calibration;
             state.calibration_s += calibration;
             state.remaining_s -= calibration;
-            state.correction = state.calibration_angle / state.calibration_s;
+            state.correction = state.calibration_degrees / state.calibration_s;
         }
+        state.report_calibration_rad = 0.;
         dps[2] -= state.correction;
-        self.heading += dps[2].to_radians() * (dt - calibration);
+        self.heading += turn + (sensor_error - state.correction).to_radians() * (dt - calibration);
         let accel = (velocity - state.previous_velocity) / state.accel_elapsed;
         state.accel_elapsed = 0.;
         state.previous_velocity = velocity;
@@ -108,5 +121,47 @@ impl InertialUnit {
             gyro: dps,
             accel: (attitude.inverse() * (accel / gravity + Vector::Z)).to_array(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(imu: &mut InertialUnit) {
+        imu.sample(Rotation::IDENTITY, Vector::ZERO, 9.81, Some(0.));
+    }
+
+    #[test]
+    fn brief_startup_motion_is_averaged_over_the_device_interval() {
+        let mut imu = InertialUnit::new(Imu::default(), 0., SimRng::new(1));
+        assert_eq!(imu.calibrate(), 2000);
+        for tick in 0..200 {
+            imu.observe(if tick == 0 { Vector::Z } else { Vector::ZERO }, 0.01);
+            report(&mut imu);
+        }
+        assert!(imu.heading.abs() < 1e-10);
+        imu.observe(Vector::ZERO, 1.);
+        report(&mut imu);
+        assert!((imu.heading + 0.005).abs() < 1e-10);
+    }
+
+    #[test]
+    fn a_turn_after_calibration_in_the_same_report_is_measured_in_full() {
+        let spec = Imu {
+            calibration_ms: Some(16),
+            bias_dps: 2.,
+            ..Imu::default()
+        };
+        let mut imu = InertialUnit::new(spec, 1.2, SimRng::new(1));
+        assert_eq!(imu.calibrate(), 16);
+        imu.observe(Vector::ZERO, 0.010);
+        report(&mut imu);
+        imu.observe(Vector::ZERO, 0.006);
+        imu.observe(Vector::Z, 0.004);
+        report(&mut imu);
+        imu.observe(Vector::ZERO, 0.5);
+        report(&mut imu);
+        assert!((imu.heading - 1.204).abs() < 1e-10);
     }
 }
