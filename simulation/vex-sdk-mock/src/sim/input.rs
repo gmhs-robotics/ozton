@@ -136,10 +136,6 @@ impl SimWorld {
                 HubCommand::Controller(input) => {
                     self.apply_controller_input(input);
                 }
-                HubCommand::LoadParams(params) => {
-                    let tuning = self.physics.robot.physics.with_live_tuning(*params);
-                    self.physics.set_physics_params(tuning);
-                }
                 HubCommand::LoadBehaviors(doc) => {
                     if let Some(session) = &mut self.behavior
                         && let Err(error) = session.replace(&doc, self.physics.sim_time_s)

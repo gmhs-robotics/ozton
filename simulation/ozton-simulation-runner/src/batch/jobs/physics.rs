@@ -33,21 +33,7 @@ pub(super) fn resolve(
         p.fidelity = fidelity;
         sources.insert("fidelity".into(), json!("session"));
     }
-    if p.mass_kg <= 0.
-        || p.inertia_diag_kg_m2.iter().any(|&x| x <= 0.)
-        || p.imu_scale_error <= -1.
-        || [
-            p.tire_grip_scale,
-            p.omni_lateral_scale,
-            p.rolling_resistance_coeff,
-            p.imu_gyro_noise_dps,
-            p.distance_noise_m,
-        ]
-        .iter()
-        .any(|&n| n < 0.)
-        || p.motor_torque_scale <= 0.
-        || p.motor_speed_scale <= 0.
-    {
+    if p.mass_kg <= 0. || p.inertia_diag_kg_m2.iter().any(|&x| x <= 0.) {
         return Err(RunError::Sim("Invalid simulation physics parameter".into()));
     }
     let balance = chassis::balance(spec, p);

@@ -184,3 +184,28 @@ fn effective_resistance(base_ohm: f64, soc: f64) -> f64 {
         / battery::RESISTANCE_KNEE_SOC;
     base_ohm.max(0.0) * (1.0 + battery::RESISTANCE_KNEE_GAIN * knee * knee)
 }
+
+impl BatteryComponent {
+    pub(crate) fn apply_fit(
+        robot: &mut crate::SimRobotSpec,
+        calibration: &ozton_robot::calibration::Calibration,
+    ) {
+        if let Some(resistance) = calibration.battery_resistance_ohm {
+            robot
+                .battery
+                .get_or_insert_default()
+                .model
+                .internal_resistance_ohm = resistance;
+        }
+    }
+    pub(crate) fn perturb(
+        robot: &mut crate::SimRobotSpec,
+        sample: crate::components::Perturbation,
+    ) {
+        robot
+            .battery
+            .get_or_insert_default()
+            .model
+            .internal_resistance_ohm *= sample.battery_resistance_scale;
+    }
+}

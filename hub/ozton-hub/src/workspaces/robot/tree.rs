@@ -32,7 +32,7 @@ pub(crate) enum Item {
     Branch(Branch),
     Part(usize),
     String(String),
-    Band(String, bool),
+    Band(String),
     Slide(String),
     Sheet(String),
     Contact(Vec<String>),
@@ -83,8 +83,7 @@ impl Hub {
             .iter()
             .filter_map(|selection| {
                 Some(match selection {
-                    Selection::RubberBand(id) => Item::Band(id.clone(), false),
-                    Selection::RubberBandNet(id) => Item::Band(id.clone(), true),
+                    Selection::RubberBand(id) => Item::Band(id.clone()),
                     Selection::Polycarbonate(id) => Item::Sheet(id.clone()),
                     Selection::ContactMaterial(path) => Item::Contact(path.clone()),
                     Selection::AprilTag(i) => Item::Tag(*i),
@@ -150,8 +149,7 @@ impl Hub {
                 };
                 Selection::CadPart(PickedCadPart::from_hit(app.sim_config.bundle(), hit))
             }
-            Band(id, true) => Selection::RubberBandNet(id.clone()),
-            Band(id, false) => Selection::RubberBand(id.clone()),
+            Band(id) => Selection::RubberBand(id.clone()),
             Sheet(id) => Selection::Polycarbonate(id.clone()),
             Contact(path) => Selection::ContactMaterial(path.clone()),
             Tag(i) => {
@@ -172,19 +170,16 @@ impl Hub {
                 return;
             }
         };
-        let selection = if shift
-            && matches!(
-                selection,
-                Selection::CadPart(_) | Selection::RubberBand(_) | Selection::RubberBandNet(_)
-            ) {
-            let Some(s) = app.robot_ui.toggle(selection) else {
-                app.robot_ui.clear_selection();
-                return;
+        let selection =
+            if shift && matches!(selection, Selection::CadPart(_) | Selection::RubberBand(_)) {
+                let Some(s) = app.robot_ui.toggle(selection) else {
+                    app.robot_ui.clear_selection();
+                    return;
+                };
+                s
+            } else {
+                selection
             };
-            s
-        } else {
-            selection
-        };
         self.inspect_robot_modification(selection);
     }
 }

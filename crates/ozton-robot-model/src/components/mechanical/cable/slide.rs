@@ -66,3 +66,17 @@ impl LinearSlide {
         sim.insert_impulse_joint(parent, child, joint)
     }
 }
+
+impl LinearSlide {
+    pub(crate) fn validate_all(
+        profiles: &std::collections::BTreeMap<String, Self>,
+        robot: &crate::SimRobotSpec,
+    ) -> Result<(), crate::ModelError> {
+        for (id, slide) in profiles {
+            slide
+                .validate(robot)
+                .map_err(|e| format!("slide {id}: {e}"))?;
+        }
+        Ok(())
+    }
+}

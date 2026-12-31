@@ -12,7 +12,7 @@ pub use host_build::{
     check_toolchain,
 };
 pub use ozton_analysis::recording;
-use ozton_simulator::{ScoreRecord, launch::PhysicsInput};
+use ozton_simulator::{ScoreRecord, launch::SimLaunchOverrides};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -137,7 +137,7 @@ pub struct BatchReport {
     pub outcomes: Vec<RolloutOutcome>,
 }
 
-fn save_physics_params(path: &Path, params: &PhysicsInput) -> Result<(), RunError> {
+fn save_physics_params(path: &Path, params: &SimLaunchOverrides) -> Result<(), RunError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {

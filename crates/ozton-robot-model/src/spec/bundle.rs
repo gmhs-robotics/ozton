@@ -25,7 +25,6 @@ mod drivetrain;
 mod geometry;
 mod hardware;
 mod joints;
-mod migration;
 mod storage;
 mod surveyed;
 mod validation;
@@ -143,6 +142,8 @@ pub struct CadWheelSpec {
     /// Imported assembly occurrence for a wheel made of multiple CAD meshes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assembly_occurrence: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollers: Option<crate::components::wheel::omni::Rollers>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flex_shore_a: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

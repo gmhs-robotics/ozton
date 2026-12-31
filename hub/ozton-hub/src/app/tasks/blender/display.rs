@@ -57,8 +57,8 @@ impl Display {
         else {
             return Ok(());
         };
-        use ozton_simulator::protocol::{DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH};
-        if w != DISPLAY_WIDTH || !matches!(h, DISPLAY_HEIGHT | DISPLAY_LCD_HEIGHT) {
+        use ozton_simulator::protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH};
+        if w != DISPLAY_WIDTH || h != DISPLAY_LCD_HEIGHT {
             return Err("Unsupported LCD dimensions".into());
         }
         let (w, h) = (u32::from(w), u32::from(h));

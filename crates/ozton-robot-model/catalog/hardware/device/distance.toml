@@ -2,3 +2,5 @@ skus = ["276-4852"]
 aliases = ["distance", "range sensor"]
 mass_kg = 0.025
 current_a = 0.03
+# ST VL53L1X datasheet (DS12385): +/-0.15% to +/-1.0% repeatability range; 0.006 midpoint scales with range in distance.rs.
+noise_m = 0.006

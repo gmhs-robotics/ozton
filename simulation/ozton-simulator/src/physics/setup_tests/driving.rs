@@ -73,7 +73,7 @@ fn routed_loop_installs_two_deformable_spans_and_records_them() {
             .is_none()
     );
     use crate::engineering::surfaces::BANDS;
-    let band = w.robot_physics.rubber_bands["roller"].handle();
+    let band = w.robot_physics.rubber_bands[0].1.handle();
     let (_, collider) = w
         .engine
         .sim

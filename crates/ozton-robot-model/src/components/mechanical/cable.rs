@@ -83,9 +83,6 @@ pub struct Cable {
     pub length_m: f64,
     #[serde(default)]
     pub rope: Rope,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Legacy project metadata. Only the actual surface participates in dynamics.
-    pub winch: Option<Winch>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -111,16 +108,6 @@ pub struct Pulley {
 pub struct Release {
     pub slack_m: f64,
     pub duration_s: f64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Winch {
-    pub joint: String,
-    pub radius_m: f64,
-    /// Retained for round trips with older files. The drawn route sets direction.
-    #[serde(default)]
-    pub reverse: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -185,6 +172,20 @@ impl Cable {
             return Err("Choose distinct endpoints and spacers.".into());
         }
         self.initial_path_m(robot)?;
+        Ok(())
+    }
+}
+
+impl Cable {
+    pub(crate) fn validate_all(
+        profiles: &std::collections::BTreeMap<String, Self>,
+        robot: &crate::SimRobotSpec,
+    ) -> Result<(), crate::ModelError> {
+        for (id, cable) in profiles {
+            cable
+                .validate(robot)
+                .map_err(|e| format!("cable {id}: {e}"))?;
+        }
         Ok(())
     }
 }

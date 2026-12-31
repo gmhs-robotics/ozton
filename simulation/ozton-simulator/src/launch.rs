@@ -8,60 +8,19 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
-pub struct Perturbation {
-    pub grip_scale: f64,
-    pub battery_resistance_scale: f64,
-    pub motor_friction_scale: f64,
-    pub velocity_response_delta_s: f64,
-    pub imu_scale_error: f64,
-}
+pub use crate::components::Perturbation;
 
-// A pair cannot be mistaken for a bare PhysicsParams object by an older SDK,
-// which would otherwise silently ignore the battery and motor overrides.
 #[derive(Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum PhysicsInput {
-    Nominal(crate::PhysicsParams),
-    Perturbed(crate::PhysicsParams, Perturbation),
+pub struct SimLaunchOverrides {
+    pub physics: crate::PhysicsParams,
+    pub perturbation: Option<Perturbation>,
 }
 
-impl PhysicsInput {
+impl SimLaunchOverrides {
     pub fn apply(self, robot: &mut crate::SimRobotSpec) {
-        let sample = match self {
-            Self::Nominal(params) => {
-                robot.physics = params;
-                return;
-            }
-            Self::Perturbed(params, sample) => {
-                robot.physics = params;
-                sample
-            }
-        };
-        robot.physics.tire_grip_scale *= sample.grip_scale;
-        // Compose fractional gains. Adding the two errors could reverse a slow gyro.
-        let perturbed = |baseline: f64| (1. + baseline).mul_add(sample.imu_scale_error, baseline);
-        robot.physics.imu_scale_error = perturbed(robot.physics.imu_scale_error);
-        for imu in robot.components.imus.values_mut() {
-            if let Some(error) = &mut imu.scale_error {
-                *error = perturbed(*error);
-            }
-        }
-        robot
-            .battery
-            .get_or_insert_default()
-            .model
-            .internal_resistance_ohm *= sample.battery_resistance_scale;
-        for motor in &robot.motors {
-            let profile = robot.components.motors.entry(motor.id.clone()).or_default();
-            let friction = profile
-                .friction_current_a
-                .unwrap_or_else(|| motor.gearset.no_load_current_a());
-            profile.friction_current_a = Some(friction * sample.motor_friction_scale);
-            let response =
-                profile.velocity_response_s.unwrap_or_default() + sample.velocity_response_delta_s;
-            // No extra reference filter is the fastest possible installed response.
-            profile.velocity_response_s = (response > 0.).then_some(response);
+        robot.physics = self.physics;
+        if let Some(sample) = self.perturbation {
+            robot.perturb(sample);
         }
     }
 }
@@ -102,9 +61,6 @@ impl Settings {
         }
         if env_flag("OZTON_SIM_NO_BATTERY_SAG") {
             fidelity.battery_simulation = false;
-        }
-        if env_flag("OZTON_SIM_NO_WHEEL_SLIP") {
-            fidelity.wheel_slip = false;
         }
         if env_flag("OZTON_SIM_NO_SENSOR_NOISE") {
             fidelity.sensor_noise = false;

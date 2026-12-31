@@ -1,0 +1,8 @@
+aliases = ["wheel", "omni", "traction"] # Existing CAD label matches for wheel assemblies.
+traction_aliases = ["traction", "flex", "grip", "anti-static", "anti static"] # Existing importer synonyms for traction treads.
+omni_aliases = ["omni"] # Existing importer label for passive roller wheels.
+fallback_diameter_in = 2.75 # Legacy nominal size estimate only for unidentified labels without round geometry.
+default_rolling_resistance = 0.035 # Provisional tread-on-foam estimate until coast-down calibration.
+default_resistance = 0.07 # Estimated roller bearing resistance per unit normal load.
+default_viscous_drag = 0.15 # Estimated roller bearing drag in N per m/s.
+roller_mass_fraction = 0.05 # Estimate one loaded roller at 5% of wheel mass without a measured roller inertia.

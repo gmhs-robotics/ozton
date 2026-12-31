@@ -193,18 +193,7 @@ pub(super) fn receive(
                     }
                 }
                 _ => {
-                    if log_writer.is_none()
-                        && !matches!(
-                            kind,
-                            MSG_TRUTH | MSG_SCORE | ozton_simulator::protocol::MSG_OBSERVATIONS
-                        )
-                    {
-                        continue;
-                    }
                     let Some(group) = scene.receive(kind, body)? else {
-                        if kind == MSG_SCORE {
-                            latest_score = None;
-                        }
                         continue;
                     };
                     if let Some(SceneFrame::Truth(snap)) = &group.frame {

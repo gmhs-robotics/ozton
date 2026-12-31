@@ -3,11 +3,10 @@
 use std::io::{ErrorKind, Read, Seek, Write};
 
 pub use ozton_simulator::protocol::{
-    CMD_CONTROLLER, CMD_COOL_MOTORS, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RECHARGE_BATTERY,
-    CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_FIDELITY, CMD_SET_SPEED, CMD_TOUCH,
-    DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH, HubCommand, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE,
-    MSG_SERIAL, MSG_STATS, MSG_TRUTH, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
-    decode_command, encode_display_rgb565, encode_joints, encode_score, encode_stats,
+    CMD_CONTROLLER, CMD_COOL_MOTORS, CMD_QUIT, CMD_RECHARGE_BATTERY, CMD_RESET_POSE,
+    CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_FIDELITY, CMD_SET_SPEED, CMD_TOUCH, DISPLAY_LCD_HEIGHT,
+    DISPLAY_WIDTH, HubCommand, MSG_SERIAL, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
+    decode_command, encode_display_rgb565,
 };
 use ozton_simulator::{
     local_socket::UnixStream,

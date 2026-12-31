@@ -79,15 +79,66 @@ impl MotorState {
     }
     pub fn configure(&mut self, profile: MotorProfile, params: &PhysicsParams) {
         self.profile = profile;
-        self.calibrate(params);
         if params.fidelity.thermal_simulation
             && let Some(t) = profile.initial_temperature_c
         {
             self.temperature_c = t;
         }
     }
-    pub fn calibrate(&mut self, params: &PhysicsParams) {
-        self.torque_scale = params.motor_torque_scale * self.profile.torque_scale;
-        self.speed_scale = params.motor_speed_scale * self.profile.speed_scale;
+}
+
+impl MotorProfile {
+    pub(crate) fn validate_all(
+        profiles: &std::collections::BTreeMap<String, Self>,
+        robot: &crate::SimRobotSpec,
+    ) -> Result<(), crate::ModelError> {
+        for (id, profile) in profiles {
+            if !robot.motors.iter().any(|m| m.id == *id) || !profile.valid() {
+                return Err(format!("invalid motor profile {id}").into());
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn apply_fit(
+        robot: &mut crate::SimRobotSpec,
+        calibration: &ozton_robot::calibration::Calibration,
+    ) {
+        for motor in &robot.motors {
+            let Some(fit) = calibration.motors.get(&motor.port) else {
+                continue;
+            };
+            let profile = robot.components.motors.entry(motor.id.clone()).or_default();
+            if let Some(response) = fit.velocity_response_s {
+                profile.velocity_response_s = Some(response);
+            }
+            let armature = motor.gearset.armature_resistance_ohm();
+            if let Some(e) = fit.electrical {
+                profile.speed_scale = motor.gearset.nominal_emf_v_per_rpm() / e.emf_v_per_rpm;
+                profile.series_resistance_ohm = e.resistance_ohm - armature;
+                profile.smart_cable_m = None;
+            }
+            // At zero speed there is no back EMF. The bidirectional fit
+            // separates kS from the signed constant load (e.g. gravity).
+            if let Some(ff) = fit.feedforward {
+                profile.friction_current_a =
+                    Some(ff.ks_v / (armature + profile.path_resistance_ohm()));
+            }
+        }
+    }
+    pub(crate) fn perturb(
+        robot: &mut crate::SimRobotSpec,
+        sample: crate::components::Perturbation,
+    ) {
+        for motor in &robot.motors {
+            let profile = robot.components.motors.entry(motor.id.clone()).or_default();
+            let friction = profile
+                .friction_current_a
+                .unwrap_or_else(|| motor.gearset.no_load_current_a());
+            profile.friction_current_a = Some(friction * sample.motor_friction_scale);
+            let response =
+                profile.velocity_response_s.unwrap_or_default() + sample.velocity_response_delta_s;
+            // No extra reference filter is the fastest possible installed response.
+            profile.velocity_response_s = (response > 0.).then_some(response);
+        }
     }
 }

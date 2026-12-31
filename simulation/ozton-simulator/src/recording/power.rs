@@ -48,13 +48,10 @@ pub fn encode_hardware(out: &mut Vec<u8>, stats: &SimHardwareStats) -> io::Resul
 
 #[test]
 fn unresolved_samples_do_not_record_stale_measurements() {
-    use crate::protocol::{decode_stats, encode_stats};
-
     let mut stats = SimHardwareStats::default();
     let cable = stats.cables.entry("lift".into()).or_default();
     cable.path_m = 0.5;
     cable.unresolved = true;
-    let stats = decode_stats(&encode_stats(&stats)).unwrap();
     let mut bytes = Vec::new();
     encode_hardware(&mut bytes, &stats).unwrap();
     let mut decoder = ozton_log::Decoder::default();

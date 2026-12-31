@@ -75,9 +75,14 @@ fn wheel_paths(robot: &SimRobotSpec, grounded: bool) -> HashSet<&str> {
     }
     loop {
         let before = drive.len();
-        for link in &robot.connections {
-            if drive.contains(link.joint_a.as_str()) || drive.contains(link.joint_b.as_str()) {
-                drive.extend([link.joint_a.as_str(), link.joint_b.as_str()]);
+        for link in &robot.couplings {
+            let [Some(first), Some(second)] =
+                [link.joint_a, link.joint_b].map(|index| robot.joints.get(index))
+            else {
+                continue;
+            };
+            if drive.contains(first.id.as_str()) || drive.contains(second.id.as_str()) {
+                drive.extend([first.id.as_str(), second.id.as_str()]);
             }
         }
         if drive.len() == before {

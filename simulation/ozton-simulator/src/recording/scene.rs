@@ -10,24 +10,8 @@ pub enum SceneFrame<'a> {
     Score(ScoreRecord),
     Pieces(&'a [u8]),
     Bodies(&'a [u8]),
-    Joints(&'a [u8]),
     JointPositions(&'a [WireJoint]),
     Display(&'a [u8]),
-}
-
-impl<'a> SceneFrame<'a> {
-    pub fn decode(kind: u8, body: &'a [u8]) -> Option<Self> {
-        Some(match kind {
-            MSG_TRUTH => Self::Truth(TruthSnapshot::decode(body)?),
-            MSG_STATS => Self::Hardware(decode_stats(body)?),
-            MSG_SCORE => Self::Score(decode_score(body)?),
-            MSG_PIECES => Self::Pieces(body),
-            MSG_BODIES => Self::Bodies(body),
-            MSG_JOINTS => Self::Joints(body),
-            MSG_DISPLAY => Self::Display(body),
-            _ => return None,
-        })
-    }
 }
 
 /// Untimed scene frames belong to the most recent truth sample in this run.
@@ -101,9 +85,6 @@ impl SceneEncoder {
             SceneFrame::JointPositions(joints) => {
                 super::encode_joints_frame(out, self.time_us, joints)?
             }
-            SceneFrame::Joints(body) => {
-                super::encode_joints_frame(out, self.time_us, &decode_joints(body))?
-            }
             SceneFrame::Display(body) => super::encode_display_frames(out, self.time_us, body)?,
         }
         Ok(out)
@@ -164,20 +145,17 @@ mod tests {
         let mut decoder = ozton_log::Decoder::default();
         for time_us in [0, 250, 501] {
             if time_us != 0 {
-                let body = TruthSnapshot {
-                    time_us,
-                    ..Default::default()
-                }
-                .encode();
-                let truth = SceneFrame::decode(MSG_TRUTH, &body).unwrap();
-                encoder.encode(&truth).unwrap();
+                encoder
+                    .encode(&SceneFrame::Truth(TruthSnapshot {
+                        time_us,
+                        ..Default::default()
+                    }))
+                    .unwrap();
             }
-            assert!(SceneFrame::decode(MSG_TRUTH, &[]).is_none());
-            for (kind, expected) in [
-                (MSG_BODIES, super::super::BODY_POSES),
-                (MSG_PIECES, super::super::FIELD_OBJECTS),
+            for (frame, expected) in [
+                (SceneFrame::Bodies(&[1, 2]), super::super::BODY_POSES),
+                (SceneFrame::Pieces(&[1, 2]), super::super::FIELD_OBJECTS),
             ] {
-                let frame = SceneFrame::decode(kind, &[1, 2]).unwrap();
                 decoder.push(encoder.encode(&frame).unwrap());
                 let packet = decoder.next().unwrap();
                 assert_eq!(packet.kind(), expected);

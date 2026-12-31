@@ -55,7 +55,6 @@ fn gravity_preview_can_be_reinstalled_and_rejects_stale_joint_ids() {
 #[test]
 fn a_hinge_does_not_disable_contact_between_its_links() {
     let mut robot = drivetrain();
-    robot.components.self_contacts.clear();
     let joint = robot.joints[0].clone();
     use rapier3d_f64::prelude::Vector;
     let center = Vector::new(0.5, 0.5, 0.5);

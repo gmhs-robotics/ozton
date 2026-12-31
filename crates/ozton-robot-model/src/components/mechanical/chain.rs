@@ -1,7 +1,7 @@
 //! Positive drive through an uncrossed chain. Slack is measured at the driven shaft.
 use serde::{Deserialize, Serialize};
 
-use crate::ConnectionKind;
+use crate::{RobotCadBundle, ShaftCoupling, SimRobotSpec};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -9,10 +9,57 @@ pub struct Chain {
     pub slack_rad: f64,
 }
 impl Chain {
-    pub(crate) fn connect(self, ratio: f64) -> ConnectionKind {
-        ConnectionKind::Chain {
-            ratio_b_per_a: ratio,
-            slack_rad: self.slack_rad,
+    pub(crate) fn install(robot: &mut SimRobotSpec, bundle: &RobotCadBundle, runs: Vec<Run>) {
+        let Some(cad) = &mut robot.cad else { return };
+        for run in runs {
+            let [joint_a, joint_b] = run.joints;
+            let [first, second] = run.joints.map(|index| &robot.joints[index].id);
+            let ratio = run.signs[0] * run.signs[1];
+            let matches = |coupling: &ShaftCoupling| {
+                [coupling.joint_a, coupling.joint_b] == run.joints
+                    || [coupling.joint_b, coupling.joint_a] == run.joints
+            };
+            let mut slack = None;
+            // A disabled mate or custom ratio keeps the original CAD colliders.
+            let disabled = bundle.constraints.gear_relations.iter().any(|relation| {
+                if (&relation.joint_a == first && &relation.joint_b == second)
+                    || (&relation.joint_a == second && &relation.joint_b == first)
+                {
+                    slack = slack.or(robot.components.chains.get(&relation.id));
+                    return bundle
+                        .overrides
+                        .gear_relations
+                        .get(&relation.id)
+                        .is_some_and(|value| value.disabled);
+                }
+                false
+            });
+            if disabled
+                || robot.couplings.iter().any(|coupling| {
+                    matches(coupling) && (coupling.ratio - ratio).abs() > f64::EPSILON
+                })
+            {
+                continue;
+            }
+            let radius = f64::from(run.drive.travel_per_rad());
+            let efficiency = robot
+                .couplings
+                .iter()
+                .find(|c| matches(c))
+                .map_or(1., |c| c.efficiency);
+            robot.couplings.retain(|coupling| !matches(coupling));
+            robot.couplings.push(ShaftCoupling {
+                joint_a,
+                joint_b,
+                ratio,
+                efficiency,
+                half_gap_rad: slack.map_or_else(
+                    || f64::from(run.drive.slack()) / radius,
+                    |chain| chain.half_gap(),
+                ),
+                tension_radius_m: Some(radius),
+            });
+            cad.chain_runs.push(run);
         }
     }
     pub fn half_gap(self) -> f64 {
@@ -151,4 +198,18 @@ pub fn closed_route(centers: &[Vec3], axial: Vec3) -> Option<Vec<Vec3>> {
         route.reverse();
     }
     Some(route)
+}
+
+impl Chain {
+    pub(crate) fn validate_all(
+        profiles: &std::collections::BTreeMap<String, Self>,
+        _robot: &crate::SimRobotSpec,
+    ) -> Result<(), crate::ModelError> {
+        for (id, chain) in profiles {
+            if !chain.slack_rad.is_finite() || chain.slack_rad < 0. {
+                return Err(format!("invalid slack on chain {id}").into());
+            }
+        }
+        Ok(())
+    }
 }

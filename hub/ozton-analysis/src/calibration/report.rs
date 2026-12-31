@@ -83,6 +83,11 @@ impl Data<'_> {
         for (name, device) in devices {
             let port = device.port;
             let mut lines = Vec::new();
+            if device.kind != DeviceKind::Radio {
+                if let Some(link) = self.smart_port(port, device.kind, &mut lines) {
+                    profile.smart_ports.insert(port, link);
+                }
+            }
             match device.kind {
                 DeviceKind::Motor => {
                     if let Some(gearset) = device.gearset {

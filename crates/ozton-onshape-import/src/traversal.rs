@@ -360,20 +360,11 @@ impl<'a> Walker<'a> {
         } else {
             None
         };
+        if dimensions.is_none() && matches!(component, Component::Wheel(..)) {
+            self.scene.warnings.push(format!("{path_label} has no CAD bounds. Reimport with geometry to replace the placeholder wheel width."));
+        }
         let size = dimensions
-            .unwrap_or_else(|| {
-                let mut size = component.fallback_size_m();
-                if is_flex {
-                    let inch = ozton_robot_model::spec::INCH_M;
-                    use ozton_robot_model::engineering::flex;
-                    size[0] = if size[1] >= 2. * flex::LARGE_HUB_THRESHOLD_IN * inch {
-                        flex::LARGE_WIDTH_IN * inch
-                    } else {
-                        flex::SMALL_WIDTH_IN * inch
-                    };
-                }
-                size
-            })
+            .unwrap_or_else(|| component.fallback_size_m())
             .map(|x| x.abs().max(0.0001));
         let center = bounds.map_or([0.0; 3], Bounds::center);
         let mass = [&key, &i.id, &i.part_id]

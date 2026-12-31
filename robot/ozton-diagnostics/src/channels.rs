@@ -43,7 +43,9 @@ pub const fn channel_enabled(kind: &str) -> bool {
         | b"MOTION_TARGET" | b"COAST_RELEASE" => cfg!(feature = "log-motion"),
         b"PATH_END" | b"PATH_PLAN" | b"PATH_RESULT" | b"PATH_SAMPLE" | b"PATH_TICK"
         | b"PATH_TIMING" => cfg!(feature = "log-path"),
-        b"BATTERY" | b"HARDWARE_SKIPPED" | b"SD_QUEUE" => cfg!(feature = "log-hardware"),
+        b"BATTERY" | b"SMART_PORT" | b"HARDWARE_SKIPPED" | b"SD_QUEUE" => {
+            cfg!(feature = "log-hardware")
+        }
         b"PROFILE" => cfg!(feature = "log-profile"),
         b"EVENT" => cfg!(feature = "log-events"),
         _ => cfg!(feature = "log-custom"),

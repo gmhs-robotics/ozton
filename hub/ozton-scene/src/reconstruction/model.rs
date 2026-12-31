@@ -22,7 +22,7 @@ pub(super) struct State {
 
 impl Model {
     pub fn new(robot: &SimRobotSpec) -> Result<Self, String> {
-        let (rigid, _, _) = robot.transmission();
+        let rigid = robot.transmission();
         let groups = rigid.groups().ok_or("Conflicting transmission ratios")?;
         let home = robot
             .joints

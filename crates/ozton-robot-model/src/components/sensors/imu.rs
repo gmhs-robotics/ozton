@@ -67,10 +67,7 @@ impl InertialUnit {
         self.integration.elapsed = 0.;
     }
     pub fn observe(&mut self, local_gyro: Vector, dt: f64) {
-        self.observe_with_scale(local_gyro, dt, 0.);
-    }
-    pub fn observe_with_scale(&mut self, local_gyro: Vector, dt: f64, default_error: f64) {
-        let local_gyro = local_gyro * (1. + self.spec.scale_error.unwrap_or(default_error));
+        let local_gyro = local_gyro * (1. + self.spec.scale_error.unwrap_or_default());
         let state = &mut self.integration;
         // Calibration can end between Smart Port reports. A turn after the
         // ready signal must not enter the zero-rate estimate for that report.
@@ -127,6 +124,69 @@ impl InertialUnit {
             gyro: dps,
             accel: (attitude.inverse() * (accel / gravity + Vector::Z)).to_array(),
         }
+    }
+}
+
+impl Imu {
+    pub(crate) fn valid(&self) -> bool {
+        self.bias_dps.is_finite()
+            && self
+                .scale_error
+                .is_none_or(|value| value.is_finite() && value > -1.)
+            && self.calibration_ms != Some(0)
+            && self.noise_dps.is_none_or(super::nonnegative)
+    }
+    pub(crate) fn initial(port: u8, heading: f64) -> super::state::ImuSensorState {
+        super::state::ImuSensorState {
+            port,
+            heading_zero_rad: heading,
+            sampled_heading_rad: heading,
+            ready_timestamp_ms: 1,
+            accel_g: [0., 0., 1.],
+            ..Default::default()
+        }
+    }
+    pub(crate) fn apply_fit(
+        robot: &mut crate::SimRobotSpec,
+        calibration: &ozton_robot::calibration::Calibration,
+    ) {
+        for sensor in &robot.sensors {
+            if sensor.kind == crate::SensorKind::Imu
+                && let Some(measurement) = calibration.gyro_sigma_rad_s.get(&sensor.port)
+            {
+                robot
+                    .components
+                    .imus
+                    .entry(sensor.id.clone())
+                    .or_default()
+                    .noise_dps = Some(measurement.to_degrees());
+            }
+        }
+    }
+    pub(crate) fn perturb(
+        robot: &mut crate::SimRobotSpec,
+        sample: crate::components::Perturbation,
+    ) {
+        for sensor in &robot.sensors {
+            if sensor.kind == crate::SensorKind::Imu {
+                let imu = robot.components.imus.entry(sensor.id.clone()).or_default();
+                let baseline = imu.scale_error.unwrap_or_default();
+                // Compose gains so even a slow gyro preserves its polarity.
+                imu.scale_error = Some((1. + baseline).mul_add(sample.imu_scale_error, baseline));
+            }
+        }
+    }
+    pub(crate) fn install(
+        self,
+        mount: crate::components::sensors::Mount<'_>,
+    ) -> Option<(crate::components::Sensor, u32)> {
+        Some((
+            crate::components::Sensor::Imu(
+                InertialUnit::new(self, mount.heading, mount.rng),
+                Rotation::IDENTITY,
+            ),
+            10,
+        ))
     }
 }
 

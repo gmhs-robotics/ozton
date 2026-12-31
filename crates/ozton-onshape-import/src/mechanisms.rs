@@ -481,11 +481,9 @@ fn compute_rotational_dofs(
         ) else {
             continue;
         };
-        let kind = ozton_robot_model::ConnectionKind::GearRelation {
-            ratio_b_per_a: r.ratio_b_per_a,
-            reverse_direction: r.reverse_direction,
-        };
-        if let Some(ratio) = kind.signed_ratio_b_per_a() {
+        if let Some(ratio) =
+            ozton_robot_model::spec::shafts::signed_ratio(r.ratio_b_per_a, r.reverse_direction)
+        {
             graph.connect(a, b, ratio, r.efficiency);
         }
     }

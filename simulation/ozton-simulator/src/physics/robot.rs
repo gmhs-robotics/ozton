@@ -23,9 +23,9 @@ pub(super) struct RobotPhysics {
     pub slides: BTreeMap<String, ImpulseJointHandle>,
     pub joint_positions: Vec<f64>,
     pub mechanics: MechanicalNetwork,
-    pub cables: BTreeMap<String, crate::components::mechanical::cable::InstalledCable>,
+    pub cables: Vec<(String, crate::components::mechanical::cable::InstalledCable)>,
     pub saved_loads: Vec<(RigidBodyHandle, Vector, Vector)>,
-    pub rubber_bands: BTreeMap<String, InstalledBand>,
+    pub rubber_bands: Vec<(String, InstalledBand)>,
     pub flex: super::flex::Treads,
     pub wheel_colliders: Vec<AnisotropicCollider>,
     pub fits: super::interfaces::Fits,
@@ -41,7 +41,7 @@ impl RobotPhysics {
         robot: &SimRobotSpec,
         start: (f64, f64, f64),
         hulls: &mut ozton_rigid_body::HullCache,
-    ) -> Self {
+    ) -> Result<Self, crate::SpecError> {
         let mut physics = Self::default();
         let origin = Pose::from_parts(
             Vector::new(start.0, start.1, 0.0),
@@ -78,7 +78,9 @@ impl RobotPhysics {
                 let cb = robot_collider_material(
                     hulls
                         .builder(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
-                        .expect("validated collision geometry")
+                        .ok_or_else(|| {
+                            crate::SpecError::Validation(format!("Invalid collider on {}", link.id))
+                        })?
                         .restitution(c.restitution)
                         .density(0.0)
                         .sensor(c.is_sensor),
@@ -100,13 +102,14 @@ impl RobotPhysics {
                     } = c.shape
                 {
                     physics.flex.insert(
+                        &mut sim.colliders[col_h],
                         col_h,
                         c.occurrence.clone(),
                         wheel.tread(radius_m, 2. * half_height_m),
                         robot
                             .components
                             .wheels
-                            .get(&link.id)
+                            .get(&link.wheel_id(&c.occurrence))
                             .copied()
                             .unwrap_or_default(),
                     );
@@ -119,7 +122,7 @@ impl RobotPhysics {
             handle
         });
         physics.update_mass(sim, robot);
-        physics.mechanics = MechanicalNetwork::compile(robot);
+        physics.mechanics = MechanicalNetwork::compile(robot)?;
         physics.bind_wheels(sim, robot);
         physics.fits =
             super::interfaces::Fits::build(sim, robot, &physics.links, &physics.colliders);
@@ -128,11 +131,10 @@ impl RobotPhysics {
             let handle = slide.install(robot, &physics.links, sim);
             physics.slides.insert(id.clone(), handle);
         }
-        for (id, transform) in robot.starting_poses().expect("validated starting pose") {
+        for (id, transform) in robot.starting_poses()? {
             sim.bodies[physics.links[&id]].set_position(origin * transform, true);
         }
-        physics.install_supported_band_loops(robot, sim);
-        physics.install_rubber_bands(robot, sim);
+        physics.install_rubber_bands(robot, sim)?;
         physics.build_joints(sim, robot, &reference);
         physics.initialize_trees(sim, robot);
         for (id, cable) in &robot.components.cables {
@@ -141,18 +143,18 @@ impl RobotPhysics {
                 robot,
                 &physics.links,
             );
-            physics.cables.insert(id.clone(), line);
+            physics.cables.push((id.clone(), line));
         }
-        physics
+        Ok(physics)
     }
 
-    fn bind_wheels(&mut self, sim: &RapierWorld, robot: &SimRobotSpec) {
+    fn bind_wheels(&mut self, sim: &mut RapierWorld, robot: &SimRobotSpec) {
         for &(collider, body_index, index) in &self.colliders {
             let link = &robot.bodies[body_index];
             let ColliderSurface::AnisotropicWheel {
                 kind,
                 spin_axis_local,
-                ..
+                radius_m,
             } = link.colliders[index].surface
             else {
                 continue;
@@ -163,17 +165,28 @@ impl RobotPhysics {
             let wheel = robot
                 .components
                 .wheels
-                .get(&link.id)
+                .get(&link.wheel_id(&link.colliders[index].occurrence))
                 .copied()
                 .unwrap_or_default();
+            super::contact_materials::bind_index(
+                &mut sim.colliders[collider],
+                self.wheel_colliders.len(),
+            );
             self.wheel_colliders.push(AnisotropicCollider {
                 collider,
                 body: self.links[&link.id],
-                rollers: wheel
-                    .rollers
-                    .map(crate::components::wheel::omni::RollerBank::new),
+                rollers: (kind == crate::WheelSurfaceKind::Omni).then(|| {
+                    use crate::components::wheel::{WheelSize, omni::RollerBank};
+                    wheel.rollers.map_or_else(
+                        || {
+                            let mass = WheelSize::nominal(kind, radius_m)
+                                .map_or(link.mass_kg, |size| size.mass_kg);
+                            RollerBank::from_wheel_mass(mass)
+                        },
+                        RollerBank::new,
+                    )
+                }),
                 wheel,
-                kind,
                 spin_axis_local: Vector::from(spin_axis_local).normalize_or(Vector::X),
                 last_slip_mps: 0.,
             });

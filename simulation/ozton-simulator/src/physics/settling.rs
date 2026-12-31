@@ -30,8 +30,11 @@ impl PhysicsWorld {
     ) -> Result<crate::components::ComponentProfiles, SimulationError> {
         let mut result = self.robot.components.clone();
         self.read_coordinates(&mut result)?;
-        for (id, cable) in &mut result.cables {
-            let installed = &self.robot_physics.cables[id];
+        for (id, installed) in &self.robot_physics.cables {
+            let cable = result
+                .cables
+                .get_mut(id)
+                .ok_or_else(|| format!("missing cable {id}"))?;
             if installed.state.unresolved {
                 return Err(format!("Cannot resolve string {id} at this pose.").into());
             }

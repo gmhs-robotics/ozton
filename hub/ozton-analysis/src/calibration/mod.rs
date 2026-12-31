@@ -11,6 +11,7 @@ mod replay;
 mod report;
 mod run;
 mod sensors;
+mod smart_port;
 mod tracking;
 
 use fit::{error, solve, Sample};

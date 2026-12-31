@@ -77,9 +77,15 @@ impl Plan {
         )?;
         let (params, physics) = physics::resolve(self, &model.spec, &settings)?;
         if let Some(config) = self.uncertainty
-            && (params.imu_scale_error + config.imu_scale_error[0] <= -1.
-                || !(params.imu_scale_error + config.imu_scale_error[1]).is_finite()
-                || !(params.tire_grip_scale * config.grip_scale[1]).is_finite())
+            && (model.spec.components.wheels.values().any(|wheel| {
+                !(wheel.foam_grip_scale.unwrap_or(1.) * config.grip_scale[1]).is_finite()
+            }) || model.spec.components.imus.values().any(|imu| {
+                let baseline = imu.scale_error.unwrap_or_default();
+                config.imu_scale_error.iter().any(|error| {
+                    let gain = (1. + baseline).mul_add(*error, baseline);
+                    !gain.is_finite() || gain <= -1.
+                })
+            }))
         {
             return Err(RunError::Sim(
                 "Uncertainty range is invalid for the resolved physics".into(),

@@ -181,7 +181,8 @@ impl MotorState {
         // The solver applies friction against the net load, including backdrive.
         let mut torque = current * self.torque_per_amp();
         let omega = actual_rpm * core::f64::consts::TAU / 60.0;
-        let max_power_w = self.gearset.max_power_w() * self.torque_scale * self.speed_scale;
+        let max_power_w =
+            self.gearset.max_power_w() * self.profile.torque_scale * self.profile.speed_scale;
         // External bearing losses must not raise the cartridge power limit.
         let internal = self.gearset.model().free_current_a * self.torque_per_amp();
         let loss = internal.min(self.friction_torque_nm());

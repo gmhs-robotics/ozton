@@ -50,8 +50,8 @@ impl Bounds {
         self.rigid = self.local.clone();
         self.bands = robot
             .rubber_bands
-            .values()
-            .map(|b| (b.handle(), Vec::new()))
+            .iter()
+            .map(|(_, b)| (b.handle(), Vec::new()))
             .collect();
     }
 

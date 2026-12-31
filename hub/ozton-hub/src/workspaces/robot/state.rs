@@ -144,7 +144,6 @@ pub(crate) enum RobotSelection {
     CadPart(PickedCadPart),
     /// Selected rubber band ID.
     RubberBand(String),
-    RubberBandNet(String),
     /// Selected polycarbonate component ID.
     Polycarbonate(String),
     ContactMaterial(Vec<String>),
@@ -201,11 +200,7 @@ impl RobotInteraction {
     pub(crate) fn toggle(&mut self, target: RobotSelection) -> Option<RobotSelection> {
         let mut items = match self.selection.take() {
             Some(RobotSelection::Multiple(items) | RobotSelection::Roller(items)) => items,
-            Some(
-                item @ (RobotSelection::CadPart(_)
-                | RobotSelection::RubberBand(_)
-                | RobotSelection::RubberBandNet(_)),
-            ) => vec![item],
+            Some(item @ (RobotSelection::CadPart(_) | RobotSelection::RubberBand(_))) => vec![item],
             _ => vec![],
         };
         if let Some(i) = items.iter().position(|item| match (item, &target) {
@@ -263,7 +258,7 @@ fn shift_picking_toggles_without_duplicating_or_nesting_selections() {
     let mut ui = RobotInteraction::default();
     let a = RobotSelection::RubberBand("A".into());
     let b = RobotSelection::RubberBand("B".into());
-    let c = RobotSelection::RubberBandNet("A".into());
+    let c = RobotSelection::RubberBand("C".into());
     for item in [a.clone(), b.clone(), c.clone(), b] {
         ui.selection = ui.toggle(item);
     }

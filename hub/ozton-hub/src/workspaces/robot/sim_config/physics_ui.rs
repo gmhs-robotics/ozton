@@ -1,24 +1,27 @@
 //! Physics, real VEX/material mass mode & breakdown, and omniwheel roller friction parameters.
 
-use ozton_robot_model::{MassMode, PhysicsParams, RobotCadBundle};
+use ozton_robot_model::{
+    components::wheel, engineering, MassMode, RobotCadBundle, SimRobotSpec, WheelSurfaceKind,
+};
 
 use crate::Form;
 
 pub(super) fn show(
     ui: &mut Form,
     bundle: &mut RobotCadBundle,
-    compiled: Option<PhysicsParams>,
+    compiled: Option<&SimRobotSpec>,
     selected: &mut String,
+    selected_wheel: &mut String,
 ) -> bool {
     let mut edited = false;
     ui.card_section("Assembly mass", true, |ui| {
         if let Some(p) = compiled {
-            ui.readout("Simulation mass", format!("{:.3} kg", p.mass_kg));
+            ui.readout("Simulation mass", format!("{:.3} kg", p.physics.mass_kg));
         }
-        if bundle.overrides.physics.is_some() && !bundle.overrides.derive_mass {
+        if bundle.overrides.mass_override.is_some() {
             ui.weak("Saved mass, center of mass and inertia override the assembly totals.");
             if ui.button("Use assembly mass and inertia") {
-                bundle.overrides.derive_mass = true;
+                bundle.overrides.mass_override = None;
                 edited = true;
             }
         }
@@ -67,78 +70,104 @@ pub(super) fn show(
             ));
         }
     });
-    ui.card_section("Device timing", false, |ui| {
+    ui.card_section("Device properties", false, |ui| {
         edited |= device_timing(ui, bundle, selected);
     });
-    ui.card_section("Live tuning", true, |ui| {
-        let mut params = bundle.overrides.physics.unwrap_or_default();
-        let mut changed = false;
-        ui.table("physics_params_grid", |ui| {
-            changed |= param_row(
-                ui,
-                "Tire grip on foam",
-                &mut params.tire_grip_scale,
-                0.0..=f64::MAX,
-                "×",
+    if let Some(spec) = compiled {
+        ui.card_section("Wheel contacts", false, |ui| {
+            let wheels: Vec<_> = spec
+                .bodies
+                .iter()
+                .flat_map(|body| {
+                    body.wheel_contacts()
+                        .map(|(id, _, kind, _)| (id, &body.name, kind))
+                })
+                .collect();
+            let Some((first, ..)) = wheels.first() else {
+                ui.weak("No wheel surfaces in the assembly.");
+                return;
+            };
+            if !wheels.iter().any(|(id, ..)| id == selected_wheel) {
+                selected_wheel.clone_from(first);
+            }
+            ui.select(
+                "Wheel",
+                selected_wheel,
+                wheels
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (id, name, _))| (id.clone(), format!("{} · {name}", index + 1))),
             );
-            changed |= param_row(
+            let omni = wheels
+                .iter()
+                .any(|(id, _, kind)| id == selected_wheel && *kind == WheelSurfaceKind::Omni);
+            edited |= edit(
                 ui,
-                "Omni lateral drag",
-                &mut params.omni_lateral_scale,
-                0.0..=f64::MAX,
-                "×",
-            );
-            changed |= param_row(
-                ui,
-                "Rolling resistance",
-                &mut params.rolling_resistance_coeff,
-                0.0..=f64::MAX,
-                "c_rr",
-            );
-            changed |= param_row(
-                ui,
-                "IMU scale error",
-                &mut params.imu_scale_error,
-                (-1.0_f64).next_up()..=f64::MAX,
-                "fraction",
-            );
-            changed |= param_row(
-                ui,
-                "Torque scale",
-                &mut params.motor_torque_scale,
-                0.0_f64.next_up()..=f64::MAX,
-                "×",
-            );
-            changed |= param_row(
-                ui,
-                "IMU gyro noise",
-                &mut params.imu_gyro_noise_dps,
-                0.0..=f64::MAX,
-                "°/s",
-            );
-            changed |= param_row(
-                ui,
-                "Distance noise",
-                &mut params.distance_noise_m,
-                0.0..=f64::MAX,
-                "m",
+                "tread",
+                selected_wheel,
+                &mut bundle.overrides.components.wheels,
+                |ui, wheel| {
+                    use wheel::{
+                        omni::{DEFAULT_RESISTANCE, DEFAULT_VISCOUS_DRAG},
+                        DEFAULT_ROLLING_RESISTANCE,
+                    };
+                    property(ui, "Foam grip", &mut wheel.foam_grip_scale, 1., "×");
+                    property(
+                        ui,
+                        "Rolling resistance",
+                        &mut wheel.rolling_resistance_coeff,
+                        DEFAULT_ROLLING_RESISTANCE,
+                        "",
+                    );
+                    if omni {
+                        property(
+                            ui,
+                            "Roller resistance",
+                            &mut wheel.roller_resistance_coeff,
+                            DEFAULT_RESISTANCE,
+                            "",
+                        );
+                        property(
+                            ui,
+                            "Bearing drag",
+                            &mut wheel.roller_viscous_drag,
+                            DEFAULT_VISCOUS_DRAG,
+                            "N·s/m",
+                        );
+                    }
+                },
             );
         });
-
-        if changed {
-            if bundle.overrides.physics.is_none() {
-                bundle.overrides.derive_mass = true;
-            }
-            bundle.overrides.physics = Some(params);
-            edited = true;
-        }
-        if bundle.overrides.physics.is_some() && ui.button("Reset tuning and mass overrides") {
-            bundle.overrides.physics = None;
-            bundle.overrides.derive_mass = false;
-            edited = true;
-        }
-    });
+    }
     edited
+}
+
+fn edit<T: Copy + Default + PartialEq>(
+    ui: &mut Form,
+    group: &str,
+    id: &str,
+    profiles: &mut std::collections::BTreeMap<String, T>,
+    draw: impl FnOnce(&mut Form, &mut T),
+) -> bool {
+    let original = profiles.get(id).copied().unwrap_or_default();
+    let mut profile = original;
+    ui.scope(id, |ui| ui.table(group, |ui| draw(ui, &mut profile)));
+    if profile == original {
+        return false;
+    }
+    if profile == T::default() {
+        profiles.remove(id);
+    } else {
+        profiles.insert(id.to_owned(), profile);
+    }
+    true
+}
+
+fn property(ui: &mut Form, label: &str, value: &mut Option<f64>, default: f64, unit: &str) {
+    let mut current = value.unwrap_or(default);
+    if param_row(ui, label, &mut current, 0.0..=f64::MAX, unit) {
+        *value = (current != default).then_some(current);
+    }
 }
 
 fn mass_mode_label(mode: MassMode) -> &'static str {
@@ -194,66 +223,102 @@ fn device_timing(ui: &mut Form, bundle: &mut RobotCadBundle, selected: &mut Stri
     );
     ui.weak("Jitter adds a random delay up to this limit. Save the project and restart the simulation to apply changes.");
     let profiles = &mut bundle.overrides.components;
-    let mut link = profiles
-        .smart_ports
-        .get(selected)
-        .copied()
-        .unwrap_or_default();
-    let mut edited = false;
-    ui.scope(selected.as_str(), |ui| {
-        ui.table("timing", |ui| {
+    let mut edited = edit(
+        ui,
+        "link",
+        selected,
+        &mut profiles.smart_ports,
+        |ui, link| {
             for (label, value) in [
                 ("Latency", &mut link.latency_ms),
                 ("Jitter", &mut link.jitter_ms),
             ] {
                 ui.label(label);
                 ui.scope(label, |ui| {
-                    edited |= ui.number(value, None, "ms");
+                    ui.number(value, None, "ms");
                 });
                 ui.end_row();
             }
             let mut loss = link.loss_probability * 100.;
             if param_row(ui, "Report loss", &mut loss, 0.0..=100.0, "%") {
                 link.loss_probability = loss / 100.;
-                edited = true;
             }
-        });
-    });
-    if edited {
-        if link == Default::default() {
-            profiles.smart_ports.remove(selected);
-        } else {
-            profiles.smart_ports.insert(selected.clone(), link);
-        }
-    }
-    if bundle
+        },
+    );
+    edited |= match bundle
         .hardware
         .components
         .get(selected)
-        .is_some_and(|p| p.kind == DeviceKind::Motor)
+        .map(|part| part.kind)
     {
-        let mut motor = profiles.motors.get(selected).copied().unwrap_or_default();
-        let mut response = motor.velocity_response_s.unwrap_or_default() * 1000.;
-        let mut cable = motor.smart_cable_m.unwrap_or_default();
-        ui.scope(("velocity", selected.as_str()), |ui| {
-            ui.label("Velocity response (0 uses catalog)");
-            let response_changed = ui.number(&mut response, Some(0.0..=f64::MAX), "ms");
-            ui.label("Smart Cable length (0 disables estimate)");
-            let cable_changed = ui.number(&mut cable, Some(0.0..=f64::MAX), "m");
-            if response_changed || cable_changed {
-                motor.velocity_response_s = (response > 0.).then_some(response / 1000.);
-                if cable_changed {
+        Some(DeviceKind::Motor) => {
+            edit(ui, "device", selected, &mut profiles.motors, |ui, motor| {
+                for (label, scale) in [
+                    ("Torque scale", &mut motor.torque_scale),
+                    ("Speed scale", &mut motor.speed_scale),
+                ] {
+                    param_row(ui, label, scale, 0.0_f64.next_up()..=f64::MAX, "×");
+                }
+                let mut response = motor.velocity_response_s.unwrap_or_default() * 1000.;
+                if param_row(
+                    ui,
+                    "Velocity response (0 uses catalog)",
+                    &mut response,
+                    0.0..=f64::MAX,
+                    "ms",
+                ) {
+                    motor.velocity_response_s = (response > 0.).then_some(response / 1000.);
+                }
+                let mut cable = motor.smart_cable_m.unwrap_or_default();
+                if param_row(
+                    ui,
+                    "Smart Cable length (0 disables estimate)",
+                    &mut cable,
+                    0.0..=f64::MAX,
+                    "m",
+                ) {
                     motor.smart_cable_m = (cable > 0.).then_some(cable);
                     motor.series_resistance_ohm = 0.;
                 }
-                if motor == Default::default() {
-                    profiles.motors.remove(selected);
-                } else {
-                    profiles.motors.insert(selected.clone(), motor);
+            })
+        }
+        Some(DeviceKind::Inertial) => {
+            edit(ui, "device", selected, &mut profiles.imus, |ui, imu| {
+                let mut error = imu.scale_error.unwrap_or_default();
+                if param_row(
+                    ui,
+                    "Scale error",
+                    &mut error,
+                    (-1.0_f64).next_up()..=f64::MAX,
+                    "fraction",
+                ) {
+                    imu.scale_error = (error != 0.).then_some(error);
                 }
-                edited = true;
-            }
-        });
-    }
+                property(
+                    ui,
+                    "Gyro noise",
+                    &mut imu.noise_dps,
+                    engineering::imu_device::GYRO_NOISE_DPS,
+                    "°/s",
+                );
+            })
+        }
+        Some(DeviceKind::Distance) => edit(
+            ui,
+            "device",
+            selected,
+            &mut profiles.distances,
+            |ui, distance| {
+                property(
+                    ui,
+                    "Noise at 1 m",
+                    &mut distance.noise_m,
+                    engineering::distance_device::NOISE_M,
+                    "m",
+                );
+            },
+        ),
+        _ => false,
+    };
     edited
 }

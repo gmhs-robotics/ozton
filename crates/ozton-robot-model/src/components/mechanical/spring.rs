@@ -23,3 +23,17 @@ impl Spring {
         dt * (k * (self.rest_rad - angle) - damping * speed) / (1. + dt * damping / inertia)
     }
 }
+
+impl Spring {
+    pub(crate) fn validate_all(
+        profiles: &std::collections::BTreeMap<String, Self>,
+        robot: &crate::SimRobotSpec,
+    ) -> Result<(), crate::ModelError> {
+        for (id, spring) in profiles {
+            if !spring.valid() || !robot.joints.iter().any(|j| j.id == *id) {
+                return Err(format!("invalid spring or unknown hinge {id}").into());
+            }
+        }
+        Ok(())
+    }
+}
