@@ -17,6 +17,7 @@ mod tracking;
 use fit::{error, solve, Sample};
 use ozton_robot::{calibration::Calibration, Robot};
 use ozton_robot_model::RobotCadBundle;
+pub use recording::{fit_sessions, SessionFit};
 pub use run::Run;
 
 const MAX_GAP_S: f64 = 0.25;
@@ -24,7 +25,6 @@ const MAX_GAP_S: f64 = 0.25;
 #[derive(Default)]
 pub struct Dataset {
     runs: Vec<Run>,
-    pending: Vec<std::path::PathBuf>,
 }
 
 impl Dataset {

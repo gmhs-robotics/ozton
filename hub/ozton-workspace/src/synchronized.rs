@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::execute::Arguments;
 
 pub(crate) fn dispatch(command: &str, input: &Value) -> Result<Value, crate::WorkspaceError> {
-    let combined = SynchronizedSession::open(Path::new(input.arg::<&str>("manifest")?))?;
+    let combined = SynchronizedSession::open(Path::new(input.arg::<&str>("log")?))?;
     match command {
         "session" => {
             let start: i64 = input.arg("start_us")?;
@@ -35,10 +35,16 @@ pub(crate) fn dispatch(command: &str, input: &Value) -> Result<Value, crate::Wor
             }))
         }
         "session-compare" | "session-fuse" => {
-            let (left, left_clock) =
-                combined.pose(input.arg("left_input")?, input.arg("left_source")?)?;
-            let (right, right_clock) =
-                combined.pose(input.arg("right_input")?, input.arg("right_source")?)?;
+            let (left, left_clock) = combined.pose_epoch(
+                input.arg("left_input")?,
+                input.arg("left_epoch")?,
+                input.arg("left_source")?,
+            )?;
+            let (right, right_clock) = combined.pose_epoch(
+                input.arg("right_input")?,
+                input.arg("right_epoch")?,
+                input.arg("right_source")?,
+            )?;
             let alignment = Alignment::Synchronized {
                 left: left_clock,
                 right: right_clock,

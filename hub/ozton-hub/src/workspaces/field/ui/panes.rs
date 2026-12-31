@@ -98,19 +98,10 @@ impl Tab {
         match &self.data {
             Some(Data::Telemetry(data)) => {
                 let default_view = self.default_view();
-                let layout = data.layout;
-                let simulation = matches!(self.source, Source::Simulation(_));
                 ui.panel(|ui| {
                     self.replay.display_inspector_rows(ui, default_view);
-                    if simulation {
-                        if let Some(layout) = layout {
-                            theme::inspector_row(ui, "Field", layout.label(), false);
-                        }
-                    } else {
-                        self.replay.field_picker(ui, self.geometry.game, layout);
-                    }
                     if data.simulator
-                        && self.replay.field_layout(layout) != crate::scene::FieldLayout::Empty
+                        && self.replay.field_layout() != crate::scene::FieldLayout::Empty
                     {
                         ui.toggle(&mut self.replay.scoring, "Scoring");
                     }
@@ -118,7 +109,6 @@ impl Tab {
             }
             Some(Data::Camera(camera)) => {
                 if let Source::Camera(view) = &mut self.source {
-                    ui.panel(|ui| self.replay.field_picker(ui, self.geometry.game, None));
                     view.controls(ui);
                     view.inspector(ui, camera);
                 }

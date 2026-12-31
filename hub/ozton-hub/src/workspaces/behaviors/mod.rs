@@ -86,7 +86,7 @@ impl Hub {
             }
         }
         if let Some(sim) = sim {
-            let path = sim.capture_path().map(ToOwned::to_owned);
+            let path = sim.trace_base();
             sim.behaviors.refresh(path.as_deref());
             if sim.running() {
                 active = sim

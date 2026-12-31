@@ -20,7 +20,7 @@ impl Data {
         self.cameras.retain(|_, slot| {
             // An upload holds the writer reference from lookup through publication.
             slot.snapshot.active()
-                || slot.snapshot.recording_enabled
+                || slot.snapshot.recording_enabled()
                 || Arc::strong_count(&slot.writer) > 1
         });
     }
@@ -29,7 +29,7 @@ impl Data {
         self.prune_cameras();
         self.cameras
             .iter()
-            .filter(|(_, slot)| slot.snapshot.active() || slot.snapshot.recording_path().is_some())
+            .filter(|(_, slot)| slot.snapshot.active() || slot.snapshot.recording_enabled())
             .map(|(id, slot)| (id.clone(), slot.snapshot.clone()))
             .collect()
     }

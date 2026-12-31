@@ -67,42 +67,26 @@ impl Hub {
                 )
                 .child(icon("down", p.dim)),
             Anchor::TopRight,
-            |hub| {
-                let mut items = hub.source_menu_items();
-                items.insert(1, MenuItem::Separator);
-                items
-            },
+            Self::source_menu_items,
             p,
             cx,
         )
     }
 
     pub(crate) fn source_menu_items(&self) -> Vec<MenuItem> {
-        let mut items: Vec<_> = [
-            (
-                "Open recording…",
-                "record",
-                Command::Action(Action::OpenRecording),
-            ),
-            ("New live session", "field", Command::StartLive),
-            ("USB robot", "usb", Command::AddUsb),
-            ("Simulation", "sim", Command::SetupSimulation),
-            ("iPhone…", "camera", Command::AddPhone),
-        ]
-        .into_iter()
-        .map(|(label, glyph, value)| {
-            let enabled = value.enabled(self);
-            command(label, Some(glyph), None, value).enabled(enabled)
-        })
-        .collect();
-        if let Some(id) = self.model.field.active {
-            items.push(command(
-                "Attach recording…",
-                Some("record"),
-                None,
-                Command::AttachRecording(id),
-            ));
-        }
+        let mut items: Vec<_> = crate::workspaces::field::capabilities::PROVIDERS
+            .iter()
+            .map(|provider| {
+                let action = (provider.command)();
+                let admission = self.model.field.admission(*provider);
+                let label = match admission {
+                    Ok(()) => provider.label.to_owned(),
+                    Err(reason) => format!("{} · {reason}", provider.label),
+                };
+                let enabled = admission.is_ok() && action.enabled(self);
+                command(label, Some(provider.icon), None, action).enabled(enabled)
+            })
+            .collect();
         for tab in self.model.field.tabs.iter().filter(|t| t.background) {
             items.push(command(
                 format!("Show {}", tab.title()),

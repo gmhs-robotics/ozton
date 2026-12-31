@@ -19,6 +19,8 @@ pub struct WorkspaceSummary {
     pub project_dir: Option<PathBuf>,
     pub project_name: Option<String>,
     pub active_page: String,
+    #[serde(default)]
+    pub field: Value,
     pub open_log: Option<PathBuf>,
     pub session_index: usize,
     pub session_count: usize,

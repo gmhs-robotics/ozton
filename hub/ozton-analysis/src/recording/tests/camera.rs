@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn camera_projection_survives_remapping_and_legacy_manifest_import() {
+fn camera_projection_survives_live_remapping_and_export() {
     use wire::flat;
     let mut frame = Vec::new();
     wire::encode_record(
@@ -44,20 +44,13 @@ fn camera_projection_survives_remapping_and_legacy_manifest_import() {
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let raw = dir.path().join("raw.log");
-    log::RecordingFile::compact(&raw, &frame)
-        .unwrap()
-        .sync()
+    let mut writer = MixedWriter::compact(&raw).unwrap();
+    let index = writer
+        .attach(&InputInfo::new("phone", "real", Some(clock(234))))
         .unwrap();
-    let manifest = dir.path().join("manifest.json");
-    std::fs::write(
-        &manifest,
-        serde_json::json!({"inputs": {
-            "phone": { "path": "raw.log", "clock": clock(234) }
-        }})
-        .to_string(),
-    )
-    .unwrap();
-    let original = SynchronizedSession::open(&manifest).unwrap();
+    writer.append_frames(index, &frame).unwrap();
+    writer.finish().unwrap();
+    let original = SynchronizedSession::open(&raw).unwrap();
     let (id, session, map) = original.sources().next().unwrap();
     let mixed = dir.path().join("mixed.log");
     save_mixed(&mixed, &[MixedInput::new(id, "real", map, session)]).unwrap();
@@ -65,5 +58,12 @@ fn camera_projection_survives_remapping_and_legacy_manifest_import() {
     let row = decoded.rows(234, 234)[0].row;
     assert_eq!(row.kind, "CAMERA_POSE");
     assert_eq!(row.unsigned("field_map_revision"), Some(42));
-    assert_eq!(row.original.as_ref().unwrap().bytes(), frame);
+    let packet = row.original.as_ref().unwrap();
+    assert_eq!(packet.micros(), Some(5678));
+    assert!(packet
+        .record()
+        .payload_as_camera_pose()
+        .unwrap()
+        .projection()
+        .is_some());
 }

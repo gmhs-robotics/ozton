@@ -12,7 +12,6 @@ use crate::{
     geometry::Geometry,
     log,
     replay::{Replay, SceneView},
-    scene,
     sim::{LiveViewport, Sim},
 };
 
@@ -61,12 +60,7 @@ impl Tab {
         match &self.source {
             Source::Shared { .. } => None,
             Source::Replay { run, .. } => Some(&run.path),
-            Source::Usb(live) => live.capture_path(),
-            Source::Simulation(sim) => sim.capture_path(),
-            Source::Camera(view) => match &self.data {
-                Some(Data::Camera(camera)) => camera.recording_path(),
-                _ => view.path.as_deref(),
-            },
+            _ => None,
         }
     }
 
@@ -120,7 +114,6 @@ impl Tab {
 }
 
 pub(crate) struct Tab {
-    pub(super) controls: Option<super::competition::Settings>,
     pub id: u64,
     pub(super) input: u64,
     pub(super) entity: u64,
@@ -151,7 +144,6 @@ pub(crate) struct Telemetry {
     pub streaming: bool,
     pub simulator: bool,
     pub fallback_pose: Option<[f32; 3]>,
-    pub layout: Option<scene::FieldLayout>,
 }
 
 impl Telemetry {
@@ -174,7 +166,7 @@ impl Telemetry {
             return None;
         }
         let session = self.scene_session(replay.follow_live)?;
-        let layout = replay.field_layout(self.layout);
+        let layout = replay.field_layout();
         crate::sim_events::competition_score_at(session, replay.t, Some(layout))
     }
 
@@ -258,10 +250,6 @@ impl Tab {
                     .sessions
                     .get(*index)
                     .is_some_and(|s| s.streams.contains_key(crate::sim_events::TRUTH_POSE_STREAM)),
-                layout: run
-                    .sessions
-                    .get(*index)
-                    .and_then(|s| crate::sim_events::recorded_layout(s)),
                 session: run.sessions.get(*index).cloned(),
                 report: run.reports.get(*index).cloned(),
                 ..Default::default()
@@ -276,7 +264,7 @@ impl Tab {
                     viewport: sim.live_viewport(),
                     streaming: sim.running(),
                     simulator: true,
-                    layout: Some(sim.field_layout()),
+
                     fallback_pose: Some(sim.start_pose().map(|v| v as f32)),
                 })
             }
@@ -298,14 +286,6 @@ impl Tab {
             }
         }
     }
-
-    pub fn capture_active(&self, path: &Path) -> bool {
-        match &self.source {
-            Source::Usb(live) => live.active() && live.capture_path() == Some(path),
-            Source::Simulation(sim) => sim.capture_path() == Some(path),
-            _ => false,
-        }
-    }
 }
 
 impl Source {
@@ -314,7 +294,7 @@ impl Source {
             Self::Shared { live, .. } => *live,
             Self::Usb(live) => live.active(),
             Self::Simulation(sim) => sim.running(),
-            Self::Camera(view) => view.capture.started(),
+            Self::Camera(_) => false,
             Self::Replay { .. } => false,
         }
     }
@@ -338,7 +318,7 @@ impl Tab {
                     entity: self.entity,
                     policy: self.replay.policy,
                     clockwise: self.geometry.cfg.clockwise_heading,
-                    layout: self.replay.field_layout(None),
+                    layout: self.replay.field_layout(),
                     seconds: self.replay.t,
                     duration: 0.,
                     pose,
@@ -383,7 +363,7 @@ impl Tab {
             entity: self.entity,
             policy: self.replay.policy,
             clockwise: self.geometry.cfg.clockwise_heading,
-            layout: self.replay.field_layout(data.layout),
+            layout: self.replay.field_layout(),
             seconds,
             duration: session.map_or(0., |s| s.duration),
             pose,

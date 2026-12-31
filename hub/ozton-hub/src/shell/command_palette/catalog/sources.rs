@@ -4,12 +4,9 @@ mod session;
 pub(super) use devices::devices;
 pub(super) use session::session;
 
-use crate::{
-    shell::commands::DeviceCommand as D,
-    workspaces::{
-        field::{brain_overlay, Source},
-        runs::LibraryCommand as L,
-    },
+use crate::workspaces::{
+    field::{brain_overlay, Source},
+    runs::LibraryCommand as L,
 };
 
 pub(super) fn tabs(hub: &Hub) -> Vec<MenuItem> {
@@ -46,12 +43,6 @@ pub(super) fn tabs(hub: &Hub) -> Vec<MenuItem> {
                     Command::ToggleBrainPopOut(tab.id),
                 ),
             ]);
-        }
-        if matches!(tab.source, Source::Camera(_)) {
-            items.push(action(
-                "Start iPhone recording for active tab",
-                Command::Device(D::StartPhoneRecording(tab.id)),
-            ));
         }
     }
     items

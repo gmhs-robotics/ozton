@@ -87,16 +87,10 @@ impl Hub {
                     .into_any_element(),
             );
         }
-        let devices = &field.devices;
         if !field.publishers().is_empty() {
             rows.push(self.iphone_publishers_row(p, cx).into_any_element());
         }
-        if field.publishers().len() > 1
-            || devices.is_recording()
-            || devices.is_fusing()
-            || devices.last_fused_recording.is_some()
-            || devices.last_fusion_error.is_some()
-        {
+        if field.publishers().len() > 1 {
             rows.push(self.iphone_combined_array_row(p, cx).into_any_element());
         }
         SectionBlock::new("iPhone", p).rows(rows).into_div()
