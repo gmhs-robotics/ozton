@@ -23,17 +23,6 @@ struct Parameter {
 }
 
 impl Parameter {
-    fn response_kind(&self) -> Option<MotorKind> {
-        let Target::Response(motors) = &self.target else {
-            return None;
-        };
-        let (_, gearset) = *motors.first()?;
-        motors
-            .iter()
-            .all(|(_, kind)| *kind == gearset)
-            .then_some(gearset)
-    }
-
     fn set(&self, profile: &mut Calibration, value: f64) {
         match &self.target {
             Target::Response(motors) => {
@@ -170,48 +159,7 @@ fn parameters(
             "Skipped omni_lateral_scale · need measured turns in training and holdout.".into(),
         );
     }
-    limit_parameters(parameters, lines)
-}
-
-fn limit_parameters(
-    parameters: Vec<Parameter>,
-    lines: &mut Vec<String>,
-) -> Result<Vec<Parameter>, String> {
-    const MAX_PARAMETERS: usize = 12;
-    if parameters.len() <= MAX_PARAMETERS {
-        return Ok(parameters);
-    }
-    // The same cartridge runs the same controller on separate shafts. Share
-    // its response only when doing so preserves the installed baseline.
-    let mut pooled: Vec<Parameter> = Vec::new();
-    for parameter in parameters {
-        let matching = parameter.response_kind().and_then(|gearset| {
-            pooled.iter_mut().find(|other| {
-                other.baseline == parameter.baseline && other.response_kind() == Some(gearset)
-            })
-        });
-        let Some(existing) = matching else {
-            pooled.push(parameter);
-            continue;
-        };
-        if let (Target::Response(group), Target::Response(motors)) =
-            (&mut existing.target, parameter.target)
-        {
-            group.extend(motors);
-            let ports: Vec<_> = group.iter().map(|(port, _)| *port).collect();
-            existing.name = format!("Ports {ports:?} · velocity_response_s");
-        }
-    }
-    if pooled.len() > MAX_PARAMETERS {
-        return Err(format!(
-            "{} independent parameters exceed the {MAX_PARAMETERS}-value replay limit. Exercise fewer shafts per route.",
-            pooled.len()
-        ));
-    }
-    lines.push(
-        "Shared matching cartridge response times to keep the replay fit within 12 values.".into(),
-    );
-    Ok(pooled)
+    Ok(parameters)
 }
 
 fn evaluate(
@@ -374,34 +322,4 @@ fn coupled_responses_must_be_independent() {
         &response
     )
     .is_none());
-}
-
-#[test]
-fn large_drivetrains_share_response_but_preserve_independent_damping() {
-    let drivetrain = |count: u8| {
-        (1..=count)
-            .flat_map(|port| {
-                [
-                    Target::Response(vec![(port, MotorKind::Blue)]),
-                    Target::Damping(vec![port.to_string()]),
-                ]
-            })
-            .map(|target| Parameter {
-                target,
-                name: String::new(),
-                baseline: 0.,
-                step: 0.01,
-                bounds: [0., 1.],
-            })
-            .collect()
-    };
-    let parameters = limit_parameters(drivetrain(8), &mut Vec::new()).unwrap();
-    assert_eq!(parameters.len(), 9);
-    let mut profile = Calibration::default();
-    for parameter in parameters {
-        parameter.set(&mut profile, 0.035);
-    }
-    assert_eq!(profile.motors.len(), 8);
-    assert_eq!(profile.joint_damping_nm_s_rad.len(), 8);
-    assert!(limit_parameters(drivetrain(12), &mut Vec::new()).is_err());
 }
