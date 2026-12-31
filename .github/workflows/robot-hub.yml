@@ -133,7 +133,12 @@ jobs:
               profile+=(--config "profile.test.package.$package.opt-level=3")
             done
           fi
-          cargo test "${profile[@]}" --lib --locked "${packages[@]}"
+          test_args=()
+          if [[ "$SUITE" == workspace && "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Run the long calibration replays on main, manual runs, and release validation.
+            test_args+=(--skip calibration::simulation_test::)
+          fi
+          cargo test "${profile[@]}" --lib --locked "${packages[@]}" -- "${test_args[@]}"
 
   windows:
     runs-on: windows-2025
