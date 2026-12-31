@@ -76,7 +76,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     strategy:
-      max-parallel: 1
+      max-parallel: ${{ github.repository == 'gmhs-robotics/ozton' && github.event.repository.private && 1 || 2 }}
       fail-fast: false
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
@@ -84,6 +84,13 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        if: runner.environment == 'github-hosted'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.environment == 'github-hosted'
+        with:
+          shared-key: hub-release-${{ matrix.target }}
+          cache-bin: 'false'
       - name: Build and package Hub
         shell: bash
         env:
@@ -133,6 +140,10 @@ jobs:
             choco install innosetup --yes --no-progress --version=6.7.1
           }
       - uses: ./.github/actions/setup-rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: hub-release-${{ matrix.target }}
+          cache-bin: 'false'
       - name: Build Hub
         shell: bash
         run: cargo build --release --locked --target "$TARGET" -p ozton-hub

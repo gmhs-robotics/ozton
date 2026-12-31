@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   simulator-build:
     runs-on: xcode-27
@@ -21,8 +25,15 @@ jobs:
         with:
           persist-credentials: false
       - run: xcodebuild -version
+      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: ${{ runner.temp }}/ozton-swift-packages
+          key: swift-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ios/**/Package.resolved') }}
       - name: Build the companion for iOS Simulator
+        env:
+          SWIFT_PACKAGES: ${{ runner.temp }}/ozton-swift-packages
         run: |
           xcodebuild -project 'ios/Ozton Hub.xcodeproj' -scheme 'Ozton Hub' \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build
+            -clonedSourcePackagesDirPath "$SWIFT_PACKAGES" \
+            -onlyUsePackageVersionsFromResolvedFile CODE_SIGNING_ALLOWED=NO build
