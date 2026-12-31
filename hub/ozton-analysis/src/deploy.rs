@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 mod tools;
 pub use tools::{cargo_command, host_command};
 mod discovery;
-pub use discovery::{discover, Firmware};
+pub use discovery::{discover, discover_cancellable, read_firmware, Firmware};
 mod process;
 use process::run;
 pub use process::{cargo_progress, query_cargo, run as run_streaming, CARGO_MISSING};

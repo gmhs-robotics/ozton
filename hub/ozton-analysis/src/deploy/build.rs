@@ -129,7 +129,11 @@ pub fn build_with_features(
     mut log: impl FnMut(&str),
 ) -> Result<Artifact, crate::AnalysisError> {
     let root = root.canonicalize()?;
-    let mut f = discover(&root)?;
+    let mut f = if features.iter().any(|feature| feature.contains('/')) {
+        discover_cancellable(&root, cancel.as_ref())?
+    } else {
+        read_firmware(&root)?
+    };
     if logging && !f.logging_available {
         return Err("This Cargo package has no logging feature".into());
     }

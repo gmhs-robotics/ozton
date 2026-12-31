@@ -7,7 +7,7 @@ use crate::{shell::Hub, theme::Palette, ui::Button};
 impl Hub {
     pub(super) fn firmware_details(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let deployment = &self.model.deployment;
-        let busy = deployment.busy();
+        let busy = deployment.busy() || deployment.firmware_discovery.is_some();
 
         let features = deployment
             .firmware
@@ -97,7 +97,7 @@ impl Hub {
 
     pub(super) fn firmware_tools(&self, p: Palette, cx: &Context<Self>) -> Vec<AnyElement> {
         let deployment = &self.model.deployment;
-        let busy = deployment.busy();
+        let loading = deployment.firmware_discovery.is_some();
         let Some(root) = deployment.root.clone() else {
             return Vec::new();
         };
@@ -119,22 +119,29 @@ impl Hub {
                 )
                 .child(
                     Button::Quiet
-                        .component("firmware-reload-cargo", !busy, p)
-                        .label("Reload Cargo settings")
+                        .component("firmware-reload-cargo", !deployment.busy() && !loading, p)
+                        .label(if loading {
+                            "Loading Cargo settings…"
+                        } else {
+                            "Reload Cargo settings"
+                        })
                         .on_click(cx.listener(move |hub, _, _, cx| {
-                            match ozton_analysis::deploy::discover(&root) {
-                                Ok(firmware) => {
-                                    hub.model.deployment.logging &= firmware.logging_available;
-                                    hub.model.deployment.firmware = Some(firmware);
-                                    hub.model.succeed("Cargo settings reloaded");
-                                }
-                                Err(error) => hub.model.fail(error),
-                            }
+                            hub.model.deployment.reload_firmware();
                             cx.notify();
                         })),
                 )
                 .into_any_element(),
         );
+        if let Some(error) = &deployment.firmware_discovery_error {
+            rows.push(
+                div()
+                    .px_4()
+                    .py_2()
+                    .text_color(p.muted)
+                    .child(format!("Could not load Cargo features. {error}"))
+                    .into_any_element(),
+            );
+        }
         rows.push(self.project_sdk(p, cx));
         rows
     }

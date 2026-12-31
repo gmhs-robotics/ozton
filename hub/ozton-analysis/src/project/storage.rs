@@ -56,7 +56,7 @@ pub fn load(path: &Path) -> Result<Project, crate::AnalysisError> {
     let path = manifest_for(path);
     let root = path.parent().unwrap_or(Path::new("."));
     let mut p: Project = if !path.exists() && path.file_name().is_some_and(|n| n == "ozton.json") {
-        Project::new(crate::deploy::discover(root)?.package)
+        Project::new(crate::deploy::read_firmware(root)?.package)
     } else {
         serde_json::from_reader(fs::File::open(&path)?)?
     };
@@ -146,7 +146,7 @@ fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, crat
             return Err("Choose an empty folder for the drivetrain example".into());
         }
         Ok(_) => {
-            crate::deploy::discover(root)?;
+            crate::deploy::read_firmware(root)?;
             attach_description(root, &mut p)?;
             for folder in ["runs", "cad"] {
                 fs::create_dir_all(root.join(folder))?;

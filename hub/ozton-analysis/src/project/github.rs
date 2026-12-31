@@ -110,7 +110,7 @@ fn prepare(root: &Path) -> Result<Vec<String>, AnalysisError> {
     if !root.join("Cargo.toml").is_file() {
         return Err("Choose a robot repository with Cargo.toml at its root.".into());
     }
-    deploy::discover(root)?;
+    deploy::read_firmware(root)?;
     super::load_cad(root)?;
     let mut notes = Vec::new();
     if let Some(package) = super::sdk::package(root) {
