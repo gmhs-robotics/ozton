@@ -119,6 +119,10 @@ impl Sampling {
                 )
             })
             .collect();
-        Self { devices, encoders }
+        Self {
+            devices,
+            encoders,
+            crossed_sheets: Vec::new(),
+        }
     }
 }

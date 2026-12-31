@@ -20,7 +20,5 @@ rated_current_a = 1.2
 max_power_w = 5.5
 ticks_per_rev = 900.0
 thermal_model = [10.0, 17.0, 0.48]
-brake_current_a = 1.0
-hold_current_a = 1.1
 # Estimate from Green output inertia scaled by motor mass ratio (114/155), rounded.
 output_inertia_kg_m2 = 0.00045

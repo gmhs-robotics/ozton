@@ -101,8 +101,6 @@ pub(super) struct DriveModel {
     rated_current_a: f64,
     max_power_w: f64,
     pub thermal: [f64; 3],
-    pub brake_current_a: f64,
-    pub hold_current_a: f64,
     pub free_current_a: f64,
     pub resistance_ohm: f64,
     pub curve: Curve,
@@ -129,8 +127,6 @@ const V5: DriveModel = DriveModel {
     rated_current_a: v5::RATED_CURRENT_A,
     max_power_w: v5::MAX_POWER_W,
     thermal: v5::THERMAL_MODEL,
-    brake_current_a: v5::BRAKE_CURRENT_A,
-    hold_current_a: v5::HOLD_CURRENT_A,
     free_current_a: v5::FREE_A,
     resistance_ohm: v5::NOMINAL_VOLTAGE_V / v5::STALL_A,
     curve: Curve::V5,
@@ -142,8 +138,6 @@ const EXP: DriveModel = DriveModel {
     rated_current_a: exp::RATED_CURRENT_A,
     max_power_w: exp::MAX_POWER_W,
     thermal: exp::THERMAL_MODEL,
-    brake_current_a: exp::BRAKE_CURRENT_A,
-    hold_current_a: exp::HOLD_CURRENT_A,
     free_current_a: 0.,
     resistance_ohm: {
         let knee_a = exp::KNEE_NM / exp::STALL_TORQUE_NM * motor::STALL_CURRENT_LIMIT_A;

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{SimRng, components::sensors::state::DistanceSensorState, engineering::v5_distance};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Distance {
     pub half_angle_rad: f64,
@@ -12,6 +12,20 @@ pub struct Distance {
     pub noise_m: Option<f64>,
     /// Minimum diffuse return relative to a head-on target one metre away.
     pub min_return: f64,
+}
+
+impl Default for Distance {
+    fn default() -> Self {
+        Self {
+            half_angle_rad: 0.,
+            min_incidence_cos: 0.,
+            bias_m: 0.,
+            noise_m: None,
+            // Estimate the detection floor from a head-on reference target at the
+            // catalog range limit. Actual IR thresholds need a clear-panel bench test.
+            min_return: 1. / Self::MAX_M.powi(2),
+        }
+    }
 }
 
 pub struct Echo {

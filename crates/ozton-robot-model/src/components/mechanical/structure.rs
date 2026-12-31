@@ -27,7 +27,7 @@ impl Structure<'_> {
             .pose(origin * ozton_rigid_body::pose(link.initial_pos_local_m, link.initial_quat_xyzw))
             .additional_mass_properties(MassProperties::new(
                 link.com_local_m.into(),
-                link.mass_kg.max(0.01),
+                super::chassis::body_mass_kg(link.mass_kg),
                 link.inertia_diag_kg_m2.into(),
             ))
             .can_sleep(false)

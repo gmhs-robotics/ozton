@@ -51,6 +51,7 @@ impl BrainComponent {
         pack_a: f64,
         dt: f64,
     ) {
+        // Count continuous overdraw. No measured VEXos debounce or recovery curve is available.
         self.high_current_s = if pack_a >= brain::HIGH_CURRENT_A {
             self.high_current_s + dt
         } else {

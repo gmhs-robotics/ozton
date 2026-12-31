@@ -49,7 +49,7 @@ pub(super) fn edit(ui: &mut Form, poly: &mut Polycarbonate, palette: Palette) ->
         "Thickness",
         &mut poly.thickness_m,
         LengthUnit::In,
-        Some(0.0001..=0.0254),
+        Some(0.0_f64.next_up()..=f64::MAX),
     );
 
     // Visual & optical finish

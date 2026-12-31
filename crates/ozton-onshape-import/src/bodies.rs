@@ -443,7 +443,7 @@ pub(crate) fn build(
             id,
             name,
             is_chassis: index == 0,
-            mass_kg: m.kg.max(0.005),
+            mass_kg: ozton_robot_model::components::chassis::body_mass_kg(m.kg),
             com_local_m: com,
             inertia_diag_kg_m2: inertia,
             initial_pos_onshape_m: pos(frame_pose),

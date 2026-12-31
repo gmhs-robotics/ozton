@@ -6,3 +6,5 @@ wheel_restitution = 0.05
 structure_restitution = 0.1
 floor_clearance_m = 0.004
 unknown_box_m = [0.0254, 0.0254, 0.0254]
+# Estimate retained from the Onshape importer for bodies without a usable mass.
+unresolved_body_mass_kg = 0.005

@@ -78,49 +78,49 @@ pub(super) fn show(
                 ui,
                 "Tire grip on foam",
                 &mut params.tire_grip_scale,
-                0.0..=2.0,
+                0.0..=f64::MAX,
                 "×",
             );
             changed |= param_row(
                 ui,
                 "Omni lateral drag",
                 &mut params.omni_lateral_scale,
-                0.0..=3.0,
+                0.0..=f64::MAX,
                 "×",
             );
             changed |= param_row(
                 ui,
                 "Rolling resistance",
                 &mut params.rolling_resistance_coeff,
-                0.0..=0.40,
+                0.0..=f64::MAX,
                 "c_rr",
             );
             changed |= param_row(
                 ui,
                 "IMU scale error",
                 &mut params.imu_scale_error,
-                -0.1..=0.1,
+                (-1.0_f64).next_up()..=f64::MAX,
                 "fraction",
             );
             changed |= param_row(
                 ui,
                 "Torque scale",
                 &mut params.motor_torque_scale,
-                0.2..=2.0,
+                0.0_f64.next_up()..=f64::MAX,
                 "×",
             );
             changed |= param_row(
                 ui,
                 "IMU gyro noise",
                 &mut params.imu_gyro_noise_dps,
-                0.0..=5.0,
+                0.0..=f64::MAX,
                 "°/s",
             );
             changed |= param_row(
                 ui,
                 "Distance noise",
                 &mut params.distance_noise_m,
-                0.0..=0.25,
+                0.0..=f64::MAX,
                 "m",
             );
         });
@@ -208,7 +208,7 @@ fn device_timing(ui: &mut Form, bundle: &mut RobotCadBundle, selected: &mut Stri
             ] {
                 ui.label(label);
                 ui.scope(label, |ui| {
-                    edited |= ui.number(value, Some(0..=1000), "ms");
+                    edited |= ui.number(value, None, "ms");
                 });
                 ui.end_row();
             }
@@ -237,9 +237,9 @@ fn device_timing(ui: &mut Form, bundle: &mut RobotCadBundle, selected: &mut Stri
         let mut cable = motor.smart_cable_m.unwrap_or_default();
         ui.scope(("velocity", selected.as_str()), |ui| {
             ui.label("Velocity response (0 uses catalog)");
-            let response_changed = ui.number(&mut response, Some(0.0..=1000.0), "ms");
+            let response_changed = ui.number(&mut response, Some(0.0..=f64::MAX), "ms");
             ui.label("Smart Cable length (0 disables estimate)");
-            let cable_changed = ui.number(&mut cable, Some(0.0..=10.0), "m");
+            let cable_changed = ui.number(&mut cable, Some(0.0..=f64::MAX), "m");
             if response_changed || cable_changed {
                 motor.velocity_response_s = (response > 0.).then_some(response / 1000.);
                 if cable_changed {

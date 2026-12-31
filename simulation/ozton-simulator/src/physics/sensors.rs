@@ -38,6 +38,7 @@ enum Sensor {
 #[derive(Default)]
 pub(super) struct Sampling {
     devices: Vec<Device>,
+    crossed_sheets: Vec<ColliderHandle>,
     encoders: Vec<(usize, crate::motor::encoder::Encoder)>,
 }
 impl Sampling {
@@ -165,7 +166,15 @@ impl PhysicsWorld {
                             pose.rotation * d.orientation,
                             rng,
                             noise.then_some(params.distance_noise_m),
-                            |dir| distance_echo(sim, d.body, spec, Ray::new(origin, dir)),
+                            |dir| {
+                                distance_echo(
+                                    sim,
+                                    d.body,
+                                    spec,
+                                    Ray::new(origin, dir),
+                                    &mut self.robot_physics.sensors.crossed_sheets,
+                                )
+                            },
                         );
                         (33, Report::Distance(out))
                     }
@@ -183,8 +192,9 @@ fn distance_echo(
     housing: RigidBodyHandle,
     sensor: &Distance,
     ray: Ray,
+    crossed: &mut Vec<ColliderHandle>,
 ) -> Option<Echo> {
-    let mut crossed = Vec::new();
+    crossed.clear();
     let mut strength = 1.;
     loop {
         // Exclude both faces of sheets already crossed, independent of CAD thickness.
@@ -233,19 +243,26 @@ fn a_weak_clear_sheet_echo_allows_a_more_distant_return() {
         );
     }
     sim.step();
-    let read = |min_return| {
+    let mut crossed = Vec::new();
+    let mut read = |min_return| {
         let sensor = Distance {
             min_return,
             ..Default::default()
         };
         sensor
             .measure(1, 0, Rotation::IDENTITY, &mut SimRng::new(1), None, |dir| {
-                distance_echo(&sim, housing, &sensor, Ray::new(Vector::ZERO, dir))
+                distance_echo(
+                    &sim,
+                    housing,
+                    &sensor,
+                    Ray::new(Vector::ZERO, dir),
+                    &mut crossed,
+                )
             })
             .distance_mm
     };
     assert_eq!(read(0.), 1000);
-    assert_eq!(read(0.1), 1500);
+    assert_eq!(read(Distance::default().min_return), 1500);
     assert_eq!(read(0.4), 9999);
 }
 
