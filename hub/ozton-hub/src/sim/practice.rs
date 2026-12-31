@@ -31,14 +31,27 @@ impl Sim {
         }
     }
 
+    pub(super) fn placement(&self) -> Option<&str> {
+        if let Some(name) = self.practice.placement.as_deref() {
+            return Some(name);
+        }
+        let starts = &self.practice.starts;
+        if self.needs_routine() && starts.contains_key(&self.route) {
+            return Some(&self.route);
+        }
+        starts
+            .get_key_value("default")
+            .or_else(|| starts.first_key_value())
+            .map(|(name, _)| name.as_str())
+    }
+
     pub fn start_pose(&self) -> [f64; 3] {
         if self.practice.custom {
             let [x, y, h] = self.practice.pose;
             [x, y, h.to_radians()]
         } else {
-            self.practice
-                .starts
-                .get(self.practice.placement.as_deref().unwrap_or_default())
+            self.placement()
+                .and_then(|name| self.practice.starts.get(name))
                 .copied()
                 .unwrap_or_default()
         }

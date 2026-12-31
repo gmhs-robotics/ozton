@@ -9,7 +9,7 @@ import Figure from "../../components/Figure.astro";
 
 1. [Launch Hub](/docs/hub/). Choose **New project…**, name the project and keep **Include the 28002A drivetrain** selected. Choose an empty folder.
 2. In **Robot**, look at the imported assembly. The project already has a CAD model, port assignments and a Rust program.
-3. Open **Field → Add source → Simulation**. Choose **Practice** and **Driver**, then **Start practice**. The first build compiles the robot program for your computer.
+3. In **Field**, start a new session, choose **Empty** with physics estimates off, then select **Choose sources → Add source → Simulation**. Choose **Practice** and **Driver**, then **Start practice**. The first build compiles the robot program for your computer.
 4. Use a gamepad or expand **On-screen primary controller**. Push the left stick forward, release it, then move the right stick sideways. You should see straight travel followed by a pivot.
 5. Choose **Stop & review**. In **Telemetry & Motion**, find a wheel speed and compare it with the start of the turn.
 
@@ -19,7 +19,9 @@ If controls do nothing, check that the mode is **Driver**. In **Devices**, check
 
 ## Run the programmed sequence
 
-Add a simulation source again. Choose **Practice → Auton**. Use **Refresh routines** to build and read the callbacks, choose **Drivetrain Test** under **Routine** and keep the original placement. Start practice and let the sequence finish before reviewing.
+Start a new session with the same field and add a simulation source. Choose **Practice → Auton**. Use **Refresh routines** to build and read the callbacks, choose **Drivetrain Test** under **Routine** and keep the original placement. Start practice and let the sequence finish before reviewing.
+
+**Placement → Automatic** uses the saved start and preload matching the routine name when available. Otherwise it uses the project’s default or first saved start. Select a named placement to keep it when switching routines.
 
 <Figure src="/diagrams/drive-sequence.svg" alt="Forward 1200 ms, reverse 900 ms, two opposite turns of 850 ms each, then forward 900 ms." caption="Inputs requested by the Rust routine. Narrow gaps are Wait stages." />
 
