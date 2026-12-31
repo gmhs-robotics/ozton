@@ -19,6 +19,11 @@ struct GearTrain {
     inertia: f64,
     root_pos: f64,
     root_vel: f64,
+    native: Option<rapier3d_f64::prelude::MultibodyIndex>,
+    has_flex: bool,
+    bearing_torque: f64,
+    applied_impulse: f64,
+    sticking: Option<coupling::BearingFriction>,
     motors: Vec<(u8, Member)>,
     joints: Vec<Member>,
 }
@@ -28,6 +33,7 @@ struct GearTrain {
 struct JointStep {
     inertia: f64,
     impulse: f64,
+    native_link: Option<usize>,
 }
 
 struct ClearanceCoupling {
@@ -159,6 +165,15 @@ impl PhysicsWorld {
         }
 
         let physics = &mut self.robot_physics;
+        for train in &mut physics.mechanics.trains {
+            if train.bearing_torque > 0. {
+                train.applied_impulse = train
+                    .joints
+                    .iter()
+                    .map(|member| physics.mechanics.steps[member.index].impulse * member.ratio)
+                    .sum();
+            }
+        }
         let bodies = &mut self.engine.sim.bodies;
         for (step, hinge) in physics.mechanics.steps.iter_mut().zip(&physics.hinges) {
             let torque = std::mem::take(&mut step.impulse) / dt;

@@ -22,6 +22,12 @@ struct Mounted {
 }
 
 impl Treads {
+    pub(super) fn mounted_on(&self, sim: &PhysicsWorld, body: RigidBodyHandle) -> bool {
+        self.mounted
+            .iter()
+            .any(|wheel| sim.colliders[wheel.collider].parent() == Some(body))
+    }
+
     pub fn insert(
         &mut self,
         surface: &mut Collider,
@@ -171,6 +177,7 @@ impl super::robot::RobotPhysics {
         if self.flex.contacts.is_empty() {
             return;
         }
+        self.mechanics.begin_flex(sim, dt);
         // A free roller recoils much more than the same roller on its axle.
         // Project each sweep before measuring slip on the next one.
         for pass in 0..sim.integration_parameters.num_solver_iterations {
@@ -186,5 +193,6 @@ impl super::robot::RobotPhysics {
             }
             self.project(sim);
         }
+        self.mechanics.end_flex();
     }
 }

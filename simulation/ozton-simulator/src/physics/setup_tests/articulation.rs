@@ -185,3 +185,198 @@ fn clearance_impulse_is_independent_of_device_tick_subdivision() {
         assert!((solve(ticks) - torque).length() < 1e-9);
     }
 }
+
+fn coupled_flex_rig() -> crate::SimRobotSpec {
+    use serde_json::json;
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let mut spec: crate::SimRobotSpec = serde_json::from_value(json!({
+        "name": "coupled_flex",
+        "brain": {},
+        "battery": {},
+        "bodies": [
+            {
+                "id": "base",
+                "name": "base",
+                "is_chassis": true,
+                "mass_kg": 10.0,
+                "colliders": [{
+                    "local_pos_m": [0.0, 0.0, 0.02],
+                    "shape": {"shape": "box", "half_extents_m": [0.15, 0.15, 0.02]}
+                }]
+            },
+            {
+                "id": "idler_roller",
+                "name": "idler_roller",
+                "mass_kg": 0.05,
+                "inertia_diag_kg_m2": [1.5e-5, 1.5e-5, 1.5e-5],
+                "initial_pos_local_m": [0.0, 0.0, 0.12],
+                "colliders": [{
+                    "local_pos_m": [0.0, 0.0, 0.0],
+                    "local_quat_xyzw": [0.0, 0.0, half, half],
+                    "shape": {"shape": "cylinder", "radius_m": 0.0206375, "half_height_m": 0.00635},
+                    "occurrence": ["idler_flex"]
+                }]
+            },
+            {
+                "id": "driven_roller",
+                "name": "driven_roller",
+                "mass_kg": 0.05,
+                "inertia_diag_kg_m2": [1.5e-5, 1.5e-5, 1.5e-5],
+                "initial_pos_local_m": [0.0, 0.0, 0.22],
+                "colliders": [{
+                    "local_pos_m": [0.0, 0.0, 0.0],
+                    "local_quat_xyzw": [0.0, 0.0, half, half],
+                    "shape": {"shape": "cylinder", "radius_m": 0.0206375, "half_height_m": 0.00635},
+                    "occurrence": ["driven_flex"]
+                }]
+            }
+        ],
+        "joints": [
+            {
+                "id": "idler_joint",
+                "name": "idler_joint",
+                "parent_body": "base",
+                "child_body": "idler_roller",
+                "kind": {"kind": "revolute", "axis": [1.0, 0.0, 0.0]},
+                "parent_anchor_m": [0.0, 0.0, 0.12],
+                "child_anchor_m": [0.0, 0.0, 0.0]
+            },
+            {
+                "id": "driven_joint",
+                "name": "driven_joint",
+                "parent_body": "base",
+                "child_body": "driven_roller",
+                "kind": {"kind": "revolute", "axis": [1.0, 0.0, 0.0]},
+                "parent_anchor_m": [0.0, 0.0, 0.22],
+                "child_anchor_m": [0.0, 0.0, 0.0]
+            }
+        ],
+        "couplings": [{
+            "joint_a": 0,
+            "joint_b": 1,
+            "ratio": -1.0,
+            "efficiency": 1.0,
+            "half_gap_rad": 0.0
+        }],
+        "motors": [{
+            "id": "drive_motor",
+            "name": "drive_motor",
+            "port": 1,
+            "gearset": "exp",
+            "joint_id": "driven_joint"
+        }]
+    }))
+    .unwrap();
+    spec.components.flex_wheels.insert(
+        "idler_flex".into(),
+        crate::components::wheel::FlexWheel {
+            shore_a: 30,
+            rubber_volume_m3: Some(8.67e-6),
+        },
+    );
+    spec.components.flex_wheels.insert(
+        "driven_flex".into(),
+        crate::components::wheel::FlexWheel {
+            shore_a: 30,
+            rubber_volume_m3: Some(8.67e-6),
+        },
+    );
+    spec.components
+        .motors
+        .entry("drive_motor".into())
+        .or_default()
+        .friction_current_a = Some(0.2);
+    spec
+}
+
+#[test]
+fn coupled_flex_roller_holds_below_stiction_and_backdrives_in_sync_above() {
+    use rapier3d_f64::prelude::{ColliderBuilder, RigidBodyBuilder, Vector};
+
+    let run = |tangential_force_n: f64| {
+        let mut world = PhysicsWorld::new(coupled_flex_rig(), "empty", (0., 0., 0.), 1).unwrap();
+        // Seat a light block gently into the unmotorized idler flex wheel, then apply tangential load.
+        let (block, _) = world.engine.sim.insert(
+            RigidBodyBuilder::dynamic()
+                .translation(Vector::new(0.0, 0.030, 0.12))
+                .gravity_scale(0.0)
+                .lock_rotations(),
+            ColliderBuilder::cuboid(0.02, 0.01, 0.02).mass(0.05),
+        );
+        let tick = PHYSICS_TICK.as_secs_f64();
+        for step in 0..200 {
+            let body = &mut world.engine.sim.bodies[block];
+            body.reset_forces(true);
+            let fz = if step >= 50 { tangential_force_n } else { 0.0 };
+            body.add_force(Vector::new(0.0, -4.0, fz), true);
+            world.step(tick, true);
+        }
+        world.finish_step();
+        (
+            world.joints[0].position,
+            world.joints[1].position,
+            world.joints[0].velocity,
+            world.joints[1].velocity,
+        )
+    };
+
+    // Motor friction torque is ~0.04 Nm (0.2 A * 0.2 Nm/A); at r = 0.0206 m, breakaway is ~1.94 N.
+    // A 0.5 N tangential push (~0.01 Nm, well below stiction) must not ratchet or desync the idler.
+    let (p0, p1, v0, v1) = run(0.5);
+    assert!(p0.abs() < 1e-3, "idler ratcheted below stiction: {p0}");
+    assert!(
+        p1.abs() < 1e-3,
+        "motor shaft ratcheted below stiction: {p1}"
+    );
+    assert!(
+        (v0 + v1).abs() < 1e-3,
+        "coupled rollers desynced during flex contact: v0={v0}, v1={v1}"
+    );
+
+    // A 4.0 N tangential push (~0.08 Nm, well above stiction) must backdrive both shafts in sync.
+    let (p0, p1, v0, v1) = run(4.0);
+    assert!(
+        p0.abs() > 0.02 && p1.abs() > 0.02,
+        "expected backdrive above stiction: p0={p0}, p1={p1}"
+    );
+    assert!(
+        (p0 + p1).abs() < 0.01,
+        "coupled rollers drifted out of ratio: p0={p0}, p1={p1}"
+    );
+    assert!(
+        (v0 + v1).abs() < 0.1,
+        "coupled roller speeds diverged: v0={v0}, v1={v1}"
+    );
+}
+
+#[test]
+fn only_flex_trains_move_bearing_friction_to_the_motor_shaft() {
+    for flex in [false, true] {
+        let mut rig = coupled_flex_rig();
+        if !flex {
+            rig.components.flex_wheels.clear();
+        }
+        let mut world = PhysicsWorld::new(rig, "empty", (0., 0., 0.), 1).unwrap();
+        let mut fidelity = world.robot.physics.fidelity;
+        for enabled in [true, false, true] {
+            fidelity.drag_and_stiction = enabled;
+            world.set_fidelity(fidelity);
+            let friction = |index: usize| {
+                let link = world.robot_physics.hinges[index]
+                    .as_ref()
+                    .unwrap()
+                    .native
+                    .unwrap();
+                let body = &world.engine.sim.multibody_joints[link.multibody];
+                body.frictions()[body.link(link.id).unwrap().assembly_id()]
+            };
+            let torque = if enabled {
+                world.motors[0].friction_torque_nm()
+            } else {
+                0.
+            };
+            assert_eq!(friction(0), if flex { 0. } else { torque });
+            assert_eq!(friction(1), if flex { torque } else { 0. });
+        }
+    }
+}

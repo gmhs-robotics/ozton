@@ -1,7 +1,7 @@
 //! Transfer Ozton's external impulses to Rapier’s generalized velocities.
 //! A multibody overwrites its links' velocities during forward kinematics.
 //! Project only changes since the last solve, using Rapier's Jacobian and
-//! factorized inertia. Joint coupling, limits and contact stay in Rapier.
+//! factorized inertia. Restore native gear ratios after each external impulse sweep.
 use rapier3d_f64::{
     na::{DVector, SVector},
     prelude::*,
@@ -66,7 +66,7 @@ impl RobotPhysics {
                 });
             }
         }
-        self.mechanics.couple(&self.hinges, sim);
+        self.mechanics.couple(&self.hinges, &self.flex, sim);
         for (hinge, &rotor) in self
             .hinges
             .iter_mut()
@@ -155,6 +155,8 @@ impl RobotPhysics {
                 mb.inv_augmented_mass().solve_mut(delta),
                 "singular articulated inertia"
             );
+            self.mechanics
+                .project_trains(tree.id, mb, delta.as_mut_slice());
             mb.generalized_velocity_mut().axpy(1., delta, 1.);
             for (base, link) in tree.velocities.iter_mut().zip(mb.links()) {
                 let v = mb.body_jacobian(link.link_id()) * mb.generalized_velocity();
