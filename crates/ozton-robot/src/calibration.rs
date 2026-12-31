@@ -13,6 +13,12 @@ pub struct Calibration {
     pub drive_diameter_m: Option<f64>,
     pub track_width_m: Option<f64>,
     pub battery_resistance_ohm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tire_grip_scale: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub omni_lateral_scale: Option<f64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub joint_damping_nm_s_rad: BTreeMap<String, f64>,
     pub motors: BTreeMap<u8, Motor>,
     /// Stationary range repeatability, in metres, at the observed distance.
     pub ranges: BTreeMap<u8, RangeNoise>,
@@ -25,6 +31,8 @@ pub struct Calibration {
 #[serde(deny_unknown_fields)]
 pub struct Motor {
     pub gearset: MotorKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub velocity_response_s: Option<f64>,
     pub electrical: Option<Electrical>,
     pub feedforward: Option<Feedforward>,
 }
@@ -61,12 +69,17 @@ impl Calibration {
             .battery_resistance_ohm
             .or(self.battery_resistance_ohm);
         self.ranges.extend(&update.ranges);
+        self.tire_grip_scale = update.tire_grip_scale.or(self.tire_grip_scale);
+        self.omni_lateral_scale = update.omni_lateral_scale.or(self.omni_lateral_scale);
+        self.joint_damping_nm_s_rad
+            .extend(update.joint_damping_nm_s_rad.clone());
         self.gyro_sigma_rad_s.extend(&update.gyro_sigma_rad_s);
         self.wheel_lever_m.extend(&update.wheel_lever_m);
         for (&port, motor) in &update.motors {
             let mut next = *motor;
             if let Some(old) = self.motors.get(&port).filter(|m| m.gearset == next.gearset) {
                 next.electrical = next.electrical.or(old.electrical);
+                next.velocity_response_s = next.velocity_response_s.or(old.velocity_response_s);
                 next.feedforward = next.feedforward.or(old.feedforward);
             }
             self.motors.insert(port, next);
@@ -97,6 +110,12 @@ impl Calibration {
         if self.drive_diameter_m.is_some_and(|v| !positive(v))
             || self.track_width_m.is_some_and(|v| !positive(v))
             || self.battery_resistance_ohm.is_some_and(|v| !positive(v))
+            || self.tire_grip_scale.is_some_and(|v| !positive(v))
+            || self.omni_lateral_scale.is_some_and(|v| !positive(v))
+            || self
+                .joint_damping_nm_s_rad
+                .iter()
+                .any(|(id, value)| id.trim().is_empty() || !value.is_finite() || *value < 0.)
             || self.wheel_lever_m.values().any(|v| !v.is_finite())
             || self
                 .ranges
@@ -108,6 +127,7 @@ impl Calibration {
                 .any(|(p, v)| !port(p) || !positive(*v))
             || self.motors.iter().any(|(p, m)| {
                 !port(p)
+                    || m.velocity_response_s.is_some_and(|v| !positive(v))
                     || m.electrical
                         .is_some_and(|e| !positive(e.emf_v_per_rpm) || !positive(e.resistance_ohm))
                     || m.feedforward.is_some_and(|f| {

@@ -19,7 +19,22 @@ impl RobotCadBundle {
 }
 
 impl SimRobotSpec {
-    fn apply_calibration(&mut self, calibration: &Calibration) -> Result<(), SpecError> {
+    pub fn apply_calibration(&mut self, calibration: &Calibration) -> Result<(), SpecError> {
+        calibration.validate()?;
+        if let Some(scale) = calibration.tire_grip_scale {
+            self.physics.tire_grip_scale = scale;
+        }
+        if let Some(scale) = calibration.omni_lateral_scale {
+            self.physics.omni_lateral_scale = scale;
+        }
+        for (id, &damping) in &calibration.joint_damping_nm_s_rad {
+            let joint = self.joints.iter_mut().find(|joint| joint.id == *id)
+                .ok_or_else(|| SpecError::Validation(format!("Calibration refers to missing joint {id}. Clear or refit the project calibration.")))?;
+            joint.damping = damping;
+            self.components
+                .joint_damping_nm_s_rad
+                .insert(id.clone(), damping);
+        }
         if let Some(resistance) = calibration.battery_resistance_ohm {
             self.battery
                 .get_or_insert_default()
@@ -31,6 +46,9 @@ impl SimRobotSpec {
                 continue;
             };
             let profile = self.components.motors.entry(motor.id.clone()).or_default();
+            if let Some(response) = fit.velocity_response_s {
+                profile.velocity_response_s = Some(response);
+            }
             let armature = motor.gearset.armature_resistance_ohm();
             if let Some(e) = fit.electrical {
                 profile.speed_scale = motor.gearset.nominal_emf_v_per_rpm()
