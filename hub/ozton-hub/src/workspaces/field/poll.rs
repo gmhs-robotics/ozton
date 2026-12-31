@@ -28,7 +28,7 @@ pub(crate) fn partition_recording_paths(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec
     for path in paths {
         if path.is_dir() {
             rejected.push(format!(
-                "{}: Expected a .log file, not a folder",
+                "{}: Select a .log file inside this folder",
                 file_label(path)
             ));
         } else if path
@@ -66,7 +66,7 @@ pub(crate) fn format_batch_summary(
         )
     } else {
         format!(
-            "Opened {loaded} of {total} recordings; {} failed:",
+            "Opened {loaded} of {total} recordings, {} failed:",
             failures.len()
         )
     };
@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(accepted, vec![good_lower, good_upper]);
         assert_eq!(rejected.len(), 2);
         assert!(rejected[0].contains("nested.log"));
-        assert!(rejected[0].contains("not a folder"));
+        assert!(rejected[0].contains("inside this folder"));
         assert!(rejected[1].contains("notes.txt"));
         assert!(rejected[1].contains("Only .log"));
     }
@@ -562,7 +562,7 @@ mod tests {
             format_batch_summary(2, 3, &["corrupt.log: No complete records found".into()])
                 .unwrap_err()
                 .to_string();
-        assert!(partial.starts_with("Opened 2 of 3 recordings; 1 failed:"));
+        assert!(partial.starts_with("Opened 2 of 3 recordings, 1 failed:"));
         assert!(partial.contains("corrupt.log"));
 
         let many: Vec<String> = (1..=7).map(|i| format!("bad{i}.log: boom")).collect();
@@ -656,7 +656,7 @@ mod tests {
             .last_error()
             .expect("expected partial-success error");
         assert!(
-            error.starts_with("Opened 1 of 4 recordings; 3 failed:"),
+            error.starts_with("Opened 1 of 4 recordings, 3 failed:"),
             "{error}"
         );
         assert!(error.contains("notes.txt"), "{error}");

@@ -43,7 +43,7 @@ Start a session with **+** beside **Sessions**. Pick the field and physics, then
 - **USB** lets you select the Brain or a paired Controller port.
 - **iPhone** accepts a [paired phone sharing poses](/docs/ios/). Add several phones and one USB robot in either order.
 - **Simulation** has its own robot and clock. Set up the simulation before launch.
-- **Recording** opens an immutable file in its own session. Brain SD recordings can also be opened here.
+- **Recording** opens an immutable file in its own session. Use **Open recordings…** or drag several Brain SD logs into Hub to open them together in separate sessions.
 
 Choose **Empty**, **Override Skills** or **Override Match** for the whole session. Choose **Estimate** on a populated field to use robot CAD and measured motion to estimate unobserved objects and lifts. Physics estimation starts off. Field and physics settings lock during live capture and simulation. Estimates are for visualization only. A recorded field track takes precedence even when some samples are missing.
 
