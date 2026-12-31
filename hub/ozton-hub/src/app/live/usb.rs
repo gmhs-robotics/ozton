@@ -17,7 +17,7 @@ use vex_v5_serial::{
         Decode, DecodeError,
     },
     serial::{find_devices, SerialDevice, SerialError},
-    Connection,
+    CheckHeader, Connection,
 };
 
 use super::control::{self, Control, Report};
@@ -34,6 +34,14 @@ const RETRY_MAX: Duration = Duration::from_secs(2);
 fn packet_timeout(error: &impl std::fmt::Display) -> bool {
     error.to_string().eq_ignore_ascii_case("Packet timeout")
 }
+
+fn retryable_read(error: &SerialError) -> bool {
+    matches!(
+        error,
+        SerialError::Timeout | SerialError::Nack(_) | SerialError::DecodeError(_)
+    )
+}
+
 #[derive(Default)]
 struct LinkRetry {
     consecutive: u32,
@@ -156,6 +164,7 @@ impl Stream {
                     let mut last_diagnostic = Instant::now();
                     let mut raw_bytes = 0u64;
                     let mut timeouts = 0u64;
+                    let mut corrupt_replies = 0u64;
                     let mut polls = 0u64;
                     let mut nonempty = 0u64;
                     let mut padding = 0u64;
@@ -255,29 +264,33 @@ impl Stream {
                             }
                             // Bound how long a telemetry poll can delay a manual disable.
                             let timeout = if state()?.engaged() { Duration::from_millis(120) } else { reply_timeout };
-                            let result = connection.handshake::<RawReply>(
-                                timeout,
-                                0,
-                                UserDataPacket::new(UserDataPayload { channel: 1, write: None }),
-                            ).await.and_then(|reply| reply.payload.map_err(SerialError::Nack));
-                            match result {
+                            match read_controller(connection, timeout).await {
                                 Ok(reply) => {
                                     let missed = retry.received();
                                     if missed > 0 {
-                                        crate::app::journal::event("INFO", "usb", format!("controller USER_READ recovered after {missed} timeout(s), total={timeouts}"));
-                                        let _ = send.send(Event::Recovered);
+                                        crate::app::journal::event("INFO", "usb", format!("controller USER_READ recovered after {missed} missed replies"));
+                                        send.send(Event::Recovered).map_err(|_| "USB view closed")?;
+                                    }
+                                    if reply.data.iter().all(|&byte| byte == 0) {
+                                        backoff = Duration::from_millis(25);
                                     }
                                     reply.data
                                 }
-                                Err(error @ (SerialError::Timeout | SerialError::Nack(_))) => {
-                                    timeouts += 1;
+                                Err(error) if retryable_read(&error) => {
+                                    if matches!(error, SerialError::DecodeError(_)) {
+                                        corrupt_replies += 1;
+                                        recording.corrupt_reply()?;
+                                    } else {
+                                        timeouts += 1;
+                                    }
                                     backoff = retry.missed();
+                                    if retry.consecutive == 2 {
+                                        send.send(Event::Retrying).map_err(|_| "USB view closed")?;
+                                    }
                                     if retry.consecutive == 1 {
-                                        if let Ok(mut latest) = sample.lock() { *latest = None; }
-                                        let _ = send.send(Event::Retrying);
                                         crate::app::journal::event("WARN", "usb", format!("controller USER_READ unavailable ({error}); keeping capture open, retrying in {} ms", backoff.as_millis()));
                                     } else if retry.consecutive.is_power_of_two() {
-                                        crate::app::journal::event("WARN", "usb", format!("controller still waiting: consecutive={} total={timeouts}, retry in {} ms", retry.consecutive, backoff.as_millis()));
+                                        crate::app::journal::event("WARN", "usb", format!("controller still waiting: consecutive={} corrupt={corrupt_replies}, retry in {} ms", retry.consecutive, backoff.as_millis()));
                                     }
                                     Vec::new()
                                 }
@@ -300,7 +313,7 @@ impl Stream {
                         if last_diagnostic.elapsed() >= Duration::from_secs(5) {
                             let rate = interval_bytes as f64 / last_diagnostic.elapsed().as_secs_f64();
                             let pose_age_ms = last_pose_time.map(|t| t.elapsed().as_millis());
-                            crate::app::journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} rate_Bps={rate:.1} polls={polls} nonempty={nonempty} zero_padding={padding} max_chunk={peak_chunk} poses={poses} pose_age_ms={pose_age_ms:?} received_bytes={} rows={} rejected={} timeouts={timeouts}", recording.history.bytes(), recording.rows, recording.receiver.rejected));
+                            crate::app::journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} rate_Bps={rate:.1} polls={polls} nonempty={nonempty} zero_padding={padding} max_chunk={peak_chunk} poses={poses} pose_age_ms={pose_age_ms:?} received_bytes={} rows={} rejected={} timeouts={timeouts} corrupt_replies={corrupt_replies}", recording.history.bytes(), recording.rows, recording.receiver.rejected));
                             last_diagnostic = Instant::now();
                             interval_bytes = 0;
                         }
@@ -389,6 +402,39 @@ impl Decode for RawPayload {
 }
 type RawReply = Cdc2ReplyPacket<USER_CDC, USER_READ, RawPayload>;
 
+// vex-v5-serial 0.5.2 trims its packet queue only on a successful decode.
+// Consume a malformed reply once, then surface the error outside the queue.
+struct ControllerRead(Result<RawReply, DecodeError>);
+
+impl CheckHeader for ControllerRead {
+    fn has_valid_header(data: &[u8]) -> bool {
+        RawReply::has_valid_header(data)
+    }
+}
+
+impl Decode for ControllerRead {
+    fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
+        let reply = RawReply::decode(data);
+        *data = &[];
+        Ok(Self(reply))
+    }
+}
+
+async fn read_controller(
+    connection: &mut impl Connection<Error = SerialError>,
+    timeout: Duration,
+) -> Result<RawPayload, SerialError> {
+    let request = UserDataPacket::new(UserDataPayload {
+        channel: 1,
+        write: None,
+    });
+    let reply = connection
+        .handshake::<ControllerRead>(timeout, 0, request)
+        .await?
+        .0?;
+    reply.payload.map_err(SerialError::Nack)
+}
+
 struct Capture {
     report: Report,
     receiver: Receiver,
@@ -414,6 +460,15 @@ impl Capture {
             rows: 0,
         })
     }
+    fn corrupt_reply(&mut self) -> std::io::Result<()> {
+        // A missing chunk invalidates any partial envelope, even at a frame boundary.
+        let rejected = self.receiver.rejected.saturating_add(1);
+        self.receiver = Receiver::default();
+        self.receiver.rejected = rejected;
+        self.history.set_rejected(rejected);
+        self.gap(1)
+    }
+
     fn push(&mut self, data: &[u8]) -> std::io::Result<Option<Sample>> {
         let mut result = Ok(());
         let mut latest = None;
@@ -443,19 +498,24 @@ impl Capture {
         result?;
         let lost = self.receiver.rejected.saturating_sub(rejected);
         if lost > 0 {
-            let mut gap = Vec::new();
-            wire::encode(
-                &mut gap,
-                "TELEMETRY_GAP",
-                None,
-                [("corrupt_frames", Value::Unsigned(lost))],
-            )?;
-            self.feed.publish(&gap);
-            self.history.append(&gap)?;
-            self.preview.append(&gap);
-            self.rows += 1;
+            self.gap(lost)?;
         }
         Ok(latest)
+    }
+
+    fn gap(&mut self, lost: u64) -> std::io::Result<()> {
+        let mut gap = Vec::new();
+        wire::encode(
+            &mut gap,
+            "TELEMETRY_GAP",
+            None,
+            [("corrupt_frames", Value::Unsigned(lost))],
+        )?;
+        self.feed.publish(&gap);
+        self.history.append(&gap)?;
+        self.preview.append(&gap);
+        self.rows += 1;
+        Ok(())
     }
 }
 impl Drop for Capture {
@@ -575,6 +635,7 @@ fn controller_multiplexes_commands_and_logging_and_surfaces_rejection() {
     struct Device {
         reply: Vec<u8>,
         reject: bool,
+        corrupt: bool,
     }
     impl Connection for Device {
         type Error = SerialError;
@@ -599,8 +660,8 @@ fn controller_multiplexes_commands_and_logging_and_surfaces_rejection() {
                     .extend([command, 8, subcommand, 0x76, 1, 0, 255, 42]),
                 _ => panic!("unexpected controller command"),
             }
-            self.reply
-                .extend(VEX_CRC16.checksum(&self.reply).to_be_bytes());
+            let checksum = VEX_CRC16.checksum(&self.reply) ^ u16::from(self.corrupt);
+            self.reply.extend(checksum.to_be_bytes());
             Ok(())
         }
         async fn recv<P: Decode + CheckHeader>(&mut self, _: Duration) -> Result<P, SerialError> {
@@ -618,23 +679,20 @@ fn controller_multiplexes_commands_and_logging_and_surfaces_rejection() {
     let mut device = Device {
         reply: vec![],
         reject: false,
+        corrupt: false,
     };
     ozton_analysis::io_runtime().unwrap().block_on(async {
         control::send(&mut device, wire::CompetitionMode::Disabled, 0)
             .await
             .unwrap();
-        let reply = device
-            .handshake::<RawReply>(
-                REPLY_TIMEOUT,
-                0,
-                UserDataPacket::new(UserDataPayload {
-                    channel: 1,
-                    write: None,
-                }),
-            )
-            .await
-            .unwrap();
-        assert_eq!(reply.payload.unwrap().data, [0, 255, 42]);
+        device.corrupt = true;
+        assert!(matches!(
+            read_controller(&mut device, REPLY_TIMEOUT).await,
+            Err(SerialError::DecodeError(_))
+        ));
+        device.corrupt = false;
+        let reply = read_controller(&mut device, REPLY_TIMEOUT).await.unwrap();
+        assert_eq!(reply.data, [0, 255, 42]);
         device.reject = true;
         assert!(
             control::send(&mut device, wire::CompetitionMode::Autonomous, 15)
@@ -642,4 +700,48 @@ fn controller_multiplexes_commands_and_logging_and_surfaces_rejection() {
                 .is_err()
         );
     });
+}
+
+#[test]
+fn controller_discards_bad_checksum_without_ending_capture() {
+    use vex_v5_serial::protocol::REPLY_HEADER;
+    let mut bytes = REPLY_HEADER.to_vec();
+    bytes.extend([USER_CDC, 8, USER_READ, 0x76, 1, 0, 255, 42, 0, 0]);
+    let Err(error) = ControllerRead::decode(&mut bytes.as_slice()).unwrap().0 else {
+        panic!("accepted corrupt reply")
+    };
+    assert!(retryable_read(&SerialError::DecodeError(error)));
+    assert!(!retryable_read(&SerialError::IoError(
+        std::io::ErrorKind::BrokenPipe.into()
+    )));
+
+    let view = Arc::new(Mutex::new(Arc::new(View::default())));
+    let mut capture = Capture::open(Default::default(), view.clone()).unwrap();
+    let mut packet = Vec::new();
+    let mut frame = Vec::new();
+    wire::encode(
+        &mut packet,
+        "SHAFTS",
+        Some(Duration::from_millis(10)),
+        [("seq", Value::Unsigned(1))],
+    )
+    .unwrap();
+    ozton_diagnostics::transport::wrap(&packet, &mut frame);
+    let (head, tail) = frame.split_at(frame.len() / 2);
+    capture.push(head).unwrap();
+    capture.corrupt_reply().unwrap();
+    capture.push(tail).unwrap();
+    capture.push(&frame).unwrap();
+    capture.history.finish().unwrap();
+    let snapshot = view.lock().unwrap();
+    assert_eq!(snapshot.session.streams["SHAFTS"].len(), 1);
+    assert_eq!(
+        snapshot
+            .session
+            .rows
+            .iter()
+            .filter(|row| row.kind == "TELEMETRY_GAP")
+            .count(),
+        1
+    );
 }
