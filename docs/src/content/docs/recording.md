@@ -45,6 +45,8 @@ Start a session with **+** beside **Sessions**. Pick the field and physics, then
 
 Choose **Empty**, **Override Skills** or **Override Match** for the whole session. Choose **Estimate** on a populated field to use robot CAD and measured motion to estimate unobserved objects and lifts. Physics estimation starts off. Field and physics settings lock during live capture and simulation. Estimates are for visualization only. A recorded field track takes precedence even when some samples are missing.
 
+**Start pose missing** means Hub is receiving robot poses over USB, but the firmware has not registered its starting position. The recording keeps those samples. The live field needs a fresh, trusted position. **Waiting for controller radio reply** means Hub is retrying the link.
+
 ## Run field control from the PC
 
 Connect a paired **V5 Controller** as a USB source. Find **Field control** under **Sources** in the **Control & Pose** sidebar, including when the phone is selected. If the sidebar is hidden, use the controls above the live view. Check the port label when several robots are connected. Direct Brain USB provides telemetry and mode readback. A running simulation has the same controls and uses simulation time.
