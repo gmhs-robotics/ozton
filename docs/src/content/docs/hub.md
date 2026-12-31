@@ -38,7 +38,7 @@ On NixOS, run `nix develop -c cargo run --locked -p ozton-hub` in place of the l
 
 - **New project…** creates a Rust package. Keep **Include the 28002A drivetrain** checked for [simulation](/docs/simulator/) or clear it for [manual wiring](/docs/getting-started/).
 - **Open project…** accepts an existing robot project. To run the included example directly, open `examples/drivetrain-28002a/Cargo.toml`.
-- **Open recording…** loads a `.log` for [replay](/docs/recording/). Open the matching project when you need its CAD and sensor geometry.
+- **Open recordings…** lets you select several `.log` files for [replay](/docs/recording/). You can also drop them onto the Hub window. Each recording opens in a separate session. Open the matching project when you need its CAD and sensor geometry.
 
 Only build or simulate projects you trust. A Cargo build can execute code on your computer.
 
