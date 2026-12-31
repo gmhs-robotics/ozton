@@ -19,5 +19,8 @@ process-wrap = { version = "11.1", features = ["tokio1"] }
 tokio-util = "0.7"
 vex-v5-serial = { version = "0.5.2", default-features = false, features = ["serial"] }
 
+[dev-dependencies]
+tempfile = "3"
+
 [lints]
 workspace = true

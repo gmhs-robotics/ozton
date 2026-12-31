@@ -49,6 +49,8 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     install -Dm644 ${../.github/scripts/packaging/70-ozton-v5.rules} "$out/lib/udev/rules.d/70-ozton-v5.rules"
+    install -Dm644 hub/ozton-v5/LICENSE-cargo-v5 "$out/share/licenses/ozton-hub/LICENSE-cargo-v5"
+    install -Dm644 hub/ozton-v5/LICENSE-vex-v5-serial "$out/share/licenses/ozton-hub/LICENSE-vex-v5-serial"
     install -d "$out/share/ozton-hub/themes"
     ln -s ${sdk} "$out/share/ozton-hub/sdk"
     cp ${source}/hub/ozton-hub/themes/*.toml "$out/share/ozton-hub/themes/"
