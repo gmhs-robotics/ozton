@@ -59,10 +59,6 @@ pub(super) fn robot(hub: &Hub) -> Vec<MenuItem> {
             "Reload CAD model from disk",
             Command::ImportModel(ImportCommand::Reload),
         ),
-        (
-            "Send live tuning to running simulations",
-            Command::ApplySimulationPhysics,
-        ),
     ]
     .into_iter()
     .map(|(label, command)| action(label, command))

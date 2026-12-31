@@ -332,21 +332,6 @@ fn preserve_configuration(
             ));
         }
     }
-    ov.components.rubber_band_nets.retain(|id, net| {
-        if !same_assembly {
-            warnings.push(format!(
-                "Dropped saved sprocket band net '{id}' after switching assemblies"
-            ));
-            return false;
-        }
-        if let Err(error) = net
-            .geometry_from_connectors(&constraints.connectors)
-            .and_then(|geometry| net.validate_installation(&geometry))
-        {
-            warnings.push(format!("Review sprocket band net '{id}': {error}"));
-        }
-        true
-    });
     ov.components.polycarbonates.retain(|id, poly| {
         if !same_assembly {
             warnings.push(format!(

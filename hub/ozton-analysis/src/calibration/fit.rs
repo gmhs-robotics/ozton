@@ -45,26 +45,10 @@ pub(super) fn solve<const N: usize>(rows: &[Sample<N>]) -> Option<Fit<N>> {
     let mut weights = vec![1.; n];
     let mut coefficients = [0.; N];
     for _ in 0..8 {
-        let mut matrix = DMatrix::from_fn(n, N, |i, j| rows[i].0[j] * weights[i]);
+        let matrix = DMatrix::from_fn(n, N, |i, j| rows[i].0[j] * weights[i]);
         let y = DVector::from_fn(n, |i, _| rows[i].1 * weights[i]);
-        let mut scales = [0.; N];
-        for (j, scale) in scales.iter_mut().enumerate() {
-            *scale = matrix.column(j).norm();
-            if !scale.is_finite() || *scale <= f64::EPSILON {
-                return None;
-            }
-            matrix.column_mut(j).unscale_mut(*scale);
-        }
-        let svd = matrix.svd(true, true);
-        // Reject even numerically full-rank fits when noise is amplified >100x.
-        if svd.singular_values.min() < svd.singular_values.max() / 100. {
-            return None;
-        }
-        let solution = svd.solve(&y, f64::EPSILON).ok()?;
-        coefficients = std::array::from_fn(|i| solution[i] / scales[i]);
-        if !coefficients.iter().all(|v| v.is_finite()) {
-            return None;
-        }
+        let solution = solve_scaled(matrix, &y)?;
+        coefficients = std::array::from_fn(|i| solution[i]);
         let residuals: Vec<_> = rows
             .iter()
             .map(|(x, y)| (dot(x, &coefficients) - y).abs())
@@ -83,4 +67,33 @@ pub(super) fn solve<const N: usize>(rows: &[Sample<N>]) -> Option<Fit<N>> {
         rms: error(rows, &coefficients),
         n,
     })
+}
+
+pub(super) fn solve_scaled(
+    mut matrix: DMatrix<f64>,
+    target: &DVector<f64>,
+) -> Option<DVector<f64>> {
+    if matrix.ncols() == 0 || matrix.nrows() < 4 * matrix.ncols() || matrix.nrows() != target.len()
+    {
+        return None;
+    }
+    let mut scales = Vec::with_capacity(matrix.ncols());
+    for mut column in matrix.column_iter_mut() {
+        let scale = column.norm();
+        if scale <= f64::EPSILON || !scale.is_finite() {
+            return None;
+        }
+        scales.push(scale);
+        column.unscale_mut(scale);
+    }
+    let svd = matrix.svd(true, true);
+    // Reject even numerically full-rank fits when noise is amplified >100x.
+    if svd.singular_values.min() < svd.singular_values.max() / 100. {
+        return None;
+    }
+    let mut solution = svd.solve(target, f64::EPSILON).ok()?;
+    for (value, scale) in solution.iter_mut().zip(scales) {
+        *value /= scale;
+    }
+    solution.iter().all(|x| x.is_finite()).then_some(solution)
 }

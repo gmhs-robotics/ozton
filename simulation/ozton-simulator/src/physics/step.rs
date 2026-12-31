@@ -49,7 +49,6 @@ impl PhysicsWorld {
     fn device_tick(&mut self, dt: f64, interval: f64) {
         self.begin_sensor_tick();
         self.step_mechanics(dt);
-        self.robot_physics.project(&mut self.engine.sim);
         self.engine.pending_dt_s += dt;
         let solve = self.engine.pending_dt_s + f64::EPSILON >= interval
             || (!self.engine.contacts_initialized && self.needs_contact_refresh(interval));
@@ -76,13 +75,12 @@ impl PhysicsWorld {
             let body = &sim.bodies[handle];
             ccd.max_point_velocity(body.vels(), body.mass_properties().max_extent()) * horizon
                 > prediction
-        }) || self.robot_physics.rubber_bands.values().any(|band| {
+        }) || self.robot_physics.rubber_bands.iter().any(|(_, band)| {
             // A moving span can cross a gap even when both anchors are still.
-            sim.soft_bodies
-                .get(band.handle())
-                .expect("installed band")
-                .particle_velocities()
-                .any(|v| v.length_squared() * horizon * horizon > prediction * prediction)
+            sim.soft_bodies.get(band.handle()).is_some_and(|body| {
+                body.particle_velocities()
+                    .any(|v| v.length_squared() * horizon * horizon > prediction * prediction)
+            })
         })
     }
 
@@ -90,8 +88,9 @@ impl PhysicsWorld {
         let dt = std::mem::take(&mut self.engine.pending_dt_s);
         self.robot_physics
             .step_rubber_bands(&mut self.engine.sim.soft_bodies);
+        self.load_shafts(dt);
         let bodies = &mut self.engine.sim.bodies;
-        for cable in self.robot_physics.cables.values_mut() {
+        for (_, cable) in &mut self.robot_physics.cables {
             cable.update_tension(bodies, dt);
             for (handle, force, torque) in cable.loads() {
                 let body = &mut bodies[handle];
@@ -104,12 +103,8 @@ impl PhysicsWorld {
                 body.add_torque(torque, true);
             }
         }
-        self.engine.step(
-            dt,
-            &self.robot_physics,
-            self.field_impl.components(),
-            self.robot.physics.fidelity.wheel_slip,
-        );
+        self.engine
+            .step(dt, &self.robot_physics, self.field_impl.components());
         // Rapier user loads persist. Unwind in reverse when lines share a link
         // so we restore unrelated loads exactly, without accumulating roundoff.
         for (handle, force, torque) in self.robot_physics.saved_loads.drain(..).rev() {
@@ -120,9 +115,10 @@ impl PhysicsWorld {
             body.add_torque(torque, false);
         }
         self.robot_physics.capture(&self.engine.sim);
+        self.robot_physics.flex.solve(&mut self.engine.sim, dt);
         self.step_contact_surfaces(dt);
         self.solve_chain_contacts(dt);
-        for cable in self.robot_physics.cables.values_mut() {
+        for (_, cable) in &mut self.robot_physics.cables {
             cable.solve_contacts(&mut self.engine.sim, dt);
         }
         self.robot_physics.project(&mut self.engine.sim);

@@ -93,11 +93,10 @@ pub(crate) enum Command {
     SetFirmwareSlot(u8),
     OpenRobotSection(RobotSection),
     AddRobot(crate::workspaces::robot::Addition),
-    SelectRubberBand(String, bool),
+    SelectRubberBand(String),
     OpenFieldInspector(usize),
     ReloadRobot,
     ImportModel(crate::workspaces::robot::ImportCommand),
-    ApplySimulationPhysics,
     RunFirmware,
     RunWithMode(crate::app::deploy::RunMode),
     RunBrainSlot,
@@ -162,14 +161,6 @@ impl Command {
             Self::OpenFieldInspector(_) => app.field.active.is_some(),
             Self::ImportModel(command) => {
                 app.project.is_some() && app.sim_config.import_enabled(*command)
-            }
-            Self::ApplySimulationPhysics => {
-                app.sim_config.live_tuning().is_some()
-                    && app
-                        .field
-                        .tabs
-                        .iter()
-                        .any(|tab| matches!(&tab.source, Source::Simulation(sim) if sim.running()))
             }
             Self::Terminal(command) => command.enabled(hub),
             Self::SetupSimulation => app.project.is_some(),
@@ -447,7 +438,6 @@ impl Hub {
                     .sim_config
                     .dispatch_import(action, &root, &mut self.model.feedback);
             }
-            Command::ApplySimulationPhysics => self.model.apply_running_simulation_physics(),
             Command::RefreshV5 => self.model.v5.trigger_refresh(),
             Command::CompareRecordings => return false,
             Command::ExportBlender(id) => {
@@ -640,11 +630,9 @@ impl Hub {
                 self.rules.close();
                 self.begin_addition(kind);
             }
-            Command::SelectRubberBand(id, legacy) => self.inspect_robot_modification(if legacy {
-                crate::workspaces::robot::RobotSelection::RubberBandNet(id)
-            } else {
-                crate::workspaces::robot::RobotSelection::RubberBand(id)
-            }),
+            Command::SelectRubberBand(id) => self.inspect_robot_modification(
+                crate::workspaces::robot::RobotSelection::RubberBand(id),
+            ),
             Command::SelectCadPart(part) => self.inspect_robot_modification(
                 crate::workspaces::robot::RobotSelection::CadPart((*part).clone()),
             ),

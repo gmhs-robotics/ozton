@@ -38,3 +38,24 @@ Use **Starting pose** to inspect the initial joint configuration. Check range of
 ## Update an existing model
 
 Save a known working revision before reimport. Hub retains authored configuration for matching component IDs. If a replacement part lost its identity, use **Detach for reimport** on the old part when prompted, save, fetch again and assign the port to the replacement. Check the import report, wiring and starting pose after every assembly change.
+
+## Match the model to measurements
+
+Use the [calibration runs](/docs/calibration/) to separate losses before changing **Physics**. Each measurement has one owner.
+
+| Observation | Where to adjust it |
+| --- | --- |
+| Slow start in both directions | Installed motor friction replaces the catalog no-load loss. |
+| Speed-dependent coast-down | Viscous damping on the coupled joints. Gear efficiency belongs to the CAD relation. |
+| Driven wheels slip on tile | Select the wheel under **Wheel contacts**. Foam grip scales peak and sliding friction for its material pair. Rolling resistance opposes tread rotation. |
+| Omni wheels resist a sideways pull | Roller resistance responds to load. Bearing drag responds to speed. An unmeasured omni wheel still has roller inertia. |
+| Supply voltage drops under load | Pack resistance acts on total battery draw. Set Smart Cable length per motor under **Device properties** to estimate wire, connector and eFuse resistance. A measured series resistance replaces this estimate. |
+| Heading error grows with turn angle | IMU scale error is fractional. A value of 0.01 adds 1% to the measured turn. Stationary calibration removes bias only. |
+
+Save the project and start a new simulation after changing a component. Each physics preset uses Rapier traction. **Physics experiments** groups the switches for isolating sensor noise, motor limits, heat, battery sag and mechanical drag.
+
+Wheel width comes from CAD bounds. Reimport wheels if the import report warns that geometry was missing. When a composite wheel exposes distinct rim meshes, the importer measures the roller radius and projects each part’s inertia onto its bearing axis. Otherwise a single equivalent roller uses an estimated 5% of wheel mass and the solid-cylinder inertia ratio. This estimate needs a sideways pull test. A measured roller profile can replace it.
+
+Brake shorts the winding at the motor bridge. Hold uses the position controller. Its gain remains an estimate. The V5 pack uses the catalog discharge curve. You can set any nonnegative cutoff. A cutoff above the loaded pack voltage produces a simulated brownout, even at full charge.
+
+Rotation reports start at 20 ms. Firmware can request intervals in 5 ms increments. Smart Port latency is additional delivery time. The rotation velocity filter and the clear-sheet infrared return are estimates. The default detection threshold assumes a head-on reference target at the two-metre range limit. A close clear panel may return a reading, while a weaker reflection allows a target behind it to register. Setting `min_return` to zero accepts any positive return. Check distance readings against the actual field before relying on a wall reset. The portable PVC perimeter and clear robot panels have different optical properties.

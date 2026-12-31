@@ -47,13 +47,12 @@ fn zoom_pan_orbit_and_restore_use_the_same_view() {
 #[test]
 fn focused_band_does_not_select_an_unrelated_loop_with_the_same_name() {
     let focus = Focus {
-        band: Some(("Lift".into(), false)),
+        band: Some("Lift".into()),
         paths: [vec!["mount".into()]].into(),
         ..Default::default()
     };
-    assert!(focus.shows_band("Lift", false));
-    assert!(!focus.shows_band("Lift", true));
-    assert!(!focus.shows_band("Drive", false));
+    assert!(focus.shows_band("Lift"));
+    assert!(!focus.shows_band("Drive"));
     assert!(focus.relevant(&["mount".into()]));
     assert!(!focus.relevant(&["other".into()]));
 }

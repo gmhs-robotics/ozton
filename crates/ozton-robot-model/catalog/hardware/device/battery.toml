@@ -6,7 +6,7 @@ mass_kg = 0.35
 
 capacity_wh = 14.08
 initial_soc = 1.0
-internal_resistance_ohm = 0.065
+internal_resistance_ohm = 0.065 # Provisional pack estimate until a loaded voltage/current fit is available.
 cutoff_v = 10.0
 ambient_temp_c = 24.0
 open_circuit_curve = [

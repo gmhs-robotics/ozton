@@ -30,13 +30,6 @@ impl Hinge {
             1e-3
         }
     }
-
-    pub fn apply_impulse(&self, bodies: &mut RigidBodySet, impulse: f64) {
-        let axis = bodies[self.parent].position().rotation * self.axis;
-        let torque = axis * impulse;
-        bodies[self.child].apply_torque_impulse(torque, true);
-        bodies[self.parent].apply_torque_impulse(-torque, true);
-    }
 }
 
 impl RobotPhysics {
@@ -53,8 +46,8 @@ impl RobotPhysics {
         // the mount itself on impulse joints, including when it is the root.
         let mounts: std::collections::HashSet<_> = self
             .rubber_bands
-            .values()
-            .flat_map(|band| {
+            .iter()
+            .flat_map(|(_, band)| {
                 sim.soft_bodies
                     .get(band.handle())
                     .expect("installed band")

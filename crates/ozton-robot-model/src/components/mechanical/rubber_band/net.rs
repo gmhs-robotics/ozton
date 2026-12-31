@@ -19,8 +19,7 @@ pub struct SprocketGrooves {
     pub teeth: u16,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RubberBandNet {
     pub sprockets: [SprocketGrooves; 2],
     pub model: RubberBandModel,
@@ -95,13 +94,6 @@ pub struct NetGeometry<'a> {
 }
 
 impl RubberBandNet {
-    pub fn geometry<'a>(
-        &self,
-        robot: &'a SimRobotSpec,
-    ) -> Result<NetGeometry<'a>, crate::ModelError> {
-        self.geometry_for_robot(robot, None)
-    }
-
     fn geometry_for_robot<'a>(
         &self,
         robot: &'a SimRobotSpec,
@@ -115,19 +107,12 @@ impl RubberBandNet {
         Ok(geometry)
     }
 
-    pub fn geometry_from_connectors<'a>(
-        &self,
-        connectors: &'a [CadConnector],
-    ) -> Result<NetGeometry<'a>, crate::ModelError> {
-        self.geometry_at(connectors, None)
-    }
-
     pub fn generate_bands(
         &self,
         connectors: &[CadConnector],
     ) -> Result<Vec<RubberBand>, crate::ModelError> {
-        let geometry = self.geometry_from_connectors(connectors)?;
-        self.validate_installation(&geometry)?;
+        self.geometry_at(connectors, None)?
+            .validate_stretch(self.model)?;
         Ok(self
             .groove_indices()
             .map(|groove_index| {
@@ -290,13 +275,6 @@ impl RubberBandNet {
             geometry.max_stretch = geometry.max_stretch.max(stretch);
         }
         Ok(geometry)
-    }
-
-    pub fn validate_installation(
-        &self,
-        geometry: &NetGeometry<'_>,
-    ) -> Result<(), crate::ModelError> {
-        geometry.validate_stretch(self.model)
     }
 }
 

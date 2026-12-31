@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{BrainScreenSpec, DrivetrainOrigin, PhysicsParams, StartPoseSpec, WheelSurfaceKind};
+use super::{BrainScreenSpec, DrivetrainOrigin, SimFidelity, StartPoseSpec, WheelSurfaceKind};
 use crate::{battery::BatteryModelSpec, vex_specs::MassMode};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -129,18 +129,14 @@ pub struct CadOverrides {
     pub sensor_overrides: BTreeMap<String, SensorOverride>,
     /// Enable an additional V5 Brain when the Onshape CAD does not yet contain one.
     #[serde(default)]
-    #[serde(alias = "mock_brain")]
     pub include_brain: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(alias = "mock_brain_screen")]
     pub brain_screen: Option<BrainScreenSpec>,
     /// Enable an additional V5 Battery when the Onshape CAD does not yet contain one.
     #[serde(default)]
-    #[serde(alias = "mock_battery")]
     pub include_battery: bool,
     /// When an additional Brain or Battery is active, include their real VEX physical mass (`0.380 kg` / `0.350 kg`).
     #[serde(default = "default_true")]
-    #[serde(alias = "include_mock_component_mass")]
     pub include_device_mass: bool,
     /// Mass calculation strategy: hybrid real VEX + material + custom Onshape (default), or Onshape total.
     #[serde(default)]
@@ -148,10 +144,8 @@ pub struct CadOverrides {
     #[serde(default)]
     pub battery_model: BatteryModelSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub physics: Option<PhysicsParams>,
-    /// Contact tuning follows the compiled bodies. Older full overrides retain measured inertia.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub derive_mass: bool,
+    pub mass_override: Option<ChassisMassOverride>,
+    pub fidelity: SimFidelity,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub start_poses: BTreeMap<String, StartPoseSpec>,
 }
@@ -178,9 +172,17 @@ impl Default for CadOverrides {
             include_device_mass: true,
             mass_mode: MassMode::VexAndOnshapeHybrid,
             battery_model: BatteryModelSpec::default(),
-            physics: None,
-            derive_mass: false,
+            mass_override: None,
+            fidelity: SimFidelity::default(),
             start_poses: BTreeMap::new(),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ChassisMassOverride {
+    pub mass_kg: f64,
+    pub com_offset_m: [f64; 3],
+    pub inertia_diag_kg_m2: [f64; 3],
 }

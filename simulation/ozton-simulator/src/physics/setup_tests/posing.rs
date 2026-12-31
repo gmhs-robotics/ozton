@@ -137,14 +137,19 @@ fn sustained_tension_below_static_friction_does_not_ratchet_the_drum() {
         reversed: false,
         firmware_reversed: false,
     });
-    robot.physics.bearing_stiction_nm = 0.05;
+    robot
+        .components
+        .motors
+        .entry("winch".into())
+        .or_default()
+        .friction_current_a = Some(0.25);
     let mut world = super::PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
     let spool = world.robot_physics.links["rotor"];
     let force = Vector::Z * 0.01;
     world.engine.sim.bodies[spool].add_force(force, true);
     world.step(0.3, true);
     world.finish_step();
-    let tension = world.robot_physics.cables["left"].state.tension_n;
+    let tension = world.robot_physics.cables[0].1.state.tension_n;
     let angle = world.joints[0].position;
     assert!(tension > 0., "angle {angle}, tension {tension}");
     assert!(angle.abs() < 1e-4, "angle {angle}, tension {tension}");

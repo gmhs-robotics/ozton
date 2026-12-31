@@ -1,8 +1,14 @@
 pid_period_s = 0.01
-electrical_lag_s = 0.012
+# Estimated brushed motor L/R, 0.8 mH / 2 ohm. Bench step needed.
+electrical_lag_s = 0.0004
+# Preserve the prior loaded PI tuning (2 x 12 ms + 10 ms).
+pi_response_s = 0.034
+# VEX Forum 110164/10 (jpearman), common V5 and EXP limit.
+stall_current_limit_a = 2.5
 motor_ambient_temp_c = 25.0
 motor_max_temp_c = 80.0
-rotor_inertia_kg_m2 = 0.00035
 thermal_thresholds_c = [55.0, 60.0, 65.0, 70.0]
 thermal_current_scales = [1.0, 0.5, 0.25, 0.125, 0.0]
 current_flag_threshold = 0.98
+# Estimate from prior position tuning of 420 rpm per revolution of error / 60.
+position_rate_per_s = 7.0

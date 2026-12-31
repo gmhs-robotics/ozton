@@ -8,6 +8,23 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::components::Perturbation;
+
+#[derive(Deserialize, Serialize)]
+pub struct SimLaunchOverrides {
+    pub physics: crate::PhysicsParams,
+    pub perturbation: Option<Perturbation>,
+}
+
+impl SimLaunchOverrides {
+    pub fn apply(self, robot: &mut crate::SimRobotSpec) {
+        robot.physics = self.physics;
+        if let Some(sample) = self.perturbation {
+            robot.perturb(sample);
+        }
+    }
+}
+
 #[derive(Default, Deserialize, Serialize)]
 pub struct Settings {
     values: BTreeMap<String, String>,
@@ -44,9 +61,6 @@ impl Settings {
         }
         if env_flag("OZTON_SIM_NO_BATTERY_SAG") {
             fidelity.battery_simulation = false;
-        }
-        if env_flag("OZTON_SIM_NO_WHEEL_SLIP") {
-            fidelity.wheel_slip = false;
         }
         if env_flag("OZTON_SIM_NO_SENSOR_NOISE") {
             fidelity.sensor_noise = false;

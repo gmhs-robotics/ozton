@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+pub use crate::components::profile::SensorSnapshot;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DistanceSensorState {
@@ -33,10 +33,10 @@ pub struct RotationSensorState {
     pub timestamp_ms: u32,
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct SensorSnapshot {
-    pub encoders: BTreeMap<u8, crate::motor::encoder::EncoderSample>,
-    pub imus: BTreeMap<u8, ImuSensorState>,
-    pub distances: BTreeMap<u8, DistanceSensorState>,
-    pub rotations: BTreeMap<u8, RotationSensorState>,
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct JointStateSnapshot {
+    pub id: String,
+    pub position: f64,
+    pub velocity: f64,
+    pub is_prismatic: bool,
 }

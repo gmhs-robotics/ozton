@@ -71,10 +71,14 @@ impl MechanicalNetwork {
         hinges: &[Option<Hinge>],
         sim: &mut RapierWorld,
         motors: &[crate::motor::MotorState],
-        bearing: Option<f64>,
+        enabled: bool,
     ) {
         for train in &self.trains {
-            let torque = bearing.map_or(0., |loss| train.friction_torque(motors, loss));
+            let torque = if enabled {
+                train.friction_torque(motors)
+            } else {
+                0.
+            };
             // Split trains distribute rotor inertia over their members. Share the
             // same input torque budget so every member can stick during a solve.
             if !train.bearings.is_empty() {
@@ -105,23 +109,11 @@ impl MechanicalNetwork {
 }
 
 impl GearTrain {
-    /// Reflect motor losses to the input shaft. A fitted motor's share of
-    /// the bearing loss is already included in its installed friction.
-    fn friction_torque(&self, motors: &[crate::motor::MotorState], bearing: f64) -> f64 {
-        if self.motors.is_empty() {
-            return bearing;
-        }
-        let share = bearing / self.motors.len() as f64;
+    fn friction_torque(&self, motors: &[crate::motor::MotorState]) -> f64 {
         self.motors
             .iter()
             .map(|&(port, shaft)| {
-                let motor = &motors[usize::from(port - 1)];
-                let extra = if motor.has_installed_friction() {
-                    0.
-                } else {
-                    share
-                };
-                motor.friction_torque_nm() * shaft.ratio.abs() + extra
+                motors[usize::from(port - 1)].friction_torque_nm() * shaft.ratio.abs()
             })
             .sum()
     }
@@ -135,8 +127,7 @@ fn opposing_gears_add_friction_without_counting_installed_drag_twice() {
         MotorState::new(MotorGearset::Blue),
     ];
     let mut train = GearTrain::default();
-    let bearing = 0.01;
-    assert_eq!(train.friction_torque(&motors, bearing), bearing);
+    assert_eq!(train.friction_torque(&motors), 0.);
     for (index, ratio) in [1., -2.].into_iter().enumerate() {
         train.motors.push((
             index as u8 + 1,
@@ -148,10 +139,8 @@ fn opposing_gears_add_friction_without_counting_installed_drag_twice() {
         ));
     }
     for fitted in 0..=motors.len() {
-        let expected = motors[0].friction_torque_nm()
-            + 2. * motors[1].friction_torque_nm()
-            + bearing * (2 - fitted) as f64 / 2.;
-        assert!((train.friction_torque(&motors, bearing) - expected).abs() < 1e-12);
+        let expected = motors[0].friction_torque_nm() + 2. * motors[1].friction_torque_nm();
+        assert!((train.friction_torque(&motors) - expected).abs() < 1e-12);
         if let Some(motor) = motors.get_mut(fitted) {
             motor.configure(
                 MotorProfile {

@@ -23,9 +23,7 @@ use ozton_log::Decoder;
 use ozton_simulator::{
     FieldRegistry, PhysicsParams, ScoreRecord, SensorKind, SimRng, SimRobotSpec,
     competition::RunMode,
-    protocol::{
-        CMD_QUIT, FrameDecoder, MSG_OZLOG, MSG_SCORE, MSG_TRUTH, TruthSnapshot, encode_frame,
-    },
+    protocol::{CMD_QUIT, FrameDecoder, MSG_OZLOG, TruthSnapshot, encode_frame},
 };
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -75,6 +73,7 @@ pub mod jobs;
 fn summarize_batch(
     features: crate::HostFeatures,
     inputs: serde_json::Value,
+    readiness: Option<crate::Readiness>,
     outcomes: &[RolloutOutcome],
     field_id: &str,
     route: &str,
@@ -103,6 +102,7 @@ fn summarize_batch(
 
     BatchReport {
         host_features: Some(features),
+        readiness,
         inputs,
         success_rate: goal::success_rate(outcomes),
         total_runs,

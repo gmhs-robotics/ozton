@@ -169,6 +169,7 @@ pub(super) fn analyze_rollout_capture(
         .map(|t| [t.x_m, t.y_m, t.heading_rad.to_degrees()]);
 
     RolloutOutcome {
+        trial: None,
         success: None,
         behavior: None,
         failed_criteria: vec![],

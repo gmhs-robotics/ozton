@@ -626,8 +626,7 @@ impl Hub {
                             bundle: m.sim_config.bundle(),
                             occurrences: m.selected_cad_occurrences(),
                             bands: m.robot_ui.selected().iter().filter_map(|item| match item {
-                                RobotSelection::RubberBand(id) => Some((id.as_str(), false)),
-                                RobotSelection::RubberBandNet(id) => Some((id.as_str(), true)),
+                                RobotSelection::RubberBand(id) => Some(id.as_str()),
                                 _ => None,
                             }).collect(),
                             show_origins,

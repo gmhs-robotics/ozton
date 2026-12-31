@@ -39,9 +39,7 @@ impl App {
                 "Clear sheet" => ("layers", "Sheet Properties"),
                 _ => ("tune", "Part Properties"),
             }),
-            RobotSelection::RubberBand(_) | RobotSelection::RubberBandNet(_) => {
-                Some(("link", "Rubber Band Properties"))
-            }
+            RobotSelection::RubberBand(_) => Some(("link", "Rubber Band Properties")),
             RobotSelection::CadComponent(_) => Some(("tune", "Device Properties")),
             RobotSelection::Polycarbonate(_) => Some(("layers", "Polycarbonate Properties")),
             RobotSelection::ContactMaterial(_) => Some(("layers", "Contact Properties")),
@@ -183,8 +181,6 @@ impl App {
         if saved_any {
             self.succeed(if restart {
                 "Saved. Restart running simulations to load the new model."
-            } else if sim_running {
-                "Saved. Send live tuning or restart to update simulations."
             } else {
                 "Project saved"
             });
@@ -277,11 +273,7 @@ impl App {
             RobotSection::Object | RobotSection::Part => {
                 if matches!(
                     self.robot_ui.selection,
-                    Some(
-                        RobotSelection::RubberBand(_)
-                            | RobotSelection::RubberBandNet(_)
-                            | RobotSelection::Roller(_)
-                    )
+                    Some(RobotSelection::RubberBand(_) | RobotSelection::Roller(_))
                 ) {
                     self.robot_ui.context.controls(ui);
                 }
@@ -345,8 +337,7 @@ impl App {
                         });
                     }
                 }
-                let sim_running = self.field.sims().any(|sim| sim.running());
-                self.sim_config.physics_ui(ui, &root, sim_running);
+                self.sim_config.physics_ui(ui, &root);
             }
         }
     }
@@ -359,24 +350,6 @@ impl App {
                     self.description.open(root);
                 }
             });
-        }
-    }
-
-    pub(crate) fn apply_running_simulation_physics(&mut self) {
-        let Some(params) = self.sim_config.live_tuning() else {
-            return;
-        };
-        let mut total = 0;
-        let mut queued = 0;
-        for sim in self.field.sims().filter(|s| s.running()) {
-            total += 1;
-            queued += usize::from(sim.queue_tuning(params));
-        }
-        let message = format!("Live tuning queued for {queued} of {total} simulations");
-        if queued == total && total > 0 {
-            self.succeed(message);
-        } else {
-            self.fail(message);
         }
     }
 

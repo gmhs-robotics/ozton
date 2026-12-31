@@ -78,9 +78,6 @@ fn default_restitution() -> f64 {
 fn default_body_inertia() -> [f64; 3] {
     [0.005, 0.005, 0.005]
 }
-fn default_connection_efficiency() -> f64 {
-    0.92
-}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct BodySpec {
@@ -133,49 +130,22 @@ pub struct JointSpec {
     pub home_position: f64,
 }
 
-/// Explicit mechanical relation between two revolute joints (derived strictly from Onshape mate relations).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ConnectionKind {
-    /// Explicit Onshape `GEAR` mate relation:
-    /// `omega_b = (if reverse_direction { +1 } else { -1 }) * ratio_b_per_a * omega_a`.
-    GearRelation {
-        ratio_b_per_a: f64,
-        #[serde(default)]
-        reverse_direction: bool,
-    },
-    /// Chain drive with angular travel between taut runs.
-    Chain {
-        ratio_b_per_a: f64,
-        #[serde(default)]
-        slack_rad: f64,
-    },
-}
-
-impl ConnectionKind {
-    /// Signed kinematic velocity ratio `omega_b / omega_a` for rigid couplings.
-    pub fn signed_ratio_b_per_a(&self) -> Option<f64> {
-        match *self {
-            Self::GearRelation {
-                ratio_b_per_a,
-                reverse_direction,
-            } => ozton_robot::shafts::signed_ratio(ratio_b_per_a, reverse_direction),
-            Self::Chain { ratio_b_per_a, .. } => {
-                ozton_robot::shafts::signed_ratio(ratio_b_per_a, true)
-            }
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct MechanicalConnectionSpec {
-    pub id: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub onshape_feature_id: Option<String>,
-    pub joint_a: String,
-    pub joint_b: String,
-    pub kind: ConnectionKind,
-    #[serde(default = "default_connection_efficiency")]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ShaftCoupling {
+    pub joint_a: usize,
+    pub joint_b: usize,
+    pub ratio: f64,
+    pub half_gap_rad: f64,
     pub efficiency: f64,
+    pub tension_radius_m: Option<f64>,
+}
+
+impl ShaftCoupling {
+    /// Project the predicted relative velocity onto the free travel interval.
+    /// At a face this is an inelastic impact. Never pull teeth together on release.
+    pub fn impulse(&self, phase: f64, speed: f64, inverse_inertia: f64, dt: f64) -> f64 {
+        let min = ((-self.half_gap_rad - phase) / dt).min(0.0);
+        let max = ((self.half_gap_rad - phase) / dt).max(0.0);
+        (speed.clamp(min, max) - speed) / inverse_inertia
+    }
 }

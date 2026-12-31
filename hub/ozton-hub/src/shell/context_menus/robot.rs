@@ -53,13 +53,13 @@ pub(super) fn build_robot_viewport_menu(
                 ),
             ]
         }
-        RobotHitTarget::RubberBand { id, legacy } => vec![
+        RobotHitTarget::RubberBand { id } => vec![
             header(id.clone()),
             command(
                 "Edit Rubber Band",
                 Some("edit"),
                 None,
-                Command::SelectRubberBand(id, legacy),
+                Command::SelectRubberBand(id),
             ),
         ],
         RobotHitTarget::EmptySpace => vec![
@@ -126,8 +126,8 @@ impl Hub {
         use crate::models::robot::RobotGeometryHit;
         let picked = match picked {
             Some(RobotGeometryHit::Cad(picked)) => picked,
-            Some(RobotGeometryHit::RubberBand { id, legacy }) => {
-                return RobotHitTarget::RubberBand { id, legacy };
+            Some(RobotGeometryHit::RubberBand { id }) => {
+                return RobotHitTarget::RubberBand { id };
             }
             None => return RobotHitTarget::EmptySpace,
         };

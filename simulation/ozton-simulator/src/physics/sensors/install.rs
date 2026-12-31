@@ -1,8 +1,8 @@
 //! Bind the installed sensors to bodies, shafts and Smart Ports once at startup.
 use super::*;
-use crate::{SensorKind, SimRobotSpec};
+use crate::SimRobotSpec;
 impl Sampling {
-    pub fn new(world: &PhysicsWorld, seed: u64) -> Self {
+    pub fn new(world: &mut PhysicsWorld, seed: u64) -> Self {
         let robot: &SimRobotSpec = &world.robot;
         let mut stagger = 10;
         let mut devices = vec![];
@@ -16,70 +16,18 @@ impl Sampling {
                 .copied()
                 .unwrap_or_default()
                 .connect(rng.fork(1));
-            let heading = world.chassis.heading_rad;
-            let (sensor, next) = match &s.kind {
-                SensorKind::Imu => (
-                    Sensor::Imu(
-                        InertialUnit::new(
-                            robot
-                                .components
-                                .imus
-                                .get(&s.id)
-                                .copied()
-                                .unwrap_or_default(),
-                            heading,
-                            rng,
-                        ),
-                        Rotation::IDENTITY,
-                    ),
-                    10,
-                ),
-                SensorKind::Distance => {
-                    let next = stagger;
-                    stagger += 8;
-                    (
-                        Sensor::Distance(
-                            robot
-                                .components
-                                .distances
-                                .get(&s.id)
-                                .copied()
-                                .unwrap_or_default(),
-                            rng,
-                        ),
-                        next,
-                    )
-                }
-                SensorKind::Rotation {
-                    joint_id,
-                    revs_per_rad,
-                } => {
-                    let Some(index) = robot.joints.iter().position(|j| j.id == *joint_id) else {
-                        continue;
-                    };
-                    (
-                        Sensor::Rotation(
-                            index,
-                            rotation::Encoder::new(
-                                // Mount polarity precedes taring and any SDK direction change.
-                                if s.reversed {
-                                    -*revs_per_rad
-                                } else {
-                                    *revs_per_rad
-                                },
-                                world.joints[index].position,
-                                robot
-                                    .components
-                                    .rotations
-                                    .get(&s.id)
-                                    .copied()
-                                    .unwrap_or_default(),
-                            ),
-                        ),
-                        10,
-                    )
-                }
-                SensorKind::Radio => continue,
+            let Some((sensor, next)) = Sensor::install(
+                &robot.components,
+                crate::components::sensors::Mount {
+                    spec: s,
+                    snapshot: &mut world.sensors,
+                    joints: &world.joints,
+                    heading: world.chassis.heading_rad,
+                    rng,
+                    stagger: &mut stagger,
+                },
+            ) else {
+                continue;
             };
             let [x, y, z] = s.mount_rpy_rad;
             devices.push(Device {
@@ -119,6 +67,10 @@ impl Sampling {
                 )
             })
             .collect();
-        Self { devices, encoders }
+        Self {
+            devices,
+            encoders,
+            crossed_sheets: Vec::new(),
+        }
     }
 }

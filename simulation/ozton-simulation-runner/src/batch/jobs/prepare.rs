@@ -76,6 +76,21 @@ impl Plan {
             |key| env.get(key).cloned(),
         )?;
         let (params, physics) = physics::resolve(self, &model.spec, &settings)?;
+        if let Some(config) = self.uncertainty
+            && (model.spec.components.wheels.values().any(|wheel| {
+                !(wheel.foam_grip_scale.unwrap_or(1.) * config.grip_scale[1]).is_finite()
+            }) || model.spec.components.imus.values().any(|imu| {
+                let baseline = imu.scale_error.unwrap_or_default();
+                config.imu_scale_error.iter().any(|error| {
+                    let gain = (1. + baseline).mul_add(*error, baseline);
+                    !gain.is_finite() || gain <= -1.
+                })
+            }))
+        {
+            return Err(RunError::Sim(
+                "Uncertainty range is invalid for the resolved physics".into(),
+            ));
+        }
         let timing = match inputs.mode {
             RunMode::Match(timing) => Some(timing),
             _ => None,
@@ -86,12 +101,12 @@ impl Plan {
             "behaviors":inputs.profiles,"routes":self.routes,"mode":env["OZTON_SIM_MODE"],
             "timing":timing,"duration_s":self.cfg.duration_s, "seeds":self.cfg.seeds,
             "pose_jitter_m":self.cfg.pose_jitter_m, "heading_jitter_rad":self.cfg.heading_jitter_rad,
-            "candidates":self.candidates,"physics":physics,
+            "candidates":self.candidates,"physics":physics,"uncertainty":self.uncertainty,
             "start_pose_default":env.get("OZTON_SIM_START_POSE"),"alliance_default":env.get("OZTON_SIM_ALLIANCE"),
             "draft_start":self.draft.map(|(_,s)|json!({"pose":s.pose,"alliance":s.alliance}))
         });
         Ok(Prepared {
-            params: (params != model.spec.physics).then_some(params),
+            params: (self.uncertainty.is_some() || params != model.spec.physics).then_some(params),
             model,
             inputs,
             env,

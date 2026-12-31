@@ -1,7 +1,7 @@
 use super::*;
 use crate::SimRobotSpec;
 impl MechanicalNetwork {
-    pub(in crate::physics) fn compile(robot: &SimRobotSpec) -> Self {
+    pub(in crate::physics) fn compile(robot: &SimRobotSpec) -> Result<Self, crate::ModelError> {
         let joint_map: BTreeMap<&str, usize> = robot
             .joints
             .iter()
@@ -9,17 +9,17 @@ impl MechanicalNetwork {
             .map(|(i, j)| (j.id.as_str(), i))
             .collect();
 
-        let (rigid, meshes, chain_meshes) = robot.transmission();
-        let chains: Vec<_> = chain_meshes
-            .into_iter()
-            .zip(robot.cad.iter().flat_map(|cad| &cad.chain_runs))
-            .map(|(mesh, run)| ChainConstraint {
-                mesh,
-                radius: f64::from(run.drive.travel_per_rad()),
+        let rigid = robot.transmission();
+        let couplings: Vec<_> = robot
+            .couplings
+            .iter()
+            .copied()
+            .filter(|coupling| coupling.half_gap_rad > 0. || coupling.tension_radius_m.is_some())
+            .map(|coupling| ClearanceCoupling {
+                coupling,
                 tension_n: 0.,
             })
             .collect();
-
         let mut joint_motors: Vec<Vec<_>> = vec![Vec::new(); robot.joints.len()];
         let mut unassigned_motors = Vec::new();
         for m in &robot.motors {
@@ -38,20 +38,20 @@ impl MechanicalNetwork {
         let mut trains = Vec::new();
         let mut joint_reflected_inertia = vec![0.; robot.joints.len()];
         let mut endpoints = vec![(0, 0.); robot.joints.len()];
-        for mut members in rigid.groups().expect("validated shaft ratios") {
+        for members in rigid.groups().ok_or("Conflicting shaft ratios")? {
             let seed = members[0].index;
             if members.len() == 1
                 && joint_motors[seed].is_empty()
-                && !chains.iter().any(|c| c.mesh.a == seed || c.mesh.b == seed)
-                && !meshes.iter().any(|m| m.a == seed || m.b == seed)
+                && !couplings
+                    .iter()
+                    .any(|c| c.coupling.joint_a == seed || c.coupling.joint_b == seed)
             {
                 continue;
             }
             let mut motors = Vec::new();
-            for member in &mut members {
+            for member in &members {
                 let ji = member.index;
                 endpoints[ji] = (trains.len(), member.ratio);
-                member.efficiency = member.efficiency.clamp(0.35, 1.);
                 for motor in &joint_motors[ji] {
                     motors.push((motor.port, *member));
                     let profile = robot
@@ -60,7 +60,7 @@ impl MechanicalNetwork {
                         .get(&motor.id)
                         .copied()
                         .unwrap_or_default();
-                    joint_reflected_inertia[ji] += profile.rotor_inertia();
+                    joint_reflected_inertia[ji] += profile.rotor_inertia(motor.gearset);
                 }
             }
 
@@ -70,16 +70,15 @@ impl MechanicalNetwork {
                 ..Default::default()
             });
         }
-        Self {
+        Ok(Self {
             steps: vec![JointStep::default(); robot.joints.len()],
             endpoints,
             shafts: Vec::with_capacity(trains.len()),
             springs: vec![],
             trains,
-            meshes,
-            chains,
+            couplings,
             unassigned_motors,
             joint_reflected_inertia,
-        }
+        })
     }
 }

@@ -89,6 +89,12 @@ impl Data<'_> {
         });
         // A constant load voltage (e.g. lifting against gravity) is confounded
         // with static friction unless the mechanism moves in both directions.
+        if ![-1., 1.]
+            .iter()
+            .all(|sign| real.motion.iter().any(|(row, _)| row[0] == *sign))
+        {
+            report.push("Skipped friction_current_a · need powered travel in both directions to separate friction from load.".into());
+        }
         let motion = self.compare(
             &sim.motion,
             &real.motion,
@@ -107,6 +113,7 @@ impl Data<'_> {
         });
         (electrical.is_some() || feedforward.is_some()).then_some(Motor {
             gearset,
+            velocity_response_s: None,
             electrical,
             feedforward,
         })

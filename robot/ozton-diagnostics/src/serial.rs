@@ -84,6 +84,33 @@ impl Frame {
         }
     }
 
+    /// Call once per observed packet. Both timestamps must use one clock.
+    /// Only provide a sequence when the sender numbers every report.
+    #[cfg(feature = "logging")]
+    pub fn smart_port_receipt(
+        &self,
+        port: u8,
+        sampled: Duration,
+        delivered: Duration,
+        packet_sequence: Option<u32>,
+    ) {
+        use ozton_log::Value;
+        self.typed(
+            Level::Debug,
+            "SMART_PORT",
+            [
+                ("port", Value::Number(f64::from(port))),
+                ("sample_us", Value::Number(sampled.as_micros() as f64)),
+                ("delivery_us", Value::Number(delivered.as_micros() as f64)),
+            ]
+            .into_iter()
+            .chain(
+                packet_sequence
+                    .map(|sequence| ("packet_sequence", Value::Number(f64::from(sequence)))),
+            ),
+        );
+    }
+
     /// Record a sample at an explicit level on SD.
     #[cfg(feature = "logging")]
     #[inline(always)]

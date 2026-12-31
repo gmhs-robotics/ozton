@@ -618,8 +618,7 @@ impl Hub {
         }
         let selection = match target {
             RobotHitTarget::CadPart { part, .. } => RobotSelection::CadPart(part),
-            RobotHitTarget::RubberBand { id, legacy: false } => RobotSelection::RubberBand(id),
-            RobotHitTarget::RubberBand { id, legacy: true } => RobotSelection::RubberBandNet(id),
+            RobotHitTarget::RubberBand { id } => RobotSelection::RubberBand(id),
             RobotHitTarget::EmptySpace => {
                 self.model.robot_ui.clear_selection();
                 if let Some(view) = self.views.get_mut(&0) {

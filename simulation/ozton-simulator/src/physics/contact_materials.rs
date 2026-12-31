@@ -10,6 +10,16 @@ const MATERIAL_SHIFT: u32 = 64;
 const WHEEL_FLAG: u128 = 1 << 72;
 const OPTICAL_CLEAR_FLAG: u128 = 1 << 73;
 
+// Zero marks an ordinary collider. Wheel and flex bindings share this slot
+// because a compliant tread never also runs the rigid wheel solver.
+const BINDING_SHIFT: u32 = 74;
+pub(super) fn bind_index(collider: &mut Collider, index: usize) {
+    collider.user_data |= (index as u128 + 1) << BINDING_SHIFT;
+}
+pub(super) fn binding_index(collider: &Collider) -> Option<usize> {
+    ((collider.user_data >> BINDING_SHIFT) as usize).checked_sub(1)
+}
+
 pub(super) fn collider_material(
     collider: ColliderBuilder,
     tag: u128,
@@ -80,11 +90,20 @@ pub(super) fn is_optically_clear(collider: &Collider) -> bool {
     collider.user_data & OPTICAL_CLEAR_FLAG != 0
 }
 
+pub(super) fn tire_friction(a: &Collider, b: &Collider, grip_scale: f64) -> crate::FrictionPair {
+    let surfaces = [material(a), material(b)];
+    let mut pair = friction_between(surfaces[0], surfaces[1]);
+    if surfaces.contains(&ContactMaterial::EVA_FOAM) {
+        pair.peak *= grip_scale;
+        pair.sliding *= grip_scale;
+    }
+    pair
+}
+
 pub(super) struct MaterialHooks<'a> {
     pub robot: &'a super::robot::RobotPhysics,
     pub dt: f64,
     pub parts: Option<&'a crate::field::setup::FieldComponents>,
-    pub wheel_slip: bool,
     pub bounds: &'a super::bounds::Bounds,
 }
 
@@ -106,8 +125,8 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 && self
                     .robot
                     .rubber_bands
-                    .values()
-                    .any(|band| band.handle() == mesh.body && band.is_mounted_to(other))
+                    .iter()
+                    .any(|(_, band)| band.handle() == mesh.body && band.is_mounted_to(other))
             {
                 return None;
             }
@@ -123,14 +142,8 @@ impl PhysicsHooks for MaterialHooks<'_> {
         };
         // Leave the web to the spring solver. The hub and flat end faces
         // remain hard constraints even while the tread is compressed.
-        let stroke = self
-            .robot
-            .flex
-            .stroke(context.collider1, a, *contacts.normal)
-            + self
-                .robot
-                .flex
-                .stroke(context.collider2, b, *contacts.normal);
+        let stroke = self.robot.flex.stroke(a, *contacts.normal)
+            + self.robot.flex.stroke(b, *contacts.normal);
         if stroke > 0. {
             for point in contacts.solver_contacts.iter_mut() {
                 point.dist += stroke;
@@ -164,27 +177,18 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 return;
             }
         }
-        // Wheel pairs share one rigid constraint. For a single wheel, only
-        // finite-inertia rollers and the explicit no-slip mode need custom impulses.
+        // Wheel pairs share one rigid constraint.
         let wheel = if is_wheel(a) != is_wheel(b) {
-            let (handle, other) = if is_wheel(a) {
-                (context.collider1, b)
-            } else {
-                (context.collider2, a)
-            };
-            let Some(entry) = self
-                .robot
-                .wheel_colliders
-                .iter()
-                .find(|e| e.collider == handle && e.rigid_friction(self.wheel_slip))
+            let (tire, other) = if is_wheel(a) { (a, b) } else { (b, a) };
+            let Some(entry) =
+                binding_index(tire).and_then(|index| self.robot.wheel_colliders.get(index))
             else {
                 *contacts.friction = 0.;
                 return;
             };
-            if entry.kind == crate::WheelSurfaceKind::Omni {
-                // An ideal passive roller cancels the relative velocity
-                // along its axle's transverse direction. Keep longitudinal
-                // traction in the same solve as the chassis constraints.
+            if entry.rollers.is_some() {
+                // Project out the roller direction here. The finite roller bank
+                // consumes this slip once, using Rapier’s solved normal impulse.
                 let axle = context.bodies[entry.body].rotation() * entry.spin_axis_local;
                 let lateral = (axle - normal * normal.dot(axle)).normalize_or_zero();
                 for point in contacts.solver_contacts.iter_mut() {
@@ -202,8 +206,8 @@ impl PhysicsHooks for MaterialHooks<'_> {
                 let relative = relative_velocity(point) + point.tangent_velocity;
                 slip.max((relative - normal * relative.dot(normal)).length())
             });
-        let pair = friction_between(material(a), material(b));
         *contacts.friction = if let Some((entry, floor)) = wheel {
+            let pair = tire_friction(a, b, entry.wheel.foam_grip_scale.unwrap_or(1.));
             let grip = if floor
                 && let Some(parts) = self.parts
                 && !contacts.solver_contacts.is_empty()
@@ -217,7 +221,7 @@ impl PhysicsHooks for MaterialHooks<'_> {
             };
             entry.wheel.traction(slip, pair) * grip
         } else {
-            pair.at_slip(slip, DEFAULT_PEAK_SLIP_MPS)
+            friction_between(material(a), material(b)).at_slip(slip, DEFAULT_PEAK_SLIP_MPS)
         };
     }
 }
@@ -240,7 +244,7 @@ fn robot_clearance_is_solved_when_it_can_close_within_the_step() {
                 ),
             );
         }
-        scene.step(0.001, &super::robot::RobotPhysics::default(), None, true);
+        scene.step(0.001, &super::robot::RobotPhysics::default(), None);
         scene
             .sim
             .narrow_phase
@@ -250,4 +254,23 @@ fn robot_clearance_is_solved_when_it_can_close_within_the_step() {
     assert!(!contact(0.));
     assert!(contact(1.5));
     assert!(!contact(-1.5));
+}
+
+#[test]
+fn binding_keeps_material_optics_and_tag_independent() {
+    let surface = crate::engineering::surfaces::BANDS;
+    let mut collider = robot_collider_material(
+        ColliderBuilder::ball(0.01),
+        super::world::ROBOT,
+        surface,
+        true,
+        true,
+    )
+    .build();
+    assert_eq!(binding_index(&collider), None);
+    bind_index(&mut collider, 65536);
+    assert_eq!(binding_index(&collider), Some(65536));
+    assert!(is_wheel(&collider) && is_optically_clear(&collider));
+    assert_eq!(material(&collider), surface);
+    assert_eq!(tag(&collider), super::world::ROBOT);
 }

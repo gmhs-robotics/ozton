@@ -38,7 +38,7 @@ impl BrainScreen {
             else {
                 return;
             };
-            if width != DISPLAY_WIDTH || !matches!(height, DISPLAY_HEIGHT | DISPLAY_LCD_HEIGHT) {
+            if width != DISPLAY_WIDTH || height != DISPLAY_LCD_HEIGHT {
                 return;
             }
             self.frame_height = height;

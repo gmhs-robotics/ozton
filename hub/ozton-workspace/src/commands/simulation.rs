@@ -1,3 +1,5 @@
+use ozton_simulation_runner::UncertaintyConfig;
+
 use super::{Command, Tool};
 use crate::sim::{
     jobs::Selection,
@@ -13,12 +15,13 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "sim-job-submit",
-        tool: tool!("Queue single, batch or optimize_auton. Use sim_routes then pass routes as labels or bindings with optional placement and start_pose [x_m,y_m,heading_rad]. Each route and candidate shares the seeds and one host build. Parameter names must start with OZTON_PARAM_. Save logs with none, failures or all. At most 512 runs.",false,false;
+        tool: tool!("Queue single, batch, readiness or optimize_auton. Readiness or an uncertainty object pairs each nominal run with a perturbed run. Use {} for default ranges and ±12.7 mm, ±3 degrees of placement jitter. Override ranges with [min,max]. Use sim_routes then pass routes as labels or bindings with optional placement and start_pose [x_m,y_m,heading_rad]. Each route and candidate shares the seeds and one host build. Parameter names must start with OZTON_PARAM_. Save logs with none, failures or all. At most 512 runs.",false,false;
             directory:Option<String>, label:Option<String>, kind:Option<String>, route:Option<String>, routes:Option<Vec<Selection>>,
             placement:Option<String>,start_pose:Option<[f64;3]>,field:Option<String>, mode:Option<String>, duration_s:Option<f64>,
             count:Option<usize>, seed:Option<u64>, seeds:Option<Vec<u64>>, workers:Option<usize>,
             jitter_mm:Option<f64>, heading_jitter_deg:Option<f64>, save_logs:Option<String>,
             candidates:Option<Vec<Parameters>>, axes:Option<Vec<Axis>>,env_overrides:Option<Parameters>,
+            uncertainty:Option<UncertaintyConfig>,
             physics_params:Option<serde_json::Map<String,serde_json::Value>>,
         ),
     },
@@ -43,12 +46,13 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "sim-batch",
-        tool: tool!("Wait for a capped batch of headless simulations. Prefer sim_job_submit for multiple routes or asynchronous progress. Use mode coding_skills or driver_skills for 63 seconds. Each assigned run saves a replay.", false, false;
+        tool: tool!("Wait for a capped batch of headless simulations. Prefer sim_job_submit for multiple routes or asynchronous progress. Use mode coding_skills or driver_skills for 63 seconds. Each assigned run saves a replay. Pass uncertainty: {} for paired readiness tests with default ranges and ±12.7 mm, ±3 degrees of placement jitter.", false, false;
             directory: Option<String>,
             route: Option<String>,
             field: Option<String>,
             count: Option<usize>,
             duration_s: Option<f64>,
+            uncertainty: Option<UncertaintyConfig>,
             jitter_mm: Option<f64>,
             workers: Option<usize>,
             heading_jitter_deg: Option<f64>,

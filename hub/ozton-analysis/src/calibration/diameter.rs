@@ -56,6 +56,10 @@ fn segments(runs: &[&Run]) -> Vec<Sample<1>> {
 impl Data<'_> {
     pub(super) fn fit_diameter(&self, report: &mut Vec<String>) -> Option<f64> {
         if self.train.iter().all(|r| r.camera.is_none()) {
+            report.push(
+                "Skipped drive diameter · attach iPhone tracking for independent straight travel."
+                    .into(),
+            );
             return None;
         }
         let train = segments(&self.train);
@@ -97,6 +101,9 @@ impl Data<'_> {
             check.len()
         ));
         if after >= before || !after.is_finite() {
+            report.push(format!(
+                "Skipped drive diameter · no improvement on {scope} travel."
+            ));
             return None;
         }
         let [diameter] = fit.coefficients;

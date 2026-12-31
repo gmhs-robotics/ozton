@@ -1,9 +1,8 @@
 use rapier3d_f64::prelude::*;
 
-use super::super::contact_materials::material;
 use crate::{
+    FrictionPair,
     components::wheel::{Tread, Wheel},
-    friction_between,
 };
 
 pub(super) struct Load {
@@ -65,8 +64,8 @@ pub(super) fn apply(
     n: Vector,
     load: Load,
     dt: f64,
-    wheel: Wheel,
-) -> bool {
+    (wheel, friction): (Wheel, FrictionPair),
+) {
     let sides = [a.parent(), b.parent()];
     let relative = |bodies: &RigidBodySet| {
         let [va, vb] =
@@ -89,7 +88,7 @@ pub(super) fn apply(
     };
     let inv = inverse(bodies, n);
     if inv <= 0. {
-        return false;
+        return;
     }
     // Use the midpoint velocity across the impulse. Evaluating damping
     // only after the impulse biases the resting load. Infer the damping
@@ -101,15 +100,14 @@ pub(super) fn apply(
     let j =
         dt * (load.force + slope * relative(bodies).dot(n)).max(0.) / (1. + 0.5 * dt * slope * inv);
     if j <= 0. {
-        return false;
+        return;
     }
     push(bodies, n * j);
     let v = relative(bodies);
     let tangent = v - n * v.dot(n);
     if let Some(t) = tangent.try_normalize() {
         let slip = tangent.length();
-        let mu = wheel.traction(slip, friction_between(material(a), material(b)));
+        let mu = wheel.traction(slip, friction);
         push(bodies, t * (slip / inverse(bodies, t)).min(mu * j));
     }
-    true
 }
