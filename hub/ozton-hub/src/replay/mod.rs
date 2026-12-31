@@ -41,6 +41,8 @@ pub struct Replay {
     pitch: f32,
     distance: f32,
     pub(crate) pan: Vec3,
+    // Pose gaps must not snap a following camera to the field origin.
+    follow_target: std::cell::Cell<Option<Vec3>>,
     user_adjusted: bool,
     view_transition: Option<navigation::ViewTransition>,
 
@@ -79,6 +81,7 @@ impl Default for Replay {
             pitch: DEFAULT_CAMERA_PITCH,
             distance: DEFAULT_CAMERA_DISTANCE,
             pan: Vec3::ZERO,
+            follow_target: Default::default(),
             user_adjusted: false,
             view_transition: None,
 
@@ -113,6 +116,7 @@ impl Replay {
     }
 
     pub(crate) fn reset_simulation(&mut self) {
+        self.follow_target.set(None);
         self.t = 0.;
         self.follow_live = true;
         self.play = false;
@@ -232,6 +236,7 @@ impl Replay {
         }
     }
     pub(crate) fn fit_view(&mut self) {
+        self.follow_target.set(None);
         self.pan = Vec3::ZERO;
         self.follow = false;
         self.distance = DEFAULT_CAMERA_DISTANCE;

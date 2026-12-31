@@ -54,6 +54,16 @@ pub struct PredictionBounds {
     pub error_rates: [f64; 3],
 }
 
+/// Whether any recorded stream can resolve a field pose at some time. View
+/// selection uses this instead of a timed sample so cadence gaps, which
+/// `estimate` correctly reports as stale, do not change what is rendered.
+pub(crate) fn recorded(s: &Session) -> bool {
+    let has = |key: &str| s.streams.contains_key(key);
+    has(Source::Camera.stream())
+        || has(Source::Fusion.stream())
+        || has(REGISTER) && [ROBOT, "MOTION_STEP", "PATH_TICK"].into_iter().any(has)
+}
+
 pub(crate) fn estimate(s: &Session, t: f64, policy: Policy, source: Option<Source>) -> Value<Pose> {
     if let Some(source) = source {
         return sample(s, t, policy, source.stream(), Some(source));
