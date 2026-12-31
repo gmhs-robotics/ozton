@@ -58,12 +58,12 @@ Turn on **Compare nominal and perturbed runs** in Hub or submit a job with `"kin
 | Field in `uncertainty` | Default range | Meaning |
 | --- | --- | --- |
 | `grip_scale` | [0.80, 1.10] | Multiplier on tire grip |
-| `battery_resistance_ohm` | [0.05, 0.13] | Pack internal resistance in ohms |
+| `battery_resistance_scale` | [0.8, 1.2] | Multiplier on installed pack resistance |
 | `motor_friction_scale` | [0.8, 1.2] | Multiplier on installed or catalog motor friction |
-| `velocity_response_s` | [0.02, 0.05] | Motor velocity reference time constant in seconds |
-| `imu_scale_error` | [-0.02, 0.02] | Additional fractional IMU scale error |
+| `velocity_response_delta_s` | [-0.015, 0.015] | Seconds added to each installed reference time constant. The extra filter turns off if the resulting time is zero or less. |
+| `imu_scale_error` | [-0.02, 0.02] | Fractional change to each installed IMU gain |
 
-These ranges are estimates for testing sensitivity. Supply only the ranges you want to change, using equal endpoints for a fixed value. For example, `"uncertainty": {"grip_scale": [0.9, 0.9]}` fixes the grip multiplier while sampling the remaining defaults. Adding an `uncertainty` object to a batch, optimization or synchronous `sim_batch` also enables pairing. Ordinary jobs keep their existing settings. Both runs count toward the 512-run cap.
+These ranges are estimates for testing sensitivity. To keep an installed value unchanged, set its multiplier to `[1, 1]` or its time offset or IMU error to `[0, 0]`. Supply only the ranges you want to change, using equal endpoints for a fixed value. For example, `"uncertainty": {"grip_scale": [0.9, 0.9]}` fixes the grip multiplier while sampling the remaining defaults. Adding an `uncertainty` object to a batch, optimization or synchronous `sim_batch` also enables pairing. Ordinary jobs keep their existing settings. Both runs count toward the 512-run cap.
 
 Check `readiness` for the whole job and each leaderboard entry. The two pass rates use pairs with both verdicts available. A stopped run fails. A completed run without a goal or assertion stays ungraded. Retention is the fraction of nominal passes that also passed under perturbation. It is null when there are no graded nominal passes. Use `trial.pair_id` to match runs, then inspect `trial.pose_jitter` in metres and radians and `trial.overrides`. Reuse the seed and the same inputs to repeat the failure.
 

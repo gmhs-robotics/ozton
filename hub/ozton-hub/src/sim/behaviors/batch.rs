@@ -160,9 +160,9 @@ impl Sim {
                             if let Some(trial) = o.trial {
                                 if let ozton_simulation_runner::Condition::Perturbed(sample) = trial.condition {
                                     ui.weak(format!(
-                                        "Grip {:.3}× · Battery {:.1} mΩ · Motor friction {:.3}× · Response {:.1} ms · IMU {:+.2}%",
-                                        sample.grip_scale, sample.battery_resistance_ohm * 1000.,
-                                        sample.motor_friction_scale, sample.velocity_response_s * 1000.,
+                                        "Grip {:.3}× · Battery resistance {:.3}× · Motor friction {:.3}× · Response {:+.1} ms · IMU {:+.2}%",
+                                        sample.grip_scale, sample.battery_resistance_scale,
+                                        sample.motor_friction_scale, sample.velocity_response_delta_s * 1000.,
                                         sample.imu_scale_error * 100.
                                     ));
                                 }
