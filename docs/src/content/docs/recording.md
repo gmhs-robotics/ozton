@@ -26,6 +26,8 @@ In **Firmware → Settings → Logging**, choose **Preset** for the project feat
 
 Hub firmware builds and host simulations pass the application and Ozton revisions, working tree states, target and profile into the startup `BUILD` row. Compare it with the staged artifact before attributing a run to a change. A dirty tree can produce different binaries at the same revision. Unavailable revisions appear as `unknown`.
 
+Brain SD logs use the first seven characters of the robot application commit and the card’s run number, for example `d49b821-25.log`. Filter Recordings by that prefix to find runs from the same revision. Builds without a known commit keep numeric filenames. The counter continues across builds.
+
 If detailed recording overwhelms the Controller link, enable a USB preview during application initialization.
 
 ```rust

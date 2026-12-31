@@ -55,7 +55,7 @@ pub fn prepare_startup() -> bool {
 }
 
 /// Open the card once, after device initialization has been polled.
-pub fn enable_at_startup() -> Option<io::Result<String>> {
+pub fn enable_at_startup(commit: Option<&str>) -> Option<io::Result<String>> {
     let Ok(mut pending) = PENDING.lock() else {
         return Some(Err(io::Error::other("SD log lock poisoned")));
     };
@@ -63,13 +63,14 @@ pub fn enable_at_startup() -> Option<io::Result<String>> {
         return None;
     }
     pending.probed = true;
-    let result = index::open_log(std::path::Path::new("")).map(|(name, file, index_error)| {
-        if let Some(error) = index_error {
-            eprintln!("SD index update failed for {name}: {error}; recording continues");
-        }
-        pending.file = Some(file);
-        name
-    });
+    let result =
+        index::open_log(std::path::Path::new(""), commit).map(|(name, file, index_error)| {
+            if let Some(error) = index_error {
+                eprintln!("SD index update failed for {name}: {error}; recording continues");
+            }
+            pending.file = Some(file);
+            name
+        });
     if result.is_ok() {
         let additional = BUFFER_BYTES.saturating_sub(pending.bytes.len());
         pending.bytes.reserve(additional);
