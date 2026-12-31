@@ -56,7 +56,8 @@ Each `.jsonl` file contains one JSON object per line:
 
 1. **`session_header`**: `schema_version`, `app_bundle_id`, `metal_device`, `field_map_id`, `field_map_revision`, `active_tile_cap` (`16384`), `observation_cap` (`8192`), `max_frames`, `max_bytes`.
 2. **`frame`** (one per analyzed capture):
-   - **Identity & cadence**: `frame_id`, `capture_unix_us`, `frame_gap_ms`, `analyzed_fps`, `dropped_frames_total`, `dropped_frames_delta`.
+   - **Identity & cadence**: `frame_id`, `capture_unix_us`, `frame_gap_ms`, `analyzed_fps`, `dropped_frames_total`, `dropped_frames_delta`. Only `exposure_unix_us` identifies a synchronized exposure eligible for sharing.
+   - **Tag geometry** records `robot_tag_corners_px` in the order of `drawn_robot_tag_ids`, with four upright pixel-center pairs per tag in print order (top left, top right, bottom right, bottom left). Compare them with `pose_forward`, `pose_up`, camera position, intrinsics and surveyed mounts to reproduce a fit. `robot_tag_fit` records the selected result before timestamp and upload checks. These details stay in the local developer recording.
    - **Timing breakdown**:
      - `gpu_ms`: Metal GPU execution time (`command.gpuEndTime - command.gpuStartTime`).
      - `command_ms`: CPU command creation-to-completion wall time (includes Metal scheduling & synchronization).

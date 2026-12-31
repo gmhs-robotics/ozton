@@ -689,10 +689,7 @@ final class CompanionStore {
         rotateRobotTagSessionIfNeeded()
         captureService.setCollectDiagnostics(isRecordingDiagnostics)
 
-        let (frames, continuation) = AsyncStream.makeStream(
-            of: LiveCameraFrame.self,
-            bufferingPolicy: .bufferingNewest(1)
-        )
+        let (frames, continuation) = Self.cameraFrameStream()
         frameTask = Task { [weak self] in
             for await frame in frames {
                 guard let self, self.captureGeneration == generation, !Task.isCancelled else { return }
@@ -717,6 +714,15 @@ final class CompanionStore {
         } catch {
             stopCameraPreview(reason: error.localizedDescription)
         }
+    }
+
+    static func cameraFrameStream() -> (AsyncStream<LiveCameraFrame>, AsyncStream<LiveCameraFrame>.Continuation) {
+        // These are completed analyses without camera buffers. Keep a bounded
+        // burst so a UI stall can't replace a good tag fix with the next miss.
+        AsyncStream.makeStream(
+            of: LiveCameraFrame.self,
+            bufferingPolicy: .bufferingNewest(CompanionProtocol.maxPosesPerBatch)
+        )
     }
 
     func stopCameraPreview(reason: String? = nil) {

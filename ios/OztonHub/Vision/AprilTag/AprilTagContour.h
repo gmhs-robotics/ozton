@@ -102,13 +102,18 @@ bool refineQuad(texture2d<half, access::sample> image, thread float2 p[4]) {
             float t = float(i) / 12;
             float2 q = p[j] + t * edge;
             float weight = 0, moment = 0;
-            for (int step = -4; step <= 6; ++step) {
-                float d = 0.5f * float(step);
-                if (!inImage(image, q + (d + 0.75f) * outward)) continue;
-                float g = lumaAt(image, q + (d + 0.75f) * outward)
-                        - lumaAt(image, q + (d - 0.75f) * outward);
-                // The first maximum biases a motion-blurred plateau inward.
-                if (g > 0.10f) { weight += g; moment += d * g; }
+            // A blurred edge may pass the wide seed test but have no measurable
+            // gradient over 1.5 pixels. Retry at twice the span within the border.
+            for (int pass = 0; pass < 2 && weight == 0; ++pass) {
+                float radius = pass == 0 ? 0.75f : 1.5f;
+                for (int step = -4; step <= 6; ++step) {
+                    float d = 0.5f * float(step);
+                    if (!inImage(image, q + (d + radius) * outward)) continue;
+                    float g = lumaAt(image, q + (d + radius) * outward)
+                            - lumaAt(image, q + (d - radius) * outward);
+                    // The first maximum biases a motion-blurred plateau inward.
+                    if (g > 0.10f) { weight += g; moment += d * g; }
+                }
             }
             if (weight == 0) continue;
             float offset = moment / weight;

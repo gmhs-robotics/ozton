@@ -17,16 +17,25 @@ private struct MetalTagObservation {
 /// incurs zero tag shader compilation, buffer allocation, or GPU dispatch.
 final class MetalAprilTagPipeline {
     private let context: MetalVisionContext
+    private let edgePipeline: any MTLComputePipelineState
     private let detectPipeline: any MTLComputePipelineState
     private let selectPipeline: any MTLComputePipelineState
     private let tagsBuffer: any MTLBuffer
     private let cellsBuffer: any MTLBuffer
     private let tagCount: Int
     private let candidateCountBuffer: any MTLBuffer
-    private var workspace: (width: Int, height: Int, grid: MTLSize, candidates: any MTLBuffer, selected: any MTLBuffer)?
+    private let tileCountBuffer: any MTLBuffer
+    private struct Workspace {
+        let capacity: Int
+        let tiles: any MTLBuffer
+        let candidates: any MTLBuffer
+        let selected: any MTLBuffer
+    }
+    private var workspace: Workspace?
 
     init(context: MetalVisionContext) throws {
         self.context = context
+        edgePipeline = try context.pipeline("aprilTagEdges")
         detectPipeline = try context.pipeline("aprilTagDetect")
         selectPipeline = try context.pipeline("aprilTagSelect")
         let landmarks = RobotTagFamily.codes.enumerated().map { index, code in
@@ -38,6 +47,7 @@ final class MetalAprilTagPipeline {
         tagCount = landmarks.count
         tagsBuffer = try context.buffer(landmarks)
         candidateCountBuffer = try context.buffer([UInt32(0)])
+        tileCountBuffer = try context.buffer([UInt32(0)])
         cellsBuffer = try context.buffer(RobotTagFamily.bitCells)
     }
 
@@ -54,7 +64,7 @@ final class MetalAprilTagPipeline {
         let cmdStart = ContinuousClock.now
         let grid = MTLSize(width: (luma.width + 11) / 12, height: (luma.height + 7) / 8, depth: 1)
         let candidateCount = grid.width * grid.height
-        let work = try ensureWorkspace(width: luma.width, height: luma.height, grid: grid, candidateCount: candidateCount)
+        let work = try ensureWorkspace(capacity: candidateCount)
 
         guard let command = context.queue.makeCommandBuffer() else {
             throw MetalVisionContext.Failure.command
@@ -74,16 +84,27 @@ final class MetalAprilTagPipeline {
             encoder.endEncoding()
         }
 
-        // The serial analysis queue waits for selection before reusing this shared counter.
+        // The serial analysis queue waits for selection before reusing these shared counters.
+        tileCountBuffer.contents().storeBytes(of: UInt32(0), as: UInt32.self)
         candidateCountBuffer.contents().storeBytes(of: UInt32(0), as: UInt32.self)
+        try MetalVisionContext.encodeCompute(command, pipeline: edgePipeline, grid: grid, label: "aprilTagEdges") {
+            $0.setTexture(luma, index: 0)
+            $0.setBuffer(work.tiles, offset: 0, index: 0)
+            $0.setBuffer(tileCountBuffer, offset: 0, index: 1)
+        }
         var count = UInt32(tagCount)
-        try MetalVisionContext.encodeCompute(command, pipeline: detectPipeline, grid: grid, label: "aprilTagDetect") {
+        try MetalVisionContext.encodeCompute(
+            command, pipeline: detectPipeline,
+            grid: MTLSize(width: candidateCount, height: 1, depth: 1), label: "aprilTagDetect"
+        ) {
             $0.setTexture(luma, index: 0)
             $0.setBytes(&count, length: MemoryLayout<UInt32>.stride, index: 0)
             $0.setBuffer(tagsBuffer, offset: 0, index: 1)
             $0.setBuffer(cellsBuffer, offset: 0, index: 2)
             $0.setBuffer(work.candidates, offset: 0, index: 3)
             $0.setBuffer(candidateCountBuffer, offset: 0, index: 4)
+            $0.setBuffer(work.tiles, offset: 0, index: 5)
+            $0.setBuffer(tileCountBuffer, offset: 0, index: 6)
         }
 
         try MetalVisionContext.encodeCompute(
@@ -121,14 +142,16 @@ final class MetalAprilTagPipeline {
         return (outlines, command.gpuEndTime - command.gpuStartTime, commandTime)
     }
 
-    private func ensureWorkspace(
-        width: Int, height: Int, grid: MTLSize, candidateCount: Int
-    ) throws -> (width: Int, height: Int, grid: MTLSize, candidates: any MTLBuffer, selected: any MTLBuffer) {
-        if let existing = workspace, existing.width == width, existing.height == height {
+    private func ensureWorkspace(capacity: Int) throws -> Workspace {
+        if let existing = workspace, existing.capacity >= capacity {
             return existing
         }
-        guard let candidates = context.device.makeBuffer(
-                  length: candidateCount * MemoryLayout<MetalTagObservation>.stride,
+        guard let tiles = context.device.makeBuffer(
+                  length: capacity * MemoryLayout<SIMD2<UInt32>>.stride,
+                  options: .storageModePrivate
+              ),
+              let candidates = context.device.makeBuffer(
+                  length: capacity * MemoryLayout<MetalTagObservation>.stride,
                   options: .storageModePrivate
               ),
               let selected = context.device.makeBuffer(
@@ -136,7 +159,7 @@ final class MetalAprilTagPipeline {
                   options: .storageModeShared
               )
         else { throw MetalVisionContext.Failure.resource }
-        let created = (width, height, grid, candidates, selected)
+        let created = Workspace(capacity: capacity, tiles: tiles, candidates: candidates, selected: selected)
         workspace = created
         return created
     }
