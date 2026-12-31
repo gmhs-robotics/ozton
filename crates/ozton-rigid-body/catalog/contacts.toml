@@ -10,13 +10,14 @@ mu_s = 1.5
 mu_k = 1.2
 source = "Measured Toggle bar and Flex wheel contact"
 
-# Four-wheel incline breakaway test.
+# Legacy June 2011 four-wheel incline breakaway test (4.125" omni, taped rollers, pre-anti-static tiles).
 [[contact.pairs]]
 materials = ["omniwheel_rubber", "eva_foam"]
 mu_s = 0.7137
 source = "https://www.vexforum.com/t/anyone-have-friction-coefficient-of-vex-wheels/19261/19"
 
-# Approximate longitudinal grip from locked-wheel pull tests.
+# Approximate longitudinal grip; legacy 2011 mixed-rig test implies ~0.63 traction vs foam.
+# The acrylic pairs below cite thread 48151/13 and remain unverified (acrylic is not VRC-legal).
 [[contact.pairs]]
 materials = ["traction_rubber", "eva_foam"]
 mu_s = 0.65

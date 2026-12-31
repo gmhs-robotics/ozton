@@ -1,7 +1,8 @@
 skus = ["276-4811"]
 aliases = ["battery"]
-box_m = [0.132, 0.055, 0.035]
-mass_kg = 0.415
+# VEX Library 276-4811 dimensions (6.31 x 1.82 x 1.18 in) and published pack mass (0.77 lb / 350 g).
+box_m = [0.16045, 0.04645, 0.03033]
+mass_kg = 0.35
 
 capacity_wh = 14.08
 initial_soc = 1.0
@@ -20,7 +21,10 @@ open_circuit_curve = [
 ]
 nominal_voltage_v = 12.8
 current_ceiling_a = 25.0
-cooling_per_s = 0.015
-heating_c_per_j = 0.04
+# Derived (not vendor-published): 4x ~39 g LFP cells (1000-1130 J/(kg*K)) + ~86 g ABS shell
+# (~1400 J/(kg*K)) => ~285 J/K (heating_c_per_j = 1/285); natural convection + radiation over
+# A = 0.0272 m^2 (h_eff = 10-15 W/(m^2*K)) => tau ~ 830 s (cooling_per_s ~ 0.0012 1/s).
+cooling_per_s = 0.0012
+heating_c_per_j = 0.0035
 resistance_knee_soc = 0.15
 resistance_knee_gain = 1.5
