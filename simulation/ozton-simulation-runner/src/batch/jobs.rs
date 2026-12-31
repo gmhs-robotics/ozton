@@ -80,7 +80,7 @@ impl Plan {
         check(&job.cancel)?;
         let progress =
             (self.kind == "batch" && self.routes.len() == 1 && self.candidates.len() == 1)
-                .then(|| progress::Progress::start(cfg));
+                .then(|| progress::Progress::start(cfg, self.total()));
         let lanes = if cfg.workers == 0 {
             capacity()
         } else {
@@ -119,9 +119,11 @@ impl Plan {
         })?;
         let mut runs = results.into_iter().flatten().collect::<Vec<_>>();
         runs.sort_unstable_by_key(|r| r.0);
+        let readiness = job.data.lock().unwrap().results.readiness;
         Ok(summarize_batch(
             binary.features,
             prepared.metadata,
+            readiness,
             &runs.into_iter().map(|r| r.1).collect::<Vec<_>>(),
             &cfg.field_id,
             &cfg.route,

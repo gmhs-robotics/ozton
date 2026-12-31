@@ -10,6 +10,8 @@ pub(super) struct Worker {
     pub field: String,
     pub seed: u64,
     pub candidate: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<crate::Trial>,
     #[serde(skip)]
     pub frame: Option<Arc<LiveScene>>,
     #[serde(skip)]
@@ -20,6 +22,7 @@ pub(super) struct Worker {
 
 pub(crate) struct Monitor<'a> {
     pub cancel: &'a CancellationToken,
+    pub trial: Option<crate::Trial>,
     pub route: &'a Route,
     pub binding: Option<&'a Choice>,
     pub parameters: &'a BTreeMap<String, String>,

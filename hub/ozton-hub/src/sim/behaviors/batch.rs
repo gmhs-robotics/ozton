@@ -1,6 +1,8 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use ozton_simulation_runner::{batch::jobs::Plan, BatchReport, BatchRolloutConfig};
+use ozton_simulation_runner::{
+    batch::jobs::Plan, BatchReport, BatchRolloutConfig, UncertaintyConfig,
+};
 use ozton_simulator::competition::MatchTiming;
 
 use super::{
@@ -12,9 +14,10 @@ use crate::shell::commands::Command;
 pub(in crate::sim) struct Sweep {
     quality: Option<quality::Preset>,
     count: usize,
+    readiness: bool,
+    readiness_jitter: [f64; 2],
     seconds: f64,
-    jitter_mm: f64,
-    heading_deg: f64,
+    batch_jitter: [f64; 2],
     running: Option<Receiver<Result<BatchReport, crate::HubError>>>,
     report: Option<Result<BatchReport, crate::HubError>>,
 }
@@ -23,15 +26,27 @@ impl Default for Sweep {
         Self {
             quality: None,
             count: 4,
+            readiness: false,
+            readiness_jitter: [
+                UncertaintyConfig::JITTER_MM,
+                UncertaintyConfig::HEADING_JITTER_DEG,
+            ],
             seconds: 60.,
-            jitter_mm: 0.,
-            heading_deg: 0.,
+            batch_jitter: [0., 0.],
             running: None,
             report: None,
         }
     }
 }
 impl Sweep {
+    fn jitter(&mut self) -> &mut [f64; 2] {
+        if self.readiness {
+            &mut self.readiness_jitter
+        } else {
+            &mut self.batch_jitter
+        }
+    }
+
     pub(in crate::sim) fn running(&self) -> bool {
         self.running.is_some()
     }
@@ -82,11 +97,10 @@ impl Sim {
                     .map(|q| (Some(q), q.name().to_owned())),
             );
             ui.select("Test physics", &mut sweep.quality, presets);
-            ui.number(
-                &mut sweep.count,
-                Some(1..=ozton_simulation_runner::batch::MAX_SEEDS),
-                "seeds",
-            );
+            ui.toggle(&mut sweep.readiness, "Compare nominal and perturbed runs");
+            let limit = ozton_simulation_runner::batch::MAX_SEEDS / if sweep.readiness { 2 } else { 1 };
+            sweep.count = sweep.count.min(limit);
+            ui.number(&mut sweep.count, Some(1..=limit), "seeds");
             let duration = if let Some(t) = timing {
                 let length = match_duration(t);
                 ui.label(format!("{length} s match"));
@@ -95,9 +109,14 @@ impl Sim {
                 ui.number(&mut sweep.seconds, None, "s per run");
                 sweep.seconds
             };
-            ui.number(&mut sweep.jitter_mm, Some(0.0..=3600.), "± mm");
-            ui.number(&mut sweep.heading_deg, Some(0.0..=180.), "± degrees");
-            ui.weak("Uses route starts and consecutive seeds. Saves one replay per seed in runs.");
+            let [position_mm, heading_deg] = sweep.jitter();
+            ui.number(position_mm, Some(0.0..=3600.), "± mm");
+            ui.number(heading_deg, Some(0.0..=180.), "± degrees");
+            if sweep.readiness {
+                ui.weak("Each seed saves two replays. Only the perturbed run varies placement, grip, battery resistance, motor friction, velocity response and IMU scale.");
+            } else {
+                ui.weak("Uses route starts and consecutive seeds. Saves one replay per seed in runs.");
+            }
             let validation = ozton_simulation_runner::batch::rollout_duration(duration);
             if let Err(err) = &validation {
                 ui.weak(err.to_string())
@@ -116,12 +135,42 @@ impl Sim {
                         "{} of {} runs completed",
                         r.completed_runs, r.total_runs
                     ));
-                    if let Some(rate) = r.success_rate {
+                    if let Some(summary) = r.readiness {
+                        if let (Some(nominal), Some(perturbed)) =
+                            (summary.nominal_pass_rate, summary.perturbed_pass_rate)
+                        {
+                            ui.label(format!("{:.1}% nominal · {:.1}% perturbed", nominal * 100., perturbed * 100.));
+                            if let Some(rate) = summary.retention_rate {
+                                ui.label(format!("{:.1}% of nominal passes retained", rate * 100.));
+                            }
+                        } else {
+                            ui.weak("No graded pairs. Add an assertion to measure pass rates.");
+                        }
+                    } else if let Some(rate) = r.success_rate {
                         ui.label(format!("{:.1}% passed", 100. * rate));
                     }
-                    for o in &r.outcomes {
-                        ui.scope(o.seed, |ui| {
-                            ui.label(format!("Seed {}", o.seed));
+                    for (index, o) in r.outcomes.iter().enumerate() {
+                        ui.scope(index, |ui| {
+                            let variant = match o.trial {
+                                Some(t) if t.perturbed() => " · perturbed",
+                                Some(_) => " · nominal",
+                                None => "",
+                            };
+                            ui.label(format!("Seed {}{variant}", o.seed));
+                            if let Some(trial) = o.trial {
+                                if let ozton_simulation_runner::Condition::Perturbed(sample) = trial.condition {
+                                    ui.weak(format!(
+                                        "Grip {:.3}× · Battery {:.1} mΩ · Motor friction {:.3}× · Response {:.1} ms · IMU {:+.2}%",
+                                        sample.grip_scale, sample.battery_resistance_ohm * 1000.,
+                                        sample.motor_friction_scale, sample.velocity_response_s * 1000.,
+                                        sample.imu_scale_error * 100.
+                                    ));
+                                }
+                                if let Some((x, y, heading)) = trial.pose_jitter {
+                                    ui.weak(format!("Start offset {:+.1}, {:+.1} mm · {:+.2}°",
+                                        x * 1000., y * 1000., heading.to_degrees()));
+                                }
+                            }
                             if let Some(b) = &o.behavior {
                                 ui.weak(format!(
                                     "{} releases · {} contacts · {} captures",
@@ -170,6 +219,7 @@ impl Sim {
         let session_quality = self.fidelity();
         let sweep = &mut self.behaviors.batch;
         let duration_s = timing.map_or(sweep.seconds, match_duration);
+        let [position_mm, heading_deg] = *sweep.jitter();
         let cfg = BatchRolloutConfig {
             project_root: root.into(),
             field_id,
@@ -178,12 +228,13 @@ impl Sim {
                 .map(|i| self.seed.wrapping_add(i as u64))
                 .collect(),
             duration_s,
-            pose_jitter_m: sweep.jitter_mm / 1000.,
-            heading_jitter_rad: sweep.heading_deg.to_radians(),
+            pose_jitter_m: position_mm / 1000.,
+            heading_jitter_rad: heading_deg.to_radians(),
             workers: 0,
             mode: Some(self.mode.env_name().into()),
             timing,
         };
+        let uncertainty = sweep.readiness.then(UncertaintyConfig::default);
         let profiles = editor.draft().clone();
         let mut fidelity = session_quality;
         if let Some(quality) = sweep.quality {
@@ -195,6 +246,7 @@ impl Sim {
         std::thread::spawn(move || {
             let mut plan = Plan::batch(cfg);
             plan.routes = vec![selection];
+            plan.uncertainty = uncertainty;
             plan.draft = Some((fidelity, start));
             let _ = tx.send(plan.wait(Some(&profiles)).map_err(Into::into));
         });

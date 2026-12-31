@@ -19,7 +19,7 @@ fn results_are_scoped_and_paged_in_finish_order() {
         timing: None,
         workers: 4,
     };
-    let progress = Progress::start(&cfg);
+    let progress = Progress::start(&cfg, cfg.seeds.len());
     let id = summaries(&root)[0].id.clone();
     let outcome: RolloutOutcome = serde_json::from_value(serde_json::json!({
         "seed":u64::MAX,"completed":true,"duration_s":3.0,"collision_time_s":0.0,
@@ -40,7 +40,7 @@ fn results_are_scoped_and_paged_in_finish_order() {
     assert!(results(&root, &id, usize::MAX).is_none());
     assert!(results(Path::new("another-project"), &id, 0).is_none());
     cfg.seeds.truncate(1);
-    drop(Progress::start(&cfg));
+    drop(Progress::start(&cfg, cfg.seeds.len()));
     assert_eq!(summaries(&root)[0].state, "error");
 }
 
@@ -60,11 +60,11 @@ fn recent_batch_retention_keeps_running_and_eight_finished_batches() {
         timing: None,
         workers: 1,
     };
-    let active = Progress::start(&cfg);
+    let active = Progress::start(&cfg, cfg.seeds.len());
     let active_id = summaries(&root)[0].id.clone();
     let mut finished_ids = Vec::new();
     for _ in 0..(RECENT_BATCHES + 2) {
-        let p = Progress::start(&cfg);
+        let p = Progress::start(&cfg, cfg.seeds.len());
         finished_ids.push(p.0.clone());
         drop(p);
     }

@@ -49,6 +49,14 @@ run has no pass/fail verdict. Results belong to the open project and are held
 in memory. A missing batch, out-of-range offset, or unavailable session
 snapshot returns 404.
 
+Paired jobs may include `readiness` on job summaries and leaderboard entries.
+The nullable `nominal_pass_rate` and `perturbed_pass_rate` use `graded_pairs`
+with verdicts on both runs. `retention_rate` is `retained / nominal_passed`
+or null with no nominal passes. Workers, completed runs and paged batch
+results may carry `trial` with a job-local `pair_id`, `variant` (`nominal` or
+`perturbed`), nullable `pose_jitter` in metres and radians, and sampled
+`overrides` for perturbed runs. Each run has its own ID even when seeds repeat.
+
 ## Streaming
 
 When status includes `streaming: true`, use one foreground event stream and open a frame stream while viewing a source. Both return `application/vnd.ozton.stream`. Each packet starts with two unsigned 32-bit big-endian lengths for the UTF-8 JSON and binary payload, followed by those bytes in order. HTTP chunk boundaries are independent of packet boundaries. Event packets carry full status and no JPEG. Idle connections receive a heartbeat roughly once a second. Reconnect through status after a disconnect.

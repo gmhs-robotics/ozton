@@ -134,6 +134,7 @@ private struct JobDetails: View {
                     }
                 }
                 Text("Seed \(String(current.seed)) · Candidate \(current.candidate + 1)")
+                if let trial = current.trial { Text(trial.variant.capitalized) }
                 if let seconds = sample?.seconds ?? current.seconds {
                     Text("\(seconds, format: .number.precision(.fractionLength(1))) s simulated").monospacedDigit()
                 }
@@ -157,6 +158,13 @@ private struct JobDetails: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(rank.route) · Candidate \(rank.candidate + 1)").font(.headline)
                         Text("\(rank.runs) runs · \(rank.passed) passed · \(rank.failed) failed")
+                        if let rates = rank.readiness,
+                           let nominal = rates.nominalPassRate, let perturbed = rates.perturbedPassRate {
+                            Text("Nominal \(nominal, format: .percent) · Perturbed \(perturbed, format: .percent)")
+                            if let retained = rates.retentionRate {
+                                Text("Retained \(retained, format: .percent) of nominal passes")
+                            }
+                        }
                         if let score = rank.meanScore { Text("Mean score \(score, format: .number)") }
                         ForEach(rank.params.keys.sorted(), id: \.self) { key in
                             LabeledContent(key, value: rank.params[key] ?? "")
@@ -179,7 +187,7 @@ private struct JobDetails: View {
                 } label: {
                     VStack(alignment: .leading) {
                         Text("\(run.route ?? "Run") · \(run.outcome)")
-                        Text("Seed \(String(run.seed)) · Candidate \((run.candidate ?? 0) + 1)")
+                        Text("\(run.seedLabel) · Candidate \((run.candidate ?? 0) + 1)")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }

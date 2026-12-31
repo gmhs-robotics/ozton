@@ -41,6 +41,8 @@ pub struct Summary {
 pub struct Run {
     id: usize,
     seed: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trial: Option<crate::Trial>,
     completed: bool,
     success: Option<bool>,
     seconds: f64,
@@ -87,7 +89,7 @@ pub fn results(project: &Path, id: &str, offset: usize) -> Option<Vec<Run>> {
 pub(super) struct Progress(String);
 
 impl Progress {
-    pub(super) fn start(cfg: &BatchRolloutConfig) -> Self {
+    pub(super) fn start(cfg: &BatchRolloutConfig, total: usize) -> Self {
         let id = super::rollout::next_unique_tag().to_string();
         let mut batches = BATCHES.lock().unwrap();
         batches.push_front(Batch {
@@ -97,7 +99,7 @@ impl Progress {
                 route: cfg.route.clone(),
                 field: cfg.field_id.clone(),
                 state: "running",
-                total: cfg.seeds.len(),
+                total,
                 finished: 0,
                 passed: 0,
                 failed: 0,
@@ -112,6 +114,7 @@ impl Progress {
         let run = Run {
             id: index,
             seed: outcome.seed,
+            trial: outcome.trial,
             completed: outcome.completed,
             success: outcome.success,
             seconds: outcome.duration_s,

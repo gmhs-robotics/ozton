@@ -12,7 +12,7 @@ libm.workspace = true
 ozton-log = { path = "../../crates/ozton-log", features = ["geometry"] }
 rapier3d-f64 = { version = "0.36", features = ["enhanced-determinism", "serde-serialize"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
 tempfile = "3"
 ozton-game = { path = "../../crates/ozton-game", features = ["simulation"] }

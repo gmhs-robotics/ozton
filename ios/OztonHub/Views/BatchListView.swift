@@ -68,7 +68,7 @@ private struct BatchResults: View {
                             SeedDetails(store: store, run: run)
                         } label: {
                             VStack(alignment: .leading) {
-                                Text("Seed \(String(run.seed))").monospacedDigit()
+                                Text(run.seedLabel).monospacedDigit()
                                 Text("\(run.outcome) · \(run.seconds, format: .number) s")
                                     .foregroundStyle(.secondary)
                             }
@@ -114,6 +114,7 @@ struct SeedDetails: View {
     var body: some View {
         OztonList {
             LabeledContent("Seed", value: String(run.seed))
+            if let trial = run.trial { LabeledContent("Trial", value: trial.variant.capitalized) }
             LabeledContent("Result", value: run.outcome)
             LabeledContent("Duration", value: "\(run.seconds.formatted()) s")
             if let contacts = run.contacts { LabeledContent("Contacts", value: String(contacts)) }

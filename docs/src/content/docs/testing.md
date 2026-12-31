@@ -51,6 +51,22 @@ Use the returned `job_id` with `sim_job_status` to view progress, failures and r
 
 The shared runner accepts up to 512 runs across route, seed and parameter combinations. For longer sweeps, `save_logs` can be `failures` or `none`. A job finishing successfully only tells you that it ran. Use assertions and inspect the recordings to establish what the robot achieved.
 
+## Compare nominal and perturbed runs
+
+Turn on **Compare nominal and perturbed runs** in Hub or submit a job with `"kind": "readiness"`. Each seed, route and candidate uses two runs from the same build. The nominal run uses the resolved physics and start pose. The paired run adds uniform start offsets of up to 12.7 mm per axis and 3 degrees, plus the physics variations below. Set `jitter_mm` or `heading_jitter_deg` to zero to disable that offset.
+
+| Field in `uncertainty` | Default range | Meaning |
+| --- | --- | --- |
+| `grip_scale` | [0.80, 1.10] | Multiplier on tire grip |
+| `battery_resistance_ohm` | [0.05, 0.13] | Pack internal resistance in ohms |
+| `motor_friction_scale` | [0.8, 1.2] | Multiplier on installed or catalog motor friction |
+| `velocity_response_s` | [0.02, 0.05] | Motor velocity reference time constant in seconds |
+| `imu_scale_error` | [-0.02, 0.02] | Additional fractional IMU scale error |
+
+These ranges are estimates for testing sensitivity. Supply only the ranges you want to change, using equal endpoints for a fixed value. For example, `"uncertainty": {"grip_scale": [0.9, 0.9]}` fixes the grip multiplier while sampling the remaining defaults. Adding an `uncertainty` object to a batch, optimization or synchronous `sim_batch` also enables pairing. Ordinary jobs keep their existing settings. Both runs count toward the 512-run cap.
+
+Check `readiness` for the whole job and each leaderboard entry. The two pass rates use pairs with both verdicts available. A stopped run fails. A completed run without a goal or assertion stays ungraded. Retention is the fraction of nominal passes that also passed under perturbation. It is null when there are no graded nominal passes. Use `trial.pair_id` to match runs, then inspect `trial.pose_jitter` in metres and radians and `trial.overrides`. Reuse the seed and the same inputs to repeat the failure.
+
 ## Submit the same test from a terminal
 
 Keep Hub running with the starter open. From a second terminal in the Ozton checkout, use the desktop binary as a client. These commands use shell quoting for Bash.

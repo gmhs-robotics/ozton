@@ -7,8 +7,9 @@ use ozton_simulator::{
     PhysicsWorld, RobotCadBundle,
     competition::RunMode,
     field::Alliance,
+    launch::PhysicsInput,
     protocol::ControllerInput,
-    spec::{PhysicsParams, SimRobotSpec, StartPoseSpec},
+    spec::{SimRobotSpec, StartPoseSpec},
 };
 use vex_sdk::{V5_TouchEvent, V5_TouchStatus, V5MotorEncoderUnits};
 
@@ -145,14 +146,14 @@ impl SimWorld {
             let params = std::fs::File::open(params_path.trim())
                 .map_err(|e| e.to_string())
                 .and_then(|file| {
-                    serde_json::from_reader::<_, PhysicsParams>(file).map_err(|e| e.to_string())
+                    serde_json::from_reader::<_, PhysicsInput>(file).map_err(|e| e.to_string())
                 })
                 .unwrap_or_else(|e| {
                     settings()
                         .report_start_failure(&format!("Cannot read physics parameters: {e}"));
                     std::process::exit(1)
                 });
-            robot.physics = params;
+            params.apply(&mut robot);
         }
 
         robot.physics.fidelity = settings()
