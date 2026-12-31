@@ -73,8 +73,6 @@ pub const fn vex_motor_mass_kg(gearset: MotorGearset) -> f64 {
     }
 }
 
-pub use crate::components::mechanical::gears::fallback_mass_kg as vex_gear_fallback_mass_kg;
-
 pub const fn vex_cad_sensor_mass_kg(kind: CadSensorKind) -> f64 {
     match kind {
         CadSensorKind::Imu => VEX_IMU_MASS_KG,

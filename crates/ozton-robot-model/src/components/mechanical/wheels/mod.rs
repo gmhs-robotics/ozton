@@ -14,7 +14,7 @@ use crate::{
 pub const DEFAULT_ROLLING_RESISTANCE: f64 = wheel::DEFAULT_ROLLING_RESISTANCE;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Wheel {
     /// Installed tread correction to the tire/EVA material pair.
     pub foam_grip_scale: Option<f64>,
