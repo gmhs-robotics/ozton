@@ -12,8 +12,21 @@ credential. Hub reuses the saved identity when reopening the same address.
 The certificate lifetime is at most 825 days, including the clock skew allowance.
 On reopening, Hub replaces expired or overlong certificates together with their
 keys and tokens. Scan the new code once on each phone after replacement.
-**Stop and forget** revokes it for all clients. **Forget Hub** on an iPhone
-removes only its local copy.
+**Stop listener** pauses the saved address across restarts. **Revoke** removes
+one paired phone and closes its streams. **Stop and forget** resets all access.
+**Forget Hub** on iPhone removes one local entry. No Hub connects to another Hub.
+
+Each **Pair iPhone** issues a separate bearer. Its first request must be
+`GET /v1/status` within five minutes, before the user closes pairing.
+The phone sends `X-Ozton-Phone` with its installation UUID on pinned status
+requests. Hub binds that bearer to the phone and restricts camera uploads to
+the same ID. Pairing the same ID again replaces its previous bearer. The QR
+contains the credential itself, so keep it private even after pairing.
+Older clients without the header can still pair with a dedicated bearer and
+use session-specific publisher IDs. Pre-existing shared credentials remain
+valid until **Stop and forget**. Reset those once and pair each phone again
+for individual revocation. Mesh, playback and approval settings apply to all
+phones on the listener.
 
 Every request uses `Authorization: Bearer <token>`. Clients should accept
 additive fields, surface non-2xx responses, and discard old observations.
@@ -59,6 +72,13 @@ results may carry `trial` with a job-local `pair_id`, `variant` (`nominal` or
 
 ## Streaming
 
+The iPhone keeps independent pinned sessions for saved Hubs. For each
+unselected Hub, request `GET /v1/events` with `Ozton-Subscription: presence`.
+Hub sends only an empty JSON object in the usual packet framing each second,
+without building a workspace snapshot or preparing a robot view. Ignore the
+metadata on these connections, including full status from older Hubs. Stop
+publishing and discard the previous Hub’s state before switching.
+
 When status includes `streaming: true`, use one foreground event stream and open a frame stream while viewing a source. Both return `application/vnd.ozton.stream`. Each packet starts with two unsigned 32-bit big-endian lengths for the UTF-8 JSON and binary payload, followed by those bytes in order. HTTP chunk boundaries are independent of packet boundaries. Event packets carry full status and no JPEG. Idle connections receive a heartbeat roughly once a second. Reconnect through status after a disconnect.
 
 Use the robot camera parameters below with either a numeric `session` or a `job` and `worker` pair. Omit `pick`. The opening request fixes the source and format for the lifetime of the stream.
@@ -74,7 +94,7 @@ For JPEG, metadata includes `projection`, `frame` (session snapshot), `stream` (
 
 ### Local Metal rendering
 
-When status advertises `motion: true`, a trusted HTTPS pairing permits display mesh transfer. Set `motion: true` on the live view and its feedback. The mode and source are fixed for a stream. This permission is separate from replay and MCP. HTTPS pairings allow mesh transfer by default. Disabling iPhone 60 FPS mode restricts all devices with that pairing to images. Status `paper: true` means project AprilTags already appear in rendered geometry.
+When status advertises `motion: true`, a trusted HTTPS pairing permits display mesh transfer. Set `motion: true` on the live view and its feedback. The mode and source are fixed for a stream. This permission is separate from replay and MCP. HTTPS pairings allow mesh transfer by default. Disabling iPhone 60 FPS mode restricts all paired phones to images. Status `paper: true` means project AprilTags already appear in rendered geometry.
 
 Clients advertising gzip can receive one continuous gzip response with a sync flush after each packet. Decompress incrementally before parsing the same framing. Metadata carries `stream`, `sequence`, `frame`, `geometry`, robot `center` and `radius`, and `fieldRadius` in metres. Without a subscription header the binary payload uses the original little-endian layout with no padding.
 
@@ -157,9 +177,12 @@ material definitions or executable code.
 
 ## Camera publishers
 
-Use a fresh lowercase UUID for each publisher session. IDs accept 1–64 ASCII
-letters, digits, underscores or hyphens. Sequence numbers start at 1 and strictly
-increase per endpoint and publisher. Keep one pose request in flight with a
+Reuse the phone’s lowercase UUID across manual sends, scan restarts and
+diagnostics. IDs accept 1–64 ASCII letters, digits, underscores or hyphens.
+Sequence numbers strictly increase per endpoint and publisher. With the phone
+header, status includes `camera_sequence`, the latest accepted pose sequence
+or zero for a new source. Resume above both this value and any locally issued
+sequence. Camera expiry never removes the pairing. Keep one pose request in flight with a
 bounded queue. Drop expired observations and leave sequence gaps visible. The
 listener returns 409 for stale uploads and 429 at
 capacity. Each listener accepts up to eight publishers and expires an inactive one
@@ -193,6 +216,11 @@ surveyed tag mount. Heading is in [-π, π]. Confidence is a geometry quality
 score in [0, 1] and reprojection RMS is in full capture pixels. Omit the reference
 when a calibrated camera pose or matching tag pose is unavailable. During recording,
 Hub interleaves accepted native frames with the other sources in the session’s single OZLOG file. Preview alone creates no file. The session ID in status and playback controls refers to the whole session, independent of the selected source tab.
+
+Each Field session attaches a publisher at most once. Independent sessions can
+record the same publisher. Revocation and listener pause remove live feeds.
+Affected sessions flush accepted batches and pause recording until the operator
+reconnects the sources and resumes the same file.
 
 ## Live field viewpoint
 

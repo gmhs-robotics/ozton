@@ -28,6 +28,14 @@ impl Workspace {
             self.checked_pairing = false;
         }
         self.restore_pairing();
+        if self.pairing_code.is_some()
+            && self
+                .listener
+                .as_ref()
+                .is_some_and(|listener| !listener.inviting())
+        {
+            self.hide_pairing_code();
+        }
         let mut completed = Vec::new();
         let mut mixed = Vec::new();
         let mut failed_replays = Vec::new();
@@ -210,9 +218,14 @@ impl Workspace {
         }
         self.checked_pairing = true;
         self.retry_pairing = None;
-        match crate::companion::saved_address() {
-            Ok(Some(address)) => {
+        match crate::companion::saved_listener() {
+            Ok(Some(saved)) => {
+                let address = saved.address;
                 self.listen_address = address.to_string();
+                self.offline_phones = saved.phones;
+                if saved.paused {
+                    return;
+                }
                 if let Err(error) = self.start_companion_listener() {
                     self.listener_error = format!("Waiting for {address} · {error}");
                     self.retry_pairing = Some(Instant::now() + Duration::from_secs(10));
@@ -224,7 +237,9 @@ impl Workspace {
     }
 
     pub(super) fn stop_listener(&mut self) {
-        self.listener = None;
+        if let Some(listener) = self.listener.take() {
+            self.offline_phones = listener.paired_phones().into_keys().collect();
+        }
         self.publishers.clear();
     }
 

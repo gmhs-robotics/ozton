@@ -71,6 +71,11 @@ final class CompanionStream: NSObject, URLSessionDataDelegate, Sendable {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        if let status = (response as? HTTPURLResponse)?.statusCode, status == 401 || status == 403 {
+            output.finish(throwing: CompanionError.unauthorized(statusCode: status))
+            completionHandler(.cancel)
+            return
+        }
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               response.mimeType == "application/vnd.ozton.stream" else {
             output.finish(throwing: CompanionError.invalidResponse)
@@ -128,7 +133,7 @@ struct LiveMetadata: Decodable, Sendable {
 }
 
 extension CompanionClient {
-    func packets(_ configuration: CompanionConfiguration, view: RobotViewRequest?) throws -> CompanionStream.Feed {
+    func packets(_ configuration: CompanionConfiguration, view: RobotViewRequest?, presenceOnly: Bool = false) throws -> CompanionStream.Feed {
         try Task.checkCancellation()
         let path = view.map { "live/\($0.revision)" } ?? "events"
         var request = makeAuthorizedRequest(
@@ -136,6 +141,9 @@ extension CompanionClient {
             method: view == nil ? "GET" : "POST", token: configuration.token,
             timeout: CompanionProtocol.statusRequestTimeout
         )
+        if presenceOnly {
+            request.setValue("presence", forHTTPHeaderField: "Ozton-Subscription")
+        }
         if let view {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if view.motion {

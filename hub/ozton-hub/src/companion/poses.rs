@@ -1,5 +1,5 @@
 //! Ordered batches of small, timestamped camera and robot poses.
-use std::{path::Path, sync::Arc, time::Instant};
+use std::{sync::Arc, time::Instant};
 
 use axum::{
     extract::{Path as Route, Request, State},
@@ -8,7 +8,7 @@ use axum::{
 
 use super::{
     cameras::store,
-    http::{body, validate_id, Connection},
+    http::{body, upload_revocation, validate_id, Connection},
     AlignedFrame, Camera, Pose, RobotReference, Sample,
 };
 use crate::field_map::Identity;
@@ -25,15 +25,15 @@ pub(super) async fn ingest(
     let permit = Arc::clone(&state.uploads)
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let revoked = upload_revocation(&request);
     let bytes = body(request, super::pose_wire::MEDIA_TYPE, MAX_BODY).await?;
     let poses = super::pose_wire::decode(&bytes)?;
 
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        store(&state.data, id, |camera, runs, publisher| {
+        store(&state.data, id, revoked.as_deref(), |camera, publisher| {
             store_poses(
                 camera,
-                runs,
                 publisher,
                 poses,
                 &bytes[ozton_log::FILE_HEADER.len()..],
@@ -46,7 +46,6 @@ pub(super) async fn ingest(
 
 fn store_poses(
     camera: &mut Camera,
-    _runs: Option<&Path>,
     publisher: &str,
     poses: Vec<Pose>,
     frames: &[u8],

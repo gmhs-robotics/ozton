@@ -22,7 +22,6 @@ enum CompanionProtocol {
 
     static let maxCameraIDLength = 64
 
-    /// Generates a fresh lowercased UUID string suitable for a publisher restart.
     static func newCameraID() -> String {
         UUID().uuidString.lowercased()
     }

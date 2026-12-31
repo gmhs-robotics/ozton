@@ -42,6 +42,7 @@ struct HubWorkspaceView: View {
             .background(palette.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
         }
+        .id(store.selectedHub)
     }
 
     private var connectedOverview: some View {
@@ -133,7 +134,7 @@ struct HubWorkspaceView: View {
             }
             if let notice = store.pairingNotice { Text(notice) }
             Button("Disconnect") {
-                store.disconnect(clearToken: false)
+                store.disconnect()
             }
             .font(.headline)
             .foregroundStyle(palette.danger)
