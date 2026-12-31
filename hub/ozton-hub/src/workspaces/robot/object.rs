@@ -180,7 +180,7 @@ pub(crate) struct SetupAppearance<'a> {
     pub motion: Option<&'a std::collections::BTreeMap<String, ozton_simulator::protocol::BodyPose>>,
     pub bundle: Option<&'a RobotCadBundle>,
     pub occurrences: Vec<&'a [String]>,
-    pub bands: Vec<(&'a str, bool)>,
+    pub bands: Vec<&'a str>,
     pub show_origins: bool,
     pub focus: Option<&'a super::focus::Focus>,
 }

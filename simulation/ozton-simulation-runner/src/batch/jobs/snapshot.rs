@@ -40,8 +40,6 @@ impl Snapshot {
                 "CAD mesh changed or does not match its bundle".into(),
             ));
         }
-        // Serialize migrated legacy hardware as a current bundle, so workers
-        // never need the project's original sidecar files.
         bundle.save().map_err(|e| RunError::Sim(e.to_string()))?;
         let spec = RobotCadBundle::load_from_dir(&bundle.bundle_dir, Some(dir.path()))
             .and_then(|b| b.compile_for_project(dir.path()))

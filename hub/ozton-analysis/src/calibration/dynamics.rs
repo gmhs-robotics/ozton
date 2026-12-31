@@ -3,17 +3,25 @@ use ozton_robot::{
     calibration::{Calibration, Motor},
     MotorKind,
 };
-use ozton_simulator::SimRobotSpec;
+use ozton_simulator::{components::wheel, SimRobotSpec, WheelSurfaceKind};
 
 use super::{replay::Replay, Data};
 
+#[derive(Clone)]
 enum Target {
     Response(Vec<(u8, MotorKind, f64)>),
     Damping(Vec<(String, f64)>),
-    Grip,
-    Lateral,
+    Contact(Property, Vec<(String, f64)>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Property {
+    Grip,
+    Lateral,
+    Rolling,
+}
+
+#[derive(Clone)]
 struct Parameter {
     target: Target,
     name: String,
@@ -45,8 +53,17 @@ impl Parameter {
                         .insert(id.clone(), value + offset);
                 }
             }
-            Target::Grip => profile.tire_grip_scale = Some(value),
-            Target::Lateral => profile.omni_lateral_scale = Some(value),
+            Target::Contact(property, wheels) => {
+                for (id, offset) in wheels {
+                    let wheel = profile.wheels.entry(id.clone()).or_default();
+                    let field = match property {
+                        Property::Grip => &mut wheel.foam_grip_scale,
+                        Property::Lateral => &mut wheel.roller_resistance_coeff,
+                        Property::Rolling => &mut wheel.rolling_resistance_coeff,
+                    };
+                    *field = Some(value + offset);
+                }
+            }
         }
     }
 }
@@ -60,7 +77,6 @@ fn parameters(
     let mut parameters = Vec::new();
     let groups = spec
         .transmission()
-        .0
         .groups()
         .ok_or("Inconsistent CAD shaft ratios.")?;
     for group in groups {
@@ -145,28 +161,87 @@ fn parameters(
             motor.port
         ));
     }
-    if train.chassis_motion() && test.chassis_motion() {
-        parameters.push(Parameter {
-            name: "tire_grip_scale".into(),
-            baseline: spec.physics.tire_grip_scale,
-            // Probe toward slip, since extra grip can leave a sticking tire unchanged.
-            step: -0.2 * spec.physics.tire_grip_scale.max(1.),
-            target: Target::Grip,
-        });
-    } else {
-        lines.push("Skipped tire_grip_scale · need independent iPhone travel or IMU turns in training and holdout.".into());
+    let mut groups = std::collections::BTreeMap::new();
+    for (id, collider, kind, _) in spec.bodies.iter().flat_map(|body| body.wheel_contacts()) {
+        let material = if spec
+            .components
+            .flex_wheels
+            .contains_key(&wheel::FlexWheel::key(&collider.occurrence))
+        {
+            collider
+                .material
+                .unwrap_or(ozton_simulator::engineering::surfaces::FLEX)
+        } else {
+            collider.contact_material()
+        };
+        let wheel = spec.components.wheels.get(&id).copied().unwrap_or_default();
+        groups
+            .entry((material.id(), kind == WheelSurfaceKind::Omni))
+            .or_insert_with(std::collections::BTreeMap::new)
+            .insert(id, wheel);
     }
-    if train.turning() && test.turning() {
-        parameters.push(Parameter {
-            name: "omni_lateral_scale".into(),
-            baseline: spec.physics.omni_lateral_scale,
-            step: 0.2 * spec.physics.omni_lateral_scale.max(1.),
-            target: Target::Lateral,
-        });
-    } else {
-        lines.push(
-            "Skipped omni_lateral_scale · need measured turns in training and holdout.".into(),
-        );
+    for ((material, omni), wheels) in groups {
+        for (property, available, reason) in [
+            (
+                Property::Grip,
+                train.chassis_motion() && test.chassis_motion(),
+                "independent iPhone travel or IMU turns",
+            ),
+            (
+                Property::Lateral,
+                train.turning() && test.turning(),
+                "measured turns",
+            ),
+            (
+                Property::Rolling,
+                train.coasting() && test.coasting(),
+                "moving coast-down samples",
+            ),
+        ] {
+            if property == Property::Lateral && !omni {
+                continue;
+            }
+            let name = format!("{material}/EVA · {property:?}");
+            if !available {
+                lines.push(format!(
+                    "Skipped {name} · need {reason} in training and holdout."
+                ));
+                continue;
+            }
+            let mut members: Vec<_> = wheels
+                .iter()
+                .map(|(id, profile)| {
+                    let value = match property {
+                        Property::Grip => profile.foam_grip_scale.unwrap_or(1.),
+                        Property::Lateral => profile
+                            .roller_resistance_coeff
+                            .unwrap_or(wheel::omni::DEFAULT_RESISTANCE),
+                        Property::Rolling => profile
+                            .rolling_resistance_coeff
+                            .unwrap_or(wheel::DEFAULT_ROLLING_RESISTANCE),
+                    };
+                    (id.clone(), value)
+                })
+                .collect();
+            let baseline = members
+                .iter()
+                .map(|(_, value)| *value)
+                .fold(f64::INFINITY, f64::min);
+            for (_, value) in &mut members {
+                *value -= baseline;
+            }
+            let step = match property {
+                Property::Grip => -0.2 * baseline.max(1.),
+                Property::Lateral => 0.2 * baseline.max(wheel::omni::DEFAULT_RESISTANCE),
+                Property::Rolling => 0.2 * baseline.max(wheel::DEFAULT_ROLLING_RESISTANCE),
+            };
+            parameters.push(Parameter {
+                name,
+                baseline,
+                step,
+                target: Target::Contact(property, members),
+            });
+        }
     }
     Ok(parameters)
 }
@@ -241,13 +316,16 @@ impl Data<'_> {
         let before = test.residuals(spec)?;
         let initial = errors.norm();
         // Limit expensive Rapier replays per fit, independently of the robot's size.
-        'iterations: for iteration in 0..5 {
+        'iterations: for iteration in 0..8 {
             let mut columns = Vec::new();
             let mut index = 0;
             while index < parameters.len() {
                 let parameter = &parameters[index];
                 let mut trial = values.clone();
-                let step = parameter.step / (1 << iteration.min(2)) as f64;
+                // Alternate sides of the current estimate. A one-sided derivative
+                // can repeatedly sample the same quantized encoder plateau.
+                let direction = if iteration % 2 == 0 { 1. } else { -1. };
+                let step = direction * parameter.step / (1 << iteration.min(4)) as f64;
                 let (probed, step) = match probe(values[index], step, |value| {
                     trial[index] = value;
                     evaluate(spec, &train, &parameters, &trial)
@@ -323,12 +401,89 @@ impl Data<'_> {
             if let Some(reason) = failure {
                 lines.push(format!("Rejected a trial step during refinement. {reason}"));
             }
-            if !improved || errors.norm() < 1e-8 {
+            if (!improved && iteration >= 4) || errors.norm() < 1e-8 {
                 break;
             }
         }
         let mut profile = Calibration::default();
         let mut after = evaluate(spec, &test, &parameters, &values)?.norm();
+        // Start with one correction per contact pair. Split only if independent
+        // wheel responses predict the held-out manoeuvre better than pooling.
+        for index in (0..parameters.len()).rev() {
+            let parameter = &parameters[index];
+            let Target::Contact(property, members) = &parameter.target else {
+                continue;
+            };
+            if members.len() < 2 {
+                continue;
+            }
+            let split: Vec<_> = members
+                .iter()
+                .map(|(id, offset)| {
+                    let name = spec
+                        .bodies
+                        .iter()
+                        .find(|body| body.wheel_contacts().any(|(key, ..)| &key == id))
+                        .map_or(id.as_str(), |body| body.name.as_str());
+                    Parameter {
+                        name: format!("{} · {name}", parameter.name),
+                        baseline: parameter.baseline + offset,
+                        step: parameter.step,
+                        target: Target::Contact(*property, vec![(id.clone(), 0.)]),
+                    }
+                })
+                .collect();
+            let mut trial_parameters = parameters.clone();
+            trial_parameters.splice(index..=index, split);
+            let mut trial_values = values.clone();
+            trial_values.splice(
+                index..=index,
+                members.iter().map(|(_, offset)| values[index] + offset),
+            );
+            let range = index..index + members.len();
+            let mut columns = Vec::new();
+            for wheel in range.clone() {
+                let mut trial = trial_values.clone();
+                let Ok((probed, step)) = probe(trial_values[wheel], parameter.step / 2., |value| {
+                    trial[wheel] = value;
+                    evaluate(spec, &train, &trial_parameters, &trial)
+                }) else {
+                    break;
+                };
+                columns.push((probed - &errors) / step);
+            }
+            let Some(delta) = (columns.len() == members.len())
+                .then(|| super::fit::solve_scaled(DMatrix::from_columns(&columns), &(-&errors)))
+                .flatten()
+            else {
+                lines.push(format!(
+                    "Pooled {} · individual wheel responses could not be separated.",
+                    parameter.name
+                ));
+                continue;
+            };
+            // A common shift is already estimated by the pooled fit.
+            for (wheel, change) in range.zip(delta.iter()) {
+                trial_values[wheel] = (trial_values[wheel] + change - delta.mean()).max(0.);
+            }
+            let candidate =
+                evaluate(spec, &train, &trial_parameters, &trial_values).and_then(|train| {
+                    Ok((
+                        train,
+                        evaluate(spec, &test, &trial_parameters, &trial_values)?.norm(),
+                    ))
+                });
+            match candidate {
+                Ok((residual, held)) if residual.norm() < errors.norm() && held < after && before.len() >= 4 * trial_parameters.len() => {
+                    parameters = trial_parameters;
+                    values = trial_values;
+                    errors = residual;
+                    after = held;
+                }
+                Ok(_) => lines.push(format!("Pooled {} · separate wheels did not improve both runs with sufficient observations.", parameter.name)),
+                Err(reason) => lines.push(format!("Pooled {} · {reason}", parameter.name)),
+            }
+        }
         if errors.norm() >= initial || after >= before.norm() || before.len() < 4 * parameters.len()
         {
             return Err("No independent improvement on both training and holdout.".into());

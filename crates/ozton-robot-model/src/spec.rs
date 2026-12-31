@@ -31,17 +31,17 @@ pub use collider_fit::fit_custom_mesh_colliders;
 pub use connector_tags::{AutoConnectReport, OztonConnectorKind, OztonConnectorTag};
 pub use fasteners::fastener_profile;
 pub use overrides::{
-    CadContactOverride, CadOverrides, CadPartAssignment, GearRelationOverride, MotorOverride,
-    SensorOverride, WheelFrictionOverride,
+    CadContactOverride, CadOverrides, CadPartAssignment, ChassisMassOverride, GearRelationOverride,
+    MotorOverride, SensorOverride, WheelFrictionOverride,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{battery::BatteryModelSpec, components::mechanical::wheels, motor::MotorGearset};
+use crate::{battery::BatteryModelSpec, motor::MotorGearset};
 
 pub const INCH_M: f64 = 0.0254;
 pub const LBS_TO_KG: f64 = 0.453_592_37;
-pub const SIM_SPEC_SCHEMA_VERSION: u32 = 3;
+pub const SIM_SPEC_SCHEMA_VERSION: u32 = 4;
 
 #[derive(Debug, Error)]
 pub enum SpecError {
@@ -76,8 +76,8 @@ pub use physics::PhysicsParams;
 pub use quality::{PhysicsDetail, PhysicsQuality, PhysicsResolution, SimFidelity};
 mod mechanics;
 pub use mechanics::{
-    BodySpec, ColliderShape, ColliderSpec, ColliderSurface, ConnectionKind, JointKind, JointSpec,
-    MechanicalConnectionSpec, WheelSurfaceKind,
+    BodySpec, ColliderShape, ColliderSpec, ColliderSurface, JointKind, JointSpec, ShaftCoupling,
+    WheelSurfaceKind,
 };
 mod devices;
 pub use devices::{
@@ -196,7 +196,7 @@ pub struct SimRobotSpec {
     #[serde(default)]
     pub motors: Vec<MotorSpec>,
     #[serde(default)]
-    pub connections: Vec<MechanicalConnectionSpec>,
+    pub couplings: Vec<ShaftCoupling>,
     #[serde(default)]
     pub sensors: Vec<SensorSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -239,6 +239,20 @@ impl Replay {
         })
     }
 
+    pub fn coasting(&self) -> bool {
+        self.slices.iter().any(|slice| {
+            slice.windows(2).any(|interval| {
+                interval.iter().all(|frame| {
+                    frame.motors.values().all(|reading| {
+                        reading.demand == 0
+                            && reading.brake == MotorBrakeMode::Coast
+                            && reading.mode != MotorControlMode::Velocity
+                    }) && frame.motors.values().any(|reading| reading.rpm.abs() > 3.)
+                })
+            })
+        })
+    }
+
     pub fn turning(&self) -> bool {
         self.slices.iter().any(|slice| {
             let Some(start) = slice.first().and_then(|f| f.heading) else {

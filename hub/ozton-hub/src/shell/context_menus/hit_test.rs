@@ -28,7 +28,6 @@ pub(crate) enum RobotHitTarget {
     },
     RubberBand {
         id: String,
-        legacy: bool,
     },
     EmptySpace,
 }

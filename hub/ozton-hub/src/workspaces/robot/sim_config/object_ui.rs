@@ -30,9 +30,7 @@ impl SimConfigPanel {
                 for item in items {
                     match item {
                         RobotSelection::CadPart(part) => ui.label(part.label),
-                        RobotSelection::RubberBand(id) | RobotSelection::RubberBandNet(id) => {
-                            ui.label(id)
-                        }
+                        RobotSelection::RubberBand(id) => ui.label(id),
                         _ => {}
                     }
                 }
@@ -182,19 +180,6 @@ impl SimConfigPanel {
                 } else {
                     ui.heading(id);
                     ui.label("Type · Polycarbonate");
-                    false
-                }
-            }
-            RobotSelection::RubberBandNet(id) => {
-                ui.heading(&id);
-                if properties {
-                    let converted = self.band_pattern_editor.show_legacy(ui, bundle, &id);
-                    if converted {
-                        interaction.clear_selection();
-                    }
-                    converted
-                } else {
-                    ui.label("Type · Rubber band");
                     false
                 }
             }

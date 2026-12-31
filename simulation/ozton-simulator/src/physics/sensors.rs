@@ -10,9 +10,7 @@ use crate::{
     SimRng,
     components::{
         distance::{Distance, Echo},
-        imu::InertialUnit,
         polycarbonate::{IR_REFLECTION, IR_TRANSMISSION},
-        rotation,
         smart_port::{Link, Report},
     },
 };
@@ -28,13 +26,9 @@ struct Device {
     sensor: Sensor,
 }
 
-#[derive(Debug)]
-enum Sensor {
-    Imu(InertialUnit, Rotation),
-    Distance(Distance, SimRng),
-    Rotation(usize, rotation::Encoder),
-}
-
+use crate::components::Sensor;
+#[cfg(test)]
+use crate::components::imu::InertialUnit;
 #[derive(Default)]
 pub(super) struct Sampling {
     devices: Vec<Device>,
@@ -139,7 +133,7 @@ impl PhysicsWorld {
                 // A contact solve can span several ticks. Its final angular
                 // velocity misses changes during the solve and persists on idle ticks.
                 let end = body.position().rotation * d.orientation;
-                imu.observe_with_scale(gyro_delta(*start, end) / dt, dt, params.imu_scale_error);
+                imu.observe(gyro_delta(*start, end) / dt, dt);
             }
             if now >= d.next {
                 let body = &sim.bodies[d.body];
@@ -151,7 +145,7 @@ impl PhysicsWorld {
                             pose.rotation * d.orientation,
                             body.velocity_at_point(pose.transform_point(d.mount)),
                             G,
-                            noise.then_some(params.imu_gyro_noise_dps),
+                            noise.then_some(crate::engineering::imu_device::GYRO_NOISE_DPS),
                         ),
                     ),
                     Sensor::Rotation(i, encoder) => (
@@ -165,7 +159,7 @@ impl PhysicsWorld {
                             now,
                             pose.rotation * d.orientation,
                             rng,
-                            noise.then_some(params.distance_noise_m),
+                            noise.then_some(crate::engineering::distance_device::NOISE_M),
                             |dir| {
                                 distance_echo(
                                     sim,

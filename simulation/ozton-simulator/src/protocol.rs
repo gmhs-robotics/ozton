@@ -10,19 +10,9 @@ pub use ozton_log::display::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    field::ScoreRecord,
-    spec::{PhysicsParams, SimFidelity},
-};
+use crate::spec::SimFidelity;
 
 pub const MSG_SERIAL: u8 = 0x01;
-pub const MSG_TRUTH: u8 = 0x02;
-pub const MSG_PIECES: u8 = 0x03;
-pub const MSG_JOINTS: u8 = 0x04;
-pub const MSG_SCORE: u8 = 0x05;
-pub const MSG_DISPLAY: u8 = 0x06;
-pub const MSG_BODIES: u8 = 0x07;
-pub const MSG_STATS: u8 = 0x08;
 pub const MSG_OZLOG: u8 = 0x09;
 pub const MSG_STDOUT: u8 = 0x0a;
 pub const MSG_LIVE_SCENE: u8 = 0x0b;
@@ -33,7 +23,7 @@ pub const MSG_OBSERVATIONS: u8 = 0x0d;
 pub use ozton_log::observation::{BodyPose, ScreenPlane, TreadPatch};
 
 pub const DISPLAY_WIDTH: u16 = 480;
-/// Height of the firmware drawing area and legacy display frames.
+/// Height of the firmware drawing area.
 pub const DISPLAY_HEIGHT: u16 = 240;
 pub const DISPLAY_HEADER_HEIGHT: u16 = 32;
 pub const DISPLAY_LCD_HEIGHT: u16 = DISPLAY_HEIGHT + DISPLAY_HEADER_HEIGHT;
@@ -44,7 +34,6 @@ pub const CMD_RESET_POSE: u8 = 0x12;
 pub const CMD_QUIT: u8 = 0x13;
 pub const CMD_SET_SPEED: u8 = 0x14;
 pub const CMD_CONTROLLER: u8 = 0x15;
-pub const CMD_LOAD_PARAMS: u8 = 0x16;
 pub const CMD_RESET_WORLD: u8 = 0x17;
 pub const CMD_RECHARGE_BATTERY: u8 = 0x18;
 pub const CMD_COOL_MOTORS: u8 = 0x19;
@@ -196,7 +185,6 @@ pub enum HubCommand {
     ResetPose(f64, f64, f64),
     SetSpeed(SimSpeed),
     Controller(ControllerInput),
-    LoadParams(Box<PhysicsParams>),
     LoadBehaviors(crate::behavior::Library),
     SetFidelity(SimFidelity),
     RechargeBattery,
@@ -222,8 +210,6 @@ pub struct SimHardwareStats {
     pub fidelity: SimFidelity,
 }
 
-mod match_clock;
-
 /// Truth chassis and diagnostics snapshot with optional CAD screen plane.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TruthSnapshot {
@@ -244,80 +230,6 @@ pub struct TruthSnapshot {
     pub screen_plane: Option<ScreenPlane>,
 }
 
-impl TruthSnapshot {
-    pub const WIRE_LEN: usize = 98;
-
-    pub fn encode(&self) -> Vec<u8> {
-        let mut p = vec![0u8; Self::WIRE_LEN];
-        p[0..8].copy_from_slice(&self.time_us.to_le_bytes());
-        p[8..16].copy_from_slice(&self.x_m.to_le_bytes());
-        p[16..24].copy_from_slice(&self.y_m.to_le_bytes());
-        p[24..32].copy_from_slice(&self.heading_rad.to_le_bytes());
-        p[32..40].copy_from_slice(&self.vx_mps.to_le_bytes());
-        p[40..48].copy_from_slice(&self.vy_mps.to_le_bytes());
-        p[48..56].copy_from_slice(&self.omega_radps.to_le_bytes());
-        p[56..64].copy_from_slice(&self.slip_left_mps.to_le_bytes());
-        p[64..72].copy_from_slice(&self.slip_right_mps.to_le_bytes());
-        p[72] = u8::from(self.colliding);
-        p[73] = (self.competition.flags & 0xFF) as u8;
-        p[74..82].copy_from_slice(&self.z_m.to_le_bytes());
-        p[82..90].copy_from_slice(&self.pitch_rad.to_le_bytes());
-        p[90..98].copy_from_slice(&self.roll_rad.to_le_bytes());
-        if let Some(screen) = self.screen_plane {
-            for v in [screen.center, screen.right, screen.down]
-                .into_iter()
-                .flatten()
-            {
-                p.extend_from_slice(&v.to_le_bytes());
-            }
-        }
-        if let Some(clock) = self.competition.clock {
-            match_clock::encode(&mut p, clock);
-        }
-        p
-    }
-
-    pub fn decode(b: &[u8]) -> Option<Self> {
-        let (b, clock) = match_clock::split(b)?;
-        let f64_at = |i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap_or([0; 8]));
-        let mut s = Self {
-            time_us: u64::from_le_bytes(b[0..8].try_into().unwrap_or([0; 8])),
-            x_m: f64_at(8),
-            y_m: f64_at(16),
-            heading_rad: f64_at(24),
-            vx_mps: f64_at(32),
-            vy_mps: f64_at(40),
-            omega_radps: f64_at(48),
-            slip_left_mps: f64_at(56),
-            slip_right_mps: f64_at(64),
-            colliding: b[72] != 0,
-            competition: crate::competition::Snapshot {
-                flags: u32::from(b[73]),
-                clock,
-            },
-            z_m: f64_at(74),
-            pitch_rad: f64_at(82),
-            roll_rad: f64_at(90),
-            ..Self::default()
-        };
-        if let Some(bytes) = b.get(Self::WIRE_LEN..Self::WIRE_LEN + 36) {
-            let axis = |i: usize| {
-                std::array::from_fn(|j| {
-                    let offset = i + 4 * j;
-                    f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
-                })
-            };
-            let plane = ScreenPlane {
-                center: axis(0),
-                right: axis(12),
-                down: axis(24),
-            };
-            s.screen_plane = plane.is_valid().then_some(plane);
-        }
-        Some(s)
-    }
-}
-
 pub use ozton_log::FieldObject as WirePiece;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -326,30 +238,6 @@ pub struct WireJoint {
     pub position: f64,
     pub velocity: f64,
     pub is_prismatic: bool,
-}
-
-pub fn encode_joints(joints: &[WireJoint]) -> Vec<u8> {
-    serde_json::to_vec(joints).unwrap_or_default()
-}
-
-pub fn decode_joints(b: &[u8]) -> Vec<WireJoint> {
-    serde_json::from_slice(b).unwrap_or_default()
-}
-
-pub fn encode_score(score: &ScoreRecord) -> Vec<u8> {
-    serde_json::to_vec(score).unwrap_or_default()
-}
-
-pub fn decode_score(b: &[u8]) -> Option<ScoreRecord> {
-    ScoreRecord::decode(b)
-}
-
-pub fn encode_stats(stats: &SimHardwareStats) -> Vec<u8> {
-    serde_json::to_vec(stats).unwrap_or_default()
-}
-
-pub fn decode_stats(b: &[u8]) -> Option<SimHardwareStats> {
-    serde_json::from_slice(b).ok()
 }
 
 pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
@@ -370,9 +258,6 @@ pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
             std::str::from_utf8(body).ok()?.to_owned(),
         )),
         CMD_CONTROLLER => ControllerInput::decode(body).map(HubCommand::Controller),
-        CMD_LOAD_PARAMS => serde_json::from_slice::<PhysicsParams>(body)
-            .ok()
-            .map(|p| HubCommand::LoadParams(Box::new(p))),
         CMD_SET_FIDELITY => serde_json::from_slice::<SimFidelity>(body)
             .ok()
             .map(HubCommand::SetFidelity),

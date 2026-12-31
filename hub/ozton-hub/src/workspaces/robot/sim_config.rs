@@ -37,6 +37,7 @@ mod rubber_bands;
 pub struct SimConfigPanel {
     loaded_root: Option<PathBuf>,
     timing_device: String,
+    tuning_wheel: String,
     pub(super) revision: u64,
     geometry_revision: u64,
     drivetrain: Option<drivetrain::Preview>,
@@ -407,7 +408,7 @@ impl SimConfigPanel {
         }
     }
 
-    pub fn physics_ui(&mut self, ui: &mut Form, root: &Path, sim_running: bool) {
+    pub fn physics_ui(&mut self, ui: &mut Form, root: &Path) {
         self.ensure_loaded(root);
         if self.import_rx.is_some() {
             return;
@@ -432,8 +433,9 @@ impl SimConfigPanel {
             let edited = physics_ui::show(
                 ui,
                 bundle,
-                self.spec.as_ref().map(|s| s.physics),
+                self.spec.as_ref(),
                 &mut self.timing_device,
+                &mut self.tuning_wheel,
             );
             if edited || contacts_changed {
                 self.dirty = true;
@@ -441,22 +443,7 @@ impl SimConfigPanel {
                 let snapshot = bundle.clone();
                 self.compile_preview(&snapshot);
             }
-            if sim_running && self.spec.is_some() {
-                ui.command_button(
-                    true,
-                    false,
-                    "Send live tuning to running simulations",
-                    crate::shell::commands::Command::ApplySimulationPhysics,
-                );
-            }
         }
-    }
-
-    pub(crate) fn live_tuning(&self) -> Option<ozton_robot_model::PhysicsParams> {
-        self.spec
-            .as_ref()
-            .filter(|_| self.import_rx.is_none())
-            .map(|s| s.physics)
     }
 
     /// Unified atomic save for CAD bundle (optionally merging geometry/surveyed edits from `DescriptionEditor`).
@@ -489,7 +476,6 @@ impl SimConfigPanel {
         self.status_msg = Some((true, "Saved robot model".into()));
         let needs_restart = match (previous, &self.spec) {
             (Ok(mut previous), Some(next)) => {
-                previous.physics = previous.physics.with_live_tuning(next.physics);
                 previous.name.clone_from(&next.name);
                 previous != *next
             }

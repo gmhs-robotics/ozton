@@ -1,6 +1,5 @@
 //! Host-side behavior graphs. Game payloads belong to the field implementation.
 mod groups;
-mod legacy;
 mod program;
 mod runtime;
 mod schedule;
@@ -31,7 +30,7 @@ impl Default for Library {
     }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-#[serde(try_from = "legacy::StoredProfile")]
+#[serde(deny_unknown_fields)]
 pub struct Profile {
     pub nodes: Vec<Node>,
 }
@@ -52,7 +51,6 @@ pub enum Op {
         phase: Phase,
     },
     /// One game-defined assembly, optionally following another item.
-    #[serde(alias = "stack")]
     GameItem {
         item: serde_json::Value,
     },

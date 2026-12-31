@@ -57,7 +57,7 @@ Turn on **Compare nominal and perturbed runs** in Hub or submit a job with `"kin
 
 | Field in `uncertainty` | Default range | Meaning |
 | --- | --- | --- |
-| `grip_scale` | [0.80, 1.10] | Multiplier on tire grip |
+| `grip_scale` | [0.80, 1.10] | Multiplier on each installed wheel’s grip against foam |
 | `battery_resistance_scale` | [0.8, 1.2] | Multiplier on installed pack resistance |
 | `motor_friction_scale` | [0.8, 1.2] | Multiplier on installed or catalog motor friction |
 | `velocity_response_delta_s` | [-0.015, 0.015] | Seconds added to each installed reference time constant. The extra filter turns off if the resulting time is zero or less. |

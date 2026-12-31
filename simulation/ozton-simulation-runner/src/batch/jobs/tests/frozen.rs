@@ -60,11 +60,9 @@ fn chassis_constraints_are_checked_against_rapier_properties() {
         plan.physics_overrides = overrides.as_object().cloned();
         assert!(physics::resolve(&plan, &spec, &Default::default()).is_err());
     }
-    plan.physics_overrides = json!({"mass_kg":2.5,"motor_speed_scale":0.8})
-        .as_object()
-        .cloned();
+    plan.physics_overrides = json!({"mass_kg":2.5}).as_object().cloned();
     let (p, report) = physics::resolve(&plan, &spec, &Default::default()).unwrap();
-    assert_eq!(p.motor_speed_scale, 0.8);
+    assert_eq!(p.mass_kg, 2.5);
     assert_eq!(report["sources"]["mass_kg"], "job_override");
     assert_eq!(report["chassis"]["mass_kg"], 2.);
     assert_eq!(

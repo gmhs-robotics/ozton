@@ -115,11 +115,12 @@ impl Hub {
             if let Some(r) = saved.battery_resistance_ohm {
                 body = body.child(format!("Battery and wiring · {:.1} mΩ", r * 1000.));
             }
-            if let Some(grip) = saved.tire_grip_scale {
-                body = body.child(format!("Tire grip · {grip:.3}×"));
-            }
-            if let Some(lateral) = saved.omni_lateral_scale {
-                body = body.child(format!("Omni lateral resistance · {lateral:.3}×"));
+            if !saved.wheels.is_empty() || !saved.smart_ports.is_empty() {
+                body = body.child(format!(
+                    "{} wheel profiles · {} Smart Port links",
+                    saved.wheels.len(),
+                    saved.smart_ports.len()
+                ));
             }
             for (port, motor) in &saved.motors {
                 if let Some(response) = motor.velocity_response_s {

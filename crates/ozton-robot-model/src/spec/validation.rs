@@ -2,9 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{
-    ConnectionKind, JointKind, SIM_SPEC_SCHEMA_VERSION, SensorKind, SimRobotSpec, SpecError,
-};
+use super::{JointKind, SIM_SPEC_SCHEMA_VERSION, SensorKind, SimRobotSpec, SpecError};
 
 impl SimRobotSpec {
     pub fn validate(&self) -> Result<(), SpecError> {
@@ -173,49 +171,25 @@ impl SimRobotSpec {
             }
         }
 
-        let mut ids = BTreeSet::new();
-        for c in &self.connections {
-            if !ids.insert(&c.id)
-                || matches!(c.kind,ConnectionKind::Chain{slack_rad,..} if !slack_rad.is_finite() || slack_rad<0.0)
+        for coupling in &self.couplings {
+            if coupling.joint_a >= self.joints.len()
+                || coupling.joint_b >= self.joints.len()
+                || coupling.joint_a == coupling.joint_b
+                || !coupling.ratio.is_finite()
+                || coupling.ratio == 0.
+                || !coupling.half_gap_rad.is_finite()
+                || coupling.half_gap_rad < 0.
+                || !(coupling.efficiency > 0. && coupling.efficiency <= 1.)
+                || coupling
+                    .tension_radius_m
+                    .is_some_and(|radius| !radius.is_finite() || radius <= 0.)
             {
                 return Err(SpecError::Validation(format!(
-                    "duplicate connection or invalid slack on {}",
-                    c.id
+                    "invalid shaft coupling {coupling:?}"
                 )));
-            }
-            if !joint_ids.contains(c.joint_a.as_str()) || !joint_ids.contains(c.joint_b.as_str()) {
-                return Err(SpecError::Validation(format!(
-                    "gear relation '{}' references missing revolute joint",
-                    c.id
-                )));
-            }
-            if c.joint_a == c.joint_b {
-                return Err(SpecError::Validation(format!(
-                    "gear relation '{}' cannot relate a joint to itself",
-                    c.id
-                )));
-            }
-            if !c.efficiency.is_finite() || c.efficiency <= 0.0 || c.efficiency > 1.0 {
-                return Err(SpecError::Validation(format!(
-                    "gear relation '{}' has invalid efficiency {}",
-                    c.id, c.efficiency
-                )));
-            }
-            match c.kind {
-                ConnectionKind::GearRelation { ratio_b_per_a, .. }
-                | ConnectionKind::Chain { ratio_b_per_a, .. }
-                    if !ratio_b_per_a.is_finite() || ratio_b_per_a.abs() < 1e-9 =>
-                {
-                    return Err(SpecError::Validation(format!(
-                        "relation '{}' has invalid ratio",
-                        c.id
-                    )));
-                }
-                _ => {}
             }
         }
-
-        if self.transmission().0.groups().is_none() {
+        if self.transmission().groups().is_none() {
             return Err(SpecError::Validation(
                 "conflicting rigid gear ratios".into(),
             ));

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     GamePieceKind, GamePieceSpec,
-    components::mechanical::rubber_band::RubberBandModel,
+    components::mechanical::rubber_band::{RubberBandModel, RubberBandSpec},
     field::FieldRegistry,
     motor::{MotorControlMode, MotorGearset, MotorState},
     physics::{
@@ -58,13 +58,13 @@ fn a_band_cannot_cross_a_supported_cup_rim_under_load() {
         installed.set_resolution(&mut scene.sim, segments);
         let handle = installed.handle();
         let mut robot = RobotPhysics::default();
-        robot.rubber_bands.insert("band".into(), installed);
+        robot.rubber_bands.push(("band".into(), installed));
 
         // Drive the ends well past the lip. The cup supports the middle of
         // both spans, which would be threaded into its wall if they followed.
         for _ in 0..(0.120 / dt).round() as usize {
             robot.step_rubber_bands(&mut scene.sim.soft_bodies);
-            scene.step(dt, &robot, None, &Default::default());
+            scene.step(dt, &robot, None);
         }
         let band = scene.sim.soft_bodies.get(handle).unwrap();
         let centers = band
@@ -155,7 +155,7 @@ fn drive_roller(quality: PhysicsQuality, with_cup: bool) -> (f64, f64) {
     );
     installed.set_resolution(&mut scene.sim, quality.resolution().bands.band_segments());
     let mut robot = RobotPhysics::default();
-    robot.rubber_bands.insert("roller".into(), installed);
+    robot.rubber_bands.push(("roller".into(), installed));
     robot.chassis = support;
     robot.links.insert("support".into(), support);
     robot.links.insert("shaft".into(), shaft);
@@ -175,7 +175,7 @@ fn drive_roller(quality: PhysicsQuality, with_cup: bool) -> (f64, f64) {
             charge += motor.bus_current_a(12.) * motor_dt;
         }
         robot.step_rubber_bands(&mut scene.sim.soft_bodies);
-        scene.step(dt, &robot, None, &Default::default());
+        scene.step(dt, &robot, None);
     }
     let lift = scene
         .pieces

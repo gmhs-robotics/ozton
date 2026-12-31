@@ -38,7 +38,7 @@ pub(crate) use ipc::LiveViewport;
 pub use ipc::{SimStatus, SimView};
 use ozton_simulator::{
     protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
-    FieldRegistry, PhysicsParams, SimRobotSpec,
+    FieldRegistry, SimRobotSpec,
 };
 use tokio_util::sync::{CancellationToken, DropGuard};
 
@@ -290,13 +290,6 @@ impl Sim {
             return None;
         }
         status.stats.clone()
-    }
-
-    pub fn queue_tuning(&self, params: PhysicsParams) -> bool {
-        self.running()
-            && self.bridge.as_ref().is_some_and(|bridge| {
-                bridge.try_send(ipc::SimCommand::LoadParams(Box::new(params)))
-            })
     }
 
     pub fn is_driver_active(&self) -> bool {

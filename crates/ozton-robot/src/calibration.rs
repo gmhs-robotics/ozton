@@ -13,10 +13,10 @@ pub struct Calibration {
     pub drive_diameter_m: Option<f64>,
     pub track_width_m: Option<f64>,
     pub battery_resistance_ohm: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tire_grip_scale: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub omni_lateral_scale: Option<f64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub wheels: BTreeMap<String, WheelFit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub smart_ports: BTreeMap<u8, LinkFit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub joint_damping_nm_s_rad: BTreeMap<String, f64>,
     pub motors: BTreeMap<u8, Motor>,
@@ -60,6 +60,23 @@ pub struct RangeNoise {
     pub reference_m: f64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WheelFit {
+    pub foam_grip_scale: Option<f64>,
+    pub roller_resistance_coeff: Option<f64>,
+    pub rolling_resistance_coeff: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkFit {
+    pub kind: DeviceKind,
+    pub latency_ms: Option<u32>,
+    pub jitter_ms: Option<u32>,
+    pub loss_probability: Option<f64>,
+}
+
 impl Calibration {
     /// Keep prior measurements when this route did not exercise a device.
     pub fn merge(&mut self, update: &Self) {
@@ -69,8 +86,26 @@ impl Calibration {
             .battery_resistance_ohm
             .or(self.battery_resistance_ohm);
         self.ranges.extend(&update.ranges);
-        self.tire_grip_scale = update.tire_grip_scale.or(self.tire_grip_scale);
-        self.omni_lateral_scale = update.omni_lateral_scale.or(self.omni_lateral_scale);
+        for (id, fit) in &update.wheels {
+            let prior = self.wheels.entry(id.clone()).or_default();
+            prior.foam_grip_scale = fit.foam_grip_scale.or(prior.foam_grip_scale);
+            prior.roller_resistance_coeff = fit
+                .roller_resistance_coeff
+                .or(prior.roller_resistance_coeff);
+            prior.rolling_resistance_coeff = fit
+                .rolling_resistance_coeff
+                .or(prior.rolling_resistance_coeff);
+        }
+        for (&port, fit) in &update.smart_ports {
+            let prior = self.smart_ports.entry(port).or_insert(*fit);
+            if prior.kind != fit.kind {
+                *prior = *fit;
+            } else {
+                prior.latency_ms = fit.latency_ms.or(prior.latency_ms);
+                prior.jitter_ms = fit.jitter_ms.or(prior.jitter_ms);
+                prior.loss_probability = fit.loss_probability.or(prior.loss_probability);
+            }
+        }
         self.joint_damping_nm_s_rad
             .extend(update.joint_damping_nm_s_rad.clone());
         self.gyro_sigma_rad_s.extend(&update.gyro_sigma_rad_s);
@@ -110,8 +145,23 @@ impl Calibration {
         if self.drive_diameter_m.is_some_and(|v| !positive(v))
             || self.track_width_m.is_some_and(|v| !positive(v))
             || self.battery_resistance_ohm.is_some_and(|v| !positive(v))
-            || self.tire_grip_scale.is_some_and(|v| !positive(v))
-            || self.omni_lateral_scale.is_some_and(|v| !positive(v))
+            || self.wheels.iter().any(|(id, fit)| {
+                id.trim().is_empty()
+                    || [
+                        fit.foam_grip_scale,
+                        fit.roller_resistance_coeff,
+                        fit.rolling_resistance_coeff,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|v| !v.is_finite() || v < 0.)
+            })
+            || self.smart_ports.iter().any(|(p, fit)| {
+                !port(p)
+                    || fit
+                        .loss_probability
+                        .is_some_and(|v| !(0.0..=1.).contains(&v))
+            })
             || self
                 .joint_damping_nm_s_rad
                 .iter()
@@ -161,6 +211,17 @@ impl Calibration {
                 )))
             }
         };
+        for (&port, fit) in &self.smart_ports {
+            if !robot
+                .devices
+                .values()
+                .any(|device| device.port == port && device.kind == fit.kind)
+            {
+                return Err(DescriptionError::Validation(format!(
+                    "Smart Port {port} changed device type. Clear or refit calibration."
+                )));
+            }
+        }
         for (&port, m) in &self.motors {
             check(port, DeviceKind::Motor, Some(m.gearset))?;
         }

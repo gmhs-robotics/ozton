@@ -29,7 +29,7 @@ impl MotorState {
 
     fn electrical_free_speed_rpm(&self) -> f64 {
         let rpm = self.gearset.nominal_voltage_v() / self.gearset.nominal_emf_v_per_rpm();
-        (rpm * self.speed_scale).max(1.)
+        (rpm * self.profile.speed_scale).max(1.)
     }
 
     pub(super) fn back_emf_volts_per_rpm(&self) -> f64 {
@@ -61,7 +61,7 @@ impl MotorState {
         match self.gearset.model().curve {
             Curve::V5 => None,
             Curve::Exp => {
-                let fraction = (rpm.abs() / (exp::KNEE_RPM * self.speed_scale)).min(1.);
+                let fraction = (rpm.abs() / (exp::KNEE_RPM * self.profile.speed_scale)).min(1.);
                 let torque = exp::STALL_NM + fraction * (exp::KNEE_NM - exp::STALL_NM);
                 Some(torque / exp::STALL_TORQUE_NM * self.gearset.stall_current_limit_a())
             }

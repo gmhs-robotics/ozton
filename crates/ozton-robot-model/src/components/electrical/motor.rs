@@ -60,8 +60,6 @@ pub struct MotorState {
     pub torque_nm: f64,
     pub temperature_c: f64,
     profile: MotorProfile,
-    pub torque_scale: f64,
-    pub speed_scale: f64,
     vel_integral: f64,
     velocity_setpoint_rpm: f64,
     pid_accum_s: f64,
@@ -107,8 +105,6 @@ impl MotorState {
             torque_nm: 0.0,
             temperature_c: MOTOR_AMBIENT_TEMP_C,
             profile: MotorProfile::default(),
-            torque_scale: 1.0,
-            speed_scale: 1.0,
             vel_integral: 0.0,
             velocity_setpoint_rpm: 0.0,
             pid_accum_s: V5_PID_PERIOD_S,
@@ -123,11 +119,11 @@ impl MotorState {
     }
 
     pub fn max_rpm(&self) -> f64 {
-        self.gearset.max_rpm() * self.speed_scale
+        self.gearset.max_rpm() * self.profile.speed_scale
     }
 
     pub fn stall_torque_nm(&self) -> f64 {
-        self.gearset.stall_torque_nm() * self.torque_scale
+        self.gearset.stall_torque_nm() * self.profile.torque_scale
     }
 
     pub fn max_voltage_v(&self) -> f64 {

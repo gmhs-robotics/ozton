@@ -23,9 +23,7 @@ use ozton_log::Decoder;
 use ozton_simulator::{
     FieldRegistry, PhysicsParams, ScoreRecord, SensorKind, SimRng, SimRobotSpec,
     competition::RunMode,
-    protocol::{
-        CMD_QUIT, FrameDecoder, MSG_OZLOG, MSG_SCORE, MSG_TRUTH, TruthSnapshot, encode_frame,
-    },
+    protocol::{CMD_QUIT, FrameDecoder, MSG_OZLOG, TruthSnapshot, encode_frame},
 };
 use rayon::prelude::*;
 use serde::Deserialize;

@@ -10,26 +10,33 @@ use crate::{
 };
 
 impl RobotPhysics {
-    pub(super) fn install_supported_band_loops(
+    pub(super) fn install_rubber_bands(
         &mut self,
         robot: &SimRobotSpec,
         sim: &mut PhysicsWorld,
-    ) {
-        for (id, net) in &robot.components.rubber_band_nets {
-            let geometry = net
-                .geometry(robot)
-                .expect("validated sprocket net geometry");
-            let band =
-                RubberBand::from_spec(Default::default(), RubberBandSpec::new(net.model, 1, 1));
-            self.install_band_strips(sim, geometry, id, &band, true);
-        }
+    ) -> Result<(), crate::ModelError> {
         for (id, band) in &robot.components.rubber_bands {
             if let Some(route) = &band.route {
-                let model = band.spec.expect("validated catalog model").model;
-                let geometry = route.geometry(robot, model).expect("validated routed band");
-                self.install_band_strips(sim, geometry, id, band, false);
+                let model = band
+                    .spec
+                    .ok_or_else(|| format!("Band {id} needs a model"))?
+                    .model;
+                let geometry = route.geometry(robot, model)?;
+                self.install_band_strips(sim, geometry, id, band);
+            } else {
+                let anchors = band.attachment_points(robot)?.map(|anchor| {
+                    (
+                        self.links[&anchor.body_id],
+                        Vector::from(anchor.position_body_m),
+                    )
+                });
+                self.rubber_bands.push((
+                    id.clone(),
+                    InstalledBand::new(band, anchors, band_collider(band), sim),
+                ));
             }
         }
+        Ok(())
     }
 
     fn install_band_strips(
@@ -38,7 +45,6 @@ impl RobotPhysics {
         geometry: crate::components::mechanical::rubber_band::net::NetGeometry<'_>,
         id: &str,
         band: &RubberBand,
-        legacy: bool,
     ) {
         let body = self.links[geometry.body_id];
         for (i, strip) in geometry.strips.iter().enumerate() {
@@ -53,12 +59,7 @@ impl RobotPhysics {
                 Some(body),
             );
         }
-        for (i, strips) in geometry.strips.as_chunks::<8>().0.iter().enumerate() {
-            let key = if legacy {
-                format!("net/{id}/{i}")
-            } else {
-                id.to_owned()
-            };
+        for strips in geometry.strips.as_chunks::<8>().0 {
             let span = InstalledBand::roller(
                 band,
                 body,
@@ -67,41 +68,18 @@ impl RobotPhysics {
                 band_collider(band),
                 sim,
             );
-            self.rubber_bands.insert(key, span);
+            self.rubber_bands.push((id.to_owned(), span));
         }
     }
 
-    pub(super) fn install_rubber_bands(&mut self, robot: &SimRobotSpec, sim: &mut PhysicsWorld) {
-        self.rubber_bands.extend(
-            robot
-                .components
-                .rubber_bands
-                .iter()
-                .filter(|(_, band)| band.route.is_none())
-                .map(|(id, band)| {
-                    let anchors = band
-                        .attachment_points(robot)
-                        .expect("validated rubber band anchors")
-                        .map(|anchor| {
-                            (
-                                self.links[&anchor.body_id],
-                                Vector::from(anchor.position_body_m),
-                            )
-                        });
-                    let collider = band_collider(band);
-                    (id.clone(), InstalledBand::new(band, anchors, collider, sim))
-                }),
-        );
-    }
-
     pub(super) fn step_rubber_bands(&self, soft_bodies: &mut SoftBodySet) {
-        for band in self.rubber_bands.values() {
+        for (_, band) in &self.rubber_bands {
             band.update_elasticity(soft_bodies);
         }
     }
 }
 
-use crate::components::mechanical::rubber_band::{RubberBand, RubberBandSpec};
+use crate::components::mechanical::rubber_band::RubberBand;
 fn band_collider(band: &RubberBand) -> ColliderBuilder {
     robot_collider_material(
         ColliderBuilder::ball(band.loop_geometry().radius_m)

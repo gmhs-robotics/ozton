@@ -289,7 +289,7 @@ pub(crate) fn build(
     let global_bounds = parts_bounds(&scene.parts, meshes, 0..scene.parts.len());
 
     let (wheel_children, wheel_assemblies) =
-        composite_wheels::identify(scene, meshes, &groups, cad_to_z_up);
+        composite_wheels::identify(scene, meshes, &masses, &groups, cad_to_z_up);
 
     // Compute exact wheel contact plane & default DrivetrainOrigin separately from Onshape (0,0,0).
     let wheel_infos: Vec<(V, f64)> = scene
@@ -409,7 +409,13 @@ pub(crate) fn build(
                 colliders.push(wheel_collider(p, local, wkind, radius_m));
                 let width_m = p.size.into_iter().fold(f64::INFINITY, f64::min);
                 wheels.push(CadWheelSpec {
-                    assembly_occurrence: wheel_assemblies.get(&i).cloned().unwrap_or_default(),
+                    assembly_occurrence: wheel_assemblies
+                        .get(&i)
+                        .map(|assembly| assembly.path.clone())
+                        .unwrap_or_default(),
+                    rollers: wheel_assemblies
+                        .get(&i)
+                        .and_then(|assembly| assembly.rollers),
                     flex_shore_a: p.flex_shore_a,
                     rubber_volume_m3: p
                         .mesh

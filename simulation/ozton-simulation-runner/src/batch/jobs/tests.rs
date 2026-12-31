@@ -214,7 +214,7 @@ fn retention_counts_only_matching_graded_pairs_in_any_finish_order() {
 
 #[test]
 fn sampled_launch_reproduces_robot_and_world_without_mutating_the_snapshot() {
-    use ozton_simulator::{PhysicsWorld, launch::PhysicsInput};
+    use ozton_simulator::{PhysicsWorld, launch::SimLaunchOverrides};
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
     let mut spec = SimRobotSpec::discover(&project).unwrap();
     spec.battery.as_mut().unwrap().model.internal_resistance_ohm = 0.093;
@@ -227,18 +227,31 @@ fn sampled_launch_reproduces_robot_and_world_without_mutating_the_snapshot() {
     }
     let config = crate::UncertaintyConfig::default();
     let sample = config.sample(41);
-    let nominal = serde_json::to_vec(&PhysicsInput::Nominal(spec.physics)).unwrap();
-    assert_eq!(nominal, serde_json::to_vec(&spec.physics).unwrap());
     let simulate = || {
         let mut robot = spec.clone();
-        let bytes =
-            serde_json::to_vec(&PhysicsInput::Perturbed(spec.physics, config.sample(41))).unwrap();
-        assert!(serde_json::from_slice::<PhysicsParams>(&bytes).is_err());
-        serde_json::from_slice::<PhysicsInput>(&bytes)
+        let bytes = serde_json::to_vec(&SimLaunchOverrides {
+            physics: spec.physics,
+            perturbation: Some(config.sample(41)),
+        })
+        .unwrap();
+        serde_json::from_slice::<SimLaunchOverrides>(&bytes)
             .unwrap()
             .apply(&mut robot);
-        assert_eq!(robot.physics.imu_scale_error, sample.imu_scale_error);
-        assert_eq!(robot.physics.tire_grip_scale, sample.grip_scale);
+        assert!(!robot.components.wheels.is_empty());
+        assert!(
+            robot
+                .components
+                .wheels
+                .values()
+                .all(|wheel| wheel.foam_grip_scale == Some(sample.grip_scale))
+        );
+        assert!(
+            robot
+                .components
+                .imus
+                .values()
+                .all(|imu| imu.scale_error == Some(sample.imu_scale_error))
+        );
         assert_eq!(
             robot
                 .battery
@@ -277,13 +290,17 @@ fn sampled_launch_reproduces_robot_and_world_without_mutating_the_snapshot() {
         (bytes, serde_json::to_vec(&world.chassis).unwrap())
     };
     assert_eq!(simulate(), simulate());
-    assert_eq!(spec.physics.tire_grip_scale, 1.);
-    assert_eq!(spec.physics.imu_scale_error, 0.);
+    assert!(
+        spec.components
+            .wheels
+            .values()
+            .all(|wheel| wheel.foam_grip_scale.is_none())
+    );
 }
 
 #[test]
 fn relative_imu_variation_preserves_polarity_for_slow_sensors() {
-    use ozton_simulator::launch::PhysicsInput;
+    use ozton_simulator::launch::SimLaunchOverrides;
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
     let mut spec = SimRobotSpec::discover(&project).unwrap();
     let config = crate::UncertaintyConfig {
@@ -294,13 +311,22 @@ fn relative_imu_variation_preserves_polarity_for_slow_sensors() {
         ..Default::default()
     };
     config.validate().unwrap();
-    spec.physics.imu_scale_error = -0.75;
+    let id = spec
+        .sensors
+        .iter()
+        .find(|sensor| sensor.kind == SensorKind::Imu)
+        .unwrap()
+        .id
+        .clone();
     spec.components
         .imus
-        .entry("imu".into())
+        .entry(id.clone())
         .or_default()
         .scale_error = Some(-0.875);
-    PhysicsInput::Perturbed(spec.physics, config.sample(1)).apply(&mut spec);
-    assert_eq!(spec.physics.imu_scale_error, -0.875);
-    assert_eq!(spec.components.imus["imu"].scale_error, Some(-0.9375));
+    SimLaunchOverrides {
+        physics: spec.physics,
+        perturbation: Some(config.sample(1)),
+    }
+    .apply(&mut spec);
+    assert_eq!(spec.components.imus[&id].scale_error, Some(-0.9375));
 }

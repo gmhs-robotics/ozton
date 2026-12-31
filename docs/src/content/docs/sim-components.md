@@ -47,10 +47,14 @@ Use the [calibration runs](/docs/calibration/) to separate losses before changin
 | --- | --- |
 | Slow start in both directions | Installed motor friction replaces the catalog no-load loss. |
 | Speed-dependent coast-down | Viscous damping on the coupled joints. Gear efficiency belongs to the CAD relation. |
-| Driven wheels slip on tile | Tire grip on foam scales peak and sliding friction together. |
-| Omni wheels resist a sideways pull | Omni lateral drag scales roller resistance and bearing damping together. Wheel width and roller geometry come from CAD when available. |
-| Supply voltage drops under load | Pack resistance acts on total battery draw. Set Smart Cable length per motor under **Device timing** to estimate wire, connector and eFuse resistance. A measured series resistance replaces this estimate. |
+| Driven wheels slip on tile | Select the wheel under **Wheel contacts**. Foam grip scales peak and sliding friction for its material pair. Rolling resistance opposes tread rotation. |
+| Omni wheels resist a sideways pull | Roller resistance responds to load. Bearing drag responds to speed. An unmeasured omni wheel still has roller inertia. |
+| Supply voltage drops under load | Pack resistance acts on total battery draw. Set Smart Cable length per motor under **Device properties** to estimate wire, connector and eFuse resistance. A measured series resistance replaces this estimate. |
 | Heading error grows with turn angle | IMU scale error is fractional. A value of 0.01 adds 1% to the measured turn. Stationary calibration removes bias only. |
+
+Save the project and start a new simulation after changing a component. Each physics preset uses Rapier traction. **Physics experiments** groups the switches for isolating sensor noise, motor limits, heat, battery sag and mechanical drag.
+
+Wheel width comes from CAD bounds. Reimport wheels if the import report warns that geometry was missing. When a composite wheel exposes distinct rim meshes, the importer measures the roller radius and projects each part’s inertia onto its bearing axis. Otherwise a single equivalent roller uses an estimated 5% of wheel mass and the solid-cylinder inertia ratio. This estimate needs a sideways pull test. A measured roller profile can replace it.
 
 Brake shorts the winding at the motor bridge. Hold uses the position controller. Its gain remains an estimate. The V5 pack uses the catalog discharge curve. You can set any nonnegative cutoff. A cutoff above the loaded pack voltage produces a simulated brownout, even at full charge.
 

@@ -74,6 +74,47 @@ impl Encoder {
     }
 }
 
+impl RotationSensor {
+    pub(crate) fn valid(&self) -> bool {
+        self.counts_per_rev > 0 && super::nonnegative(self.shaft_clearance_rad)
+    }
+    pub(crate) fn initial(port: u8, _heading: f64) -> super::state::RotationSensorState {
+        super::state::RotationSensorState {
+            port,
+            timestamp_ms: 1,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn install(
+        self,
+        mount: crate::components::sensors::Mount<'_>,
+    ) -> Option<(crate::components::Sensor, u32)> {
+        let crate::SensorKind::Rotation {
+            joint_id,
+            revs_per_rad,
+        } = &mount.spec.kind
+        else {
+            return None;
+        };
+        let index = mount
+            .joints
+            .iter()
+            .position(|joint| joint.id == *joint_id)?;
+        let scale = if mount.spec.reversed {
+            -*revs_per_rad
+        } else {
+            *revs_per_rad
+        };
+        Some((
+            crate::components::Sensor::Rotation(
+                index,
+                Encoder::new(scale, mount.joints[index].position, self),
+            ),
+            DEFAULT_PERIOD_MS,
+        ))
+    }
+}
+
 #[test]
 fn velocity_filter_uses_elapsed_time_without_delaying_position() {
     let mut encoder = Encoder::new(1., 0., RotationSensor::default());

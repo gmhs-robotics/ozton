@@ -90,17 +90,9 @@ impl State {
                         id,
                         "circle",
                         b.spec.map_or("Custom", |s| s.model.short_label()),
-                        Item::Band(id.clone(), false),
+                        Item::Band(id.clone()),
                     )
                 })
-                .chain(p.rubber_band_nets.iter().map(|(id, b)| {
-                    Row::leaf(
-                        id,
-                        "circle",
-                        b.model.short_label(),
-                        Item::Band(id.clone(), true),
-                    )
-                }))
                 .collect(),
         );
         group(

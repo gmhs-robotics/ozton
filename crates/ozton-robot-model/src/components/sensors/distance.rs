@@ -113,6 +113,51 @@ impl Distance {
     }
 }
 
+impl Distance {
+    pub(crate) fn valid(&self) -> bool {
+        self.bias_m.is_finite()
+            && self.noise_m.is_none_or(super::nonnegative)
+            && (0.0..std::f64::consts::FRAC_PI_2).contains(&self.half_angle_rad)
+            && (0.0..=1.).contains(&self.min_incidence_cos)
+            && super::nonnegative(self.min_return)
+    }
+    pub(crate) fn initial(port: u8, _heading: f64) -> super::state::DistanceSensorState {
+        super::state::DistanceSensorState {
+            port,
+            distance_mm: 9999,
+            object_size: -1,
+            status: 0x82,
+            timestamp_ms: 1,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn apply_fit(
+        robot: &mut crate::SimRobotSpec,
+        calibration: &ozton_robot::calibration::Calibration,
+    ) {
+        for sensor in &robot.sensors {
+            if sensor.kind == crate::SensorKind::Distance
+                && let Some(measurement) = calibration.ranges.get(&sensor.port)
+            {
+                robot
+                    .components
+                    .distances
+                    .entry(sensor.id.clone())
+                    .or_default()
+                    .noise_m = Some(measurement.sigma_m / measurement.reference_m);
+            }
+        }
+    }
+    pub(crate) fn install(
+        self,
+        mount: crate::components::sensors::Mount<'_>,
+    ) -> Option<(crate::components::Sensor, u32)> {
+        let next = *mount.stagger;
+        *mount.stagger += 8;
+        Some((crate::components::Sensor::Distance(self, mount.rng), next))
+    }
+}
+
 #[test]
 fn clear_sheet_returns_are_weaker_and_transmission_counts_both_directions() {
     use crate::components::polycarbonate::{IR_REFLECTION, IR_TRANSMISSION};

@@ -19,17 +19,15 @@ struct Mounted {
 }
 
 impl Treads {
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     pub fn insert(
         &mut self,
+        surface: &mut Collider,
         collider: ColliderHandle,
         occurrence: Vec<String>,
         tread: Tread,
         wheel: crate::components::wheel::Wheel,
     ) {
+        super::contact_materials::bind_index(surface, self.0.len());
         self.0.push(Mounted {
             collider,
             occurrence,
@@ -39,13 +37,16 @@ impl Treads {
         });
     }
 
-    fn index(&self, h: ColliderHandle) -> Option<usize> {
-        self.0.iter().position(|m| m.collider == h)
+    fn index(&self, collider: &Collider) -> Option<usize> {
+        if super::contact_materials::is_wheel(collider) {
+            return None;
+        }
+        super::contact_materials::binding_index(collider).filter(|&index| index < self.0.len())
     }
 
-    pub fn stroke(&self, h: ColliderHandle, col: &Collider, normal: Vector) -> f64 {
-        self.index(h).map_or(0., |i| {
-            self.0[i].tread.stroke * radial(col, normal).length()
+    pub fn stroke(&self, col: &Collider, normal: Vector) -> f64 {
+        self.index(col).map_or(0., |index| {
+            self.0[index].tread.stroke * radial(col, normal).length()
         })
     }
 
@@ -74,7 +75,7 @@ impl Treads {
         out
     }
 
-    pub fn solve(&mut self, sim: &mut PhysicsWorld, dt: f64, grip_scale: f64) {
+    pub fn solve(&mut self, sim: &mut PhysicsWorld, dt: f64) {
         for m in &mut self.0 {
             m.patches.clear();
         }
@@ -84,7 +85,7 @@ impl Treads {
             for (pair, other, first) in
                 super::contact_materials::active_contacts(&sim.narrow_phase, h)
             {
-                let j = self.index(other);
+                let j = self.index(&sim.colliders[other]);
                 if j.is_some_and(|j| j < i) {
                     continue;
                 }
@@ -132,7 +133,11 @@ impl Treads {
                     {
                         self.0[j].patches.push((-n, load.y));
                     }
-                    let friction = super::contact_materials::tire_friction(a, b, grip_scale);
+                    let friction = super::contact_materials::tire_friction(
+                        a,
+                        b,
+                        self.0[i].wheel.foam_grip_scale.unwrap_or(1.),
+                    );
                     apply(
                         &mut sim.bodies,
                         [a, b],

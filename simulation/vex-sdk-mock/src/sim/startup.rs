@@ -7,7 +7,7 @@ use ozton_simulator::{
     PhysicsWorld, RobotCadBundle,
     competition::RunMode,
     field::Alliance,
-    launch::PhysicsInput,
+    launch::SimLaunchOverrides,
     protocol::ControllerInput,
     spec::{SimRobotSpec, StartPoseSpec},
 };
@@ -146,7 +146,8 @@ impl SimWorld {
             let params = std::fs::File::open(params_path.trim())
                 .map_err(|e| e.to_string())
                 .and_then(|file| {
-                    serde_json::from_reader::<_, PhysicsInput>(file).map_err(|e| e.to_string())
+                    serde_json::from_reader::<_, SimLaunchOverrides>(file)
+                        .map_err(|e| e.to_string())
                 })
                 .unwrap_or_else(|e| {
                     settings()

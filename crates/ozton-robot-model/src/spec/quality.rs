@@ -4,11 +4,9 @@ use super::*;
 #[derive(Clone, Copy, Debug, Default, Hash, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PhysicsQuality {
-    #[serde(alias = "driving", alias = "quick")]
     Performance,
     Low,
     #[default]
-    #[serde(alias = "standard", alias = "medium")]
     Realtime,
     High,
     Ultra,
@@ -93,7 +91,6 @@ impl PhysicsResolution {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SimFidelity {
-    #[serde(alias = "solver_quality", deserialize_with = "read_quality")]
     pub quality: PhysicsQuality,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolution: Option<PhysicsResolution>,
@@ -101,8 +98,6 @@ pub struct SimFidelity {
     pub thermal_simulation: bool,
     /// Model V5 4S LiFePO4 voltage sag, depletion, self-heating, and undervoltage cutoff.
     pub battery_simulation: bool,
-    /// Model Stribeck tire/omniwheel longitudinal slip & traction dropoff.
-    pub wheel_slip: bool,
     /// Inject configured Gaussian noise into IMU and distance sensors.
     pub sensor_noise: bool,
     /// Enforce V5 motor current limits.
@@ -124,7 +119,6 @@ impl SimFidelity {
             resolution: None,
             thermal_simulation: true,
             battery_simulation: true,
-            wheel_slip: true,
             sensor_noise: true,
             motor_current_limit: true,
             drag_and_stiction: true,
@@ -159,7 +153,6 @@ impl SimFidelity {
     pub fn models_enabled(self) -> bool {
         self.thermal_simulation
             && self.battery_simulation
-            && self.wheel_slip
             && self.sensor_noise
             && self.motor_current_limit
             && self.drag_and_stiction
@@ -181,21 +174,4 @@ impl SimFidelity {
         self.quality = preset;
         self.resolution = None;
     }
-}
-
-// Legacy solver settings used either a name or a pass count. Keep them
-// distinct from the new presets, which also select timing and band detail.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum SavedQuality {
-    Named(PhysicsQuality),
-    Passes { passes: std::num::NonZeroU8 },
-}
-
-fn read_quality<'de, D: serde::Deserializer<'de>>(d: D) -> Result<PhysicsQuality, D::Error> {
-    Ok(match SavedQuality::deserialize(d)? {
-        SavedQuality::Named(q) => q,
-        SavedQuality::Passes { passes } if passes.get() == 10 => PhysicsQuality::Performance,
-        SavedQuality::Passes { .. } => PhysicsQuality::Realtime,
-    })
 }

@@ -92,7 +92,6 @@ impl PhysicsScene {
         dt: f64,
         robot: &super::robot::RobotPhysics,
         parts: Option<&crate::field::setup::FieldComponents>,
-        params: &crate::PhysicsParams,
     ) {
         self.bounds.update(&self.sim, robot, dt);
         self.sim.integration_parameters.dt = dt;
@@ -102,7 +101,6 @@ impl PhysicsScene {
                 dt,
                 bounds: &self.bounds,
                 parts,
-                params,
             },
             &(),
         );

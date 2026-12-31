@@ -8,7 +8,7 @@ use rapier3d_f64::{
     prelude::*,
 };
 
-use crate::{ColliderShape, ColliderSpec, ColliderSurface, ConnectionKind, SimRobotSpec};
+use crate::{ColliderShape, ColliderSpec, ColliderSurface, SimRobotSpec};
 
 struct GearSeat<'a> {
     body: &'a str,
@@ -40,39 +40,31 @@ impl Fits {
         installed: &[(ColliderHandle, usize, usize)],
     ) -> Self {
         let mut fits = Self::default();
-        let Some(cad) = &robot.cad else {
-            return fits;
+        let mut meshes = Vec::new();
+        let gears = |index: usize| {
+            robot
+                .components
+                .gears
+                .values()
+                .filter(move |gear| gear.joint_id == robot.joints[index].id)
         };
-        let meshes: Vec<_> = robot
-            .connections
-            .iter()
-            .filter(|c| matches!(c.kind, ConnectionKind::GearRelation { .. }))
-            .filter_map(|c| {
-                let joint = |id: &str| robot.joints.iter().position(|j| j.id == id);
-                let a = joint(&c.joint_a)?;
-                let b = joint(&c.joint_b)?;
-                // A recovered chain supersedes the CAD ratio mate.
-                if cad
-                    .chain_runs
-                    .iter()
-                    .any(|r| r.joints == [a, b] || r.joints == [b, a])
-                {
-                    return None;
-                }
-                Some([a, b].map(|index| {
-                    let j = &robot.joints[index];
-                    let gear = robot
-                        .components
-                        .gears
-                        .values()
-                        .find(|g| g.joint_id == j.id && g.meshes.contains(&c.id));
-                    GearSeat {
-                        body: &j.child_body,
-                        occurrence: gear.map_or(&[], |g| g.occurrence.as_slice()),
+        for coupling in &robot.couplings {
+            if coupling.tension_radius_m.is_some() {
+                continue;
+            }
+            for first in gears(coupling.joint_a) {
+                for second in gears(coupling.joint_b) {
+                    if first.meshes.iter().any(|id| second.meshes.contains(id)) {
+                        meshes.push([(coupling.joint_a, first), (coupling.joint_b, second)].map(
+                            |(index, gear)| GearSeat {
+                                body: &robot.joints[index].child_body,
+                                occurrence: &gear.occurrence,
+                            },
+                        ));
                     }
-                }))
-            })
-            .collect();
+                }
+            }
+        }
         let mut axes = BTreeMap::new();
         for j in &robot.joints {
             let p = sim.bodies[links[&j.parent_body]].position();

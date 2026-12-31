@@ -73,7 +73,7 @@ impl RobotCadBundle {
             brain: self.compile_brain(origin, chassis_id),
             battery: self.compile_battery(),
             joints: self.compile_joints(origin, chassis_id),
-            connections: self.compile_connections(),
+            couplings: Vec::new(),
             cad: Some(self.compile_geometry(origin, chassis_id)),
             bodies,
             motors,
@@ -82,6 +82,20 @@ impl RobotCadBundle {
         };
 
         for wheel in &self.constraints.wheels {
+            if let Some(rollers) = wheel.rollers
+                && let Some((id, ..)) = spec
+                    .bodies
+                    .iter()
+                    .find(|body| body.id == wheel.body_id)
+                    .and_then(|body| {
+                        body.wheel_contacts().find(|(_, collider, kind, _)| {
+                            collider.occurrence == wheel.occurrence
+                                && *kind == crate::WheelSurfaceKind::Omni
+                        })
+                    })
+            {
+                spec.components.wheels.entry(id).or_default().rollers = Some(rollers);
+            }
             let id = crate::components::wheel::FlexWheel::key(&wheel.occurrence);
             if let Some(profile) = spec.components.flex_wheels.get_mut(&id) {
                 profile.rubber_volume_m3 = wheel.rubber_volume_m3;
@@ -89,7 +103,7 @@ impl RobotCadBundle {
                 spec.components.flex_wheels.insert(id, profile);
             }
         }
-        crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)?;
+        crate::components::gear::Gear::install(&mut spec, self)?;
         // Keep the original bodies, mass and mechanical bindings. Skip disabled
         // shapes before mesh refinement and Rapier construction.
         let disabled = &self.overrides.disabled_collisions;
@@ -124,27 +138,7 @@ impl RobotCadBundle {
                 &mut compiler.routes,
             );
         }
-        // Explicitly disabled mates and custom ratios take precedence over
-        // a geometric match. Keep those original colliders and constraints.
-        runs.retain(|run| {
-            let [a, b] = run.joints.map(|i| spec.joints[i].id.as_str());
-            self.constraints
-                .gear_relations
-                .iter()
-                .filter(|rel| {
-                    (rel.joint_a == a && rel.joint_b == b) || (rel.joint_a == b && rel.joint_b == a)
-                })
-                .all(|rel| {
-                    spec.connections
-                        .iter()
-                        .find(|conn| conn.id == rel.id)
-                        .and_then(|conn| conn.kind.signed_ratio_b_per_a())
-                        .is_some_and(|ratio| {
-                            (ratio - run.signs[0] * run.signs[1]).abs() <= f64::EPSILON
-                        })
-                })
-        });
-        spec.cad.as_mut().unwrap().chain_runs = runs;
+        crate::components::mechanical::chain::Chain::install(&mut spec, self, runs);
         spec.validate_with_hulls(&mut compiler.hulls)?;
         Ok(spec)
     }

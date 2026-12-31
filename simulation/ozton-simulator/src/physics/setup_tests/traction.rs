@@ -81,7 +81,6 @@ fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
     world.step(0.1, true);
     // Preserve the actual support manifolds and isolate a small sideways slip.
     for wheel in &mut world.robot_physics.wheel_colliders {
-        wheel.kind = crate::WheelSurfaceKind::Traction;
         wheel.rollers = None;
     }
     for (_, body) in world.engine.sim.bodies.iter_mut() {
@@ -123,21 +122,16 @@ fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
         mu
     };
     assert!(floor_friction(&world).iter().all(|mu| *mu > 0.));
-    world.set_physics_params(PhysicsParams {
-        tire_grip_scale: 0.,
-        ..world.robot.physics
-    });
+    for wheel in &mut world.robot_physics.wheel_colliders {
+        wheel.wheel.foam_grip_scale = Some(0.);
+    }
     world.step(0.004, true);
     assert!(floor_friction(&world).iter().all(|mu| *mu == 0.));
-    world.set_physics_params(PhysicsParams {
-        tire_grip_scale: 1.,
-        ..world.robot.physics
-    });
-    let mut fidelity = world.robot.physics.fidelity;
-    fidelity.wheel_slip = false;
-    world.set_fidelity(fidelity);
+    for wheel in &mut world.robot_physics.wheel_colliders {
+        wheel.wheel.foam_grip_scale = Some(1.);
+    }
     world.step(0.004, true);
-    assert!(floor_friction(&world).iter().all(|mu| *mu == 0.));
+    assert!(floor_friction(&world).iter().all(|mu| *mu > 0.));
     assert!(after < before, "{before} -> {after}");
 }
 
@@ -145,10 +139,12 @@ fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
 fn passive_rollers_keep_lateral_momentum_while_stopping_tread_slip() {
     let speed_after = |direction: Vector, lateral_scale: f64| {
         let mut world = PhysicsWorld::new(drivetrain(), "empty", (0., 0., 0.), 1).unwrap();
-        world.robot.physics.omni_lateral_scale = lateral_scale;
         for wheel in &mut world.robot_physics.wheel_colliders {
-            wheel.kind = crate::WheelSurfaceKind::Omni;
-            wheel.rollers = None;
+            assert!(wheel.rollers.is_some());
+            if lateral_scale == 0. {
+                wheel.wheel.roller_resistance_coeff = Some(0.);
+                wheel.wheel.roller_viscous_drag = Some(0.);
+            }
         }
         world.step(0.1, true);
         world.finish_step();

@@ -5,3 +5,5 @@ mass_kg = 0.0272
 current_a = 0.035
 # VEX Forum (jpearman): VEXos IMU calibration takes ~2 s.
 calibration_ms = 2000
+# TDK InvenSense ICM-20602 datasheet: 4 mdps/sqrt(Hz) * sqrt(100 Hz BW) = 0.04 dps-rms (quiet bench baseline).
+gyro_noise_dps = 0.04

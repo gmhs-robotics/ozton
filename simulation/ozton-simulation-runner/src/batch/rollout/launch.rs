@@ -22,15 +22,21 @@ fn build_settings(
         Some(p.to_path_buf())
     } else if let Some(params) = req.physics_params {
         let tmp_params = socket_dir.join("params.json");
-        use ozton_simulator::launch::PhysicsInput;
-        let input = match monitor.and_then(|m| m.trial) {
+        use ozton_simulator::launch::SimLaunchOverrides;
+        let perturbation = match monitor.and_then(|m| m.trial) {
             Some(crate::Trial {
                 condition: crate::Condition::Perturbed(sample),
                 ..
-            }) => PhysicsInput::Perturbed(*params, sample),
-            _ => PhysicsInput::Nominal(*params),
+            }) => Some(sample),
+            _ => None,
         };
-        crate::save_physics_params(&tmp_params, &input)?;
+        crate::save_physics_params(
+            &tmp_params,
+            &SimLaunchOverrides {
+                physics: *params,
+                perturbation,
+            },
+        )?;
 
         Some(tmp_params)
     } else {

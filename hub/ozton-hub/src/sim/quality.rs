@@ -66,7 +66,9 @@ impl Sim {
             {
                 settings.resolution = None;
             }
-            model_controls(ui, &mut settings);
+            ui.card_section("Physics experiments", !settings.models_enabled(), |ui| {
+                model_controls(ui, &mut settings);
+            });
             if self.practice.fidelity.is_some() {
                 ui.separator();
                 reset = ui.enabled_action(true, "Use project default");
@@ -116,7 +118,6 @@ fn slider(ui: &mut Form, label: &str, value: &mut PhysicsDetail, labels: [String
 fn model_controls(ui: &mut Form, f: &mut SimFidelity) {
     ui.separator();
     ui.heading("Traction & mechanisms");
-    ui.toggle(&mut f.wheel_slip, "Wheel slip");
     ui.toggle(&mut f.drag_and_stiction, "Friction & drag");
     ui.separator();
     ui.heading("Power & sensors");

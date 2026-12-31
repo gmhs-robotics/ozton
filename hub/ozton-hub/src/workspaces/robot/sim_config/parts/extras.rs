@@ -71,19 +71,10 @@ impl Extras {
             }
         }
         let components = &ov.components;
-        let bands = components
-            .rubber_bands
-            .values()
-            .map(|band| {
-                band.spec
-                    .map_or((None, 1), |spec| (Some(spec.model), spec.effective_count()))
-            })
-            .chain(
-                components
-                    .rubber_band_nets
-                    .values()
-                    .map(|net| (Some(net.model), net.count)),
-            );
+        let bands = components.rubber_bands.values().map(|band| {
+            band.spec
+                .map_or((None, 1), |spec| (Some(spec.model), spec.effective_count()))
+        });
         for (model, count) in bands {
             let label = model.map_or("Custom rubber band", |m| m.label());
             let product = model.and_then(|m| m.entry().sku).and_then(by_sku);

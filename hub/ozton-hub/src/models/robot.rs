@@ -32,7 +32,7 @@ use crate::render3d::*;
 
 pub(crate) enum RobotGeometryHit {
     Cad(PickedPart),
-    RubberBand { id: String, legacy: bool },
+    RubberBand { id: String },
 }
 
 pub struct PickedPart {
@@ -349,28 +349,22 @@ impl RobotModel {
             }
         }
         for net in &self.band_nets {
-            if appearance
-                .focus
-                .is_some_and(|f| !f.shows_band(&net.id, net.legacy))
-            {
+            if appearance.focus.is_some_and(|f| !f.shows_band(&net.id)) {
                 continue;
             }
             let tint = appearance
                 .bands
-                .contains(&(net.id.as_str(), net.legacy))
+                .contains(&net.id.as_str())
                 .then_some(highlight);
             net.draw(world, Mat4::IDENTITY, None, tint);
         }
         for band in &self.rubber_bands {
-            if appearance
-                .focus
-                .is_some_and(|f| !f.shows_band(&band.id, false))
-            {
+            if appearance.focus.is_some_and(|f| !f.shows_band(&band.id)) {
                 continue;
             }
             let tint = appearance
                 .bands
-                .contains(&(band.id.as_str(), false))
+                .contains(&band.id.as_str())
                 .then_some(highlight);
             band.draw(world, Mat4::IDENTITY, None, None, tint);
         }
@@ -414,28 +408,19 @@ impl RobotModel {
         let bands = self
             .rubber_bands
             .iter()
-            .filter(|band| focus.is_none_or(|f| f.shows_band(&band.id, false)))
-            .filter_map(|band| Some((band.ray_hit(world, ray_origin, ray_step)?, &band.id, false)));
+            .filter(|band| focus.is_none_or(|f| f.shows_band(&band.id)))
+            .filter_map(|band| Some((band.ray_hit(world, ray_origin, ray_step)?, &band.id)));
         let nets = self
             .band_nets
             .iter()
-            .filter(|net| focus.is_none_or(|f| f.shows_band(&net.id, net.legacy)))
-            .filter_map(|net| {
-                Some((
-                    net.ray_hit(world, ray_origin, ray_step)?,
-                    &net.id,
-                    net.legacy,
-                ))
-            });
-        if let Some((_, id, legacy)) = bands
+            .filter(|net| focus.is_none_or(|f| f.shows_band(&net.id)))
+            .filter_map(|net| Some((net.ray_hit(world, ray_origin, ray_step)?, &net.id)));
+        if let Some((_, id)) = bands
             .chain(nets)
-            .filter(|(t, _, _)| *t < limit)
+            .filter(|(t, _)| *t < limit)
             .min_by(|left, right| left.0.total_cmp(&right.0))
         {
-            return Some(RobotGeometryHit::RubberBand {
-                id: id.clone(),
-                legacy,
-            });
+            return Some(RobotGeometryHit::RubberBand { id: id.clone() });
         }
         let (_, idx) = best?;
         self.part_at(idx).map(RobotGeometryHit::Cad)
