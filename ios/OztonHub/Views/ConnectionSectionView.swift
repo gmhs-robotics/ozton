@@ -4,8 +4,47 @@ struct ConnectionSectionView: View {
     @Bindable var store: CompanionStore
     @State private var isScannerPresented = false
     @State private var scannedCode: CompanionPairingCode?
+    @State private var removing: URL?
 
     var body: some View {
+        if !store.savedHubs.isEmpty {
+            Section("Saved Hubs") {
+                ForEach(store.savedHubs, id: \.self) { url in
+                    let selected = store.selectedHub == url
+                    HStack {
+                        Button {
+                            store.selectHub(url)
+                        } label: {
+                            HStack {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "desktopcomputer")
+                                VStack(alignment: .leading) {
+                                    Text(url.absoluteString).lineLimit(1).minimumScaleFactor(0.75)
+                                    Text(selected ? store.connectionState.badgeTitle :
+                                            (store.onlineHubs.contains(url) ? "Online" : "Offline"))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                        }
+                        .disabled(selected && store.isConnected)
+                        Menu {
+                            Button("Forget Hub", role: .destructive) { removing = url }
+                        } label: {
+                            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Manage \(url.absoluteString)")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            .confirmationDialog("Forget this Hub?", isPresented: Binding(
+                get: { removing != nil }, set: { if !$0 { removing = nil } }
+            ), presenting: removing) { url in
+                Button("Forget Hub", role: .destructive) { store.forgetHub(url) }
+            } message: { url in
+                Text("Remove \(url.absoluteString) from this phone?")
+            }
+        }
         Section {
             HStack {
                 Text("Status")
@@ -18,7 +57,6 @@ struct ConnectionSectionView: View {
             } label: {
                 Label("Scan pairing QR", systemImage: "qrcode.viewfinder")
             }
-            .disabled(store.connectionState == .connecting)
             .sheet(isPresented: $isScannerPresented, onDismiss: connectAfterScan) {
                 PairingQRScanner { code in
                     scannedCode = code
@@ -40,15 +78,10 @@ struct ConnectionSectionView: View {
 
             if store.canRetry {
                 Button(store.isConnected ? "Disconnect" : "Stop reconnecting") { store.disconnect() }
-            } else if store.hasSavedPairing {
-                Button("Reconnect saved Hub") { store.restoreHub() }
             } else if store.canConnect {
                 Button("Reconnect") { Task { await store.connect() } }
             }
 
-            if store.hasSavedPairing || store.pairingNotice != nil {
-                Button("Forget Hub", role: .destructive) { store.forgetHub() }
-            }
             if let notice = store.pairingNotice { Text(notice) }
             if let message = errorMessage {
                 connectionError(message)
@@ -56,7 +89,7 @@ struct ConnectionSectionView: View {
         } header: {
             Text("Hub Connection")
         } footer: {
-            Text("In desktop Hub, open Devices and show the iPhone QR. Ozton reconnects while open. Forget Hub removes the pairing from this phone.")
+            Text("Choose Pair iPhone in desktop Devices for each phone. Select a saved Hub to view it. Switching stops pose sharing.")
         }
     }
 
@@ -94,7 +127,8 @@ struct ConnectionSectionView: View {
 
                 if !store.pairingTokenInput.isEmpty {
                     Button("Clear Token") {
-                        store.disconnect(clearToken: true)
+                        store.pairingTokenInput = ""
+                        store.certificateFingerprintInput = ""
                     }
                     .foregroundStyle(.secondary)
                 }

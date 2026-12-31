@@ -175,6 +175,52 @@ final class CompanionStoreTripodTests: XCTestCase {
         )
     }
 
+    func testSavedHubMigrationReplacementAndRemoval() throws {
+        let pin = String(repeating: "a", count: 64)
+        let legacy = Data("""
+        {"url":"https://192.168.1.2:8710","token":"original","fingerprint":"\(pin)"}
+        """.utf8)
+        var directory = try HubPairing(data: legacy)
+        let id = directory.cameraID
+        let first = try XCTUnwrap(directory.hubs.first)
+        let second = try CompanionConfiguration(
+            rawBaseURL: "https://192.168.1.3:8710", rawToken: "second", rawFingerprint: pin
+        )
+        try directory.remember(second)
+        try directory.remember(CompanionConfiguration(
+            rawBaseURL: first.baseURL.absoluteString + "/", rawToken: "replacement", rawFingerprint: pin
+        ))
+        var restored = try HubPairing(data: directory.encoded())
+        XCTAssertEqual(restored.hubs.map(\.baseURL), [first.baseURL, second.baseURL])
+        XCTAssertEqual(restored.hubs.first?.token, "replacement")
+        XCTAssertThrowsError(try restored.remember(CompanionConfiguration(
+            rawBaseURL: "http://127.0.0.1", rawToken: "local"
+        )))
+        restored.forget(first.baseURL)
+        XCTAssertEqual(restored.hubs.map(\.baseURL), [second.baseURL])
+        restored.forget(second.baseURL)
+        XCTAssertEqual(try HubPairing(data: restored.encoded()).cameraID, id)
+        XCTAssertThrowsError(try HubPairing(data: Data("broken".utf8)))
+    }
+
+    func testCameraIdentityAndSequenceSurviveRestartAndHubSwitch() throws {
+        let publisher = CameraPublisher(transport: makeClient())
+        let first = try CompanionConfiguration(rawBaseURL: "http://localhost:8710", rawToken: "one")
+        let second = try CompanionConfiguration(rawBaseURL: "http://localhost:8711", rawToken: "two")
+        let id = try HubPairing().cameraID
+        publisher.selectCamera(id, at: first.baseURL, lastSequence: 40)
+        XCTAssertEqual(publisher.start(configuration: first), id)
+        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 41)
+        publisher.stop()
+        XCTAssertEqual(publisher.start(configuration: first), id)
+        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 42)
+        publisher.stop()
+        publisher.selectCamera(id, at: second.baseURL, lastSequence: 0)
+        XCTAssertEqual(publisher.nextSequence(at: second.baseURL), 1)
+        publisher.selectCamera(id, at: first.baseURL, lastSequence: 41)
+        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 43)
+    }
+
     func testCalibrationConvergesLocksAutoStartsLiveStreamAndPreservesTagPreference() async throws {
         let motion = MockCameraMotionMonitor()
         let uploads = OSAllocatedUnfairLock<[Data]>(initialState: [])

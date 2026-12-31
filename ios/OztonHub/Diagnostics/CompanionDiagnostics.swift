@@ -105,9 +105,9 @@ final class CompanionDiagnostics {
 
     var isPaired: Bool { destination != nil }
 
-    func start(configuration: CompanionConfiguration) {
+    func start(configuration: CompanionConfiguration, cameraID: String) {
         stop()
-        destination = Destination(configuration: configuration, id: CompanionProtocol.newCameraID())
+        destination = Destination(configuration: configuration, id: cameraID)
         scheduleDelivery()
     }
 
