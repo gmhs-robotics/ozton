@@ -124,9 +124,11 @@ struct HubStatus: Hashable, Codable, Sendable {
     var streaming: Bool?
     var controls: Bool?
     var agents: [ConnectedAgent]?
+    var cameraSequence: UInt64?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
+        case cameraSequence = "camera_sequence"
         case sessions, batches, jobs, motion, paper, streaming, controls, agents
         case mcpRequests = "mcp_requests"
         case robotTag = "robot_tag"
@@ -325,7 +327,7 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
         case .unauthorized(let statusCode):
             "Hub rejected authorization (HTTP \(statusCode)). Check the pairing token."
         case .staleSequence:
-            "Hub rejected a stale sequence number (HTTP 409). Restart publisher with a new UUID."
+            "Hub rejected a stale sequence number (HTTP 409). Reconnect to refresh the camera sequence."
         case .capacityExceeded:
             "Hub camera publisher limit reached (HTTP 429). Up to 8 concurrent publishers are supported."
         case .redirectBlocked(let statusCode):

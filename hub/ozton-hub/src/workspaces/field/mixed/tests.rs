@@ -127,6 +127,10 @@ fn one_operator_field_and_no_mixed_worlds() {
 }
 
 fn publish_pose(field: &Workspace, publisher: &str, sequence: u64) {
+    send_pose(field, publisher, sequence, &field.listener().unwrap().token);
+}
+
+fn send_pose(field: &Workspace, publisher: &str, sequence: u64, token: &str) {
     use std::{
         io::{Read, Write},
         net::TcpStream,
@@ -174,11 +178,97 @@ fn publish_pose(field: &Workspace, publisher: &str, sequence: u64) {
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    write!(stream, "POST /v1/cameras/{publisher}/poses HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nContent-Type: application/vnd.ozton.ozlog\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", listener.token, bytes.len()).unwrap();
+    write!(stream, "POST /v1/cameras/{publisher}/poses HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nContent-Type: application/vnd.ozton.ozlog\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", token, bytes.len()).unwrap();
     stream.write_all(&bytes).unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     assert!(response.starts_with("HTTP/1.1 204"), "{response}");
+}
+
+#[test]
+fn phone_removal_and_listener_pause_checkpoint_only_affected_sessions() {
+    let root = tempfile::tempdir().unwrap();
+    let mut field = Workspace {
+        companion_project: Some(root.path().to_owned()),
+        listen_address: "127.0.0.1:0".into(),
+        ..Default::default()
+    };
+    field.start_companion_listener().unwrap();
+    let first = field.listener().unwrap().pair_test_phone("first");
+    let second = field.listener().unwrap().pair_test_phone("second");
+    let poll = |field: &mut Workspace| {
+        let notices = field.poll(Some(root.path()), 0., &Default::default());
+        assert!(notices.iter().all(Result::is_ok), "{notices:?}");
+    };
+    let wait = |field: &mut Workspace, session| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while field.busy_session(session) {
+            assert!(std::time::Instant::now() < deadline, "saving timed out");
+            poll(field);
+            std::thread::yield_now();
+        }
+    };
+    let first_view = field.add_phone("first".into()).unwrap();
+    let second_view = field.add_phone("second".into()).unwrap();
+    let mixed = field.session_id(first_view).unwrap();
+    assert_eq!(field.session_id(second_view), Some(mixed));
+    field.begin_live();
+    let separate_view = field.add_phone("second".into()).unwrap();
+    let separate = field.session_id(separate_view).unwrap();
+    assert_ne!(mixed, separate);
+    assert_eq!(field.open_phone("second".into()), separate_view);
+    assert_eq!(field.add_phone("second".into()).unwrap(), separate_view);
+
+    send_pose(&field, "first", 1, &first);
+    send_pose(&field, "second", 1, &second);
+    poll(&mut field);
+    field.start_capture(mixed, root.path()).unwrap();
+    field.start_capture(separate, root.path()).unwrap();
+    let path = field.capture_path(first_view).unwrap().to_owned();
+    send_pose(&field, "first", 2, &first);
+    send_pose(&field, "second", 2, &second);
+    field.remove_phone("first").unwrap();
+    wait(&mut field, mixed);
+    assert!(field.recording_status(separate_view).unwrap().1);
+    assert_eq!(field.paired_phones().len(), 1);
+    assert_eq!(field.publishers().len(), 1);
+    let recorded = crate::log::read(&path).unwrap();
+    assert_eq!(recorded.len(), 2);
+    assert!(recorded.iter().all(|source| source
+        .rows
+        .iter()
+        .any(|row| row.kind == "CAMERA_POSE" && row.timestamp_us == Some(20_000))));
+
+    send_pose(&field, "second", 3, &second);
+    field.pause_companion_listener().unwrap();
+    wait(&mut field, separate);
+    assert_eq!(field.paired_phones().get("second"), Some(&false));
+    assert!(field.publishers().is_empty());
+    assert_eq!(field.session_views().count(), 2);
+    assert_eq!(field.tabs.len(), 3);
+    let recorded = crate::log::read(field.capture_path(separate_view).unwrap()).unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(recorded[0]
+        .rows
+        .iter()
+        .any(|row| row.kind == "CAMERA_POSE" && row.timestamp_us == Some(30_000)));
+
+    field.start_companion_listener().unwrap();
+    publish_pose(&field, "first", 4);
+    publish_pose(&field, "second", 4);
+    poll(&mut field);
+    field.start_capture(mixed, root.path()).unwrap();
+    assert_eq!(field.capture_path(first_view).unwrap(), path);
+    publish_pose(&field, "first", 5);
+    publish_pose(&field, "second", 5);
+    field.finish_capture(mixed, None);
+    wait(&mut field, mixed);
+    let recorded = crate::log::read(&path).unwrap();
+    assert_eq!(recorded.len(), 4);
+    assert!(recorded.iter().skip(2).all(|source| source
+        .rows
+        .iter()
+        .any(|row| row.kind == "CAMERA_POSE" && row.timestamp_us == Some(50_000))));
 }
 
 #[test]
@@ -200,6 +290,10 @@ fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
         assert!(notices.iter().all(Result::is_ok), "{notices:?}");
     };
     poll(&mut field);
+    let first_phone = field.tabs[0].id;
+    assert_eq!(field.add_phone("first".into()).unwrap(), first_phone);
+    assert_eq!(field.open_phone("first".into()), first_phone);
+    assert_eq!(field.tabs.len(), 2);
     let session = field.sessions.inputs[&field.tabs[0].input].session;
     assert!(field.recording_status(field.tabs[0].id).unwrap().2);
     assert!(field

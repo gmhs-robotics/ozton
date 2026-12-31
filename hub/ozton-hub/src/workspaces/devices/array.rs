@@ -1,6 +1,6 @@
 //! Paired iPhone publisher cards and Combined Multi-iPhone Array fusion controls.
 use gpui::{prelude::*, *};
-use gpui_component::checkbox::Checkbox;
+use gpui_component::{checkbox::Checkbox, Disableable as _};
 
 use super::status_pill;
 use crate::{
@@ -14,10 +14,19 @@ use crate::{
 };
 
 impl Hub {
-    pub(super) fn iphone_publishers_row(&self, p: Palette, cx: &Context<Self>) -> Div {
+    pub(super) fn iphone_publishers_row(
+        &self,
+        phones: &std::collections::BTreeMap<String, bool>,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> Div {
         let publishers = self.model.field.publishers();
         let devices = &self.model.field.devices;
 
+        let ids = phones
+            .keys()
+            .chain(publishers.keys())
+            .collect::<std::collections::BTreeSet<_>>();
         let container = div().flex().flex_col().gap_2p5().px_4().py_3p5().child(
             div()
                 .flex()
@@ -29,7 +38,7 @@ impl Hub {
                         .text_size(ui_px(12.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
-                        .child(format!("Paired & Active iPhones ({})", publishers.len())),
+                        .child(format!("iPhones ({})", ids.len())),
                 )
                 .child(
                     div()
@@ -39,17 +48,11 @@ impl Hub {
                 ),
         );
 
-        if publishers.is_empty() {
-            let msg = if self.model.field.listener().is_some() {
-                "Waiting for iPhone companion publishers. Start streaming field poses from the Ozton iOS app."
-            } else {
-                "Start the private companion listener above to discover and pair iPhones."
-            };
-            return container.child(div().text_size(ui_px(12.5)).text_color(p.muted).child(msg));
-        }
-
         let mut list = div().flex().flex_col().gap_2();
-        for (idx, (publisher, camera)) in publishers.iter().enumerate() {
+        let idle = companion::Camera::default();
+        for (idx, publisher) in ids.into_iter().enumerate() {
+            let online = phones.get(publisher).copied().unwrap_or(true);
+            let camera = publishers.get(publisher).unwrap_or(&idle);
             let selected = devices.is_selected(publisher);
             let active = camera.active();
             let stale_pose = camera
@@ -61,12 +64,14 @@ impl Hub {
 
             let (state_text, state_color) = if recording {
                 ("Recording", p.red)
+            } else if !online {
+                ("Offline", p.dim)
             } else if active && !stale_pose {
                 ("Active", p.green)
             } else if active {
                 ("Stale", p.yellow)
             } else {
-                ("Idle", p.dim)
+                ("Connected", p.green)
             };
 
             let lock_text = match reference {
@@ -84,6 +89,7 @@ impl Hub {
                     r.confidence * 100.0,
                     r.reprojection_rmse_px
                 ),
+                None if !online => "Saved on this Hub".to_owned(),
                 None => match &camera.pose {
                     Some(sample) => format!(
                         "Cam ({:.2}, {:.2}) m · {:.0}° — waiting for robot tag",
@@ -97,6 +103,7 @@ impl Hub {
 
             let pub_for_toggle = publisher.clone();
             let pub_for_open = publisher.clone();
+            let pub_for_removal = publisher.clone();
 
             list = list.child(
                 Card::new(p)
@@ -120,6 +127,7 @@ impl Hub {
                                     .child(
                                         Checkbox::new(("devices-phone-check", idx))
                                             .checked(selected)
+                                            .disabled(!active && !selected)
                                             .accessibility_label(format!(
                                                 "Include {publisher} in fused array"
                                             ))
@@ -151,10 +159,19 @@ impl Hub {
                                                             .text_size(ui_px(13.))
                                                             .font_weight(FontWeight::SEMIBOLD)
                                                             .text_color(p.text)
-                                                            .child(publisher.clone()),
+                                                            .child(format!(
+                                                                "iPhone · {}",
+                                                                publisher
+                                                                    .get(..8)
+                                                                    .unwrap_or(publisher)
+                                                            )),
                                                     )
                                                     .child(status_pill(state_text, state_color, p))
-                                                    .child(status_pill(lock_text, lock_color, p)),
+                                                    .when(active && online, |row| {
+                                                        row.child(status_pill(
+                                                            lock_text, lock_color, p,
+                                                        ))
+                                                    }),
                                             )
                                             .child(
                                                 div()
@@ -171,7 +188,7 @@ impl Hub {
                                     .component_sized(
                                         ("devices-phone-open", idx),
                                         ButtonSize::Sm,
-                                        true,
+                                        active,
                                         p,
                                     )
                                     .child(icon("field", p.accent))
@@ -186,7 +203,28 @@ impl Hub {
                                             cx,
                                         );
                                     })),
-                            ),
+                            )
+                            .when(phones.contains_key(publisher), |row| {
+                                row.child(
+                                    Button::Quiet
+                                        .component_sized(
+                                            ("remove-phone", idx),
+                                            ButtonSize::Sm,
+                                            true,
+                                            p,
+                                        )
+                                        .label("Revoke")
+                                        .on_click(cx.listener(move |hub, _, window, cx| {
+                                            hub.dispatch(
+                                                Command::Device(DeviceCommand::RemovePhone(
+                                                    pub_for_removal.clone(),
+                                                )),
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                )
+                            }),
                     )
                     .into_div(),
             );

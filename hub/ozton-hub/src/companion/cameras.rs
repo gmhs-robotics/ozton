@@ -1,8 +1,10 @@
 //! Serialize uploads per publisher while readers use the last committed snapshot.
 use std::{
     collections::BTreeMap,
-    path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 use axum::http::StatusCode;
@@ -18,7 +20,7 @@ pub(super) struct CameraSlot {
 impl Data {
     fn prune_cameras(&mut self) {
         self.cameras.retain(|_, slot| {
-            // An upload holds the writer reference from lookup through publication.
+            // Only explicit revocation can retire a slot during an upload.
             slot.snapshot.active()
                 || slot.snapshot.recording_enabled()
                 || Arc::strong_count(&slot.writer) > 1
@@ -38,28 +40,41 @@ impl Data {
 pub(super) fn store(
     data: &Mutex<Data>,
     id: String,
-    update: impl FnOnce(&mut Camera, Option<&Path>, &str) -> Result<StatusCode, StatusCode>,
+    revoked: Option<&AtomicBool>,
+    update: impl FnOnce(&mut Camera, &str) -> Result<StatusCode, StatusCode>,
 ) -> Result<StatusCode, StatusCode> {
     let lock_data = || data.lock().expect("companion data lock poisoned");
-    let (writer, runs) = {
+    let writer = {
         let mut data = lock_data();
+        // A request may have authenticated before revocation and finished uploading after it.
+        if revoked.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
         data.prune_cameras();
         if data.cameras.len() >= MAX_CAMERAS && !data.cameras.contains_key(&id) {
             return Err(StatusCode::TOO_MANY_REQUESTS);
         }
         let slot = data.cameras.entry(id.clone()).or_default();
-        (Arc::clone(&slot.writer), data.runs_dir.clone())
+        Arc::clone(&slot.writer)
     };
 
     let _writing = writer
         .lock()
         .expect("companion camera writer lock poisoned");
-    let mut camera = lock_data().cameras[&id].snapshot.clone();
-    let result = update(&mut camera, runs.as_deref(), &id);
+    let current = |slot: &&mut CameraSlot| Arc::ptr_eq(&slot.writer, &writer);
+    let mut camera = lock_data()
+        .cameras
+        .get_mut(&id)
+        .filter(current)
+        .ok_or(StatusCode::UNAUTHORIZED)?
+        .snapshot
+        .clone();
+    let result = update(&mut camera, &id);
     lock_data()
         .cameras
         .get_mut(&id)
-        .expect("slot retained through upload")
+        .filter(current)
+        .ok_or(StatusCode::UNAUTHORIZED)?
         .snapshot = camera;
     result
 }

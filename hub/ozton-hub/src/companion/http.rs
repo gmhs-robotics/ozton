@@ -1,25 +1,26 @@
 //! HTTP adapter for companion/v1.
 use std::{
     io::Cursor,
-    sync::{Arc, Mutex},
+    sync::{atomic::AtomicBool, Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use axum::{
-    body::to_bytes,
+    body::{to_bytes, Body},
     extract::{Path, Request, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
     Json, Router,
 };
+use futures_util::StreamExt;
 use image::{ImageFormat, ImageReader, Limits};
 use ozton_simulation_runner::batch::{jobs, progress};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
-use super::{cameras::store, Data, Frame, Sample};
+use super::{cameras::store, pairing::Phones, Data, Frame, Sample};
 
 pub(super) const MAX_JPEG: usize = 1024 * 1024;
 const MAX_EDGE: u32 = 1280;
@@ -28,6 +29,7 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Clone)]
 pub(super) struct Connection {
     authorization: Arc<str>,
+    phones: Arc<Mutex<Phones>>,
     pub(super) data: Arc<Mutex<Data>>,
     pub(super) viewers: super::stream::Viewers,
     pub(super) renders: Arc<Semaphore>,
@@ -35,9 +37,10 @@ pub(super) struct Connection {
     pub(super) uploads: Arc<Semaphore>,
 }
 
-pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
+pub(super) fn router(token: String, data: Arc<Mutex<Data>>, phones: Arc<Mutex<Phones>>) -> Router {
     let state = Connection {
-        authorization: format!("Bearer {token}").into(),
+        authorization: token.into(),
+        phones,
         data,
         viewers: Default::default(),
         renders: Arc::new(Semaphore::new(1)),
@@ -74,21 +77,108 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
 
 async fn authenticate(
     State(state): State<Connection>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let valid = request
+    let bearer = request
         .headers()
         .get(header::AUTHORIZATION)
-        .is_some_and(|h| h.as_bytes().ct_eq(state.authorization.as_bytes()).into());
-    if !valid {
-        return Err(StatusCode::UNAUTHORIZED);
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|token| token.len() == 48)
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let path = request.uri().path();
+    let camera = path
+        .strip_prefix("/v1/cameras/")
+        .and_then(|rest| rest.split('/').next());
+    // Authorize the same literal publisher ID the route handler will receive.
+    if let Some(id) = camera {
+        validate_id(id)?;
     }
-    Ok(next.run(request).await)
+    if bool::from(bearer.as_bytes().ct_eq(state.authorization.as_bytes())) {
+        if let Some(id) = camera {
+            if state
+                .phones
+                .lock()
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .registered(id)
+            {
+                return Err(StatusCode::FORBIDDEN);
+            }
+        }
+        return Ok(next.run(request).await);
+    }
+    let claimed = request
+        .headers()
+        .get("x-ozton-phone")
+        .map(|value| value.to_str().map_err(|_| StatusCode::BAD_REQUEST))
+        .transpose()?;
+    if let Some(id) = claimed {
+        validate_id(id)?;
+    }
+    let registering = path == "/v1/status"
+        && request.method() == axum::http::Method::GET
+        && state
+            .phones
+            .lock()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .accepts(bearer);
+    if registering {
+        let phones = Arc::clone(&state.phones);
+        let token = bearer.to_owned();
+        let id = claimed.map(str::to_owned);
+        tokio::task::spawn_blocking(move || {
+            phones
+                .lock()
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .enroll(&token, id)
+        })
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+    }
+    let revoked = state
+        .phones
+        .lock()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .authenticate(bearer, claimed, camera)?;
+    let streaming = path == "/v1/events" || path.starts_with("/v1/live/");
+    if camera.is_some() {
+        request.extensions_mut().insert(Arc::clone(&revoked));
+    }
+    let response = next.run(request).await;
+    if !streaming {
+        return Ok(response);
+    }
+    // Revocation must also close already-authorized, long-lived responses.
+    Ok(response.map(|body| {
+        Body::from_stream(body.into_data_stream().take_while(move |_| {
+            std::future::ready(!revoked.load(std::sync::atomic::Ordering::Acquire))
+        }))
+    }))
 }
 
-async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
-    Json(snapshot(&state))
+async fn status(State(state): State<Connection>, headers: HeaderMap) -> Json<serde_json::Value> {
+    let mut status = snapshot(&state);
+    if let Some(id) = headers
+        .get("x-ozton-phone")
+        .and_then(|value| value.to_str().ok())
+    {
+        let sequence = state
+            .data
+            .lock()
+            .ok()
+            .and_then(|data| {
+                data.cameras
+                    .get(id)?
+                    .snapshot
+                    .pose
+                    .as_ref()
+                    .map(|pose| pose.value.sequence)
+            })
+            .unwrap_or(0);
+        status["camera_sequence"] = sequence.into();
+    }
+    Json(status)
 }
 
 pub(super) fn snapshot(state: &Connection) -> serde_json::Value {
@@ -187,6 +277,10 @@ async fn batch(
         .ok_or(StatusCode::NOT_FOUND)
 }
 
+pub(super) fn upload_revocation(request: &Request) -> Option<Arc<AtomicBool>> {
+    request.extensions().get::<Arc<AtomicBool>>().cloned()
+}
+
 async fn frame(
     State(state): State<Connection>,
     Path(id): Path<String>,
@@ -203,6 +297,7 @@ async fn frame(
     let permit = Arc::clone(&state.uploads)
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let revoked = upload_revocation(&request);
     let bytes = body(request, "image/jpeg", MAX_JPEG).await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -222,7 +317,7 @@ async fn frame(
             height: image.height() as usize,
             rgba: image.into_raw(),
         });
-        store(&state.data, id, |camera, _, _| {
+        store(&state.data, id, revoked.as_deref(), |camera, _| {
             replace(&mut camera.frame, frame, sequence, |frame| frame.sequence)
         })
     })

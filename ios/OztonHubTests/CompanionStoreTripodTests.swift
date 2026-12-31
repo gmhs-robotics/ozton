@@ -175,6 +175,74 @@ final class CompanionStoreTripodTests: XCTestCase {
         )
     }
 
+    func testSavedHubMigrationReplacementAndRemoval() throws {
+        let pin = String(repeating: "a", count: 64)
+        let legacy = Data("""
+        {"url":"https://192.168.1.2:8710","token":"original","fingerprint":"\(pin)"}
+        """.utf8)
+        var directory = try HubPairing(data: legacy)
+        let id = directory.cameraID
+        let first = try XCTUnwrap(directory.hubs.first)
+        let second = try CompanionConfiguration(
+            rawBaseURL: "https://192.168.1.3:8710", rawToken: "second", rawFingerprint: pin
+        )
+        try directory.remember(second)
+        try directory.remember(CompanionConfiguration(
+            rawBaseURL: first.baseURL.absoluteString + "/", rawToken: "replacement", rawFingerprint: pin
+        ))
+        var restored = try HubPairing(data: directory.encoded())
+        XCTAssertEqual(restored.hubs.map(\.baseURL), [first.baseURL, second.baseURL])
+        XCTAssertEqual(restored.hubs.first?.token, "replacement")
+        XCTAssertThrowsError(try restored.remember(CompanionConfiguration(
+            rawBaseURL: "http://127.0.0.1", rawToken: "local"
+        )))
+        restored.forget(first.baseURL)
+        XCTAssertEqual(restored.hubs.map(\.baseURL), [second.baseURL])
+        restored.forget(second.baseURL)
+        XCTAssertEqual(try HubPairing(data: restored.encoded()).cameraID, id)
+        XCTAssertThrowsError(try HubPairing(data: Data("broken".utf8)))
+    }
+
+    func testCameraIdentityAndSequenceSurviveRestartAndHubSwitch() throws {
+        let publisher = CameraPublisher(transport: makeClient())
+        let first = try CompanionConfiguration(rawBaseURL: "http://localhost:8710", rawToken: "one")
+        let second = try CompanionConfiguration(rawBaseURL: "http://localhost:8711", rawToken: "two")
+        let id = try HubPairing().cameraID
+        publisher.selectCamera(id, at: first.baseURL, lastSequence: 40)
+        XCTAssertEqual(publisher.start(configuration: first), id)
+        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 41)
+        XCTAssertNil(publisher.claimManualSequence(at: first.baseURL, exposure: 10))
+        publisher.stop()
+        XCTAssertEqual(publisher.claimManualSequence(at: first.baseURL, exposure: 10), 42)
+        XCTAssertNil(publisher.claimManualSequence(at: first.baseURL, exposure: 10))
+        XCTAssertEqual(publisher.start(configuration: first), id)
+        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 43)
+        publisher.stop()
+        publisher.selectCamera(id, at: second.baseURL, lastSequence: 0)
+        XCTAssertEqual(publisher.nextSequence(at: second.baseURL), 1)
+        publisher.selectCamera(id, at: first.baseURL, lastSequence: 41)
+        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 44)
+    }
+
+    func testChangingHubsStopsPublishingAndKeepsThePhoneIdentity() async throws {
+        let store = CompanionStore(client: makeClient(), defaults: makeDefaults())
+        defer { store.disconnect() }
+        store.hubURLInput = "http://localhost:8710"
+        store.pairingTokenInput = "one"
+        await store.connect()
+        store.startPoseStreamIfConnected()
+        XCTAssertTrue(store.publisher.isPublishing)
+        let id = store.publisher.cameraID
+        store.hubURLInput = "http://localhost:8711"
+        store.pairingTokenInput = "two"
+        await store.connect()
+        XCTAssertTrue(store.isConnected)
+        XCTAssertFalse(store.publisher.isPublishing)
+        XCTAssertEqual(store.publisher.cameraID, id)
+        XCTAssertEqual(store.selectedHub?.port, 8711)
+        XCTAssertTrue(store.savedHubs.isEmpty)
+    }
+
     func testCalibrationConvergesLocksAutoStartsLiveStreamAndPreservesTagPreference() async throws {
         let motion = MockCameraMotionMonitor()
         let uploads = OSAllocatedUnfairLock<[Data]>(initialState: [])

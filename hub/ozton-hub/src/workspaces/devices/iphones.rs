@@ -87,8 +87,12 @@ impl Hub {
                     .into_any_element(),
             );
         }
-        if !field.publishers().is_empty() {
-            rows.push(self.iphone_publishers_row(p, cx).into_any_element());
+        let phones = field.paired_phones();
+        if !field.publishers().is_empty() || !phones.is_empty() {
+            rows.push(
+                self.iphone_publishers_row(&phones, p, cx)
+                    .into_any_element(),
+            );
         }
         if field.publishers().len() > 1 {
             rows.push(self.iphone_combined_array_row(p, cx).into_any_element());
@@ -104,7 +108,10 @@ impl Hub {
         let local = listener.address.ip().is_loopback();
         let (status, color) = if local {
             ("Local only", p.dim)
-        } else if listener.has_recent_status_poll() || field.companion_publisher_count() > 0 {
+        } else if listener.connected_phone_count() > 0
+            || listener.has_recent_status_poll()
+            || field.companion_publisher_count() > 0
+        {
             ("Connected", p.green)
         } else {
             ("Waiting for iPhone", p.yellow)
@@ -139,6 +146,18 @@ impl Hub {
                         .flex()
                         .items_center()
                         .gap_2()
+                        .child(
+                            Button::Secondary
+                                .component_sized("stop-listener", ButtonSize::Sm, true, p)
+                                .label("Stop listener")
+                                .on_click(cx.listener(|hub, _, window, cx| {
+                                    hub.dispatch(
+                                        Command::Device(DeviceCommand::PauseListener),
+                                        window,
+                                        cx,
+                                    );
+                                })),
+                        )
                         .child(
                             Button::Quiet
                                 .component_sized("forget-phones", ButtonSize::Sm, true, p)

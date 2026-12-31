@@ -78,7 +78,7 @@ struct SettingsView: View {
                         .confirmationDialog("Reset preferences?", isPresented: $confirmingReset, titleVisibility: .visible) {
                             Button("Reset preferences", role: .destructive) { store.resetPreferences() }
                         } message: {
-                            Text("Restore appearance, units and scanner defaults. Keep your Hub pairing and local tag mount.")
+                            Text("Restore appearance, units and scanner defaults. Keep your saved Hubs and local tag mount.")
                         }
                 }
             }

@@ -1,8 +1,7 @@
 import Foundation
 
-/// Transport abstraction used by status polling and camera publishing.
+/// Pose transport shared by manual sends and the camera publisher.
 protocol CompanionTransport: Sendable {
-    func fetchStatus(configuration: CompanionConfiguration) async throws -> HubStatus
     func uploadPoses(
         configuration: CompanionConfiguration,
         cameraID: String,
@@ -19,8 +18,8 @@ actor CompanionClient: CompanionTransport {
     private let session: URLSession
     private let sessionDelegate: CompanionSessionDelegate
     private let now: @Sendable () -> Date
-    private var lastStatusRequest: (url: URL, pin: CompanionTLSPin?, date: Date)?
-    private var pinnedSession: (session: URLSession, delegate: CompanionSessionDelegate)?
+    private var lastStatusRequest: (configuration: CompanionConfiguration, date: Date)?
+    private var pinnedSessions: [URL: (session: URLSession, delegate: CompanionSessionDelegate)] = [:]
 
     init(
         session: URLSession? = nil,
@@ -47,27 +46,33 @@ actor CompanionClient: CompanionTransport {
 
     func session(for configuration: CompanionConfiguration) -> (URLSession, CompanionSessionDelegate) {
         guard let pin = configuration.tlsPin else { return (session, sessionDelegate) }
-        if let pinnedSession, pinnedSession.delegate.pin == pin {
+        if let pinnedSession = pinnedSessions[configuration.baseURL], pinnedSession.delegate.pin == pin {
             return (pinnedSession.session, pinnedSession.delegate)
         }
         let delegate = CompanionSessionDelegate(pin: pin)
         let newSession = Self.makeSession(delegate: delegate)
-        pinnedSession?.session.finishTasksAndInvalidate()
-        pinnedSession = (newSession, delegate)
+        pinnedSessions[configuration.baseURL]?.session.invalidateAndCancel()
+        pinnedSessions[configuration.baseURL] = (newSession, delegate)
         return (newSession, delegate)
     }
 
-    func fetchStatus(configuration: CompanionConfiguration) async throws -> HubStatus {
+    func release(_ url: URL) {
+        if lastStatusRequest?.configuration.baseURL == url { lastStatusRequest = nil }
+        pinnedSessions.removeValue(forKey: url)?.session.invalidateAndCancel()
+    }
+
+    func fetchStatus(configuration: CompanionConfiguration, cameraID: String) async throws -> HubStatus {
         let currentDate = now()
-        if let lastStatusRequest, lastStatusRequest.url == configuration.baseURL,
-           lastStatusRequest.pin == configuration.tlsPin,
+        if let lastStatusRequest, lastStatusRequest.configuration.baseURL == configuration.baseURL,
+           lastStatusRequest.configuration.tlsPin == configuration.tlsPin,
+           lastStatusRequest.configuration.token == configuration.token,
            currentDate.timeIntervalSince(lastStatusRequest.date) < CompanionProtocol.minimumStatusPollInterval
         {
             throw CompanionError.rateLimitedLocally
         }
-        lastStatusRequest = (configuration.baseURL, configuration.tlsPin, currentDate)
+        lastStatusRequest = (configuration, currentDate)
 
-        return try await monitor(configuration, path: "status")
+        return try await monitor(configuration, path: "status", cameraID: cameraID)
     }
 
     func decide(_ configuration: CompanionConfiguration, id: String, allow: Bool) async throws {
@@ -115,11 +120,14 @@ actor CompanionClient: CompanionTransport {
         return .frame(RobotFrame(view: view, jpeg: data, projection: values))
     }
 
-    func monitor<T: Decodable & Sendable>(_ configuration: CompanionConfiguration, path: String) async throws -> T {
+    func monitor<T: Decodable & Sendable>(_ configuration: CompanionConfiguration, path: String, cameraID: String? = nil) async throws -> T {
         var request = makeAuthorizedRequest(
             url: configuration.baseURL.appending(path: "v1/\(path)"),
             method: "GET", token: configuration.token, timeout: CompanionProtocol.statusRequestTimeout
         )
+        if configuration.tlsPin != nil, let cameraID {
+            request.setValue(cameraID, forHTTPHeaderField: "X-Ozton-Phone")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let (data, response) = try await perform(request: request, configuration: configuration)

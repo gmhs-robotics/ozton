@@ -25,7 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) use identity::{forget, saved_address};
+pub(crate) use identity::{forget, remove_saved_phone, saved_listener};
 pub(crate) use pairing::PairingCode;
 pub(crate) use reference::RobotReference;
 use serde::{Deserialize, Serialize};
@@ -215,6 +215,7 @@ struct Data {
 pub(crate) struct Listener {
     pub address: SocketAddr,
     pub token: String,
+    phones: Arc<Mutex<pairing::Phones>>,
     pub certificate_fingerprint: Option<String>,
     data: Arc<Mutex<Data>>,
     stop: Option<oneshot::Sender<()>>,
@@ -241,7 +242,7 @@ impl Listener {
             TcpListener::bind(address)
         }?;
         let address = listener.local_addr()?;
-        let (pairing, fresh) = identity::Pairing::open(address)?;
+        let (mut pairing, fresh) = identity::Pairing::open(address)?;
         let identity = direct.then(|| pairing.identity()).transpose()?;
         let token = pairing.token.clone();
         let certificate_fingerprint = identity.as_ref().map(|tls| tls.fingerprint().to_owned());
@@ -261,7 +262,10 @@ impl Listener {
             runs_dir,
             ..Data::default()
         }));
-        let router = http::router(token.clone(), Arc::clone(&data));
+        let save = direct && (fresh || pairing.paused);
+        pairing.paused = false;
+        let phones = Arc::new(Mutex::new(pairing::Phones::new(&pairing)));
+        let router = http::router(token.clone(), Arc::clone(&data), Arc::clone(&phones));
         let worker = std::thread::Builder::new()
             .name("ozton-hub-companion".into())
             .spawn(move || {
@@ -286,11 +290,12 @@ impl Listener {
             address,
             token,
             certificate_fingerprint,
+            phones,
             data,
             stop: Some(stop),
             worker: Some(worker),
         };
-        if fresh && direct {
+        if save {
             pairing.save()?;
         }
         Ok(running)

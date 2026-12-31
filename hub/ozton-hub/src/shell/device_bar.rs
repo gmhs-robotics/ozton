@@ -32,7 +32,13 @@ impl Hub {
     pub(super) fn device_bar(&self, p: Palette, compact: bool, cx: &Context<Self>) -> ButtonGroup {
         let (phone_listening, phone_recent_poll) = self.model.field.companion_sync_status();
         let phone_publishers = self.model.field.companion_publisher_count();
-        let phone_active = phone_publishers > 0 || phone_recent_poll;
+        let phone_count = self
+            .model
+            .field
+            .listener()
+            .map_or(0, |listener| listener.connected_phone_count())
+            .max(phone_publishers);
+        let phone_active = phone_count > 0 || phone_recent_poll;
         let phone_icon_color = if phone_active {
             p.green
         } else if phone_listening {
@@ -40,8 +46,8 @@ impl Hub {
         } else {
             p.dimmer
         };
-        let phone_label = if phone_publishers > 1 {
-            format!("{phone_publishers} iPhones")
+        let phone_label = if phone_count > 1 {
+            format!("{phone_count} iPhones")
         } else if phone_active {
             "iPhone".to_owned()
         } else if phone_listening {
@@ -52,7 +58,7 @@ impl Hub {
         let phone_tip = if let Some(url) = self.model.field.companion_url() {
             if phone_publishers > 0 {
                 format!("iPhone companion · {phone_publishers} active stream(s) on {url}")
-            } else if phone_recent_poll {
+            } else if phone_active {
                 format!("iPhone companion connected on {url}")
             } else {
                 format!("iPhone companion listening on {url} · waiting for connection")
