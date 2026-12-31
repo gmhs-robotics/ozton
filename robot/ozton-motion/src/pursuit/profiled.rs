@@ -59,8 +59,19 @@ impl<'path> ProfiledFollower<'path> {
         self.progress.path().end().time / self.time_scale()
     }
 
-    pub fn trajectory_finished(&self) -> bool {
-        !matches!(self.guidance, Guidance::PurePursuit) && self.elapsed >= self.planned_duration()
+    pub fn needs_terminal(&self, remaining: f64, distance_to_end: f64, tolerance: Length) -> bool {
+        if remaining <= 1e-6 {
+            return true;
+        }
+        if matches!(self.guidance, Guidance::PurePursuit) {
+            // Longer steering previews must not give the final approach more of the path.
+            let radius = self.lookahead.nominal().min(ozton_math::qty!(0.16 m)).value;
+            remaining <= (0.5 * radius).max(tolerance.value) && distance_to_end <= radius
+        } else {
+            self.elapsed >= self.planned_duration()
+                || (remaining <= tolerance.value
+                    && distance_to_end <= (2.0 * tolerance.value).max(0.04))
+        }
     }
 
     pub fn observe(&mut self, pose: Pose, advance_limit: Length) -> PathObservation {
@@ -93,7 +104,9 @@ impl<'path> ProfiledFollower<'path> {
             // starting from rest (or slightly behind s = 0 after an open-loop stroke)
             // ramps smoothly instead of stalling at ~0.02 m/s.
             let launch_dt = dt.as_secs_f64().max(0.12);
-            let launch = (0.5 * limits.acceleration.value * launch_dt.powi(2)).min(remaining);
+            // A lateral miss can keep pursuit active right up to the endpoint.
+            // Sampling its zero speed early would stall outside the handoff window.
+            let launch = (0.5 * limits.acceleration.value * launch_dt.powi(2)).min(remaining * 0.5);
             let speed = path
                 .at_distance(ozton_math::qty!((self.geometric.distance + launch) m))
                 .speed;
