@@ -18,7 +18,7 @@ impl PhysicsWorld {
             let mut applied = 0.;
             for j in &t.joints {
                 let step = &net.steps[j.index];
-                applied += (step.effort * dt + step.impulse) * j.ratio;
+                applied += step.impulse * j.ratio;
             }
             shafts.push(Shaft {
                 inertia,

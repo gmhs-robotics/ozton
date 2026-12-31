@@ -161,3 +161,27 @@ fn external_impulse_backdrives_a_disabled_rigid_train() {
             .all(|m| m.current_a == 0. && m.applied_voltage_v == 0.)
     );
 }
+
+#[test]
+fn clearance_impulse_is_independent_of_device_tick_subdivision() {
+    let mut robot = drivetrain();
+    robot.couplings[0].half_gap_rad = 0.002;
+    let joint = robot.couplings[0].joint_b;
+    let solve = |ticks: usize| {
+        let mut world = PhysicsWorld::new(robot.clone(), "empty", (0., 0., 0.), 1).unwrap();
+        world.joints[joint].position = 0.002;
+        world.joints[joint].velocity = 10.;
+        world.sync_mechanical_encoders();
+        for _ in 0..ticks {
+            world.step_mechanics(0.002 / ticks as f64);
+        }
+        world.load_shafts(0.002);
+        let hinge = world.robot_physics.hinges[joint].as_ref().unwrap();
+        world.engine.sim.bodies[hinge.child].user_torque()
+    };
+    let torque = solve(1);
+    assert!(torque.length() > 1e-9);
+    for ticks in [2, 4] {
+        assert!((solve(ticks) - torque).length() < 1e-9);
+    }
+}
