@@ -1,12 +1,17 @@
 //! Rigid transmissions share Rapier coordinates within one articulation.
 use rapier3d_f64::prelude::{
-    GenericJointBuilder, JointAxesMask, JointAxis, MultibodyDofCoupling,
+    GenericJointBuilder, JointAxesMask, JointAxis, Multibody, MultibodyDofCoupling, MultibodyIndex,
     PhysicsWorld as RapierWorld,
 };
 
 use super::{super::robot_joints::Hinge, *};
 impl MechanicalNetwork {
-    pub(in crate::physics) fn couple(&mut self, hinges: &[Option<Hinge>], sim: &mut RapierWorld) {
+    pub(in crate::physics) fn couple(
+        &mut self,
+        hinges: &[Option<Hinge>],
+        flex: &crate::physics::flex::Treads,
+        sim: &mut RapierWorld,
+    ) {
         let axis = JointAxis::AngX as usize;
         for train in &mut self.trains {
             let link = |j: &Member| hinges[j.index].as_ref()?.native;
@@ -46,10 +51,19 @@ impl MechanicalNetwork {
                 continue;
             };
 
+            train.has_flex = train.joints.iter().any(|member| {
+                hinges[member.index]
+                    .as_ref()
+                    .is_some_and(|hinge| flex.mounted_on(sim, hinge.child))
+            });
             let mb = sim
                 .multibody_joints
                 .get_multibody_mut(root.multibody)
                 .unwrap();
+            train.native = Some(root.multibody);
+            for member in &train.joints {
+                self.steps[member.index].native_link = link(member).map(|link| link.id);
+            }
             for j in &train.joints[1..] {
                 let other = link(j).unwrap();
                 mb.add_dof_coupling(MultibodyDofCoupling {
@@ -67,13 +81,12 @@ impl MechanicalNetwork {
     }
 
     pub(in crate::physics) fn set_bearing_friction(
-        &self,
-        hinges: &[Option<Hinge>],
+        &mut self,
         sim: &mut RapierWorld,
         motors: &[crate::motor::MotorState],
         enabled: bool,
     ) {
-        for train in &self.trains {
+        for train in &mut self.trains {
             let torque = if enabled {
                 train.friction_torque(motors)
             } else {
@@ -92,23 +105,134 @@ impl MechanicalNetwork {
                 }
                 continue;
             }
-            // The catalog loss is referred to the train's input shaft, once.
-            let root = hinges[train.joints[0].index]
-                .as_ref()
-                .unwrap()
-                .native
-                .unwrap();
-            let mb = sim
-                .multibody_joints
-                .get_multibody_mut(root.multibody)
-                .unwrap();
-            let dof = mb.link(root.id).unwrap().assembly_id();
-            mb.frictions_mut()[dof] = torque;
+            let Some(id) = train.native else { continue };
+            let Some(multibody) = sim.multibody_joints.get_multibody_mut(id) else {
+                continue;
+            };
+            // Rigid trains are solved entirely by Rapier, with friction referred
+            // to the input shaft. Only flex treads have a second contact solve.
+            if !train.has_flex {
+                if let Some(dof) = self.steps[train.joints[0].index].dof(multibody) {
+                    multibody.frictions_mut()[dof] = torque;
+                }
+                continue;
+            }
+            // Place each motor's dry friction on its own shaft where its rotor
+            // armature lives, avoiding high mass-ratio PGS stalls across couplings.
+            train.bearing_torque = torque;
+            for member in &train.joints {
+                if let Some(dof) = self.steps[member.index].dof(multibody) {
+                    multibody.frictions_mut()[dof] = 0.;
+                }
+            }
+            if enabled {
+                for &(port, shaft) in &train.motors {
+                    let Some(dof) = self.steps[shaft.index].dof(multibody) else {
+                        continue;
+                    };
+                    multibody.frictions_mut()[dof] +=
+                        motors[usize::from(port - 1)].friction_torque_nm();
+                }
+            }
         }
     }
 }
 
+pub(super) struct BearingFriction {
+    used: f64,
+    limit: f64,
+}
+
+impl BearingFriction {
+    fn slip(&mut self, momentum: f64) -> f64 {
+        let total = self.used + momentum;
+        self.used = total.clamp(-self.limit, self.limit);
+        total - self.used
+    }
+}
+
+impl MechanicalNetwork {
+    pub(in crate::physics) fn begin_flex(&mut self, sim: &RapierWorld, dt: f64) {
+        for train in &mut self.trains {
+            let Some(id) = train.native else { continue };
+            let limit = train.bearing_torque * dt;
+            if limit <= 0. || train.inertia <= 1e-12 {
+                continue;
+            }
+            // Rapier already spent the kinetic friction budget on moving shafts.
+            // An external load may have balanced part of the motor torque at
+            // rest. Never turn that excess into a new impulse during projection.
+            let body = &sim.multibody_joints[id];
+            let Some(momentum) =
+                train.momentum(body, &self.steps, body.generalized_velocity().as_slice())
+            else {
+                continue;
+            };
+            if momentum.abs() <= 1e-6 * train.inertia {
+                train.sticking = Some(BearingFriction {
+                    used: train.applied_impulse.clamp(-limit, limit),
+                    limit,
+                });
+            }
+        }
+    }
+
+    pub(in crate::physics) fn end_flex(&mut self) {
+        for train in &mut self.trains {
+            train.sticking = None;
+        }
+    }
+
+    pub(in crate::physics) fn project_trains(
+        &mut self,
+        tree: MultibodyIndex,
+        body: &Multibody,
+        delta: &mut [f64],
+    ) {
+        for train in &mut self.trains {
+            if !train.has_flex
+                || train.native != Some(tree)
+                || train.inertia <= 1e-12
+                || (train.joints.len() == 1 && train.sticking.is_none())
+            {
+                continue;
+            }
+            // External contact impulses bypass Rapier's native gear rows.
+            // Project their momentum in the same shaft coordinates as the encoders.
+            let Some(mut momentum) = train.momentum(body, &self.steps, delta) else {
+                continue;
+            };
+            if let Some(friction) = &mut train.sticking {
+                momentum = friction.slip(momentum);
+            }
+            let velocity = momentum / train.inertia;
+            for member in &train.joints {
+                if let Some(dof) = self.steps[member.index].dof(body) {
+                    delta[dof] = member.ratio * velocity;
+                }
+            }
+        }
+    }
+}
+
+impl JointStep {
+    // Fixing the base during a joint preview shifts all assembly offsets.
+    fn dof(&self, body: &Multibody) -> Option<usize> {
+        Some(body.link(self.native_link?)?.assembly_id())
+    }
+}
+
 impl GearTrain {
+    fn momentum(&self, body: &Multibody, steps: &[JointStep], velocity: &[f64]) -> Option<f64> {
+        self.joints
+            .iter()
+            .map(|member| {
+                let step = &steps[member.index];
+                Some(step.inertia * member.ratio * velocity[step.dof(body)?])
+            })
+            .sum()
+    }
+
     fn friction_torque(&self, motors: &[crate::motor::MotorState]) -> f64 {
         self.motors
             .iter()
@@ -116,6 +240,20 @@ impl GearTrain {
                 motors[usize::from(port - 1)].friction_torque_nm() * shaft.ratio.abs()
             })
             .sum()
+    }
+}
+
+#[test]
+fn contact_sweeps_share_the_remaining_bearing_impulse() {
+    for sign in [-1., 1.] {
+        let mut bearing = BearingFriction {
+            used: sign * 0.75,
+            limit: 1.,
+        };
+        assert_eq!(bearing.slip(sign * 0.25), 0.);
+        assert_eq!(bearing.slip(sign * 0.5), sign * 0.5);
+        assert_eq!(bearing.slip(-sign * 1.5), 0.);
+        assert_eq!(bearing.slip(-sign * 0.75), -sign * 0.25);
     }
 }
 
