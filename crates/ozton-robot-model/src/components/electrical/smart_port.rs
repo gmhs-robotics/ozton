@@ -69,7 +69,9 @@ impl Link {
     }
     pub fn deliver(&mut self, now: u32, port: u8, out: &mut SensorSnapshot) {
         while self.pending.front().is_some_and(|v| v.0 <= now) {
-            let (_, timestamp, report) = self.pending.pop_front().unwrap();
+            let Some((_, timestamp, report)) = self.pending.pop_front() else {
+                break;
+            };
             match report {
                 Report::Motor(s) => {
                     out.encoders.insert(port, s);
@@ -106,5 +108,47 @@ impl Link {
     }
     pub fn flush(&mut self) {
         self.pending.clear();
+    }
+}
+
+impl SmartPort {
+    pub(crate) fn validate_all(
+        profiles: &std::collections::BTreeMap<String, Self>,
+        robot: &crate::SimRobotSpec,
+    ) -> Result<(), crate::ModelError> {
+        for (id, p) in profiles {
+            if (!robot.motors.iter().any(|m| m.id == *id)
+                && matches!(
+                    robot
+                        .sensors
+                        .iter()
+                        .find(|device| device.id == *id)
+                        .map(|device| &device.kind),
+                    None | Some(crate::SensorKind::Radio)
+                ))
+                || !(0.0..=1.).contains(&p.loss_probability)
+            {
+                return Err(format!("invalid Smart Port profile {id}").into());
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn apply_fit(
+        robot: &mut crate::SimRobotSpec,
+        calibration: &ozton_robot::calibration::Calibration,
+    ) {
+        for (port, id) in robot
+            .motors
+            .iter()
+            .map(|m| (m.port, &m.id))
+            .chain(robot.sensors.iter().map(|s| (s.port, &s.id)))
+        {
+            if let Some(fit) = calibration.smart_ports.get(&port) {
+                let link = robot.components.smart_ports.entry(id.clone()).or_default();
+                link.latency_ms = fit.latency_ms.unwrap_or(link.latency_ms);
+                link.jitter_ms = fit.jitter_ms.unwrap_or(link.jitter_ms);
+                link.loss_probability = fit.loss_probability.unwrap_or(link.loss_probability);
+            }
+        }
     }
 }

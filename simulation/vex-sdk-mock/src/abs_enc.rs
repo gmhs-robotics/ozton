@@ -76,4 +76,10 @@ pub extern "C" fn vexDeviceAbsEncStatusGet(_device: V5_DeviceT) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceAbsEncDataRateSet(_device: V5_DeviceT, _rate: u32) {}
+pub extern "C" fn vexDeviceAbsEncDataRateSet(device: V5_DeviceT, rate: u32) {
+    if let Some(port) = port_from_handle(device)
+        && let Ok(mut world) = world().lock()
+    {
+        world.physics.set_rotation_interval_ms(port as u8, rate);
+    }
+}

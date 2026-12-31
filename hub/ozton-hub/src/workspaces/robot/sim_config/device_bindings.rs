@@ -240,15 +240,19 @@ pub(super) fn brain_and_battery_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p
             ui.end_row();
 
             ui.label("Pack capacity");
-            edited |= ui.number(&mut bat.capacity_wh, Some(0.1..=50.0), "Wh");
+            edited |= ui.number(
+                &mut bat.capacity_wh,
+                Some(0.0_f64.next_up()..=f64::MAX),
+                "Wh",
+            );
             ui.end_row();
 
             ui.label("Internal R");
-            edited |= ui.number(&mut bat.internal_resistance_ohm, Some(0.0..=1.0), "Ω");
+            edited |= ui.number(&mut bat.internal_resistance_ohm, Some(0.0..=f64::MAX), "Ω");
             ui.end_row();
 
             ui.label("Brownout cutoff");
-            edited |= ui.number(&mut bat.cutoff_v, Some(0.0..=12.5), "V");
+            edited |= ui.number(&mut bat.cutoff_v, Some(0.0..=f64::MAX), "V");
             ui.end_row();
         });
         if ui.button("Reset battery defaults") {

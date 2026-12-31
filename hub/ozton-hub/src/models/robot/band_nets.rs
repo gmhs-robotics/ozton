@@ -7,7 +7,6 @@ use crate::render3d::{draw_box, Color, Mat4, Vec3};
 
 pub(super) struct Net {
     pub(super) id: String,
-    pub(super) legacy: bool,
     body_id: String,
     rest: Mat4,
     strips: Vec<(Mat4, Vec3)>,
@@ -16,22 +15,10 @@ pub(super) struct Net {
 impl Net {
     pub(super) fn load(spec: &SimRobotSpec) -> Vec<Self> {
         spec.components
-            .rubber_band_nets
+            .rubber_bands
             .iter()
-            .filter_map(|(id, net)| Some((id, true, net.geometry(spec).ok()?)))
-            .chain(
-                spec.components
-                    .rubber_bands
-                    .iter()
-                    .filter_map(|(id, band)| {
-                        Some((
-                            id,
-                            false,
-                            band.route.as_ref()?.geometry(spec, band.spec?.model).ok()?,
-                        ))
-                    }),
-            )
-            .filter_map(|(id, legacy, geometry)| {
+            .filter_map(|(id, band)| {
+                let geometry = band.route.as_ref()?.geometry(spec, band.spec?.model).ok()?;
                 let body = spec
                     .bodies
                     .iter()
@@ -54,7 +41,6 @@ impl Net {
                     .collect();
                 Some(Self {
                     id: id.clone(),
-                    legacy,
                     body_id: body.id.clone(),
                     rest: z_up_to_view()
                         * rigid_transform(
@@ -101,13 +87,7 @@ impl Net {
             .map(|body| &body.rubber_band_loops);
         for (i, &(strip, size)) in self.strips.iter().enumerate() {
             if let Some(samples) = loops
-                .and_then(|map| {
-                    if self.legacy {
-                        map.get(&format!("net/{}/{}", self.id, i / 8))
-                    } else {
-                        map.get(&self.id)
-                    }
-                })
+                .and_then(|map| map.get(&self.id))
                 .filter(|samples| i % 4 == 0 && samples.len() >= 4)
             {
                 let half = samples.len() / 2;

@@ -188,3 +188,150 @@ fn deferred_subtree_preflights_at_resolution_before_its_first_output() {
     assert!(dt.model.outputs.is_empty());
     assert_eq!(dt.model.brakes, [BrakeMode::Hold, BrakeMode::Brake]);
 }
+
+#[cfg(not(target_os = "vexos"))]
+#[test]
+fn pursuit_keeps_moving_outside_the_terminal_window() {
+    use crate::pursuit::{Guidance, profiled::ProfiledFollower};
+    let path = ozton_math::path::Path::from_precomputed(
+        &SAMPLES,
+        ozton_math::path::Limits::from_array(LIMITS),
+    )
+    .unwrap();
+    let config = PURSUIT
+        .with_lookahead(Lookahead::fixed(qty!(0.32 m)))
+        .config();
+    let mut follower = ProfiledFollower::new(&path, config.path, Guidance::PurePursuit);
+    let tolerance = config.settling.position_tolerance;
+    assert!(!follower.needs_terminal(0.12, 0.12, tolerance));
+    assert!(follower.needs_terminal(0.07, 0.09, tolerance));
+    for reverse in [false, true] {
+        let heading = if reverse { qty!(180 deg) } else { qty!(0 rad) };
+        let pose = Pose::new(DVec2::new(0.192, 0.497), heading);
+        let observation = follower.observe(pose, qty!(0.5 m));
+        let remaining = path.end().distance - observation.distance;
+        assert!(!follower.needs_terminal(
+            remaining,
+            pose.position.distance(path.end().pose.position),
+            tolerance
+        ));
+        let [left, right] = follower.command(pose, reverse, config.timing.period, 1.);
+        assert!(right > left);
+        assert!(if reverse {
+            left + right < 0.
+        } else {
+            left + right > 0.
+        });
+    }
+}
+
+#[cfg(not(target_os = "vexos"))]
+#[test]
+fn paired_placement_and_lateral_offsets_reach_the_rolling_pose() {
+    use ozton_math::{geometry::BodyDelta, path::PathBuilder};
+
+    use crate::{
+        basic::differential::{DifferentialFeedback, DifferentialTarget},
+        pursuit::{Guidance, profiled::ProfiledFollower},
+    };
+
+    let width = qty!(0.3 m);
+    let path = PathBuilder::new(DVec2::ZERO, qty!(0.02 m))
+        .line_to(DVec2::Y)
+        .build(PURSUIT.config().path_limits(width))
+        .unwrap();
+    for config in [
+        PURSUIT.config(),
+        PURSUIT
+            .with_lookahead(Lookahead::fixed(qty!(0.32 m)))
+            .config(),
+        Ramsete::new().config(),
+        LtvLqr::new().config(),
+    ] {
+        let (config, options) = config.constrained_for_path(config.options(width), path.limits());
+        let dt = config.timing.period;
+        let seconds = dt.as_secs_f64();
+        let window =
+            options.maximum_wheel_speed.value * seconds * config.path.progress_window_scale;
+        let target = DifferentialTarget::DriveToPose {
+            target: path.end().pose,
+            reverse: false,
+            maximum_speed: options.maximum_wheel_speed,
+        };
+        for seed in 0..=10 {
+            let sign = |bit| if seed & (1 << bit) == 0 { -1.0 } else { 1.0 };
+            let pose = match seed {
+                0..=7 => Pose::new(
+                    DVec2::new(sign(0), sign(1)) * 0.0127,
+                    qty!((sign(2) * 3.) deg),
+                ),
+                8..=9 => Pose::new(DVec2::X * (sign(0) * 0.192), qty!(0 rad)),
+                _ => path.start().pose,
+            };
+            let mut feedback = Feedback {
+                pose,
+                time: Duration::ZERO,
+                tilt: None,
+                forward_travel: qty!(0 m),
+                forward_velocity: qty!(0 m/s),
+                lateral_velocity: qty!(0 m/s),
+                angular_velocity: qty!(0 rad/s),
+                ranges: [None; ozton_math::localization::observation::MAX_RANGES],
+                reset_accepted: false,
+            };
+            let guidance = Guidance::prepare(&path, config.path, dt, false).unwrap();
+            let mut follower = ProfiledFollower::new(&path, config.path, guidance);
+            let mut controller = DifferentialFeedback::new(config.tuning).with_config(config);
+            controller.continuous_handoff = true;
+            let mut delayed = [[0.0; 2]; 4];
+            let mut terminal = false;
+            loop {
+                assert!(
+                    feedback.time < config.timing.stage_timeout,
+                    "seed={seed} {:?} {:?}",
+                    config.path.guidance,
+                    feedback.pose
+                );
+                let pose = feedback.pose;
+                if !terminal {
+                    let observation = follower.observe(pose, qty!((window) m));
+                    terminal = follower.needs_terminal(
+                        path.end().distance - observation.distance,
+                        pose.position.distance(path.end().pose.position),
+                        options.position_tolerance,
+                    );
+                }
+                let command = if terminal {
+                    let (command, _) = controller.desired(target, feedback, dt, options);
+                    if controller.transit_reached(target, feedback, options) {
+                        println!(
+                            "seed={seed} {:?} radius={:?} elapsed={:?}",
+                            config.path.guidance,
+                            config.path.lookahead.nominal().value,
+                            feedback.time
+                        );
+                        break;
+                    }
+                    command
+                } else {
+                    follower.command(pose, false, dt, 1.)
+                };
+                let (wheels, _) = controller.limit_step(command, false, dt, options);
+                // Delay command odometry by four ticks without assuming a motor or traction model.
+                let [left, right] = delayed[0];
+                delayed.rotate_left(1);
+                delayed[3] = wheels;
+                let travel = (left + right) * 0.5 * seconds;
+                let yaw_rate = (right - left) / width.value;
+                feedback.pose = pose.integrate(BodyDelta {
+                    translation: DVec2::Y * travel,
+                    heading: qty!((yaw_rate * seconds) rad),
+                });
+                feedback.time += dt;
+                feedback.forward_travel += qty!((travel) m);
+                feedback.forward_velocity = qty!(((left + right) * 0.5) m/s);
+                feedback.angular_velocity = qty!((yaw_rate) rad/s);
+            }
+        }
+    }
+}

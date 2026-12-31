@@ -27,38 +27,34 @@ impl PhysicsWorld {
             });
         }
         // Alternating sweeps allow a chain of idlers to load the motor in this step.
-        let count = net.meshes.len() + net.chains.len();
-        for chain in &mut net.chains {
-            chain.tension_n = 0.;
+        let count = net.couplings.len();
+        for constraint in &mut net.couplings {
+            constraint.tension_n = 0.;
         }
         for sweep in 0..self.engine.sim.integration_parameters.num_solver_iterations {
             for k in 0..count {
                 let index = if sweep % 2 == 0 { k } else { count - 1 - k };
-                let chain = index.checked_sub(net.meshes.len());
-                let m = if let Some(i) = chain {
-                    &net.chains[i].mesh
-                } else {
-                    &net.meshes[index]
-                };
-                let (a, ra) = endpoints[m.a];
-                let (b, rb) = endpoints[m.b];
+                let constraint = &mut net.couplings[index];
+                let coupling = constraint.coupling;
+                let (a, ra) = endpoints[coupling.joint_a];
+                let (b, rb) = endpoints[coupling.joint_b];
                 if a == b {
                     continue;
                 }
-                let ja = -m.ratio * ra;
+                let ja = -coupling.ratio * ra;
                 let jb = rb;
-                let phase = self.joints[m.b].position - m.ratio * self.joints[m.a].position;
+                let phase = self.joints[coupling.joint_b].position
+                    - coupling.ratio * self.joints[coupling.joint_a].position;
                 let speed = ja * shafts[a].velocity + jb * shafts[b].velocity;
                 let (fa, fb) = if speed * ja * shafts[a].velocity >= 0. {
-                    (1., m.efficiency)
+                    (1., coupling.efficiency)
                 } else {
-                    (m.efficiency, 1.)
+                    (coupling.efficiency, 1.)
                 };
                 let inv = fa * ja * ja / shafts[a].inertia + fb * jb * jb / shafts[b].inertia;
-                let lambda = m.impulse(phase, speed, inv, dt);
-                if let Some(i) = chain {
-                    let c = &mut net.chains[i];
-                    c.tension_n += lambda / (dt * c.radius);
+                let lambda = coupling.impulse(phase, speed, inv, dt);
+                if let Some(radius) = coupling.tension_radius_m {
+                    constraint.tension_n += lambda / (dt * radius);
                 }
                 for (idx, jac) in [(a, ja * fa), (b, jb * fb)] {
                     let shaft = &mut shafts[idx];

@@ -31,20 +31,7 @@ impl SimRobotSpec {
             .iter()
             .position(|j| j.id == id)
             .ok_or("Missing joint")?;
-        let mut graph = super::shafts::ShaftGraph::new(self.joints.len());
-        for c in &self.connections {
-            if !matches!(c.kind, crate::ConnectionKind::GearRelation { .. }) {
-                continue;
-            }
-            let [Some(a), Some(b)] =
-                [&c.joint_a, &c.joint_b].map(|id| self.joints.iter().position(|j| j.id == *id))
-            else {
-                continue;
-            };
-            if let Some(ratio) = c.kind.signed_ratio_b_per_a() {
-                graph.connect(a, b, ratio, c.efficiency);
-            }
-        }
+        let graph = self.transmission();
         let members = graph.relative_to(seed).ok_or("Conflicting gear ratios")?;
         Ok(members
             .into_iter()

@@ -4,7 +4,6 @@ use crate::workspaces::robot::sim_config::SimConfigPanel;
 fn redraw_keeps_the_cut_length_but_replaces_the_route() {
     let old = Cable {
         length_m: 0.28,
-        winch: Some(Default::default()),
         start: "A".into(),
         ..Default::default()
     };
@@ -16,7 +15,6 @@ fn redraw_keeps_the_cut_length_but_replaces_the_route() {
     let result = reroute(&old, new);
     assert_eq!(result.start, "B");
     assert_eq!(result.length_m, old.length_m);
-    assert!(result.winch.is_none());
 }
 
 #[test]

@@ -5,7 +5,7 @@ use ozton_simulation_runner::{
         jobs::{self, Logs, Plan, Route},
         MAX_SEEDS,
     },
-    BatchReport, BatchRolloutConfig, RolloutOutcome,
+    BatchReport, BatchRolloutConfig, RolloutOutcome, UncertaintyConfig,
 };
 use ozton_simulator::{FieldRegistry, SimRng, SimRobotSpec};
 use serde::{Deserialize, Serialize};
@@ -63,13 +63,44 @@ fn resolve_sync_target(
     Ok((spec, route, field_id))
 }
 
+fn variation(
+    input: &Value,
+    readiness: bool,
+) -> Result<(Option<UncertaintyConfig>, [f64; 2]), WorkspaceError> {
+    let uncertainty = input
+        .arg::<Option<UncertaintyConfig>>("uncertainty")?
+        .or_else(|| readiness.then(UncertaintyConfig::default));
+    let defaults = if let Some(config) = uncertainty {
+        config.validate()?;
+        [
+            UncertaintyConfig::JITTER_MM,
+            UncertaintyConfig::HEADING_JITTER_DEG,
+        ]
+    } else {
+        [0., 0.]
+    };
+    let jitter = [
+        input
+            .arg::<Option<f64>>("jitter_mm")?
+            .unwrap_or(defaults[0]),
+        input
+            .arg::<Option<f64>>("heading_jitter_deg")?
+            .unwrap_or(defaults[1]),
+    ];
+    if !jitter.into_iter().all(|v| v.is_finite() && v >= 0.) {
+        return Err("Position and heading jitter must be finite and nonnegative".into());
+    }
+    Ok((uncertainty, jitter))
+}
+
 fn build_submit_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError> {
     let kind = input["kind"].as_str().unwrap_or("batch");
     let kind = match kind {
         "single" => "single",
         "batch" => "batch",
+        "readiness" => "readiness",
         "optimize_auton" | "sweep" => "optimize_auton",
-        _ => return Err("Use single, batch or optimize_auton".into()),
+        _ => return Err("Use single, batch, readiness or optimize_auton".into()),
     };
     let seeds = input.arg::<Option<Vec<u64>>>("seeds")?;
     let count = input.arg::<Option<usize>>("count")?;
@@ -98,9 +129,13 @@ fn build_submit_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError>
             input["route"].as_str().unwrap_or("default").into(),
         )]
     });
-    let runs = seeds.len().saturating_mul(selections.len());
+    let (uncertainty, [jitter_mm, heading_deg]) = variation(input, kind == "readiness")?;
+    let runs = seeds
+        .len()
+        .saturating_mul(selections.len())
+        .saturating_mul(if uncertainty.is_some() { 2 } else { 1 });
     if !(1..=MAX_SEEDS).contains(&runs) {
-        return Err("Expected 1 to 512 route and seed combinations".into());
+        return Err("Expected 1 to 512 runs including both halves of each pair".into());
     }
     let candidates = sweep::expand(
         input.arg::<Option<_>>("env_overrides")?.unwrap_or_default(),
@@ -158,14 +193,6 @@ fn build_submit_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError>
             }),
         });
     }
-    let pose_jitter_m = input["jitter_mm"].as_f64().unwrap_or_default() * 0.001;
-    let heading_jitter_rad = input["heading_jitter_deg"]
-        .as_f64()
-        .unwrap_or_default()
-        .to_radians();
-    if pose_jitter_m < 0. || heading_jitter_rad < 0. {
-        return Err("Jitter must be nonnegative".into());
-    }
     let mut plan = Plan::batch(BatchRolloutConfig {
         project_root: root.into(),
         field_id: routes[0].field.clone(),
@@ -173,11 +200,12 @@ fn build_submit_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError>
         mode,
         timing: None,
         seeds,
-        pose_jitter_m,
-        heading_jitter_rad,
+        pose_jitter_m: jitter_mm * 0.001,
+        heading_jitter_rad: heading_deg.to_radians(),
         workers: input.arg::<Option<usize>>("workers")?.unwrap_or_default(),
         duration_s: input["duration_s"].as_f64().unwrap_or(25.),
     });
+    plan.uncertainty = uncertainty;
     plan.routes = routes;
     plan.kind = kind;
     if let Some(label) = input["label"].as_str() {
@@ -234,19 +262,10 @@ fn build_batch_plan(
 ) -> Result<(SimRobotSpec, [f64; 2], Plan), WorkspaceError> {
     let duration_s = input.arg::<Option<f64>>("duration_s")?.unwrap_or(25.0);
     let mode = Options::parse(input["mode"].as_str())?.mode;
-    let jitter_mm = input.arg::<Option<f64>>("jitter_mm")?.unwrap_or_default();
-    let heading_deg = input
-        .arg::<Option<f64>>("heading_jitter_deg")?
-        .unwrap_or_default();
+    let (uncertainty, [jitter_mm, heading_deg]) = variation(input, false)?;
     let workers = input.arg::<Option<usize>>("workers")?.unwrap_or_default();
     let (spec, route, field_id) = resolve_sync_target(root, input)?;
 
-    if ![jitter_mm, heading_deg]
-        .into_iter()
-        .all(|v| v.is_finite() && v >= 0.)
-    {
-        return Err("position and heading jitter must be finite and nonnegative".into());
-    }
     let count = input
         .arg::<Option<usize>>("count")?
         .unwrap_or(8)
@@ -254,7 +273,7 @@ fn build_batch_plan(
     let mut rng = SimRng::new(SimRng::DEFAULT_SEED);
     let seeds: Vec<u64> = (0..count).map(|_| rng.next_u64()).collect();
 
-    let plan = Plan::batch(BatchRolloutConfig {
+    let mut plan = Plan::batch(BatchRolloutConfig {
         mode,
         timing: None,
         project_root: root.to_path_buf(),
@@ -262,10 +281,11 @@ fn build_batch_plan(
         route,
         duration_s,
         seeds,
-        pose_jitter_m: (jitter_mm * 0.001).max(0.0),
+        pose_jitter_m: jitter_mm * 0.001,
         heading_jitter_rad: heading_deg.to_radians(),
         workers,
     });
+    plan.uncertainty = uncertainty;
     Ok((spec, [jitter_mm, heading_deg], plan))
 }
 
@@ -462,6 +482,40 @@ mod tests {
     }
 
     #[test]
+    fn readiness_defaults_and_limits_are_shared_by_job_and_batch_inputs() {
+        let root = example_project();
+        let ordinary = build_submit_plan(&root, &json!({})).unwrap();
+        assert!(ordinary.uncertainty.is_none());
+        assert_eq!(ordinary.cfg.pose_jitter_m, 0.);
+        let plan = build_submit_plan(&root, &json!({"kind":"readiness"})).unwrap();
+        assert_eq!(plan.uncertainty.unwrap().grip_scale, [0.8, 1.1]);
+        assert!((plan.cfg.pose_jitter_m - 0.0127).abs() < 1e-12);
+        assert_eq!(plan.cfg.heading_jitter_rad, 3_f64.to_radians());
+        let input = json!({"jitter_mm":0., "uncertainty":{"imu_scale_error":[-0.01,0.]}});
+        let (_, jitter, batch) = build_batch_plan(&root, &input).unwrap();
+        assert_eq!(jitter, [0., 3.]);
+        assert_eq!(batch.uncertainty.unwrap().imu_scale_error, [-0.01, 0.]);
+        for invalid in [
+            json!({"kind":"readiness","count":257}),
+            json!({"kind":"single","uncertainty":{}}),
+            json!({"uncertainty":{"grip_scale":[1.2,0.8]}}),
+            json!({"uncertainty":{"battery_resistance_scale":[-0.05,0.1]}}),
+            json!({"uncertainty":{"velocity_response_delta_s":[0.1,0.0]}}),
+            json!({"uncertainty":{"unexpected":[1,2]}}),
+        ] {
+            assert!(build_submit_plan(&root, &invalid).is_err(), "{invalid}");
+        }
+        for (name, tool) in crate::commands::tools()
+            .filter(|(name, _)| matches!(name.as_str(), "sim_job_submit" | "sim_batch"))
+        {
+            let schema = (tool.schema)();
+            assert!(schema["properties"].get("uncertainty").is_some(), "{name}");
+            let decoded = (tool.decode)(input.as_object().unwrap().clone()).unwrap();
+            assert_eq!(decoded["uncertainty"]["grip_scale"], json!([0.8, 1.1]));
+        }
+    }
+
+    #[test]
     fn sync_plans_preserve_defaults_and_storage_isolation() {
         let project = example_project();
         let capture = project.join("runs/sim-test.log");
@@ -511,6 +565,7 @@ mod tests {
         let mut reset_statuses = BTreeMap::new();
         reset_statuses.insert("ok".into(), 2);
         let outcome = RolloutOutcome {
+            trial: None,
             behavior: None,
             success: Some(true),
             failed_criteria: vec![],
@@ -553,6 +608,7 @@ mod tests {
             stop_reason: None,
         };
         let report = BatchReport {
+            readiness: None,
             inputs: json!({"mode": "auton"}),
             host_features: None,
             success_rate: Some(1.0),

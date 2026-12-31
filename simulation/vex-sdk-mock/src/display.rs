@@ -2,7 +2,7 @@
 //!
 //! Renders `vexDisplay*` primitives (fills, strokes, lines, circles, pixels, scrolls, blits,
 //! and antialiased text) into a double-buffered RGB565 framebuffer that `ozton-sim` streams
-//! to Ozton Hub over `MSG_DISPLAY`.
+//! to Ozton Hub as OZLOG display observations.
 
 mod font;
 mod glyphs;

@@ -3,10 +3,10 @@ use std::io::{ErrorKind, Write};
 
 use ozton_simulator::{
     protocol::{
-        encode_frame, ControllerInput, SimSpeed, CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT,
-        CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH,
+        encode_frame, ControllerInput, SimSpeed, CMD_CONTROLLER, CMD_QUIT, CMD_RESET_POSE,
+        CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH,
     },
-    PhysicsParams, SimFidelity,
+    SimFidelity,
 };
 
 pub enum SimCommand {
@@ -18,7 +18,6 @@ pub enum SimCommand {
     ResetPose(f64, f64, f64),
     SetSpeed(SimSpeed),
     Controller(ControllerInput),
-    LoadParams(Box<PhysicsParams>),
     LoadBehaviors(Vec<u8>),
     ResetWorld,
     Recharge,
@@ -58,10 +57,6 @@ impl SimCommand {
             }
             SimCommand::SetSpeed(speed) => encode_frame(CMD_SET_SPEED, &speed.encode()),
             SimCommand::Controller(input) => encode_frame(CMD_CONTROLLER, &input.encode()),
-            SimCommand::LoadParams(params) => {
-                let json = serde_json::to_vec(&params).ok()?;
-                encode_frame(CMD_LOAD_PARAMS, &json)
-            }
             SimCommand::LoadBehaviors(json) => {
                 encode_frame(ozton_simulator::protocol::CMD_LOAD_BEHAVIORS, &json)
             }

@@ -148,21 +148,9 @@ impl Cable {
                 derailed: false,
             });
         }
-        // Old files may name a drive joint. Never apply a second length
-        // correction or silently substitute a stationary tie for a missing rim.
-        if let Some(w) = &self.winch {
-            let surface = support(robot, start);
-            if !robot.joints.iter().any(|j| {
-                j.id == w.joint && surface.as_ref().is_some_and(|p| p.body_id == j.child_body)
-            }) {
-                return Err(
-                    "Legacy winding needs a tie on the rotating surface. Redraw the string.".into(),
-                );
-            }
-        }
-        // Drawings saved before off-axis tie holes were recognized stored these as points.
-        let terminal = |c, surface: bool| {
-            (surface || (self.selected_only && support(robot, c).is_some()))
+        // A tie on a selected rotating surface winds even when the tie hole is off-axis.
+        let terminal = |connector, surface: bool| {
+            (surface || (self.selected_only && support(robot, connector).is_some()))
                 .then_some(Winding::Positive)
         };
         Ok(Route {
@@ -170,7 +158,7 @@ impl Cable {
             spacers,
             start: site(
                 start,
-                terminal(start, self.surface_start || self.winch.is_some()),
+                terminal(start, self.surface_start),
                 Endpoint(self.start_tie),
             )?,
             guides,

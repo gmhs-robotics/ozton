@@ -13,10 +13,12 @@ free_rpm = 305.0
 max_rpm = 200.0
 # Official VEX 276-4842 stall torque spec (0.50 Nm); empirical test reported ~0.47 Nm above.
 stall_torque_nm = 0.5
-nominal_voltage_v = 8.0
+# VEX Forum 110164/10 (jpearman), approximate EXP PWM ceiling on V5.
+nominal_voltage_v = 7.2
+# Continuous estimate from 5.5 W / (0.65 efficiency x 7.2 V).
 rated_current_a = 1.2
 max_power_w = 5.5
 ticks_per_rev = 900.0
 thermal_model = [10.0, 17.0, 0.48]
-brake_current_a = 1.0
-hold_current_a = 1.1
+# Estimate from Green output inertia scaled by motor mass ratio (114/155), rounded.
+output_inertia_kg_m2 = 0.00045

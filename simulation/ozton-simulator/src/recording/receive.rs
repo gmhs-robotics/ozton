@@ -4,15 +4,11 @@ use std::io;
 
 use ozton_log::{Decoder, Packet, PoseMethod, Value};
 
-use super::{FIELD_SCORE, PHYSICS_STREAM, SceneEncoder, SceneFrame};
-use crate::{
-    SimFidelity, TruthSnapshot,
-    protocol::{MSG_OBSERVATIONS, decode_score},
-};
+use super::{FIELD_SCORE, PHYSICS_STREAM, SceneFrame};
+use crate::{ScoreRecord, SimFidelity, TruthSnapshot, protocol::MSG_OBSERVATIONS};
 
 #[derive(Default)]
 pub struct SceneDecoder {
-    legacy: SceneEncoder,
     fidelity: Option<SimFidelity>,
 }
 
@@ -24,14 +20,7 @@ pub struct Group<'a> {
 impl SceneDecoder {
     pub fn receive<'a>(&'a mut self, kind: u8, body: &'a [u8]) -> io::Result<Option<Group<'a>>> {
         if kind != MSG_OBSERVATIONS {
-            // Already-built simulator binaries may still use the original IPC.
-            let Some(frame) = SceneFrame::decode(kind, body) else {
-                return Ok(None);
-            };
-            return Ok(Some(Group {
-                records: self.legacy.encode(&frame)?,
-                frame: Some(frame),
-            }));
+            return Ok(None);
         }
         let invalid =
             || io::Error::new(io::ErrorKind::InvalidData, "invalid simulator OZLOG group");
@@ -41,7 +30,9 @@ impl SceneDecoder {
             "ROBOT_POSE" => Some(SceneFrame::Truth(truth(first).ok_or_else(invalid)?)),
             FIELD_SCORE => {
                 let bytes = chunks(&packets, FIELD_SCORE).ok_or_else(invalid)?;
-                Some(SceneFrame::Score(decode_score(&bytes).ok_or_else(invalid)?))
+                Some(SceneFrame::Score(
+                    ScoreRecord::decode(&bytes).ok_or_else(invalid)?,
+                ))
             }
             "POWER_STATE" => {
                 let stats = super::power::decode(&packets, self.fidelity).ok_or_else(invalid)?;
@@ -146,7 +137,7 @@ pub(crate) fn truth(packet: &Packet) -> Option<TruthSnapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SimHardwareStats, protocol::MSG_OBSERVATIONS};
+    use crate::{SimHardwareStats, protocol::MSG_OBSERVATIONS, recording::SceneEncoder};
 
     #[test]
     fn score_groups_preserve_all_chunks_and_the_original_archive_bytes() {

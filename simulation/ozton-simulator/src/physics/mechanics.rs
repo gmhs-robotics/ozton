@@ -10,7 +10,7 @@ mod transmission;
 use std::collections::BTreeMap;
 
 use super::PhysicsWorld;
-use crate::{components::gear::GearMesh, spec::shafts::Member};
+use crate::spec::{ShaftCoupling, shafts::Member};
 
 #[derive(Default)]
 struct GearTrain {
@@ -28,12 +28,12 @@ struct GearTrain {
 struct JointStep {
     inertia: f64,
     effort: f64,
+    pending_impulse: f64,
     impulse: f64,
 }
 
-struct ChainConstraint {
-    mesh: GearMesh,
-    radius: f64,
+struct ClearanceCoupling {
+    coupling: ShaftCoupling,
     tension_n: f64,
 }
 #[derive(Default)]
@@ -43,8 +43,7 @@ pub(super) struct MechanicalNetwork {
     shafts: Vec<transmission::Shaft>,
     trains: Vec<GearTrain>,
     pub(super) springs: Vec<(usize, crate::components::spring::Spring)>,
-    meshes: Vec<GearMesh>,
-    chains: Vec<ChainConstraint>,
+    couplings: Vec<ClearanceCoupling>,
     /// Unassigned motors (not yet mated to any revolute joint) spin free rotor shafts.
     unassigned_motors: Vec<(u8, f64, f64)>,
     /// Per-joint reflected motor rotor inertia share (kg*m^2).
@@ -56,9 +55,17 @@ impl PhysicsWorld {
     /// into Rapier rigid bodies, keeping coupled gear trains kinematically synchronized.
     pub(super) fn step_mechanics(&mut self, dt: f64) {
         let battery_v = self.brain.bus_voltage_v;
-        let params = self.robot.physics;
-        let fidelity = params.fidelity;
-        let eff_scale = (params.transmission_efficiency / 0.90).clamp(0.45, 1.15);
+        let fidelity = self.robot.physics.fidelity;
+        self.brain.limit_motors(
+            &mut self.motors,
+            self.robot.motors.len(),
+            if fidelity.battery_simulation && fidelity.motor_current_limit {
+                self.battery.current_a
+            } else {
+                0.
+            },
+            dt,
+        );
 
         self.robot_physics
             .mechanics
@@ -76,20 +83,15 @@ impl PhysicsWorld {
                 continue;
             }
 
-            // The live bodies already include the rotors. Apply the inertia floor once.
-            let i_tot = w_sum.max(params.shaft_inertia_kg_m2);
             let damping_tot: f64 = train
                 .motors
                 .iter()
                 .map(|&(port, shaft)| {
                     let m = &self.motors[usize::from(port - 1)];
-                    m.back_emf_damping()
-                        * (shaft.efficiency * eff_scale).clamp(0.35, 1.0)
-                        * shaft.ratio
-                        * shaft.ratio
+                    m.back_emf_damping() * shaft.efficiency * shaft.ratio * shaft.ratio
                 })
                 .sum();
-            let tau_mech = i_tot / damping_tot.max(1e-9);
+            let tau_mech = w_sum / damping_tot.max(1e-9);
 
             let mut q_motor = 0.0;
             for &(port, shaft) in &train.motors {
@@ -106,7 +108,7 @@ impl PhysicsWorld {
                 );
                 // Efficiency reduces driving torque. Braking never amplifies it.
                 let power_eff = if m_tau * speed >= 0.0 {
-                    (shaft.efficiency * eff_scale).clamp(0.35, 1.0)
+                    shaft.efficiency
                 } else {
                     1.
                 };
@@ -131,7 +133,7 @@ impl PhysicsWorld {
                 let w = live_i * tj.ratio * tj.ratio;
                 let share = w / w_sum;
                 let j_eff = (q_motor * share) / tj.ratio;
-                steps[tj.index].effort += j_eff * tj.efficiency.clamp(0.4, 1.0);
+                steps[tj.index].effort += j_eff * tj.efficiency;
 
                 if train.joints.len() > 1 {
                     let j_state = &self.joints[tj.index];
@@ -153,26 +155,34 @@ impl PhysicsWorld {
                 spring.impulse(state.position, state.velocity, steps[i].inertia, dt);
         }
 
-        if !self.robot_physics.mechanics.meshes.is_empty()
-            || !self.robot_physics.mechanics.chains.is_empty()
-        {
+        if !self.robot_physics.mechanics.couplings.is_empty() {
             self.transmit_impulses(dt);
         }
 
-        // Apply equal-and-opposite torque impulses to both bodies.
-        for (step, hinge) in self
-            .robot_physics
-            .mechanics
-            .steps
-            .iter()
-            .zip(&self.robot_physics.hinges)
-        {
-            let impulse = step.effort * dt + step.impulse;
+        for step in &mut self.robot_physics.mechanics.steps {
+            step.pending_impulse += step.effort * dt + step.impulse;
+        }
+    }
+
+    // Rapier integrates motor torque in the same solve as joint limits and
+    // contact. Preserve the exact impulse across partial and grouped ticks.
+    pub(super) fn load_shafts(&mut self, dt: f64) {
+        let physics = &mut self.robot_physics;
+        let bodies = &mut self.engine.sim.bodies;
+        for (step, hinge) in physics.mechanics.steps.iter_mut().zip(&physics.hinges) {
+            let torque = std::mem::take(&mut step.pending_impulse) / dt;
             if let Some(hinge) = hinge
-                && impulse.is_finite()
-                && impulse.abs() > 1e-12
+                && torque.is_finite()
+                && torque != 0.
             {
-                hinge.apply_impulse(&mut self.engine.sim.bodies, impulse);
+                let moment = bodies[hinge.parent].rotation() * hinge.axis * torque;
+                for (handle, load) in [(hinge.parent, -moment), (hinge.child, moment)] {
+                    let body = &mut bodies[handle];
+                    physics
+                        .saved_loads
+                        .push((handle, body.user_force(), body.user_torque()));
+                    body.add_torque(load, true);
+                }
             }
         }
     }
@@ -183,8 +193,9 @@ impl PhysicsWorld {
     pub fn chain_tensions_n(&self) -> impl Iterator<Item = f64> + '_ {
         self.robot_physics
             .mechanics
-            .chains
+            .couplings
             .iter()
+            .filter(|c| c.coupling.tension_radius_m.is_some())
             .map(|c| c.tension_n)
     }
 }

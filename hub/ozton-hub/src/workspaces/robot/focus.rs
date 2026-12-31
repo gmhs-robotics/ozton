@@ -63,19 +63,15 @@ pub(crate) struct Focus {
     pub style: ContextStyle,
     pub frame: Option<Frame>,
     paths: std::collections::BTreeSet<Vec<String>>,
-    band: Option<(String, bool)>,
+    band: Option<String>,
 }
 
 impl Focus {
     pub fn relevant(&self, path: &[String]) -> bool {
         self.paths.contains(path)
     }
-    pub fn shows_band(&self, id: &str, legacy: bool) -> bool {
-        self.style == ContextStyle::Show
-            || self
-                .band
-                .as_ref()
-                .is_some_and(|(name, old)| name == id && *old == legacy)
+    pub fn shows_band(&self, id: &str) -> bool {
+        self.style == ContextStyle::Show || self.band.as_ref().is_some_and(|name| name == id)
     }
 }
 
@@ -142,16 +138,7 @@ impl App {
                             }
                         }
                     }
-                    focus.band = Some((id.clone(), false));
-                }
-                RobotSelection::RubberBandNet(id) => {
-                    let net = bundle.overrides.components.rubber_band_nets.get(id)?;
-                    for guide in &net.sprockets {
-                        for anchor in &guide.grooves {
-                            include(anchor);
-                        }
-                    }
-                    focus.band = Some((id.clone(), true));
+                    focus.band = Some(id.clone());
                 }
                 RobotSelection::Roller(_) => {
                     focus.paths = self

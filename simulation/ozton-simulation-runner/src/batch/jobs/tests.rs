@@ -109,3 +109,224 @@ fn project_sd_mount_is_restricted_to_synchronous_single_runs() {
     let err = single.submit().unwrap_err().to_string();
     assert!(err.contains("isolated storage"), "{err}");
 }
+
+#[test]
+fn readiness_pairs_share_samples_across_routes_and_candidates() {
+    let mut plan = plan(Path::new("."));
+    plan.cfg.seeds = vec![17, 18];
+    plan.cfg.pose_jitter_m = 0.0127;
+    plan.cfg.heading_jitter_rad = 3_f64.to_radians();
+    let ordinary = plan.run_inputs(0);
+    assert!(ordinary.trial.is_none());
+    assert!(ordinary.jitter.is_some());
+
+    plan.uncertainty = Some(crate::UncertaintyConfig::default());
+    plan.routes.push(plan.routes[0].clone());
+    plan.candidates.push(BTreeMap::new());
+    assert_eq!(plan.total(), 16);
+    for pair in 0..8 {
+        let nominal = plan.run_inputs(pair * 2);
+        let varied = plan.run_inputs(pair * 2 + 1);
+        assert_eq!(nominal.seed, varied.seed);
+        assert_eq!(nominal.selection, varied.selection);
+        assert_eq!(nominal.candidate, varied.candidate);
+        assert!(nominal.jitter.is_none());
+        assert!(!nominal.trial.unwrap().perturbed());
+        assert_eq!(nominal.trial.unwrap().pair_id, pair);
+        assert_eq!(varied.trial.unwrap().pair_id, pair);
+        let reference = plan.run_inputs(if pair < 4 { 1 } else { 9 });
+        assert_eq!(varied.jitter, reference.jitter);
+        assert_eq!(
+            varied.trial.unwrap().condition,
+            reference.trial.unwrap().condition
+        );
+        let (x, y, heading) = varied.jitter.unwrap();
+        assert!(x.abs() <= 0.0127 && y.abs() <= 0.0127 && heading.abs() <= 3_f64.to_radians());
+    }
+    assert_eq!(ordinary.jitter, plan.run_inputs(1).jitter);
+    assert_ne!(
+        plan.run_inputs(1).trial.unwrap().condition,
+        plan.run_inputs(9).trial.unwrap().condition
+    );
+    plan.cfg.seeds = vec![17; 65];
+    assert!(plan.validate().is_err());
+}
+
+#[test]
+fn retention_counts_only_matching_graded_pairs_in_any_finish_order() {
+    let mut plan = plan(Path::new("."));
+    plan.cfg.seeds = vec![42; 4];
+    plan.uncertainty = Some(Default::default());
+    let evaluate = |order: &[usize]| {
+        let mut results = results::Results::default();
+        let mut run: RolloutOutcome = serde_json::from_value(json!({
+            "seed":42,"completed":true,"duration_s":1.,"collision_time_s":0.
+        }))
+        .unwrap();
+        for &index in order {
+            run.trial = plan.run_inputs(index).trial;
+            run.completed = index != 3;
+            run.success = match index {
+                3 | 6 => None,
+                4 => Some(false),
+                _ => Some(true),
+            };
+            results.record(index, 0, 0, &plan, None, &run);
+        }
+        let mut detail = json!({});
+        results.detail(&mut detail);
+        for run in detail["runs"].as_array().unwrap() {
+            let index = run["id"].as_u64().unwrap() as usize;
+            let expected = plan.run_inputs(index).trial.unwrap();
+            assert_eq!(run["trial"]["pair_id"], index / 2);
+            assert_eq!(
+                run["trial"]["variant"],
+                if expected.perturbed() {
+                    "perturbed"
+                } else {
+                    "nominal"
+                }
+            );
+            assert_eq!(
+                run["trial"].get("overrides").is_some(),
+                expected.perturbed()
+            );
+            assert_eq!(
+                serde_json::from_value::<crate::Trial>(run["trial"].clone()).unwrap(),
+                expected
+            );
+        }
+        assert_eq!(
+            detail["leaderboard"][0]["readiness"],
+            json!(results.readiness)
+        );
+        results.readiness.unwrap()
+    };
+    let summary = evaluate(&[3, 6, 0, 5, 2, 4, 1, 7]);
+    assert_eq!(summary, evaluate(&[0, 1, 2, 3, 4, 5, 6, 7]));
+    assert_eq!(summary.graded_pairs, 3);
+    assert_eq!(summary.nominal_pass_rate, Some(2. / 3.));
+    assert_eq!(summary.perturbed_pass_rate, Some(2. / 3.));
+    assert_eq!(summary.retention_rate, Some(0.5));
+    assert_eq!(evaluate(&[4, 5]).retention_rate, None);
+    assert_eq!(evaluate(&[6, 7]).nominal_pass_rate, None);
+}
+
+#[test]
+fn sampled_launch_reproduces_robot_and_world_without_mutating_the_snapshot() {
+    use ozton_simulator::{PhysicsWorld, launch::SimLaunchOverrides};
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
+    let mut spec = SimRobotSpec::discover(&project).unwrap();
+    spec.battery.as_mut().unwrap().model.internal_resistance_ohm = 0.093;
+    for (motor, seconds) in spec.motors.iter().zip([0.025, 0.062]) {
+        spec.components
+            .motors
+            .entry(motor.id.clone())
+            .or_default()
+            .velocity_response_s = Some(seconds);
+    }
+    let config = crate::UncertaintyConfig::default();
+    let sample = config.sample(41);
+    let simulate = || {
+        let mut robot = spec.clone();
+        let bytes = serde_json::to_vec(&SimLaunchOverrides {
+            physics: spec.physics,
+            perturbation: Some(config.sample(41)),
+        })
+        .unwrap();
+        serde_json::from_slice::<SimLaunchOverrides>(&bytes)
+            .unwrap()
+            .apply(&mut robot);
+        assert!(!robot.components.wheels.is_empty());
+        assert!(
+            robot
+                .components
+                .wheels
+                .values()
+                .all(|wheel| wheel.foam_grip_scale == Some(sample.grip_scale))
+        );
+        assert!(
+            robot
+                .components
+                .imus
+                .values()
+                .all(|imu| imu.scale_error == Some(sample.imu_scale_error))
+        );
+        assert_eq!(
+            robot
+                .battery
+                .as_ref()
+                .unwrap()
+                .model
+                .internal_resistance_ohm,
+            0.093 * sample.battery_resistance_scale
+        );
+        let motor = &robot.motors[0];
+        let profile = robot.components.motors[&motor.id];
+        for (device, baseline) in robot.motors.iter().zip([0.025, 0.062]) {
+            assert_eq!(
+                robot.components.motors[&device.id].velocity_response_s,
+                Some(baseline + sample.velocity_response_delta_s)
+            );
+        }
+        let base = spec
+            .components
+            .motors
+            .get(&motor.id)
+            .and_then(|profile| profile.friction_current_a)
+            .unwrap_or_else(|| motor.gearset.no_load_current_a());
+        assert_eq!(
+            profile.friction_current_a,
+            Some(base * sample.motor_friction_scale)
+        );
+        let mut world = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 41).unwrap();
+        for motor in &world.robot.motors {
+            let drive = &mut world.motors[usize::from(motor.port - 1)];
+            drive.mode = ozton_simulator::motor::MotorControlMode::Velocity;
+            drive.target_velocity_rpm = 80;
+        }
+        world.step(0.15, false);
+        world.finish_step();
+        (bytes, serde_json::to_vec(&world.chassis).unwrap())
+    };
+    assert_eq!(simulate(), simulate());
+    assert!(
+        spec.components
+            .wheels
+            .values()
+            .all(|wheel| wheel.foam_grip_scale.is_none())
+    );
+}
+
+#[test]
+fn relative_imu_variation_preserves_polarity_for_slow_sensors() {
+    use ozton_simulator::launch::SimLaunchOverrides;
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
+    let mut spec = SimRobotSpec::discover(&project).unwrap();
+    let config = crate::UncertaintyConfig {
+        imu_scale_error: [-0.5; 2],
+        grip_scale: [0.; 2],
+        battery_resistance_scale: [0.; 2],
+        motor_friction_scale: [0.; 2],
+        ..Default::default()
+    };
+    config.validate().unwrap();
+    let id = spec
+        .sensors
+        .iter()
+        .find(|sensor| sensor.kind == SensorKind::Imu)
+        .unwrap()
+        .id
+        .clone();
+    spec.components
+        .imus
+        .entry(id.clone())
+        .or_default()
+        .scale_error = Some(-0.875);
+    SimLaunchOverrides {
+        physics: spec.physics,
+        perturbation: Some(config.sample(1)),
+    }
+    .apply(&mut spec);
+    assert_eq!(spec.components.imus[&id].scale_error, Some(-0.9375));
+}

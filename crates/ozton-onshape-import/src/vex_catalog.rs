@@ -3,7 +3,7 @@
 use ozton_robot_model::{
     CadSensorKind, GearSeries, MotorGearset, WheelSurfaceKind,
     components::mechanical::{gears::SpurGear, wheels::WheelSize},
-    engineering::{battery, brain, cad, channel, exp_motor, recognition, shaft, v5_motor, wheel},
+    engineering::{battery, brain, cad, channel, exp_motor, recognition, shaft, v5_motor},
 };
 
 use crate::math::{V, X};
@@ -171,7 +171,7 @@ impl Component {
         match self {
             Motor(MotorGearset::Exp) => exp_motor::BOX_M,
             Motor(_) => v5_motor::BOX_M,
-            Wheel(_, r) => [wheel::WIDTH_M, 2. * r, 2. * r],
+            Wheel(_, radius) => [cad::UNKNOWN_BOX_M[0], 2. * radius, 2. * radius],
             Gear(series, teeth) => {
                 let gear = SpurGear { series, teeth };
                 let d = gear.outside_diameter_m();

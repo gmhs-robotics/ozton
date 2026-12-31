@@ -5,6 +5,8 @@ metal_width_in = 140.50
 metal_height_in = 11.50
 
 [field]
+# Estimated midpoint of 0.45–0.55 for hollow 276-8242 rigid PVC, pending impact video.
+portable_wall_restitution = 0.50
 floor_restitution = 0.18
 empty_floor_restitution = 0.15
 

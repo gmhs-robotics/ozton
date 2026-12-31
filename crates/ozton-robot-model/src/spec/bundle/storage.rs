@@ -63,7 +63,6 @@ impl RobotCadBundle {
                     bundle_dir: bundle_dir.to_owned(),
                 }
             }
-            1 => Self::migrate_v1(bundle_dir, serde_json::from_slice(&bytes)?)?,
             version => {
                 return Err(SpecError::Validation(format!(
                     "unsupported bundle schema_version {version}; expected {BUNDLE_SCHEMA_VERSION}"

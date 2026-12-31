@@ -26,8 +26,17 @@ pub enum Logs {
     Assigned,
 }
 
+pub(super) struct RunInputs {
+    pub selection: usize,
+    pub candidate: usize,
+    pub seed: u64,
+    pub jitter: Option<(f64, f64, f64)>,
+    pub trial: Option<crate::Trial>,
+}
+
 pub struct Plan {
     pub cfg: BatchRolloutConfig,
+    pub uncertainty: Option<crate::UncertaintyConfig>,
     pub routes: Vec<Route>,
     pub candidates: Vec<BTreeMap<String, String>>,
     pub physics_overrides: Option<serde_json::Map<String, Value>>,
@@ -49,6 +58,7 @@ impl Plan {
         };
         Self {
             cfg,
+            uncertainty: None,
             routes: vec![route],
             candidates: vec![BTreeMap::new()],
             physics_overrides: None,
@@ -68,9 +78,47 @@ impl Plan {
             .len()
             .saturating_mul(self.candidates.len())
             .saturating_mul(self.routes.len())
+            .saturating_mul(if self.uncertainty.is_some() { 2 } else { 1 })
     }
+    pub(super) fn run_inputs(&self, index: usize) -> RunInputs {
+        // Pair adjacent indices so duplicate seed values and out-of-order
+        // completions cannot mix trials across routes or candidates.
+        let paired = self.uncertainty.is_some();
+        let group = if paired { index / 2 } else { index };
+        let selection = group % self.routes.len();
+        let candidate = group / self.routes.len() % self.candidates.len();
+        let seed = self.cfg.seeds[group / self.routes.len() / self.candidates.len()];
+        let nominal = paired && index.is_multiple_of(2);
+        let jitter =
+            (!nominal && (self.cfg.pose_jitter_m > 0. || self.cfg.heading_jitter_rad > 0.)).then(
+                || pose_jitter_for_seed(seed, self.cfg.pose_jitter_m, self.cfg.heading_jitter_rad),
+            );
+        let trial = self.uncertainty.map(|config| crate::Trial {
+            pair_id: group,
+            pose_jitter: jitter,
+            condition: if nominal {
+                crate::Condition::Nominal
+            } else {
+                crate::Condition::Perturbed(config.sample(seed))
+            },
+        });
+        RunInputs {
+            selection,
+            candidate,
+            seed,
+            jitter,
+            trial,
+        }
+    }
+
     pub(super) fn validate(&self) -> Result<(), RunError> {
         rollout_duration(self.cfg.duration_s)?;
+        if let Some(config) = self.uncertainty {
+            config.validate()?;
+            if self.kind == "single" {
+                return Err(RunError::Sim("Uncertainty requires a paired batch".into()));
+            }
+        }
         for parameters in &self.candidates {
             validate_parameters(parameters)?;
         }

@@ -58,7 +58,7 @@ impl PhysicsWorld {
             ));
         }
         let own = installed.then(|| scene.pieces[self.field_spec.pieces.len()]);
-        for (handle, c) in scene.sim.colliders.iter() {
+        for (_, c) in scene.sim.colliders.iter() {
             if c.is_sensor()
                 || !c.is_enabled()
                 || (own.is_some() && c.parent() == own)
@@ -73,7 +73,7 @@ impl PhysicsWorld {
             };
             // Rubber may compress radially. The hub and rigid hardware cannot.
             let stroke = if installed {
-                self.robot_physics.flex.stroke(handle, c, hit.normal2)
+                self.robot_physics.flex.stroke(c, hit.normal2)
             } else {
                 0.
             };

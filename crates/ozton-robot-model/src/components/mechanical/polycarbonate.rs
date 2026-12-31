@@ -29,6 +29,13 @@ pub const YOUNGS_MODULUS_PA: f64 = sheet::YOUNGS_MODULUS_PA;
 pub const POISSON_RATIO: f64 = sheet::POISSON_RATIO;
 pub const DEFAULT_RESTITUTION: f64 = sheet::RESTITUTION;
 pub const DEFAULT_IOR: f64 = sheet::IOR;
+pub const IR_TRANSMISSION: f64 = sheet::IR_TRANSMISSION;
+/// Normal-incidence Fresnel return from both faces, ignoring multiple internal reflections.
+pub const IR_REFLECTION: f64 = {
+    let ratio = (DEFAULT_IOR - 1.) / (DEFAULT_IOR + 1.);
+    let face = ratio * ratio;
+    face + face * (1. - face) * (1. - face)
+};
 
 /// Visual and optical finish of a polycarbonate sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,10 +136,6 @@ pub struct Polycarbonate {
     /// Optional direct measured mass override (`kg`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mass_kg: Option<f64>,
-    /// Optional part centroid in Onshape assembly coordinates (m) used to locate the matching
-    /// collider in bundles imported before per-collider occurrence tagging.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub collider_hint_onshape_m: Option<[f64; 3]>,
 }
 
 impl Default for Polycarbonate {
@@ -150,7 +153,6 @@ impl Default for Polycarbonate {
             area_m2: None,
             baseline_mass_kg: None,
             mass_kg: None,
-            collider_hint_onshape_m: None,
         }
     }
 }
@@ -211,9 +213,6 @@ impl Polycarbonate {
                 .baseline_mass_kg
                 .is_none_or(|m| m.is_finite() && m >= 0.0)
             && self.mass_kg.is_none_or(|m| m.is_finite() && m > 0.0)
-            && self
-                .collider_hint_onshape_m
-                .is_none_or(|p| p.into_iter().all(f64::is_finite))
     }
 
     pub(crate) fn validate_all(

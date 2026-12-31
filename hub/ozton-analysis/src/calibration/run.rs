@@ -95,6 +95,9 @@ impl Run {
                 && matches!(
                     row.kind.as_str(),
                     "MOTOR"
+                        | ozton_log::shaft::KIND
+                        | "SMART_PORT"
+                        | "TELEMETRY_GAP"
                         | "TRACKING_INPUT"
                         | "TRACKING_WHEEL"
                         | "DISTANCE"

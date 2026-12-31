@@ -119,9 +119,6 @@ pub(super) fn remeasure(ui: &mut Form, sheet: &mut Polycarbonate, part: &PickedC
 }
 
 pub(super) fn create_sheet(bundle: &mut RobotCadBundle, part: &PickedCadPart) {
-    let hint = bundle
-        .effective_drivetrain_origin()
-        .point_to_onshape(part.center_drivetrain_m);
     let previous = bundle
         .overrides
         .contact_materials
@@ -148,7 +145,6 @@ pub(super) fn create_sheet(bundle: &mut RobotCadBundle, part: &PickedCadPart) {
         },
         area_m2: (part.planar_area_m2 > 1e-6).then_some(part.planar_area_m2),
         baseline_mass_kg: (part.volume_m3 > 1e-9).then_some(part.volume_m3 * DENSITY_KG_M3),
-        collider_hint_onshape_m: Some(hint),
         ..Default::default()
     };
     if let Some(material) = previous {

@@ -5,9 +5,8 @@ use rapier3d_f64::prelude::*;
 use crate::{
     FrictionPair,
     field::CompetitionField,
-    friction_between,
     physics::{
-        contact_materials::{is_wheel, material, tag},
+        contact_materials::{is_wheel, tag, tire_friction},
         world::FLOOR,
     },
 };
@@ -26,10 +25,10 @@ pub(super) fn patches(
     colliders: &ColliderSet,
     narrow_phase: &NarrowPhase,
     field: &dyn CompetitionField,
+    grip_scale: f64,
 ) -> impl Iterator<Item = Patch> {
     let wheel = &colliders[handle];
     let wheel_col_pose = *wheel.position();
-    let wheel_material = material(wheel);
     crate::physics::contact_materials::active_contacts(narrow_phase, handle)
         .filter_map(move |(pair, handle, first)| {
             let other = &colliders[handle];
@@ -38,7 +37,7 @@ pub(super) fn patches(
         .flat_map(move |(pair, is_c1, other)| {
             let other_body_h = other.parent();
             let is_floor = tag(other) == FLOOR;
-            let friction = friction_between(wheel_material, material(other));
+            let friction = tire_friction(wheel, other, grip_scale);
             pair.solver_manifolds().iter().filter_map(move |manifold| {
                 let mut j_n_sum = 0.0;
                 let mut p_weighted = Vector::ZERO;

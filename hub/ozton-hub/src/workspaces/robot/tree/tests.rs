@@ -55,7 +55,7 @@ fn exported_assembly_and_viewport_share_occurrences() {
 #[test]
 fn component_selection_opens_its_parent_groups() {
     let mut state = State::default();
-    state.reveal(&Item::Band("Band".into(), true), None);
+    state.reveal(&Item::Band("Band".into()), None);
     assert!(state.expanded(Branch::Components));
     assert!(state.expanded(Branch::Bands));
     assert!(!state.expanded(Branch::Strings));

@@ -45,7 +45,7 @@ use crate::{
     motor::{MotorGearset, MotorState},
     protocol::{BodyPose, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
     rng::SimRng,
-    spec::{PhysicsParams, SensorKind, SimFidelity, SimRobotSpec},
+    spec::{SimFidelity, SimRobotSpec},
 };
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -69,13 +69,7 @@ pub struct ChassisTruth {
     pub touching_perimeter: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct JointStateSnapshot {
-    pub id: String,
-    pub position: f64,
-    pub velocity: f64,
-    pub is_prismatic: bool,
-}
+pub use crate::components::sensors::state::JointStateSnapshot;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AdiPortState {
@@ -133,7 +127,7 @@ impl PhysicsWorld {
             .transpose()?;
         let world = Self::assemble(
             hulls, robot, field_impl, field_spec, start_pose, seed, piece,
-        );
+        )?;
         world.validate_placement(&world.engine, start_pose)?;
         world.validate_preload(&world.engine, start_pose, true)?;
         Ok(world)
@@ -147,7 +141,7 @@ impl PhysicsWorld {
         field_spec: FieldSpec,
         start_pose: (f64, f64, f64),
         seed: u64,
-    ) -> Self {
+    ) -> Result<Self, crate::SpecError> {
         Self::assemble(
             Default::default(),
             robot,
@@ -166,15 +160,15 @@ impl PhysicsWorld {
         start_pose: (f64, f64, f64),
         seed: u64,
         preload: Option<crate::GamePieceSpec>,
-    ) -> Self {
-        let (motors, sensors) = Self::devices(&robot, start_pose);
+    ) -> Result<Self, crate::SpecError> {
+        let motors = Self::motors(&robot);
         let parts = field_impl.components();
         if let Some(c) = parts {
             c.place(&mut field_spec, seed);
         }
         let mut engine = world::PhysicsScene::new(&field_spec, parts);
         let robot_physics =
-            robot::RobotPhysics::insert(&mut engine.sim, &robot, start_pose, &mut hulls);
+            robot::RobotPhysics::insert(&mut engine.sim, &robot, start_pose, &mut hulls)?;
         let battery = BatteryComponent::from_spec(robot.battery.as_ref());
         let brain = BrainComponent::from_spec(robot.brain.as_ref(), &battery);
         let mut world = Self {
@@ -193,7 +187,7 @@ impl PhysicsWorld {
             adi: [AdiPortState::default(); 8],
             brain,
             battery,
-            sensors,
+            sensors: SensorSnapshot::default(),
             chassis: ChassisTruth {
                 x_m: start_pose.0,
                 y_m: start_pose.1,
@@ -213,13 +207,10 @@ impl PhysicsWorld {
             rng: SimRng::new(seed),
         };
         world.initialize_state();
-        world
+        Ok(world)
     }
 
-    fn devices(
-        robot: &SimRobotSpec,
-        start_pose: (f64, f64, f64),
-    ) -> ([MotorState; 21], SensorSnapshot) {
+    fn motors(robot: &SimRobotSpec) -> [MotorState; 21] {
         let mut motors = core::array::from_fn(|_| MotorState::new(MotorGearset::Green));
         for m in &robot.motors {
             if (1..=21).contains(&m.port) {
@@ -238,52 +229,7 @@ impl PhysicsWorld {
                 motors[(m.port - 1) as usize] = st;
             }
         }
-        let mut sensors = SensorSnapshot::default();
-        for s in &robot.sensors {
-            match s.kind {
-                SensorKind::Imu => {
-                    sensors.imus.insert(
-                        s.port,
-                        ImuSensorState {
-                            port: s.port,
-                            heading_zero_rad: start_pose.2,
-                            sampled_heading_rad: start_pose.2,
-                            calib_until_ms: 0,
-                            ready_timestamp_ms: 1,
-                            pitch_rad: 0.0,
-                            roll_rad: 0.0,
-                            gyro_dps: [0.0; 3],
-                            accel_g: [0.0, 0.0, 1.0],
-                        },
-                    );
-                }
-                SensorKind::Distance => {
-                    sensors.distances.insert(
-                        s.port,
-                        DistanceSensorState {
-                            port: s.port,
-                            distance_mm: 9999,
-                            confidence: 0,
-                            object_size: -1,
-                            status: 0x82,
-                            timestamp_ms: 1,
-                        },
-                    );
-                }
-                SensorKind::Rotation { .. } => {
-                    sensors.rotations.insert(
-                        s.port,
-                        RotationSensorState {
-                            port: s.port,
-                            timestamp_ms: 1,
-                            ..RotationSensorState::default()
-                        },
-                    );
-                }
-                SensorKind::Radio => {}
-            }
-        }
-        (motors, sensors)
+        motors
     }
 
     /// Apply an external world-frame impulse `(Fx*dt, Fy*dt, Fz*dt)` (N*s) to the robot chassis CoM
@@ -292,24 +238,7 @@ impl PhysicsWorld {
         self.finish_step();
         self.engine.contacts_initialized = false;
         self.engine.sim.bodies[self.robot_physics.chassis].apply_impulse(impulse_ns.into(), true);
-    }
-
-    pub fn set_physics_params(&mut self, params: PhysicsParams) {
-        self.finish_step();
-        self.robot.physics = params;
-        self.robot_physics
-            .update_mass(&mut self.engine.sim, &self.robot);
-        self.sync_mechanical_encoders();
-        for m in &mut self.motors {
-            m.calibrate(&params);
-            if !params.fidelity.thermal_simulation {
-                m.cool_down();
-            }
-        }
-        self.apply_solver_settings();
-        if !params.fidelity.battery_simulation {
-            self.recharge_battery();
-        }
+        self.robot_physics.project(&mut self.engine.sim);
     }
 
     pub fn set_fidelity(&mut self, fidelity: SimFidelity) {
@@ -354,29 +283,31 @@ impl PhysicsWorld {
         }) {
             self.drag_piece(crate::protocol::PieceDrag::End);
         }
-        for band in self.robot_physics.rubber_bands.values() {
+        for (_, band) in &self.robot_physics.rubber_bands {
             self.engine.sim.remove_soft_body(band.handle());
         }
         for &handle in self.robot_physics.links.values() {
             self.engine.sim.remove_body(handle);
         }
-        self.spawn_robot((x_m, y_m, heading_rad));
+        self.spawn_robot((x_m, y_m, heading_rad))?;
         self.initialize_robot();
         self.refresh_judging_robot();
         Ok(())
     }
 
-    fn spawn_robot(&mut self, pose: (f64, f64, f64)) {
-        (self.motors, self.sensors) = Self::devices(&self.robot, pose);
+    fn spawn_robot(&mut self, pose: (f64, f64, f64)) -> Result<(), crate::SpecError> {
+        self.motors = Self::motors(&self.robot);
+        self.sensors = SensorSnapshot::default();
         self.adi = Default::default();
         self.battery = BatteryComponent::from_spec(self.robot.battery.as_ref());
         self.brain = BrainComponent::from_spec(self.robot.brain.as_ref(), &self.battery);
         self.robot_physics =
-            robot::RobotPhysics::insert(&mut self.engine.sim, &self.robot, pose, &mut self.hulls);
+            robot::RobotPhysics::insert(&mut self.engine.sim, &self.robot, pose, &mut self.hulls)?;
         self.chassis = ChassisTruth {
             heading_rad: pose.2,
             ..Default::default()
         };
+        Ok(())
     }
 
     pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) -> Result<(), crate::SpecError> {
@@ -386,7 +317,7 @@ impl PhysicsWorld {
         self.sim_time_s = 0.0;
         self.rng = SimRng::new(self.seed);
         self.engine = next;
-        self.spawn_robot(start_pose);
+        self.spawn_robot(start_pose)?;
         self.initialize_state();
         Ok(())
     }

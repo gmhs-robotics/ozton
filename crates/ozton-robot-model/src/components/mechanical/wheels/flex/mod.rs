@@ -121,3 +121,15 @@ impl Tread {
         (self.scale * area.max(0.), self.scale * 2. * half_chord)
     }
 }
+
+impl FlexWheel {
+    pub(crate) fn validate_all(
+        profiles: &std::collections::BTreeMap<String, Self>,
+        robot: &crate::SimRobotSpec,
+    ) -> Result<(), crate::ModelError> {
+        for (id, flex) in profiles {
+            flex.validate(id, robot)?;
+        }
+        Ok(())
+    }
+}

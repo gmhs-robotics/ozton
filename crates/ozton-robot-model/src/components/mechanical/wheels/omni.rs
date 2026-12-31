@@ -1,9 +1,8 @@
-//! Free rollers carry lateral velocity. Without measured roller geometry use the
-//! negligible-inertia limit, retaining rolling resistance and bearing drag.
+//! Passive rollers carry lateral momentum independently of the wheel axle.
 use serde::{Deserialize, Serialize};
 
-use super::{Contact, WheelSize};
-use crate::{PhysicsParams, WheelSurfaceKind::Omni, engineering::wheel};
+use super::{Wheel, WheelSize};
+use crate::{WheelSurfaceKind::Omni, engineering::wheel, materials::FrictionPair};
 
 pub const SIZES: &[WheelSize] = &WheelSize::table(Omni, wheel::OMNI_SIZES);
 
@@ -15,7 +14,7 @@ pub const DEFAULT_VISCOUS_DRAG: f64 = wheel::DEFAULT_VISCOUS_DRAG;
 #[serde(deny_unknown_fields)]
 pub struct Rollers {
     /// Equally spaced contact positions around the rim, including staggered rows.
-    pub count: u8,
+    pub count: usize,
     pub radius_m: f64,
     /// Spin inertia of one roller about its own bearing.
     pub inertia_kg_m2: f64,
@@ -45,7 +44,16 @@ impl RollerBank {
     pub fn new(rollers: Rollers) -> Self {
         Self {
             mass: rollers.effective_mass(),
-            speeds: vec![0.; rollers.count.into()],
+            speeds: vec![0.; rollers.count],
+        }
+    }
+
+    /// Without resolved roller geometry, carry one equivalent rim speed. For a
+    /// solid cylindrical roller I/r² = m/2, so this needs no invented radius.
+    pub fn from_wheel_mass(mass_kg: f64) -> Self {
+        Self {
+            mass: 0.5 * wheel::ROLLER_MASS_FRACTION * mass_kg,
+            speeds: vec![0.],
         }
     }
 
@@ -79,43 +87,44 @@ fn resist(momentum: f64, resistance: f64) -> f64 {
 }
 
 impl RollerContact<'_> {
-    pub(super) fn slip(&self, lateral_speed: f64) -> f64 {
-        lateral_speed - *self.speed
-    }
-
     /// Solve for matching rim and lateral velocities. Coulomb bearing resistance
     /// can hold a stationary roller. Rubber grip bounds the impulse during skid.
-    fn impulse(&self, c: &Contact, resistance: f64) -> f64 {
-        let k = c.inv_mass_lateral;
-        let momentum = self.mass * *self.speed + c.lateral_slip / k;
-        let matched = resist(momentum, resistance) / (self.mass + 1. / k);
-        (matched - c.lateral_slip) / k
-    }
-
-    /// Use the actual impulse after the shared grip ellipse has limited it.
-    pub(super) fn apply(self, impulse: f64, resistance: f64) {
+    pub fn impulse(
+        self,
+        wheel: Wheel,
+        lateral_speed: f64,
+        inverse_mass: f64,
+        normal_impulse: f64,
+        friction: FrictionPair,
+        drag: bool,
+    ) -> f64 {
+        let resistance = if drag {
+            wheel.roller_resistance_coeff.unwrap_or(DEFAULT_RESISTANCE) * normal_impulse
+        } else {
+            0.
+        };
+        let grip = wheel.traction(lateral_speed - *self.speed, friction) * normal_impulse;
+        let momentum = self.mass * *self.speed + lateral_speed / inverse_mass;
+        let matched = resist(momentum, resistance) / (self.mass + 1. / inverse_mass);
+        let impulse = ((matched - lateral_speed) / inverse_mass).clamp(-grip, grip);
         *self.speed = resist(self.mass * *self.speed - impulse, resistance) / self.mass;
+        impulse
     }
 }
 
-pub(super) fn resistance(c: &Contact, p: &PhysicsParams) -> f64 {
-    p.roller_resistance.max(0.) * c.normal_impulse
-}
-
-pub(super) fn lateral(
-    c: &Contact,
-    p: &PhysicsParams,
-    drag_dt: f64,
-    roller: Option<&RollerContact<'_>>,
-    grip: f64,
-) -> f64 {
-    let bearing = resistance(c, p);
-    let (impulse, cap) = match roller {
-        Some(r) => (r.impulse(c, bearing), grip),
-        None => (
-            -c.lateral_slip / c.inv_mass_lateral,
-            (bearing + drag_dt * c.lateral_slip.abs()).min(grip),
-        ),
+#[test]
+fn unloaded_bearings_still_exchange_finite_roller_momentum() {
+    let mut bank = RollerBank::from_wheel_mass(0.09);
+    let grip = FrictionPair {
+        peak: 1.,
+        sliding: 1.,
     };
-    impulse.clamp(-cap, cap)
+    let impulse = bank
+        .contact(0.)
+        .impulse(Wheel::default(), 1., 1., 1., grip, false);
+    assert!(impulse < 0. && impulse > -1.);
+    assert!((1. + impulse - bank.speeds[0]).abs() < 1e-12);
+    assert!((impulse + bank.mass * bank.speeds[0]).abs() < 1e-12);
+    bank.coast(DEFAULT_VISCOUS_DRAG, 0.01);
+    assert!(bank.speeds[0] < 1. + impulse);
 }

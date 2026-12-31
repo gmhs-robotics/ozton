@@ -2,17 +2,21 @@
 mod alignment;
 mod comparison;
 mod diameter;
+mod dynamics;
 mod fit;
 mod motors;
 mod phone;
 mod recording;
+mod replay;
 mod report;
 mod run;
 mod sensors;
+mod smart_port;
 mod tracking;
 
 use fit::{error, solve, Sample};
 use ozton_robot::{calibration::Calibration, Robot};
+use ozton_robot_model::RobotCadBundle;
 pub use run::Run;
 
 const MAX_GAP_S: f64 = 0.25;
@@ -49,6 +53,27 @@ impl Dataset {
     }
 
     pub fn solve(&self, robot: &Robot) -> Result<Report, String> {
+        self.solve_with_model(robot, None)
+    }
+
+    pub fn solve_project(
+        &self,
+        root: &std::path::Path,
+        current: &Calibration,
+    ) -> Result<Report, String> {
+        let bundle = RobotCadBundle::load_from_dir(
+            &RobotCadBundle::bundle_dir_for_project(root),
+            Some(root),
+        )
+        .map_err(|e| e.to_string())?;
+        self.solve_with_model(&bundle.description(), Some((&bundle, current)))
+    }
+
+    fn solve_with_model(
+        &self,
+        robot: &Robot,
+        model: Option<(&RobotCadBundle, &Calibration)>,
+    ) -> Result<Report, String> {
         robot.validate_model().map_err(|e| e.to_string())?;
         let (sim, mut train): (Vec<_>, Vec<_>) = self.runs.iter().partition(|r| r.simulation);
         if sim.is_empty() || train.is_empty() {
@@ -60,7 +85,26 @@ impl Dataset {
             Vec::new()
         };
         let data = Data { sim, train, test };
-        let report = data.report(robot);
+        let mut report = data.report(robot);
+        if let Some((bundle, current)) = model {
+            let mut lines = Vec::new();
+            let mut combined = current.clone();
+            combined.merge(&report.profile);
+            let result = combined
+                .check_hardware(robot)
+                .map_err(|e| e.to_string())
+                .and_then(|()| bundle.compile().map_err(|e| e.to_string()))
+                .and_then(|mut spec| {
+                    spec.apply_calibration(&combined)
+                        .map_err(|e| e.to_string())?;
+                    data.dynamics(&spec, &mut lines)
+                });
+            match result {
+                Ok(update) => report.profile.merge(&update),
+                Err(reason) => lines.push(format!("Skipped command replay · {reason}")),
+            }
+            report.sections.push(("Motor command replay".into(), lines));
+        }
         report
             .profile
             .check_hardware(robot)

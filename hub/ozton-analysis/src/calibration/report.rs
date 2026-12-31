@@ -21,7 +21,15 @@ impl Data<'_> {
                 &mut drive,
             )
             .map(|[w]| w)
-            .filter(|w| *w > 0.);
+            .filter(|width| {
+                if *width <= 0. {
+                    drive.push(
+                        "Skipped track width · nonpositive fit. Check wheel and IMU directions."
+                            .into(),
+                    );
+                }
+                *width > 0.
+            });
         if let Some(width) = profile.track_width_m {
             drive.push(format!("Effective track width · {:.2} mm", width * 1000.));
         }
@@ -53,7 +61,14 @@ impl Data<'_> {
                 &mut battery,
             )
             .map(|[r]| r)
-            .filter(|r| *r > 0.);
+            .filter(|resistance| {
+                if *resistance <= 0. {
+                    battery.push(
+                        "Skipped battery resistance · voltage did not fall under load.".into(),
+                    );
+                }
+                *resistance > 0.
+            });
         if let Some(r) = profile.battery_resistance_ohm {
             battery.push(format!("Battery and wiring · {:.1} mΩ", r * 1000.));
         }
@@ -68,12 +83,21 @@ impl Data<'_> {
         for (name, device) in devices {
             let port = device.port;
             let mut lines = Vec::new();
+            if device.kind != DeviceKind::Radio {
+                if let Some(link) = self.smart_port(port, device.kind, &mut lines) {
+                    profile.smart_ports.insert(port, link);
+                }
+            }
             match device.kind {
                 DeviceKind::Motor => {
-                    if let Some(motor) =
-                        device.gearset.and_then(|g| self.motor(port, g, &mut lines))
-                    {
-                        profile.motors.insert(port, motor);
+                    if let Some(gearset) = device.gearset {
+                        if let Some(motor) = self.motor(port, gearset, &mut lines) {
+                            profile.motors.insert(port, motor);
+                        }
+                    } else {
+                        lines.push(
+                            "Skipped motor fit · assign a cartridge in the CAD model.".into(),
+                        );
                     }
                 }
                 DeviceKind::Distance => {

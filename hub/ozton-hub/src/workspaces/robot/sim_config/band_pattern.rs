@@ -10,7 +10,6 @@ use ozton_robot_model::{
 use crate::Form;
 
 pub(super) struct Editor {
-    selected: Option<String>,
     draft: RubberBandNet,
     measured: Vec<CadConnector>,
 }
@@ -18,7 +17,6 @@ pub(super) struct Editor {
 impl Default for Editor {
     fn default() -> Self {
         Self {
-            selected: None,
             measured: Vec::new(),
             draft: RubberBandNet {
                 sprockets: Default::default(),
@@ -52,53 +50,10 @@ impl Editor {
         true
     }
 
-    pub(super) fn show_legacy(
-        &mut self,
-        ui: &mut Form,
-        bundle: &mut RobotCadBundle,
-        id: &str,
-    ) -> bool {
-        let Some(net) = bundle.overrides.components.rubber_band_nets.get(id) else {
-            return false;
-        };
-        if self.selected.as_deref() != Some(id) {
-            self.selected = Some(id.to_owned());
-            self.draft = net.clone();
-        }
-        self.show_pattern(ui, bundle, false)
-    }
-
     pub(super) fn show(&mut self, ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
-        self.show_pattern(ui, bundle, true)
-    }
-
-    fn show_pattern(
-        &mut self,
-        ui: &mut Form,
-        bundle: &mut RobotCadBundle,
-        choose_pattern: bool,
-    ) -> bool {
         let anchors = &bundle.constraints.connectors;
         let options = named_pairs(anchors);
         let profiles = &mut bundle.overrides.components;
-        if choose_pattern && !profiles.rubber_band_nets.is_empty() {
-            ui.menu(
-                self.selected
-                    .clone()
-                    .unwrap_or_else(|| "New pattern".into()),
-                |ui| {
-                    if ui.button("New pattern") {
-                        *self = Self::default();
-                    }
-                    for (id, net) in &profiles.rubber_band_nets {
-                        if ui.button(format!("Convert {id}")) {
-                            self.selected = Some(id.clone());
-                            self.draft = net.clone();
-                        }
-                    }
-                },
-            );
-        }
         if options.len() < 2 {
             ui.weak("Add two opposite groove connectors to each part in CAD. Name them OZTON_SPROCKET_<ID>_<TEETH>_A and OZTON_SPROCKET_<ID>_<TEETH>_B.");
         }
@@ -156,15 +111,6 @@ impl Editor {
                     .zip(candidate.route.as_ref())
                     .is_some_and(|(existing, candidate)| existing.overlaps(candidate))
             })
-        }) || profiles.rubber_band_nets.iter().any(|(id, net)| {
-            Some(id) != self.selected.as_ref()
-                && net.sprockets.iter().any(|old| {
-                    self.draft.sprockets.iter().any(|new| {
-                        old.grooves
-                            .iter()
-                            .any(|groove| new.grooves.contains(groove))
-                    })
-                })
         });
         if conflict {
             ui.colored_label(
@@ -172,16 +118,8 @@ impl Editor {
                 "Generated loops overlap existing rubber bands.",
             );
         }
-        let action = if self.selected.is_some() {
-            "Convert to rubber bands"
-        } else {
-            "Add rubber bands"
-        };
-        if !ui.enabled_action(!conflict, action) {
+        if !ui.enabled_action(!conflict, "Add rubber bands") {
             return false;
-        }
-        if let Some(id) = self.selected.take() {
-            profiles.rubber_band_nets.remove(&id);
         }
         for band in bands {
             let id = super::rubber_bands::next_id(&profiles.rubber_bands);

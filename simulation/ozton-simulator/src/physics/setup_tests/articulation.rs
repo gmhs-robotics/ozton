@@ -12,9 +12,10 @@ fn only_the_meshing_gears_get_a_contact_exception() {
         .next()
         .unwrap()
         .clone();
-    let relation = &robot.connections[0];
-    let slots = [&relation.joint_a, &relation.joint_b].map(|id| {
-        let joint = robot.joints.iter().find(|j| j.id == *id).unwrap();
+    let relation = &robot.couplings[0];
+    let slots = [relation.joint_a, relation.joint_b].map(|index| {
+        let joint = &robot.joints[index];
+        let id = &joint.id;
         let gear = robot
             .components
             .gears
@@ -56,10 +57,7 @@ fn only_the_meshing_gears_get_a_contact_exception() {
     let [x, y] = pair(1);
     assert!(!physics.fits.contains(x, y));
     let mut chain = w.robot.clone();
-    chain.connections[0].kind = crate::ConnectionKind::Chain {
-        ratio_b_per_a: 1.,
-        slack_rad: 0.,
-    };
+    chain.couplings[0].tension_radius_m = Some(0.02);
     let fits = interfaces::Fits::build(&w.engine.sim, &chain, &physics.links, &physics.colliders);
     assert!(!fits.contains(a, b));
 }
@@ -84,7 +82,7 @@ fn bad_hull_identifies_body_and_occurrence() {
 fn rigid_ratios_survive_multiple_turns_braking_and_reverse() {
     let mut robot = drivetrain();
     robot.physics.fidelity = SimFidelity::performance();
-    let groups = robot.transmission().0.groups().unwrap();
+    let groups = robot.transmission().groups().unwrap();
     let mut world = PhysicsWorld::new(robot, "empty", (0., 0., 0.), 1).unwrap();
     assert_eq!(world.robot_physics.trees.len(), 1);
     let mut speeds = Vec::new();
@@ -129,8 +127,7 @@ fn restitution_follows_source_indices_across_an_omitted_proxy() {
     let body = spec.bodies.iter_mut().find(|body| body.is_chassis).unwrap();
     body.colliders[0].restitution = 0.17;
     body.colliders[1].restitution = 0.25;
-    body.colliders[2].restitution = PhysicsParams::default().restitution;
-    spec.physics.restitution = 0.33;
+    body.colliders[2].restitution = 0.33;
     let mut w = PhysicsWorld::new(spec, "empty", (0., 0., 0.), 1).unwrap();
     let bindings = &mut w.robot_physics.colliders;
     let i = bindings
@@ -144,12 +141,9 @@ fn restitution_follows_source_indices_across_an_omitted_proxy() {
     let (custom, default) = (bindings[i].0, bindings[i + 1].0);
     assert_eq!(w.engine.sim.colliders[custom].restitution(), 0.25);
     assert_eq!(w.engine.sim.colliders[default].restitution(), 0.33);
-    w.set_physics_params(PhysicsParams {
-        restitution: 0.41,
-        ..w.robot.physics
-    });
+    w.set_fidelity(SimFidelity::performance());
     assert_eq!(w.engine.sim.colliders[custom].restitution(), 0.25);
-    assert_eq!(w.engine.sim.colliders[default].restitution(), 0.41);
+    assert_eq!(w.engine.sim.colliders[default].restitution(), 0.33);
 }
 
 #[test]

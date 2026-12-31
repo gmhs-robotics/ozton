@@ -4,3 +4,7 @@ aliases = ["rotation", "encoder"]
 mass_kg = 0.0227
 current_a = 0.025
 counts_per_rev = 4096
+# VEX Forum 106917/3 (jpearman), default before any SDK data-rate request.
+report_period_ms = 20
+# Estimated midpoint of a 15–30 ms velocity smoothing interval. Verify by shaft step.
+velocity_filter_s = 0.020

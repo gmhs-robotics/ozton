@@ -23,11 +23,13 @@ struct Outcome {
 }
 
 impl Workspace {
-    fn update(&mut self, root: PathBuf, paths: Vec<PathBuf>) {
-        self.process(root, paths, None);
-    }
-
-    fn process(&mut self, root: PathBuf, paths: Vec<PathBuf>, phone: Option<(usize, PathBuf)>) {
+    fn process(
+        &mut self,
+        root: PathBuf,
+        paths: Vec<PathBuf>,
+        phone: Option<(usize, PathBuf)>,
+        current: Calibration,
+    ) {
         if self.job.is_some() {
             return;
         }
@@ -50,10 +52,7 @@ impl Workspace {
             }
             let report = match dataset.counts() {
                 (0, _) | (_, 0) => None,
-                _ => match ozton_simulator::load_project_description(&root)
-                    .map_err(|e| e.to_string())
-                    .and_then(|robot| dataset.solve(&robot))
-                {
+                _ => match dataset.solve_project(&root, &current) {
                     Ok(report) => Some(report),
                     Err(e) => {
                         issues.push(e);
@@ -89,6 +88,20 @@ impl Workspace {
 }
 
 impl crate::App {
+    fn fit_calibration(
+        &mut self,
+        root: PathBuf,
+        paths: Vec<PathBuf>,
+        phone: Option<(usize, PathBuf)>,
+    ) {
+        let current = self
+            .project
+            .as_ref()
+            .and_then(|project| project.calibration.clone())
+            .unwrap_or_default();
+        self.calibration.process(root, paths, phone, current);
+    }
+
     fn import_calibration(&mut self) {
         let Some(root) = self.root().map(PathBuf::from) else {
             return;
@@ -98,7 +111,7 @@ impl crate::App {
             .add_filter("OZLOG recordings", &["log", "ozlog"])
             .pick_files()
         {
-            self.calibration.update(root, paths);
+            self.fit_calibration(root, paths, None);
         }
     }
 
@@ -111,22 +124,21 @@ impl crate::App {
             .is_some()
         {
             self.calibration.dataset.detach_camera(index);
-            self.calibration.update(root, Vec::new());
+            self.fit_calibration(root, Vec::new(), None);
         } else if let Some(path) = rfd::FileDialog::new()
             .set_title("iPhone robot-tag recording for this run")
             .set_directory(root.join("runs"))
             .add_filter("OZLOG recordings", &["log", "ozlog"])
             .pick_file()
         {
-            self.calibration
-                .process(root, Vec::new(), Some((index, path)));
+            self.fit_calibration(root, Vec::new(), Some((index, path)));
         }
     }
 
     fn remove_calibration_run(&mut self, index: usize) {
         if let Some(root) = self.root().map(PathBuf::from) {
             self.calibration.dataset.remove(index);
-            self.calibration.update(root, Vec::new());
+            self.fit_calibration(root, Vec::new(), None);
         }
     }
 

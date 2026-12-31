@@ -3,16 +3,14 @@ use super::PhysicsWorld;
 impl PhysicsWorld {
     pub(super) fn apply_solver_settings(&mut self) {
         let fidelity = self.robot.physics.fidelity;
-        for band in self.robot_physics.rubber_bands.values_mut() {
+        for (_, band) in &mut self.robot_physics.rubber_bands {
             band.set_resolution(&mut self.engine.sim, fidelity.band_segments());
         }
         self.robot_physics.mechanics.set_bearing_friction(
             &self.robot_physics.hinges,
             &mut self.engine.sim,
             &self.motors,
-            fidelity
-                .drag_and_stiction
-                .then_some(self.robot.physics.bearing_stiction_nm),
+            fidelity.drag_and_stiction,
         );
         self.engine.set_contact_resolution(fidelity.resolution());
         self.engine.contacts_initialized = false;
@@ -121,11 +119,6 @@ mod tests {
 
     #[test]
     fn saved_settings_and_monotone_resolution() {
-        let old: SimFidelity =
-            serde_json::from_str(r#"{"sensor_noise":false,"solver_quality":{"passes":10}}"#)
-                .unwrap();
-        assert_eq!(old.quality, PhysicsQuality::Performance);
-        assert!(!old.sensor_noise);
         assert!(serde_json::from_str::<SimFidelity>(r#"{"quality":"bogus"}"#).is_err());
         for q in PhysicsQuality::ALL {
             let f = SimFidelity {

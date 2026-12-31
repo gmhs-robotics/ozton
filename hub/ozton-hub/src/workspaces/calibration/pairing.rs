@@ -39,7 +39,7 @@ impl Hub {
                         ))
                         .on_click(cx.listener(move |hub, _, _, cx| {
                             if let Some(root) = hub.model.root().map(std::path::PathBuf::from) {
-                                hub.model.calibration.process(
+                                hub.model.fit_calibration(
                                     root,
                                     Vec::new(),
                                     Some((i, camera.clone())),

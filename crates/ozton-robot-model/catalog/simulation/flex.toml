@@ -1,7 +1,5 @@
 material = "rubber_tpu"
 surface = "silicone"
-large_width_in = 1.0
-small_width_in = 0.5
 aliases = ["flex", "compression"]
 modulus_scale_pa = 98100.0
 modulus_offset = 56.0
