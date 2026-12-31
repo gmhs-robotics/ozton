@@ -147,6 +147,14 @@ pub(crate) fn recording_display_name(
     if let Some((name, stamp)) = field_name(&stem) {
         return (field_title(name, stamp), "FIELD");
     }
+    if stem.split_once('-').is_some_and(|(commit, number)| {
+        commit.len() == 7
+            && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && !number.is_empty()
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+    }) {
+        return (stem, "SD LOG");
+    }
     if !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit()) {
         if stem.len() <= 5 {
             return (format!("SD Run #{stem}"), "SD LOG");
@@ -859,6 +867,19 @@ mod tests {
     use std::path::Path;
 
     use super::{library_display_name, matches_recording, recording_link};
+
+    #[test]
+    fn sd_log_titles_keep_the_filterable_commit_and_run_number() {
+        let name = "d49b821-25.log";
+        let (title, badge) = library_display_name(Path::new(name), None);
+        assert_eq!(title, "d49b821-25");
+        assert_eq!(badge, "SD LOG");
+        assert!(matches_recording("d49b821 sd", name, &title, badge));
+        assert_eq!(
+            library_display_name(Path::new("25.log"), None).0,
+            "SD Run #25"
+        );
+    }
 
     #[test]
     fn legacy_mixed_camera_run_uses_the_source_and_start_time_even_after_copying() {

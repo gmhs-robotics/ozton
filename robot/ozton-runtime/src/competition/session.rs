@@ -20,7 +20,7 @@ use super::Runtime;
 use crate::clock::CONTROL_PERIOD;
 
 pub(crate) async fn compete<R: 'static, E: Display + 'static>(robot: Runtime<R, E>) -> ! {
-    let _startup = crate::startup::Startup::begin();
+    let _startup = crate::startup::Startup::begin(None);
     #[cfg(feature = "logging")]
     let _diagnostics = crate::diagnostics::start_diagnostics();
     crate::log_event!(Info, "autonomous", "Autonomous route required");
