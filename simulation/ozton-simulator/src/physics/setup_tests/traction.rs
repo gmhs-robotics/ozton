@@ -3,7 +3,7 @@ use rapier3d_f64::prelude::Vector;
 use super::*;
 
 #[test]
-fn contact_patch_yaw_drag_requires_floor_support() {
+fn contact_pass_never_applies_an_artificial_yaw_impulse() {
     let mut world = PhysicsWorld::new(drivetrain(), "empty", (0., 0., 0.), 1).unwrap();
     let chassis = world.robot_physics.chassis;
     // Isolate the contact pass from joint forces and bearing friction.
@@ -16,7 +16,7 @@ fn contact_patch_yaw_drag_requires_floor_support() {
     world.engine.sim.bodies[chassis].set_angvel(Vector::ZERO, true);
     world.step(0.1, true);
     world.finish_step();
-    assert!(yaw_after_contacts(&mut world) < 1.);
+    assert_eq!(yaw_after_contacts(&mut world), 1.);
     world.robot.physics.fidelity.drag_and_stiction = false;
     assert_eq!(yaw_after_contacts(&mut world), 1.);
 }
@@ -123,6 +123,16 @@ fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
         mu
     };
     assert!(floor_friction(&world).iter().all(|mu| *mu > 0.));
+    world.set_physics_params(PhysicsParams {
+        tire_grip_scale: 0.,
+        ..world.robot.physics
+    });
+    world.step(0.004, true);
+    assert!(floor_friction(&world).iter().all(|mu| *mu == 0.));
+    world.set_physics_params(PhysicsParams {
+        tire_grip_scale: 1.,
+        ..world.robot.physics
+    });
     let mut fidelity = world.robot.physics.fidelity;
     fidelity.wheel_slip = false;
     world.set_fidelity(fidelity);
@@ -133,8 +143,9 @@ fn wheel_friction_dissipates_energy_on_a_loaded_axle() {
 
 #[test]
 fn passive_rollers_keep_lateral_momentum_while_stopping_tread_slip() {
-    let speed_after = |direction: Vector| {
+    let speed_after = |direction: Vector, lateral_scale: f64| {
         let mut world = PhysicsWorld::new(drivetrain(), "empty", (0., 0., 0.), 1).unwrap();
+        world.robot.physics.omni_lateral_scale = lateral_scale;
         for wheel in &mut world.robot_physics.wheel_colliders {
             wheel.kind = crate::WheelSurfaceKind::Omni;
             wheel.rollers = None;
@@ -150,7 +161,8 @@ fn passive_rollers_keep_lateral_momentum_while_stopping_tread_slip() {
             .linvel()
             .dot(direction)
     };
-    let lateral = speed_after(Vector::X);
-    let forward = speed_after(Vector::Y);
+    let lateral = speed_after(Vector::X, 1.);
+    assert!(lateral < speed_after(Vector::X, 0.));
+    let forward = speed_after(Vector::Y, 1.);
     assert!(lateral > forward && lateral <= 1., "{lateral} vs {forward}");
 }

@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{components::smart_port::Report, engineering::rotation_device};
 
+pub const DEFAULT_PERIOD_MS: u32 = rotation_device::REPORT_PERIOD_MS as u32;
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RotationSensor {
@@ -32,6 +34,8 @@ pub struct Encoder {
     carrier_rev: f64,
     previous: f64,
     last_s: f64,
+    filtered_velocity: f64,
+    pub period_ms: u32,
 }
 impl Encoder {
     pub fn new(revs_per_rad: f64, initial: f64, profile: RotationSensor) -> Self {
@@ -41,6 +45,8 @@ impl Encoder {
             carrier_rev: initial * revs_per_rad,
             previous: profile.quantize(initial * revs_per_rad),
             last_s: 0.,
+            filtered_velocity: 0.,
+            period_ms: DEFAULT_PERIOD_MS,
         }
     }
 
@@ -55,9 +61,29 @@ impl Encoder {
 
     pub fn measure(&mut self, angle: f64, time_s: f64) -> Report {
         let position = self.position_cdeg(angle);
-        let velocity = (position - self.previous) / (time_s - self.last_s);
+        let elapsed = time_s - self.last_s;
+        if elapsed > 0. {
+            let raw = (position - self.previous) / elapsed;
+            self.filtered_velocity += -(-elapsed / rotation_device::VELOCITY_FILTER_S).exp_m1()
+                * (raw - self.filtered_velocity);
+        }
+        let velocity = self.filtered_velocity;
         self.last_s = time_s;
         self.previous = position;
         Report::Rotation { position, velocity }
     }
+}
+
+#[test]
+fn velocity_filter_uses_elapsed_time_without_delaying_position() {
+    let mut encoder = Encoder::new(1., 0., RotationSensor::default());
+    let Report::Rotation { position, velocity } = encoder.measure(0.25, 0.02) else {
+        unreachable!()
+    };
+    assert_eq!(position, 9000.);
+    assert!((velocity - 450000. * (1. - (-1_f64).exp())).abs() < 1e-6);
+    let Report::Rotation { velocity: next, .. } = encoder.measure(0.25, 0.025) else {
+        unreachable!()
+    };
+    assert!((next - velocity * (-0.25_f64).exp()).abs() < 1e-6);
 }

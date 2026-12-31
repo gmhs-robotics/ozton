@@ -146,14 +146,22 @@ impl ComponentProfiles {
         super::mechanical::contact::validate(&self.self_contacts, robot)?;
         let sensor = |id: &str| robot.sensors.iter().find(|s| s.id == id).map(|s| &s.kind);
         let valid_noise = |n: f64| n.is_finite() && n >= 0.;
-        if !valid_noise(robot.physics.imu_gyro_noise_dps)
+        let valid_scale = |value: f64| value.is_finite() && value > -1.;
+        if !valid_noise(robot.physics.tire_grip_scale)
+            || !valid_noise(robot.physics.omni_lateral_scale)
+        {
+            return Err("invalid wheel friction scale".into());
+        }
+        if !valid_scale(robot.physics.imu_scale_error)
+            || !valid_noise(robot.physics.imu_gyro_noise_dps)
             || !valid_noise(robot.physics.distance_noise_m)
         {
-            return Err("invalid sensor noise".into());
+            return Err("invalid sensor scale or noise".into());
         }
         for (id, i) in &self.imus {
             if !matches!(sensor(id), Some(SensorKind::Imu))
                 || !i.bias_dps.is_finite()
+                || !i.scale_error.is_none_or(valid_scale)
                 || i.calibration_ms == Some(0)
                 || !i.noise_dps.is_none_or(valid_noise)
             {

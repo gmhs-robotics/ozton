@@ -56,9 +56,12 @@ impl MotorState {
             return 0.0;
         }
         let rated_limit_a = if current_limit_enabled {
-            (f64::from(self.current_limit_ma) * 0.001).clamp(0.0, self.gearset.rated_current_a())
+            (f64::from(self.current_limit_ma) * 0.001).clamp(
+                0.0,
+                self.brain_limit_a.min(self.gearset.stall_current_limit_a()),
+            )
         } else if thermal_scale < 1.0 {
-            self.gearset.rated_current_a()
+            self.gearset.stall_current_limit_a()
         } else {
             f64::INFINITY
         };
@@ -82,7 +85,7 @@ impl MotorState {
             if self.mode == MotorControlMode::Off || self.brake_mode == MotorBrakeMode::Coast {
                 self.filtered_current_a = 0.0;
             } else {
-                self.filtered_current_a *= (1.0 - (dt / TAU_ELEC_S).min(1.0)).max(0.0);
+                self.filtered_current_a *= (-dt / TAU_ELEC_S).exp();
             }
             if self.current_a > i_max {
                 let scale = if self.current_a > 1e-9 {
@@ -127,12 +130,7 @@ impl MotorState {
                         ((self.target_position_rev - self.position_rev) * 420.0).clamp(-cap, cap)
                     };
                     // Back-EMF feed-forward with a PI zero at the dominant pole.
-                    // Allow for current lag and half a sample of command delay.
-                    let response_s = if load_time_s > TAU_ELEC_S {
-                        2.0 * TAU_ELEC_S + V5_PID_PERIOD_S
-                    } else {
-                        10.0 * V5_PID_PERIOD_S
-                    };
+                    let response_s = motor::PI_RESPONSE_S;
                     let volts_per_rpm = self.back_emf_volts_per_rpm();
                     let correction = (target - actual_rpm) * volts_per_rpm / response_s;
                     let voltage =
@@ -169,7 +167,7 @@ impl MotorState {
             v_cmd = (back_emf + target_current * resistance).clamp(-v_max, v_max);
         }
 
-        let alpha = (dt / TAU_ELEC_S).min(1.0);
+        let alpha = -(-dt / TAU_ELEC_S).exp_m1();
         self.filtered_current_a += (target_current - self.filtered_current_a) * alpha;
         let current = self.filtered_current_a.clamp(-i_max, i_max);
 
@@ -291,4 +289,41 @@ fn velocity_response_filters_only_powered_velocity_commands() {
         profile.velocity_response_s = Some(invalid);
         assert!(!profile.valid());
     }
+}
+
+#[test]
+fn exp_continuous_rating_is_independent_of_current_limit_and_measured_stall_curve() {
+    let mut motor = MotorState::new(MotorGearset::Exp);
+    assert_eq!(motor.current_limit_ma, 2500);
+    assert_eq!(motor.gearset.rated_current_a(), 1.2);
+    assert_eq!(motor.max_voltage_v(), 7.2);
+    motor.mode = MotorControlMode::Voltage;
+    motor.target_voltage_mv = 12000;
+    motor.compute_loaded_torque_with_fidelity(0., 12., 0.01, 0.1, false, true);
+    assert!((motor.current_a - 2.35).abs() < 1e-8);
+    assert!((motor.torque_nm - 0.47).abs() < 1e-8);
+}
+
+#[test]
+fn winding_step_and_reflected_inertia_are_independent_of_controller_period() {
+    use MotorGearset::*;
+    let inertia = |gear| MotorState::new(gear).rotor_inertia();
+    assert!((inertia(Green) / inertia(Blue) - 9.).abs() < 1e-10);
+    assert!((inertia(Red) / inertia(Blue) - 36.).abs() < 1e-10);
+    assert!(inertia(Blue) < inertia(Exp) && inertia(Exp) < inertia(Green));
+    let mut motor = MotorState::new(Blue);
+    motor.mode = MotorControlMode::Voltage;
+    motor.target_voltage_mv = 3000;
+    motor.compute_loaded_torque_with_fidelity(0., 12., 0.001, 0.1, false, true);
+    let fraction = motor.current_a * motor.circuit_resistance_ohm() / 3.;
+    assert!((fraction - (1. - (-2.5_f64).exp())).abs() < 1e-10);
+    let mut profile = MotorProfile {
+        smart_cable_m: Some(0.6),
+        ..Default::default()
+    };
+    assert!((profile.path_resistance_ohm() - 0.17).abs() < 1e-10);
+    profile.series_resistance_ohm = 0.2;
+    assert_eq!(profile.path_resistance_ohm(), 0.2);
+    profile.rotor_inertia_kg_m2 = Some(0.001);
+    assert_eq!(profile.rotor_inertia(Red), 0.001);
 }

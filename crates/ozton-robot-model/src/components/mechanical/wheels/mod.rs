@@ -26,7 +26,9 @@ pub struct Wheel {
 impl Wheel {
     pub fn drag(self, p: &PhysicsParams) -> f64 {
         if p.fidelity.drag_and_stiction {
-            self.roller_viscous_drag.unwrap_or(p.roller_viscous_drag)
+            self.roller_viscous_drag
+                .unwrap_or(omni::DEFAULT_VISCOUS_DRAG)
+                * p.omni_lateral_scale
         } else {
             0.
         }

@@ -38,7 +38,7 @@ impl MechanicalNetwork {
         let mut trains = Vec::new();
         let mut joint_reflected_inertia = vec![0.; robot.joints.len()];
         let mut endpoints = vec![(0, 0.); robot.joints.len()];
-        for mut members in rigid.groups().expect("validated shaft ratios") {
+        for members in rigid.groups().expect("validated shaft ratios") {
             let seed = members[0].index;
             if members.len() == 1
                 && joint_motors[seed].is_empty()
@@ -48,10 +48,9 @@ impl MechanicalNetwork {
                 continue;
             }
             let mut motors = Vec::new();
-            for member in &mut members {
+            for member in &members {
                 let ji = member.index;
                 endpoints[ji] = (trains.len(), member.ratio);
-                member.efficiency = member.efficiency.clamp(0.35, 1.);
                 for motor in &joint_motors[ji] {
                     motors.push((motor.port, *member));
                     let profile = robot
@@ -60,7 +59,7 @@ impl MechanicalNetwork {
                         .get(&motor.id)
                         .copied()
                         .unwrap_or_default();
-                    joint_reflected_inertia[ji] += profile.rotor_inertia();
+                    joint_reflected_inertia[ji] += profile.rotor_inertia(motor.gearset);
                 }
             }
 

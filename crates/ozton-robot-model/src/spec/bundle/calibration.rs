@@ -36,12 +36,13 @@ impl SimRobotSpec {
                 profile.speed_scale = motor.gearset.nominal_emf_v_per_rpm()
                     / (e.emf_v_per_rpm * self.physics.motor_speed_scale);
                 profile.series_resistance_ohm = e.resistance_ohm - armature;
+                profile.smart_cable_m = None;
             }
             // At zero speed there is no back EMF. The bidirectional fit
             // separates kS from the signed constant load (e.g. gravity).
             if let Some(ff) = fit.feedforward {
                 profile.friction_current_a =
-                    Some(ff.ks_v / (armature + profile.series_resistance_ohm));
+                    Some(ff.ks_v / (armature + profile.path_resistance_ohm()));
             }
         }
         for sensor in &self.sensors {

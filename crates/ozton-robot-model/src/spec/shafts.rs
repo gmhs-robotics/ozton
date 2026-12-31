@@ -39,7 +39,7 @@ impl SimRobotSpec {
             let Some(ratio) = c.kind.signed_ratio_b_per_a() else {
                 continue;
             };
-            let efficiency = c.efficiency.clamp(0.4, 1.);
+            let efficiency = c.efficiency;
             if let Some(chain) = chains
                 .iter_mut()
                 .find(|m| [m.a, m.b] == [a, b] || [m.b, m.a] == [a, b])

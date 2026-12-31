@@ -14,7 +14,31 @@ pub struct Distance {
     pub min_return: f64,
 }
 
+pub struct Echo {
+    distance: f64,
+    cosine: f64,
+    piece: bool,
+    signal: f64,
+}
+
 impl Distance {
+    pub const MAX_M: f64 = v5_distance::MAX_M;
+
+    pub fn echo(&self, distance: f64, incidence: f64, piece: bool, strength: f64) -> Option<Echo> {
+        let cosine = incidence.abs().min(1.);
+        let signal = strength * cosine / distance.powi(2);
+        ((v5_distance::MIN_M..=Self::MAX_M).contains(&distance)
+            && cosine >= self.min_incidence_cos
+            && signal > 0.
+            && signal >= self.min_return)
+            .then_some(Echo {
+                distance,
+                cosine,
+                piece,
+                signal,
+            })
+    }
+
     pub fn measure(
         &self,
         port: u8,
@@ -22,7 +46,7 @@ impl Distance {
         orientation: Rotation,
         rng: &mut SimRng,
         noise: Option<f64>,
-        mut cast: impl FnMut(Vector) -> Option<(f64, Vector, bool)>,
+        mut cast: impl FnMut(Vector) -> Option<Echo>,
     ) -> DistanceSensorState {
         let mut out = DistanceSensorState {
             port,
@@ -43,19 +67,16 @@ impl Distance {
                     let (y, x) = (f64::from(i) * std::f64::consts::FRAC_PI_4).sin_cos();
                     Vector::new(s * x, c, s * y)
                 };
-                let dir = orientation * dir;
-                let (distance, normal, piece) = cast(dir)?;
-                let cos = dir.dot(normal).abs().min(1.);
-                let signal = cos / distance.powi(2);
-                ((v5_distance::MIN_M..=v5_distance::MAX_M).contains(&distance)
-                    && cos >= self.min_incidence_cos
-                    && signal > 0.
-                    && signal > 0.
-                    && signal >= self.min_return)
-                    .then_some((distance, cos, piece, signal))
+                cast(orientation * dir)
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((mut d, cos, piece, signal)) = nearest {
+            .min_by(|a, b| a.distance.total_cmp(&b.distance));
+        if let Some(Echo {
+            distance: mut d,
+            cosine: cos,
+            piece,
+            signal,
+        }) = nearest
+        {
             if let Some(default) = noise {
                 // Photon shot noise falls with the square root of the return.
                 let sigma = self.noise_m.unwrap_or(default) / signal.sqrt();
@@ -76,4 +97,20 @@ impl Distance {
         }
         out
     }
+}
+
+#[test]
+fn clear_sheet_returns_are_weaker_and_transmission_counts_both_directions() {
+    use crate::components::polycarbonate::{IR_REFLECTION, IR_TRANSMISSION};
+    let sensor = Distance {
+        min_return: 0.1,
+        ..Default::default()
+    };
+    assert!((0.09..0.10).contains(&IR_REFLECTION));
+    assert!(sensor.echo(0.5, 1., false, IR_REFLECTION).is_some());
+    assert!(sensor.echo(1., 1., false, IR_REFLECTION).is_none());
+    let echo = sensor
+        .echo(1.5, 1., false, IR_TRANSMISSION.powi(2))
+        .unwrap();
+    assert!((echo.signal - 0.86_f64.powi(2) / 2.25).abs() < 1e-10);
 }

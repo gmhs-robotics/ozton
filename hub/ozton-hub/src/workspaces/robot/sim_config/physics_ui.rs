@@ -76,17 +76,17 @@ pub(super) fn show(
         ui.table("physics_params_grid", |ui| {
             changed |= param_row(
                 ui,
-                "Omni roller friction",
-                &mut params.roller_resistance,
-                0.01..=1.5,
-                "μ",
+                "Tire grip on foam",
+                &mut params.tire_grip_scale,
+                0.0..=2.0,
+                "×",
             );
             changed |= param_row(
                 ui,
-                "Omni viscous drag",
-                &mut params.roller_viscous_drag,
-                0.0..=5.0,
-                "N·s/m",
+                "Omni lateral drag",
+                &mut params.omni_lateral_scale,
+                0.0..=3.0,
+                "×",
             );
             changed |= param_row(
                 ui,
@@ -97,24 +97,10 @@ pub(super) fn show(
             );
             changed |= param_row(
                 ui,
-                "Linear drag",
-                &mut params.viscous_lin_drag,
-                0.0..=25.0,
-                "N·s/m",
-            );
-            changed |= param_row(
-                ui,
-                "Drivetrain eff.",
-                &mut params.transmission_efficiency,
-                0.2..=1.0,
-                "η",
-            );
-            changed |= param_row(
-                ui,
-                "Bearing stiction",
-                &mut params.bearing_stiction_nm,
-                0.0..=0.5,
-                "N·m",
+                "IMU scale error",
+                &mut params.imu_scale_error,
+                -0.1..=0.1,
+                "fraction",
             );
             changed |= param_row(
                 ui,
@@ -248,10 +234,18 @@ fn device_timing(ui: &mut Form, bundle: &mut RobotCadBundle, selected: &mut Stri
     {
         let mut motor = profiles.motors.get(selected).copied().unwrap_or_default();
         let mut response = motor.velocity_response_s.unwrap_or_default() * 1000.;
+        let mut cable = motor.smart_cable_m.unwrap_or_default();
         ui.scope(("velocity", selected.as_str()), |ui| {
             ui.label("Velocity response (0 uses catalog)");
-            if ui.number(&mut response, Some(0.0..=1000.0), "ms") {
+            let response_changed = ui.number(&mut response, Some(0.0..=1000.0), "ms");
+            ui.label("Smart Cable length (0 disables estimate)");
+            let cable_changed = ui.number(&mut cable, Some(0.0..=10.0), "m");
+            if response_changed || cable_changed {
                 motor.velocity_response_s = (response > 0.).then_some(response / 1000.);
+                if cable_changed {
+                    motor.smart_cable_m = (cable > 0.).then_some(cable);
+                    motor.series_resistance_ohm = 0.;
+                }
                 if motor == Default::default() {
                     profiles.motors.remove(selected);
                 } else {

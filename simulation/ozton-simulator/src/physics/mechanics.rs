@@ -56,9 +56,17 @@ impl PhysicsWorld {
     /// into Rapier rigid bodies, keeping coupled gear trains kinematically synchronized.
     pub(super) fn step_mechanics(&mut self, dt: f64) {
         let battery_v = self.brain.bus_voltage_v;
-        let params = self.robot.physics;
-        let fidelity = params.fidelity;
-        let eff_scale = (params.transmission_efficiency / 0.90).clamp(0.45, 1.15);
+        let fidelity = self.robot.physics.fidelity;
+        self.brain.limit_motors(
+            &mut self.motors,
+            self.robot.motors.len(),
+            if fidelity.battery_simulation && fidelity.motor_current_limit {
+                self.battery.current_a
+            } else {
+                0.
+            },
+            dt,
+        );
 
         self.robot_physics
             .mechanics
@@ -76,20 +84,15 @@ impl PhysicsWorld {
                 continue;
             }
 
-            // The live bodies already include the rotors. Apply the inertia floor once.
-            let i_tot = w_sum.max(params.shaft_inertia_kg_m2);
             let damping_tot: f64 = train
                 .motors
                 .iter()
                 .map(|&(port, shaft)| {
                     let m = &self.motors[usize::from(port - 1)];
-                    m.back_emf_damping()
-                        * (shaft.efficiency * eff_scale).clamp(0.35, 1.0)
-                        * shaft.ratio
-                        * shaft.ratio
+                    m.back_emf_damping() * shaft.efficiency * shaft.ratio * shaft.ratio
                 })
                 .sum();
-            let tau_mech = i_tot / damping_tot.max(1e-9);
+            let tau_mech = w_sum / damping_tot.max(1e-9);
 
             let mut q_motor = 0.0;
             for &(port, shaft) in &train.motors {
@@ -106,7 +109,7 @@ impl PhysicsWorld {
                 );
                 // Efficiency reduces driving torque. Braking never amplifies it.
                 let power_eff = if m_tau * speed >= 0.0 {
-                    (shaft.efficiency * eff_scale).clamp(0.35, 1.0)
+                    shaft.efficiency
                 } else {
                     1.
                 };
@@ -131,7 +134,7 @@ impl PhysicsWorld {
                 let w = live_i * tj.ratio * tj.ratio;
                 let share = w / w_sum;
                 let j_eff = (q_motor * share) / tj.ratio;
-                steps[tj.index].effort += j_eff * tj.efficiency.clamp(0.4, 1.0);
+                steps[tj.index].effort += j_eff * tj.efficiency;
 
                 if train.joints.len() > 1 {
                     let j_state = &self.joints[tj.index];

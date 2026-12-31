@@ -160,11 +160,6 @@ impl RobotPhysics {
             if !super::contact_materials::is_wheel(&sim.colliders[collider]) {
                 continue;
             }
-            let parent_body = robot
-                .joints
-                .iter()
-                .find(|j| j.child_body == link.id)
-                .and_then(|j| self.links.get(&j.parent_body).copied());
             let wheel = robot
                 .components
                 .wheels
@@ -174,7 +169,6 @@ impl RobotPhysics {
             self.wheel_colliders.push(AnisotropicCollider {
                 collider,
                 body: self.links[&link.id],
-                parent_body,
                 rollers: wheel
                     .rollers
                     .map(crate::components::wheel::omni::RollerBank::new),
@@ -187,23 +181,9 @@ impl RobotPhysics {
     }
 
     pub fn update_mass(&mut self, sim: &mut RapierWorld, robot: &SimRobotSpec) {
-        let p = robot.physics;
-        let default_restitution = crate::PhysicsParams::default().restitution;
         let mass = crate::components::chassis::mass_properties(robot);
         let b = &mut sim.bodies[self.chassis];
         b.set_additional_mass_properties(mass, true);
         b.recompute_mass_properties_from_colliders(&sim.colliders);
-        for &(c_handle, body, index) in &self.colliders {
-            let c_spec = &robot.bodies[body].colliders[index];
-            // Preserve per-component authored restitution (e.g. wheels 0.05, polycarbonate 0.15),
-            // while allowing global `PhysicsParams.restitution` tuning on default structural parts.
-            let use_global = (c_spec.restitution - default_restitution).abs() < 1e-6;
-            let target = if use_global {
-                p.restitution
-            } else {
-                c_spec.restitution
-            };
-            sim.colliders[c_handle].set_restitution(target);
-        }
     }
 }

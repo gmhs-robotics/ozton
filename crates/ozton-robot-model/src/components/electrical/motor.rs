@@ -49,6 +49,7 @@ pub struct MotorState {
     pub voltage_limit_mv: i32,
     pub current_limit_ma: i32,
     effective_current_limit_a: f64,
+    pub(super) brain_limit_a: f64,
     /// Software-readable encoder position (tareable independently of physical shaft).
     pub position_rev: f64,
     /// Underlying physical shaft position in revolutions (continuous).
@@ -95,8 +96,9 @@ impl MotorState {
             target_position_rev: 0.0,
             hold_position_rev: 0.0,
             voltage_limit_mv: (gearset.nominal_voltage_v() * 1000.0) as i32,
-            effective_current_limit_a: gearset.rated_current_a(),
-            current_limit_ma: (gearset.rated_current_a() * 1000.0) as i32,
+            brain_limit_a: gearset.stall_current_limit_a(),
+            effective_current_limit_a: gearset.stall_current_limit_a(),
+            current_limit_ma: (gearset.stall_current_limit_a() * 1000.0) as i32,
             position_rev: 0.0,
             shaft_position_rev: 0.0,
             velocity_rpm: 0.0,

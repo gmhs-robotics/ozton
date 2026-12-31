@@ -65,7 +65,11 @@ impl<'path> ProfiledFollower<'path> {
         }
         if matches!(self.guidance, Guidance::PurePursuit) {
             // Longer steering previews must not give the final approach more of the path.
-            let radius = self.lookahead.nominal().min(ozton_math::qty!(0.16 m)).value;
+            let radius = self
+                .lookahead
+                .nominal()
+                .min(crate::PathConfig::DEFAULT.lookahead.nominal())
+                .value;
             remaining <= (0.5 * radius).max(tolerance.value) && distance_to_end <= radius
         } else {
             self.elapsed >= self.planned_duration()

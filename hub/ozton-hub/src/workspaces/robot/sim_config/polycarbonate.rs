@@ -90,7 +90,7 @@ pub(super) fn edit(ui: &mut Form, poly: &mut Polycarbonate, palette: Palette) ->
         .map(|m| format!("{:.1} g", m * 1000.0))
         .unwrap_or_else(|| "CAD volume".into());
     let ir_mode = if poly.finish.is_optically_clear() {
-        "Clear (IR pass-through)"
+        "Clear (partial IR reflection)"
     } else {
         "Opaque (IR reflective)"
     };

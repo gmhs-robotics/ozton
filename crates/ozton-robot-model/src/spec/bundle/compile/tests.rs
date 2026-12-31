@@ -60,7 +60,7 @@ fn contact_edits_follow_reimported_mass_and_preserve_legacy_overrides() {
     let mut bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();
     let mut measured = bundle.compile().unwrap().physics;
     measured.mass_kg += 1.;
-    measured.viscous_lin_drag = 3.;
+    measured.tire_grip_scale = 3.;
     bundle.overrides.physics = Some(measured);
     bundle.overrides.derive_mass = false;
     assert_eq!(bundle.compile().unwrap().physics, measured);
@@ -69,10 +69,10 @@ fn contact_edits_follow_reimported_mass_and_preserve_legacy_overrides() {
     bundle.constraints.bodies[0].mass_kg += 0.5;
     let after = bundle.compile().unwrap();
     assert!((after.physics.mass_kg - before.physics.mass_kg - 0.5).abs() < 1e-8);
-    assert_eq!(after.physics.viscous_lin_drag, 3.);
+    assert_eq!(after.physics.tire_grip_scale, 3.);
     let live = before.physics.with_live_tuning(measured);
     assert_eq!(live.mass_kg, before.physics.mass_kg);
-    assert_eq!(live.viscous_lin_drag, 3.);
+    assert_eq!(live.tire_grip_scale, 3.);
     bundle.constraints.mass_breakdown.onshape_reported_kg = None;
     assert_eq!(bundle.onshape_mass_scale(), None);
 }

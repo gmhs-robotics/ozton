@@ -6,3 +6,5 @@ youngs_modulus_pa = 2350000000.0
 poisson_ratio = 0.37
 restitution = 0.15
 ior = 1.585
+# Estimated one-way transmission of clear stock at 940 nm, pending perimeter tests.
+ir_transmission = 0.86

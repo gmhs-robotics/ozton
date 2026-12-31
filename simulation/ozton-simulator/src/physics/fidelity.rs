@@ -10,9 +10,7 @@ impl PhysicsWorld {
             &self.robot_physics.hinges,
             &mut self.engine.sim,
             &self.motors,
-            fidelity
-                .drag_and_stiction
-                .then_some(self.robot.physics.bearing_stiction_nm),
+            fidelity.drag_and_stiction,
         );
         self.engine.set_contact_resolution(fidelity.resolution());
         self.engine.contacts_initialized = false;

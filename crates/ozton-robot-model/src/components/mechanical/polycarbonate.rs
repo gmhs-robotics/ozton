@@ -29,6 +29,13 @@ pub const YOUNGS_MODULUS_PA: f64 = sheet::YOUNGS_MODULUS_PA;
 pub const POISSON_RATIO: f64 = sheet::POISSON_RATIO;
 pub const DEFAULT_RESTITUTION: f64 = sheet::RESTITUTION;
 pub const DEFAULT_IOR: f64 = sheet::IOR;
+pub const IR_TRANSMISSION: f64 = sheet::IR_TRANSMISSION;
+/// Normal-incidence Fresnel return from both faces, ignoring multiple internal reflections.
+pub const IR_REFLECTION: f64 = {
+    let ratio = (DEFAULT_IOR - 1.) / (DEFAULT_IOR + 1.);
+    let face = ratio * ratio;
+    face + face * (1. - face) * (1. - face)
+};
 
 /// Visual and optical finish of a polycarbonate sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

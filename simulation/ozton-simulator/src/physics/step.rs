@@ -108,7 +108,7 @@ impl PhysicsWorld {
             dt,
             &self.robot_physics,
             self.field_impl.components(),
-            self.robot.physics.fidelity.wheel_slip,
+            &self.robot.physics,
         );
         // Rapier user loads persist. Unwind in reverse when lines share a link
         // so we restore unrelated loads exactly, without accumulating roundoff.

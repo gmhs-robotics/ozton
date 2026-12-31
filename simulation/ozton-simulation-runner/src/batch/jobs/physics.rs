@@ -35,17 +35,11 @@ pub(super) fn resolve(
     }
     if p.mass_kg <= 0.
         || p.inertia_diag_kg_m2.iter().any(|&x| x <= 0.)
-        || !(0. < p.transmission_efficiency && p.transmission_efficiency <= 1.)
-        || !(0. ..=1.).contains(&p.restitution)
+        || p.imu_scale_error <= -1.
         || [
-            p.roller_resistance,
-            p.roller_viscous_drag,
+            p.tire_grip_scale,
+            p.omni_lateral_scale,
             p.rolling_resistance_coeff,
-            p.viscous_lin_drag,
-            p.viscous_yaw_drag,
-            p.contact_scrub_radius_m,
-            p.bearing_stiction_nm,
-            p.shaft_inertia_kg_m2,
             p.imu_gyro_noise_dps,
             p.distance_noise_m,
         ]

@@ -38,3 +38,18 @@ Use **Starting pose** to inspect the initial joint configuration. Check range of
 ## Update an existing model
 
 Save a known working revision before reimport. Hub retains authored configuration for matching component IDs. If a replacement part lost its identity, use **Detach for reimport** on the old part when prompted, save, fetch again and assign the port to the replacement. Check the import report, wiring and starting pose after every assembly change.
+
+## Match the model to measurements
+
+Use the [calibration runs](/docs/calibration/) to separate losses before changing **Physics**. Each measurement has one owner.
+
+| Observation | Where to adjust it |
+| --- | --- |
+| Slow start in both directions | Installed motor friction replaces the catalog no-load loss. |
+| Speed-dependent coast-down | Viscous damping on the coupled joints. Gear efficiency belongs to the CAD relation. |
+| Driven wheels slip on tile | Tire grip on foam scales peak and sliding friction together. |
+| Omni wheels resist a sideways pull | Omni lateral drag scales roller resistance and bearing damping together. Wheel width and roller geometry come from CAD when available. |
+| Supply voltage drops under load | Pack resistance acts on total battery draw. Set Smart Cable length per motor under **Device timing** to estimate wire, connector and eFuse resistance. A measured series resistance replaces this estimate. |
+| Heading error grows with turn angle | IMU scale error is fractional. A value of 0.01 adds 1% to the measured turn. Stationary calibration removes bias only. |
+
+Rotation reports start at 20 ms. Firmware can request intervals in 5 ms increments. Smart Port latency is additional delivery time. The rotation velocity filter and the clear-sheet infrared return are estimates. Check distance readings against the actual field before relying on a wall reset. The portable PVC perimeter and clear robot panels have different optical properties.

@@ -64,7 +64,7 @@ fn a_band_cannot_cross_a_supported_cup_rim_under_load() {
         // both spans, which would be threaded into its wall if they followed.
         for _ in 0..(0.120 / dt).round() as usize {
             robot.step_rubber_bands(&mut scene.sim.soft_bodies);
-            scene.step(dt, &robot, None, true);
+            scene.step(dt, &robot, None, &Default::default());
         }
         let band = scene.sim.soft_bodies.get(handle).unwrap();
         let centers = band
@@ -175,7 +175,7 @@ fn drive_roller(quality: PhysicsQuality, with_cup: bool) -> (f64, f64) {
             charge += motor.bus_current_a(12.) * motor_dt;
         }
         robot.step_rubber_bands(&mut scene.sim.soft_bodies);
-        scene.step(dt, &robot, None, true);
+        scene.step(dt, &robot, None, &Default::default());
     }
     let lift = scene
         .pieces
