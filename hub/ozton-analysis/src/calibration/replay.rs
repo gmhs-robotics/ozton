@@ -36,6 +36,9 @@ impl Reading {
             // targets also require a known encoder tare at the slice boundary.
             _ => return None,
         };
+        if !demand.is_finite() {
+            return None;
+        }
         let brake = match row.text("brake_mode") {
             "sdk_0" | "Some(Coast)" | "Coast" => MotorBrakeMode::Coast,
             "sdk_1" | "Some(Brake)" | "Brake" => MotorBrakeMode::Brake,
@@ -316,4 +319,28 @@ impl Replay {
         }
         Ok(DVector::from_vec(errors))
     }
+}
+
+#[test]
+fn nonfinite_optional_telemetry_falls_back_to_velocity() {
+    use ozton_log::{encode, Packet, Value};
+    let mut frame = Vec::new();
+    encode(
+        &mut frame,
+        "MOTOR",
+        None,
+        [
+            ("command_mode", Value::Text("velocity")),
+            ("request_rpm", Value::Number(50.)),
+            ("rpm", Value::Number(45.)),
+            ("measured_v", Value::Number(f64::INFINITY)),
+            ("position_deg", Value::Number(f64::NAN)),
+        ],
+    )
+    .unwrap();
+    let row = Row::from_packet(&Packet::from_frame(&frame).unwrap(), 1);
+    let reading = Reading::read(&row).unwrap();
+    assert_eq!(reading.rpm, 45.);
+    assert_eq!(reading.volts, None);
+    assert_eq!(reading.position_rev, None);
 }
