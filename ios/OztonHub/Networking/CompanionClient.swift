@@ -1,6 +1,6 @@
 import Foundation
 
-/// Transport abstraction used by status polling and camera publishing.
+/// Pose transport shared by manual sends and the camera publisher.
 protocol CompanionTransport: Sendable {
     func uploadPoses(
         configuration: CompanionConfiguration,
@@ -57,6 +57,7 @@ actor CompanionClient: CompanionTransport {
     }
 
     func release(_ url: URL) {
+        if lastStatusRequest?.configuration.baseURL == url { lastStatusRequest = nil }
         pinnedSessions.removeValue(forKey: url)?.session.invalidateAndCancel()
     }
 

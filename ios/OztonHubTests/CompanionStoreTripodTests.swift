@@ -211,14 +211,36 @@ final class CompanionStoreTripodTests: XCTestCase {
         publisher.selectCamera(id, at: first.baseURL, lastSequence: 40)
         XCTAssertEqual(publisher.start(configuration: first), id)
         XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 41)
+        XCTAssertNil(publisher.claimManualSequence(at: first.baseURL, exposure: 10))
         publisher.stop()
+        XCTAssertEqual(publisher.claimManualSequence(at: first.baseURL, exposure: 10), 42)
+        XCTAssertNil(publisher.claimManualSequence(at: first.baseURL, exposure: 10))
         XCTAssertEqual(publisher.start(configuration: first), id)
-        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 42)
+        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 43)
         publisher.stop()
         publisher.selectCamera(id, at: second.baseURL, lastSequence: 0)
         XCTAssertEqual(publisher.nextSequence(at: second.baseURL), 1)
         publisher.selectCamera(id, at: first.baseURL, lastSequence: 41)
-        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 43)
+        XCTAssertEqual(publisher.nextSequence(at: first.baseURL), 44)
+    }
+
+    func testChangingHubsStopsPublishingAndKeepsThePhoneIdentity() async throws {
+        let store = CompanionStore(client: makeClient(), defaults: makeDefaults())
+        defer { store.disconnect() }
+        store.hubURLInput = "http://localhost:8710"
+        store.pairingTokenInput = "one"
+        await store.connect()
+        store.startPoseStreamIfConnected()
+        XCTAssertTrue(store.publisher.isPublishing)
+        let id = store.publisher.cameraID
+        store.hubURLInput = "http://localhost:8711"
+        store.pairingTokenInput = "two"
+        await store.connect()
+        XCTAssertTrue(store.isConnected)
+        XCTAssertFalse(store.publisher.isPublishing)
+        XCTAssertEqual(store.publisher.cameraID, id)
+        XCTAssertEqual(store.selectedHub?.port, 8711)
+        XCTAssertTrue(store.savedHubs.isEmpty)
     }
 
     func testCalibrationConvergesLocksAutoStartsLiveStreamAndPreservesTagPreference() async throws {

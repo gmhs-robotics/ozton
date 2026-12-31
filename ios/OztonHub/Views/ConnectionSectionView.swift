@@ -9,6 +9,9 @@ struct ConnectionSectionView: View {
     var body: some View {
         if !store.savedHubs.isEmpty {
             Section("Saved Hubs") {
+                if let label = store.phoneLabel {
+                    LabeledContent("This phone", value: label)
+                }
                 ForEach(store.savedHubs, id: \.self) { url in
                     let selected = store.selectedHub == url
                     HStack {
@@ -28,6 +31,9 @@ struct ConnectionSectionView: View {
                         }
                         .disabled(selected && store.isConnected)
                         Menu {
+                            if !store.pausedHubs.contains(url) {
+                                Button("Disconnect") { store.disconnectHub(url) }
+                            }
                             Button("Forget Hub", role: .destructive) { removing = url }
                         } label: {
                             Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
@@ -67,6 +73,7 @@ struct ConnectionSectionView: View {
             NavigationLink("Manual pairing") {
                 OztonList {
                     manualCredentials
+                    if let notice = store.pairingNotice { Text(notice) }
                     if let message = errorMessage {
                         connectionError(message)
                     }

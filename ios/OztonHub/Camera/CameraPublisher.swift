@@ -52,7 +52,8 @@ final class CameraPublisher {
         cameraID = id
         // Older Hubs don't report the last sequence. Seed once, then count by
         // one so recording analysis can distinguish lost observations.
-        let initial = lastSequence ?? UInt64(now().timeIntervalSince1970 * 1_000_000)
+        let initial = lastSequence ?? (url.scheme == "https"
+            ? UInt64(max(0, now().timeIntervalSince1970 * 1_000_000)) : 0)
         sequences[url] = max(sequences[url] ?? initial, lastSequence ?? 0)
     }
 
