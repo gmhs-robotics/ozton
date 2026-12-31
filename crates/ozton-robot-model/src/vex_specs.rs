@@ -18,12 +18,12 @@ pub const VEX_BRAIN_MASS_KG: f64 = engineering::brain::MASS_KG;
 /// Idle VEX V5 Brain + LCD + Radio current draw in Amps.
 pub const VEX_BRAIN_IDLE_DRAW_A: f64 = engineering::brain::IDLE_DRAW_A;
 
-/// Official VEX V5 Robot Battery LiFePO4 (276-4811) mass in kg (~0.91 lbs).
+/// Official VEX V5 Robot Battery LiFePO4 (276-4811) mass in kg (~0.77 lbs).
 pub const VEX_BATTERY_MASS_KG: f64 = engineering::battery::MASS_KG;
 
 /// Official VEX V5 Smart Motor 11W (276-4840) mass in kg (~0.34 lbs).
 pub const VEX_MOTOR_11W_MASS_KG: f64 = engineering::v5_motor::MASS_KG;
-/// Official VEX V5 Smart Motor 5.5W (276-4842 / 276-7040) mass in kg (~0.21 lbs).
+/// Official VEX V5 Smart Motor 5.5W (276-4842) mass in kg (~0.25 lbs).
 pub const VEX_MOTOR_5_5W_MASS_KG: f64 = engineering::exp_motor::MASS_KG;
 
 /// Official VEX V5 Smart Sensor masses (kg) and nominal Smart Port bus currents (A).

@@ -1,5 +1,6 @@
 skus = ["276-6050"]
 aliases = ["rotation", "encoder"]
-mass_kg = 0.024
+# Official VEX 276-6050 spec: 0.05 lb (~22.7 g), 0.088 deg resolution (360/4096).
+mass_kg = 0.0227
 current_a = 0.025
 counts_per_rev = 4096
