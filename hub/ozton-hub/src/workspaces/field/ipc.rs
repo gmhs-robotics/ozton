@@ -77,7 +77,7 @@ impl crate::App {
             json!({"id":id,"sources":inputs,"layout":primary.replay.field_layout(),"layout_locked":field.layout_locked(id),
                 "field_objects_observed":field.supplies_field_objects(id),"estimate_physics":estimate.enabled,"physics_status":estimate.issue,
                 "field_control":!field.live_targets(primary.id).is_empty(),
-                "recording":recording.is_some_and(|(_,on,_)|on),"recording_status":recording.map(|(status,_,_)|status),
+                "recording":recording.is_some_and(|(_,on,_)|on),"recording_status":recording.map(|(status,_,_)|status.label()),
                 "can_record":recording.is_some_and(|(_,_,ready)|ready) && self.project.is_some(),
                 "log":primary.recording_path().or_else(||field.capture_path(primary.id))})
         }).collect();

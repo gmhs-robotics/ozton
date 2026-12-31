@@ -321,10 +321,4 @@ impl Workspace {
         }
         self.pending_recordings.clear();
     }
-
-    pub fn capture_active(&self, path: &Path) -> bool {
-        self.tabs
-            .iter()
-            .any(|tab| self.capture_path(tab.id) == Some(path))
-    }
 }

@@ -24,10 +24,10 @@ impl LibraryCommand {
                 .model
                 .runs
                 .iter()
-                .any(|entry| !hub.model.field.capture_active(&entry.path)),
+                .any(|entry| hub.model.field.capture_state(&entry.path).is_none()),
             Self::ConfirmDelete(Some(path)) | Self::Delete(path) => {
                 hub.model.runs.iter().any(|entry| entry.path == *path)
-                    && !hub.model.field.capture_active(path)
+                    && hub.model.field.capture_state(path).is_none()
             }
             _ => true,
         }
@@ -37,21 +37,27 @@ impl LibraryCommand {
 impl Hub {
     pub(crate) fn dispatch_recording_library(&mut self, action: LibraryCommand) {
         match action {
-            LibraryCommand::ConfirmCleanUp(confirm) => self.settings.runs_confirm_cleanup = confirm,
+            LibraryCommand::ConfirmCleanUp(confirm) => {
+                self.settings.runs_confirm_cleanup.clear();
+                if confirm {
+                    // A recording that finishes while the prompt is open was never confirmed.
+                    self.settings.runs_confirm_cleanup.extend(
+                        self.model
+                            .runs
+                            .iter()
+                            .filter(|entry| self.model.field.capture_state(&entry.path).is_none())
+                            .map(|entry| entry.path.clone()),
+                    );
+                }
+            }
             LibraryCommand::ConfirmDelete(path) => self.runs_confirm_delete = path,
             LibraryCommand::Refresh => self.model.refresh_runs(),
             LibraryCommand::CleanUp => {
-                if !std::mem::take(&mut self.settings.runs_confirm_cleanup) {
+                let targets = std::mem::take(&mut self.settings.runs_confirm_cleanup);
+                if targets.is_empty() {
                     return;
                 }
                 self.runs_confirm_delete = None;
-                let targets: Vec<_> = self
-                    .model
-                    .runs
-                    .iter()
-                    .filter(|entry| !self.model.field.capture_active(&entry.path))
-                    .map(|entry| entry.path.clone())
-                    .collect();
                 let mut deleted = 0;
                 let mut errors = Vec::new();
                 for path in targets {
@@ -92,8 +98,8 @@ impl Hub {
         if !self.model.runs.iter().any(|entry| entry.path == path) {
             return Err("Recording is no longer in the current project library".into());
         }
-        if self.model.field.capture_active(path) {
-            return Err("Stop the capture before deleting its recording".into());
+        if self.model.field.capture_state(path).is_some() {
+            return Err("Close the Field session before deleting its recording".into());
         }
         std::fs::remove_file(path)
             .map_err(|error| format!("Could not delete {}: {error}", path.display()))?;

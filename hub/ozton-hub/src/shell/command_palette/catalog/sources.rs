@@ -70,24 +70,24 @@ pub(super) fn recordings(hub: &Hub) -> Vec<MenuItem> {
             ),
         ]);
     }
-    let mut counts = std::collections::HashMap::new();
-    for entry in &model.runs {
-        *counts.entry(entry.path.file_name()).or_insert(0usize) += 1;
-    }
     let active_recording = model.field.recording().map(|(run, _)| &run.path);
-    for (path, in_library) in model.runs.iter().map(|entry| (&entry.path, true)).chain(
-        active_recording
-            .filter(|path| !model.runs.iter().any(|entry| &entry.path == *path))
-            .map(|path| (path, false)),
-    ) {
+    for (path, display) in model
+        .runs
+        .iter()
+        .map(|entry| (&entry.path, Some(&entry.display)))
+        .chain(
+            active_recording
+                .filter(|path| !model.runs.iter().any(|entry| &entry.path == *path))
+                .map(|path| (path, None)),
+        )
+    {
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy();
-        let target = if counts.get(&path.file_name()).copied().unwrap_or(0) > 1 {
-            path.display().to_string()
-        } else {
-            name.into_owned()
+        let target = match display {
+            Some((title, "FIELD")) => format!("{title} ({name})"),
+            _ => name.into_owned(),
         };
         items.extend([
             action(
@@ -111,7 +111,7 @@ pub(super) fn recordings(hub: &Hub) -> Vec<MenuItem> {
                 Command::SaveRecordingCopy(path.clone()),
             ),
         ]);
-        if in_library && !model.field.capture_active(path) {
+        if display.is_some() && model.field.capture_state(path).is_none() {
             items.push(action(
                 format!("Delete recording: {target}…"),
                 Command::Recordings(L::ConfirmDelete(Some(path.clone()))),
