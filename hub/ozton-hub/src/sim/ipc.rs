@@ -56,7 +56,6 @@ impl From<&TruthSnapshot> for SimStatus {
 }
 
 pub struct IpcBridge {
-    pub capture_path: PathBuf,
     pub status: Arc<Mutex<SimStatus>>,
     pub view: Arc<Mutex<Arc<SimView>>>,
     pub viewport: Arc<LiveViewport>,
@@ -67,7 +66,7 @@ pub struct IpcBridge {
 impl IpcBridge {
     pub fn bind(
         socket_path: PathBuf,
-        capture_path: PathBuf,
+        producer: ozton_workspace::field::Feed,
         robot: Option<String>,
         game: ozton_simulator::games::ProjectGame,
         field: &'static str,
@@ -88,13 +87,12 @@ impl IpcBridge {
 
         let t_status = Arc::clone(&status);
         let t_view = Arc::clone(&view);
-        let cap_path = capture_path.clone();
         let sock_cleanup = socket_path.clone();
 
         let worker = thread::spawn(move || {
             let result = run_bridge(
                 listener,
-                cap_path,
+                producer,
                 t_status,
                 t_view,
                 worker_viewport,
@@ -108,7 +106,6 @@ impl IpcBridge {
         });
 
         Ok(Self {
-            capture_path,
             status,
             view,
             viewport,
@@ -129,7 +126,7 @@ impl IpcBridge {
 #[allow(clippy::too_many_arguments)]
 fn run_bridge(
     listener: UnixListener,
-    capture_path: PathBuf,
+    feed: ozton_workspace::field::Feed,
     status: Arc<Mutex<SimStatus>>,
     view: Arc<Mutex<Arc<SimView>>>,
     viewport: Arc<LiveViewport>,
@@ -138,14 +135,7 @@ fn run_bridge(
     mut output: ozton_simulator::launch::Output,
 ) -> Result<(), crate::HubError> {
     let mut connection = connection::Connection::accept(listener, cmd_rx)?;
-    let mut capture = clock.and_then(|clock| Capture::open(&capture_path, view, &clock));
-    if let Err(error) = &capture {
-        crate::app::journal::event(
-            "ERROR",
-            "sim",
-            format!("opening recording {}: {error}", capture_path.display()),
-        );
-    }
+    let mut capture = Ok(Capture::open(feed, view, &clock?)?);
     let mut frames = FrameDecoder::with_capacity(16_384);
     let mut tmp = [0u8; 16_384];
     let mut last_scene = Instant::now();
@@ -198,7 +188,7 @@ fn run_bridge(
         }
 
         if last_scene.elapsed() >= SCENE_INTERVAL {
-            record(&mut capture, |cap| cap.file.publish());
+            record(&mut capture, |cap| cap.history.publish());
             last_scene = Instant::now();
         }
 
@@ -208,7 +198,7 @@ fn run_bridge(
     };
     drop(connection);
     capture
-        .and_then(|mut capture| capture.file.finish())
-        .map_err(|error| format!("Could not save simulator recording: {error}"))?;
+        .and_then(|mut capture| capture.history.finish())
+        .map_err(|error| format!("Simulator preview failed: {error}"))?;
     Ok(transfer.map_err(|error| format!("Recording is incomplete: {error}"))?)
 }

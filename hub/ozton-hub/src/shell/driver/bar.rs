@@ -146,12 +146,7 @@ impl Hub {
                         ))
                     });
             }
-            bar = bar.child(action(
-                "Stop",
-                Button::Secondary,
-                true,
-                SimAction::Stop { setup_again: true },
-            ));
+            bar = bar.child(action("Stop", Button::Secondary, true, SimAction::Stop));
         } else if !sim.locked() {
             if sim.mode == SimMode::Match {
                 bar = bar.child(action(

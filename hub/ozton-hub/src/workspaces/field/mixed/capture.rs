@@ -1,228 +1,129 @@
-//! A session follows each live input's published file offset. Immutable replays
-//! are attached once. Neither scrolling nor the UI's retained window drives storage.
-use std::{
-    collections::BTreeMap,
-    num::NonZeroUsize,
-    path::{Path, PathBuf},
-    sync::{mpsc, Arc},
+use std::{path::Path, sync::mpsc};
+
+use ozton_workspace::{
+    capture::InputInfo,
+    field::{Feed, Recorder},
 };
 
-use ozton_workspace::capture::{InputHandle, InputInfo, SessionOwner};
-
-use super::{Data, Source, Tab, Workspace};
+use super::{anchor, Data, Source, Tab, Workspace};
 use crate::HubError;
 
-struct Feed {
-    handle: InputHandle,
-    path: Option<PathBuf>,
-    published: u64,
-}
-
+#[derive(Default)]
 pub(super) struct Capture {
-    owner: SessionOwner,
-    path: PathBuf,
-    feeds: BTreeMap<u64, Feed>,
-    phones: Vec<(InputHandle, String)>,
+    pub(super) writer: Option<Recorder>,
+    feeds: Vec<(u64, Feed)>,
+    saving: Option<mpsc::Receiver<()>>,
+    pub(super) failed: bool,
 }
 
-pub(super) type Finished = mpsc::Receiver<Result<PathBuf, String>>;
-
-impl Tab {
-    fn preview_phone(&self) -> Option<&str> {
-        match (&self.source, &self.data) {
-            (Source::Camera(view), Some(Data::Camera(camera)))
-                if !view.is_combined()
-                    && !view.capture.started()
-                    && camera.active()
-                    && !camera.recording_enabled() =>
-            {
-                Some(&view.publisher)
-            }
-            _ => None,
+impl Capture {
+    pub(super) fn recording(&self) -> bool {
+        !self.feeds.is_empty()
+    }
+    pub(super) fn busy(&self) -> bool {
+        self.recording() || self.saving.is_some()
+    }
+    pub(super) fn status(&self) -> &'static str {
+        if self.failed {
+            "Recording failed"
+        } else if self.saving.is_some() {
+            "Saving…"
+        } else if self.recording() {
+            "● Recording"
+        } else {
+            "Not recording"
         }
     }
+}
 
-    pub(super) fn capture_ready(&self) -> bool {
-        if self.is_loading() {
-            return false;
+impl Drop for Capture {
+    fn drop(&mut self) {
+        if let Some(writer) = self.writer.take() {
+            if let Err(error) = writer.finish() {
+                crate::app::journal::event(
+                    "ERROR",
+                    "session",
+                    format!("Closing recording: {error}"),
+                );
+            }
         }
-        match &self.source {
-            Source::Camera(view) if !view.capture.started() => self.preview_phone().is_some(),
-            Source::Usb(live) => live.connected() && live.capture_path().is_some(),
-            _ => self
-                .history()
-                .is_some_and(|session| !session.rows.is_empty()),
+    }
+}
+
+impl Tab {
+    pub(in crate::workspaces::field) fn connected(&self) -> bool {
+        match (&self.source, &self.data) {
+            (_, Some(Data::Camera(camera))) => camera.active(),
+            (Source::Usb(live), _) => live.connected(),
+            (source, _) => source.streaming(),
+        }
+    }
+    pub(in crate::workspaces::field) fn feed(&self) -> Option<Feed> {
+        match (&self.source, &self.data) {
+            (Source::Usb(live), _) => live.feed(),
+            (Source::Simulation(sim), _) => Some(sim.feed()),
+            (_, Some(Data::Camera(camera))) if camera.active() => Some(camera.feed.clone()),
+            _ => None,
         }
     }
 }
 
 impl Workspace {
-    pub(super) fn start_capture(&mut self, session: u64, root: &Path) -> Result<(), HubError> {
-        if self.sessions.captures.contains_key(&session)
-            || self.sessions.finishing.contains_key(&session)
-        {
-            return Err("Session is already recording".into());
+    pub(in crate::workspaces::field) fn start_capture(
+        &mut self,
+        session: u64,
+        root: &Path,
+    ) -> Result<(), HubError> {
+        let mut inputs = Vec::new();
+        let mut feeds = Vec::new();
+        let state = self.sessions.open.get(&session).ok_or("Session closed")?;
+        if state.capture.busy() || state.capture.failed {
+            return Err("Recorder unavailable".into());
         }
-        let mut owner = SessionOwner::new(root)?;
-        let mut phones = Vec::new();
-        let mut feeds = BTreeMap::new();
-        let mut selected = Vec::new();
-        let mut names = super::identities::Identities::default();
-        for (&key, input) in &self.sessions.inputs {
-            if input.session != session || self.sessions.excluded.contains(&key) {
-                continue;
-            }
-            let Some(tab) = self.owner_view(key) else {
-                continue;
-            };
-            if !tab.capture_ready() {
-                return Err(
-                    format!("Connect {} or exclude it from the recording", tab.title()).into(),
-                );
-            }
-            let history = tab.history().unwrap_or_default();
-            let mut info = history.input.clone().unwrap_or_else(|| {
-                InputInfo::new(
-                    format!("{}-{key}", tab.source.kind()),
-                    format!("robot-{}", input.entity),
-                    input.clock,
-                )
-            });
-            names.assign(&mut info, input.entity);
-            if info.clock != input.clock {
-                info.segments.clear();
-            }
-            info.clock = input.clock;
+        for &key in &state.sources {
+            let tab = self.owner_view(key).ok_or("Missing source")?;
+            let feed = tab
+                .feed()
+                .ok_or_else(|| format!("Waiting for {}", tab.title()))?;
+            let input = self.sessions.inputs.get(&key).ok_or("Missing input")?;
+            let mut info = InputInfo::new(
+                format!("{}-{key}", tab.source.kind()),
+                format!("robot-{}", input.entity),
+                Some(anchor(0, 0)),
+            );
+            info.references.insert("title".into(), tab.title());
             info.references
-                .entry("title".into())
-                .or_insert_with(|| tab.title());
-            let live = tab.source.streaming() || tab.preview_phone().is_some();
-            let handle = owner.attach(info, if live { Arc::default() } else { history })?;
-            if live {
-                let path = if let Some(publisher) = tab.preview_phone() {
-                    phones.push((handle.clone(), publisher.to_owned()));
-                    None
-                } else {
-                    Some(
-                        tab.recording_path()
-                            .ok_or("Live source has no capture file")?
-                            .to_owned(),
-                    )
-                };
-                feeds.insert(
-                    key,
-                    Feed {
-                        handle: handle.clone(),
-                        path,
-                        published: 0,
-                    },
-                );
+                .insert("operator_field".into(), state.layout.get().id().into());
+            inputs.push((info, feed.clone()));
+            feeds.push((key, feed));
+        }
+        let capture = &mut self
+            .sessions
+            .open
+            .get_mut(&session)
+            .ok_or("Session closed")?
+            .capture;
+        if let Some(writer) = &mut capture.writer {
+            if let Err(error) = writer.resume(inputs) {
+                capture.failed = true;
+                return Err(error.into());
             }
-            selected.push(handle);
+        } else {
+            capture.writer = Some(Recorder::start(root, inputs)?);
         }
-        // Queue only file offsets. One slot per input per outstanding history checkpoint.
-        let capacity = NonZeroUsize::new(selected.len().saturating_mul(64))
-            .ok_or("Choose inputs to record")?;
-        let path = owner.start(&selected, capacity)?;
-        let mut capture = Capture {
-            owner,
-            path,
-            feeds,
-            phones: Vec::new(),
-        };
-        for (handle, publisher) in phones {
-            let result = self
-                .listener
-                .as_ref()
-                .ok_or_else(|| HubError::from("Connect the iPhone before recording"))
-                .and_then(|listener| listener.start_camera(&publisher));
-            if let Err(error) = result {
-                self.sessions.captures.insert(session, capture);
-                self.finish_capture(session, Some(error.to_string()));
-                return Err(error);
-            }
-            capture.phones.push((handle, publisher));
-        }
-        let snapshot = capture.feeds.is_empty();
-        self.sessions.captures.insert(session, capture);
-        if snapshot {
-            self.finish_capture(session, None);
-        }
+        capture.feeds = feeds;
         Ok(())
     }
 
-    fn checkpoint(&self, key: u64) -> Option<u64> {
-        match &self.owner_view(key)?.source {
-            Source::Usb(live) => Some(live.view()?.native_bytes),
-            Source::Simulation(sim) => Some(sim.view()?.native_bytes),
-            Source::Camera(view) => self.publishers.get(&view.publisher)?.recording_checkpoint(),
-            _ => None,
-        }
-    }
-
-    // The finish action may arrive between UI polls. Queue the latest published
-    // checkpoint before closing the worker, even on an immediate start/stop.
-    fn advance_capture(&self, capture: &mut Capture) -> Option<String> {
-        let mut failure = None;
-        capture.feeds.retain(|key, feed| {
-            let Some(tab) = self.owner_view(*key) else {
-                failure = Some("Recording input disappeared before finalization".to_owned());
-                return false;
-            };
-            let done = matches!(tab.source, Source::Replay { .. });
-            let offset = self.checkpoint(*key);
-            if !done && offset.is_none_or(|n| n == feed.published) {
-                return true;
-            }
-            // A preview creates its native log on the first pose after Record.
-            if feed.path.is_none() {
-                feed.path = tab.recording_path().map(Path::to_owned);
-            }
-            let Some(path) = &feed.path else {
-                return true;
-            };
-            if let Err(e) = capture.owner.follow(&feed.handle, path, offset) {
-                failure = Some(e.to_string());
-            }
-            feed.published = offset.unwrap_or_default();
-            !done
-        });
-        failure
-    }
-
-    pub(in crate::workspaces::field) fn phone_capture_session(&self, id: u64) -> Option<u64> {
-        let tab = self.tabs.iter().find(|tab| tab.id == id)?;
-        let Source::Camera(view) = &tab.source else {
-            return None;
-        };
-        let session = self.sessions.inputs.get(&tab.input)?.session;
-        let capture = self.sessions.captures.get(&session)?;
-        capture
-            .phones
-            .iter()
-            .any(|(_, name)| name == &view.publisher)
-            .then_some(session)
-    }
-
     pub(crate) fn recording_sessions(&self) -> bool {
-        !self.sessions.captures.is_empty() || !self.sessions.finishing.is_empty()
+        self.sessions
+            .open
+            .values()
+            .any(|state| state.capture.busy())
     }
 
     pub(crate) fn finish_sessions(&mut self) {
-        for session in self.sessions.captures.keys().copied().collect::<Vec<_>>() {
-            self.finish_capture(session, None);
-        }
-    }
-
-    pub(in crate::workspaces::field) fn finish_phone_captures(&mut self) {
-        let sessions = self
-            .sessions
-            .captures
-            .iter()
-            .filter(|(_, capture)| !capture.phones.is_empty())
-            .map(|(&session, _)| session)
-            .collect::<Vec<_>>();
-        for session in sessions {
+        for session in self.sessions.open.keys().copied().collect::<Vec<_>>() {
             self.finish_capture(session, None);
         }
     }
@@ -232,94 +133,71 @@ impl Workspace {
         session: u64,
         failure: Option<String>,
     ) {
-        let Some(mut capture) = self.sessions.captures.remove(&session) else {
+        let Some(state) = self.sessions.open.get_mut(&session) else {
             return;
         };
-        let mut failure = failure.or_else(|| self.advance_capture(&mut capture));
-        let mut closing = Vec::new();
-        for (handle, publisher) in capture.phones {
-            if let Some(listener) = &self.listener {
-                closing.push((handle, listener.stop_camera(publisher)));
-            } else {
-                failure = Some(format!(
-                    "Lost the connection to {publisher} while recording"
-                ));
-            }
+        let capture = &mut state.capture;
+        if !capture.recording() {
+            return;
         }
-        let (tx, rx) = mpsc::channel();
-        self.sessions.finishing.insert(session, rx);
-        std::thread::spawn(move || {
-            // Flush through the last accepted phone batch, including any that
-            // arrived between the last UI checkpoint and stopping the writer.
-            for (handle, receiver) in closing {
-                let result = receiver
-                    .recv()
-                    .map_err(|error| error.to_string())
-                    .and_then(|result| result.map_err(|error| error.to_string()))
-                    .and_then(|path| {
-                        path.ok_or_else(|| "No iPhone poses received during recording".to_owned())
-                    })
-                    .and_then(|path| {
-                        capture
-                            .owner
-                            .follow(&handle, &path, None)
-                            .map_err(|error| error.to_string())
-                    });
-                if let Err(error) = result {
-                    failure.get_or_insert(error);
+        capture.feeds.clear();
+        if let Some(writer) = &mut capture.writer {
+            match writer.pause() {
+                Ok(receiver) => capture.saving = Some(receiver),
+                Err(error) => {
+                    capture.failed = true;
+                    self.sessions.errors.push(error.to_string());
                 }
             }
-            let result = capture
-                .owner
-                .stop()
-                .map_err(|e| e.to_string())
-                .and(match failure {
-                    Some(message) => Err(message),
-                    None => Ok(capture.path),
-                });
-            if let Err(error) = tx.send(result) {
-                crate::app::journal::event("ERROR", "session recording", error.to_string());
-            }
-        });
+        }
+        if let Some(error) = failure {
+            capture.failed = true;
+            self.sessions.errors.push(error);
+        }
     }
 
     pub(in crate::workspaces::field) fn poll_captures(
         &mut self,
         notices: &mut Vec<Result<&'static str, HubError>>,
     ) {
-        let ids: Vec<_> = self.sessions.captures.keys().copied().collect();
-        for id in ids {
-            let Some(mut capture) = self.sessions.captures.remove(&id) else {
-                continue;
-            };
-            let failure = self.advance_capture(&mut capture);
-            let stop = capture.feeds.is_empty() || failure.is_some();
-            self.sessions.captures.insert(id, capture);
-            if stop {
-                self.finish_capture(id, failure);
+        let mut stop = Vec::new();
+        for (&id, state) in &self.sessions.open {
+            let capture = &state.capture;
+            if capture.recording() {
+                let failure = capture.writer.as_ref().and_then(Recorder::failure);
+                if failure.is_some()
+                    || capture.feeds.iter().any(|(key, feed)| {
+                        self.owner_view(*key)
+                            .and_then(Tab::feed)
+                            .is_none_or(|active| !feed.same_stream(&active))
+                    })
+                {
+                    stop.push((id, failure));
+                }
             }
         }
-        self.sessions.finishing.retain(|&session, rx| {
-            match rx.try_recv() {
-                Ok(Ok(path)) => {
-                    let still_live = self.tabs.iter().any(|tab| {
-                        self.sessions.inputs[&tab.input].session == session
-                            && tab.needs_live_frames()
-                    });
-                    if still_live {
-                        self.sessions.saved.insert(session, path);
-                    } else {
-                        self.pending_recordings.push_back(path);
+        for (id, error) in stop {
+            self.finish_capture(id, error);
+        }
+        for state in self.sessions.open.values_mut() {
+            let capture = &mut state.capture;
+            if let Some(receiver) = &capture.saving {
+                match receiver.try_recv() {
+                    Ok(()) => notices.push(Ok("Session recording saved")),
+                    Err(mpsc::TryRecvError::Empty) => continue,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        capture.failed = true;
+                        notices.push(Err("Session recording failed while saving".into()));
                     }
-                    notices.push(Ok("Session recording saved"));
                 }
-                Ok(Err(e)) => notices.push(Err(e.into())),
-                Err(mpsc::TryRecvError::Empty) => return true,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    notices.push(Err("Session recorder stopped".into()))
-                }
+                capture.saving = None;
             }
-            false
-        });
+        }
+        notices.extend(
+            self.sessions
+                .errors
+                .drain(..)
+                .map(|error| Err(error.into())),
+        );
     }
 }

@@ -75,10 +75,11 @@ impl Data<'_> {
         let mut sections = Vec::new();
         let mut physical = Vec::new();
         for run in self.train.iter().chain(&self.test) {
-            let Some(camera) = &run.camera else {
-                continue;
-            };
-            let errors = self.sim.iter().filter_map(|sim| camera.disagreement(sim));
+            let errors = run.references.iter().flat_map(|camera| {
+                self.sim
+                    .iter()
+                    .filter_map(move |sim| camera.disagreement(sim))
+            });
             let (d, h) = errors.unzip();
             if let (Some(pos), Some(yaw)) = (median(d), median(h)) {
                 physical.push(format!(
@@ -99,7 +100,7 @@ impl Data<'_> {
             .train
             .iter()
             .chain(&self.test)
-            .filter_map(|r| r.camera.as_ref().map(|c| c.summary.clone()))
+            .flat_map(|r| r.references.iter().map(|c| c.summary.clone()))
             .collect();
         if !phone.is_empty() {
             sections.push((
@@ -196,4 +197,24 @@ impl Data<'_> {
         }
         sections
     }
+}
+
+pub(super) fn session_errors(runs: &[Run]) -> Vec<String> {
+    let trajectories: Vec<_> = runs.iter().map(Trajectory::registered).collect();
+    let mut lines = Vec::new();
+    for (i, (run, left)) in runs.iter().zip(&trajectories).enumerate() {
+        for (other, right) in runs.iter().zip(&trajectories).skip(i + 1) {
+            if let Some((position, heading)) = left.rms(right) {
+                lines.push(format!(
+                    "{} ↔ {} · route offset {:+.3} s · {:.1} mm RMS · {:.2}° RMS",
+                    run.path.file_name().unwrap_or_default().to_string_lossy(),
+                    other.path.file_name().unwrap_or_default().to_string_lossy(),
+                    other.begin - run.begin,
+                    position * 1000.,
+                    heading.to_degrees()
+                ));
+            }
+        }
+    }
+    lines
 }

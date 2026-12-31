@@ -68,7 +68,7 @@ fn slow_preview_and_other_projects_cannot_interfere_with_capture() {
     let response = crate::synchronized::dispatch(
         "session",
         &serde_json::json!({
-            "manifest": file, "start_us": 0, "end_us": 100
+            "log": file, "start_us": 0, "end_us": 100
         }),
     )
     .unwrap();
@@ -118,14 +118,12 @@ fn producer_gap_fails_both_submission_and_stop() {
 }
 
 #[test]
-fn published_offsets_follow_compressed_inputs_without_preview_or_duplicate_rows() {
+fn native_frames_reach_a_readable_prefix_without_any_source_file() {
     let root = project();
-    let source = root.join("sim.log");
-    let mut producer = log::RecordingFile::compact(&source, &[]).unwrap();
     let mut owner = SessionOwner::new(&root).unwrap();
     let handle = owner
         .attach(
-            InputInfo::new("sim", "reference", Some(ClockMap::identity())),
+            InputInfo::new("sim", "robot", Some(ClockMap::identity())),
             Arc::default(),
         )
         .unwrap();
@@ -133,37 +131,30 @@ fn published_offsets_follow_compressed_inputs_without_preview_or_duplicate_rows(
         .start(std::slice::from_ref(&handle), NonZeroUsize::new(8).unwrap())
         .unwrap();
     let mut encoder = SceneEncoder::default();
-    let mut offset = log::RecordingFile::create(&root.join("header.log"), &[])
-        .unwrap()
-        .committed_bytes();
+    let mut expected = SessionBuilder::default();
     for time_us in [20, 40, 60] {
         let frame = SceneFrame::Truth(TruthSnapshot {
             time_us,
             ..Default::default()
         });
-        let bytes = encoder.encode(&frame).unwrap();
-        producer.append_now(bytes).unwrap();
-        offset += bytes.len() as u64;
-        if time_us == 20 {
-            owner.follow(&handle, &source, Some(offset)).unwrap();
-            owner.checkpoint().unwrap().recv().unwrap();
-            let prefix = log::read(&path).unwrap();
-            assert_eq!(
-                prefix[0].rows.len(),
-                log::read(&source).unwrap()[0].rows.len()
-            );
-        }
-    }
-    producer.sync().unwrap();
-    owner.follow(&handle, &source, None).unwrap();
-    owner.stop().unwrap();
-    let times = |p: &Path| {
-        log::read(p).unwrap()[0]
+        let frames = encoder.encode(&frame).unwrap();
+        expected.push_bytes(frames).unwrap();
+        owner.frames(&handle, frames).unwrap();
+        owner.checkpoint().unwrap().recv().unwrap();
+        let prefix = log::read(&path).unwrap();
+        let events = |session: &Session| {
+            session
+                .rows
+                .iter()
+                .map(|row| (row.kind.clone(), row.timestamp_us))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(events(&prefix[0]), events(&expected.snapshot()[0]));
+        assert!(prefix[0]
             .rows
             .iter()
-            .map(|r| (r.kind.clone(), r.timestamp_us))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(times(&path), times(&source));
+            .any(|row| row.timestamp_us == Some(time_us)));
+    }
+    owner.stop().unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

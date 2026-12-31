@@ -84,7 +84,7 @@ Use the `LOCALIZATION_RANGE` index for the scene's sensor key. `override_goals` 
 ## Interpretation and current limitations
 
 - The displayed robot is its estimated pose, not independent ground truth. Missing pose samples are not simulated. Trails break across sample gaps longer than 0.5 s; the pose is held at the most recent sample.
-- The field uses native CAD meshes. The robot is a pose-aligned cuboid with configurable width, length, and height. Moving scoring elements require recorded positions.
+- The field uses native CAD meshes. The robot is a pose-aligned cuboid with configurable width, length, and height. Choose the field layout in the session. Optional physics estimates motion of unobserved field pieces and fixtures. Recorded tracks take precedence.
 - The current firmware logs MCL mean/covariance and decisions, not individual particle positions. A true particle cloud, full intended route geometry, lookahead points, contact state, lift geometry or actual scoring events require appropriate recorded data. PATH_TICK is a measured trajectory, not the planned route.
 - Untimed records are visible as metadata, not placed at fabricated timestamps. The raw t_ms values are retained. When at least two TRACKING_UPDATE pairs establish a consistent tracking/logger clock offset, snapshot-derived localization telemetry is aligned to the logger clock and sample_ms is converted using the same offset. Otherwise original timestamps are used. Rows and channels from unknown kinds are retained automatically.
 - Use a known real run to verify coordinate orientation, sensor mounts, decoding, and performance before relying on replay for tuning.
@@ -121,7 +121,7 @@ Without robot CAD, the robot is a solid cuboid aligned with the logged heading. 
 
 ## Desktop visual design
 
-GPUI renders the native app and `wgpu` draws the 3D views. Field places sources on the left, session tabs above the scene, the inspector on the right and the timeline below. Panels and the split viewport are resizable by dragging their borders (double-click to reset). The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI.
+GPUI renders the native app and `wgpu` draws the 3D views. Field places sessions on the left, Overview and source tabs above the scene, the inspector on the right and the timeline below. Panels and the split viewport are resizable by dragging their borders (double-click to reset). The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI.
 
 ## Rust project IDE and deployment
 
@@ -136,9 +136,13 @@ Agents can inspect staged artifacts through `project_info`, `builds` and `verify
 ## Toolchain
 The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code generation. When `rustup` is installed, the Hub invokes the pinned compiler for firmware builds; otherwise it uses `cargo` on `PATH`. An application's own pin must match Ozton's; incompatible pins are rejected. The Vexide release is locked to 0.9.0-beta.1. CI reads the same root toolchain file rather than maintaining a second compiler pin.
 
-## USB captures
+## Field sessions
 
-In **Field**, choose **Add source → USB robot**, then select a Brain or paired controller port. Firmware must expose telemetry via the `logging` feature. Each project capture writes a unique `usb-*.log` in `runs/`. Without a project, choose the capture path in the save dialog. **Stop & review** finalizes the capture before opening it.
+Use **+** beside **Sessions** to start a session. Choose **Add source** to configure a simulation, select a USB port, choose a paired iPhone or load an immutable recording. The Overview tab combines compatible sources. A Controller connection or running simulator provides field control throughout the session.
+
+Live preview works with recording off. The first recording creates one OZLOG in the project’s **runs** directory. Stopping and restarting recording appends later observations to the same file. Each producer retains its own clock and stream identities. No preview samples are copied into the file.
+
+MCP exposes sessions and source capabilities in **workspace_state**. Use **hub_field** with an approved desktop connection to select sessions, configure sources and field physics, record, manage simulations and review calibration. Remote field control is limited to simulation. **calibrate_sessions** accepts a project and a list of saved session paths and returns a read-only report.
 
 ## Workspace terminal and diagnostics
 

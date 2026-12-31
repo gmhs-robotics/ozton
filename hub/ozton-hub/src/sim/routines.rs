@@ -35,7 +35,6 @@ impl Sim {
             self.field_settings = Default::default();
             self.behaviors = Default::default();
             self.sd_card = SdCard::Project;
-            self.return_to_setup = false;
             self.practice = Default::default();
             self.last_error = None;
         }
@@ -49,7 +48,7 @@ impl Sim {
         };
         if changed || self.game != game {
             self.game = game;
-            self.layout_id = game.for_route("").id;
+
             self.practice.alliance = Some("blue");
             self.practice.side = Some("right");
             self.select_event(MatchMode::HeadToHead);

@@ -151,7 +151,7 @@ pub struct Sim {
     socket_dir: Option<tempfile::TempDir>,
     last_error: Option<String>,
     pending_error: Option<String>,
-    pub(crate) return_to_setup: bool,
+    feed: ozton_workspace::field::Feed,
     pub(crate) behaviors: behaviors::Session,
     practice: practice::Practice,
     sd_card: SdCard,
@@ -168,7 +168,7 @@ impl Default for Sim {
     fn default() -> Self {
         Self {
             game: ProjectGame::default(),
-            layout_id: ProjectGame::default().for_route("").id,
+            layout_id: crate::scene::FieldLayout::Empty.id(),
             catalog: None,
             active_binary: None,
             route: "default".into(),
@@ -187,7 +187,7 @@ impl Default for Sim {
             socket_dir: None,
             last_error: None,
             pending_error: None,
-            return_to_setup: false,
+            feed: Default::default(),
             behaviors: Default::default(),
             practice: Default::default(),
             sd_card: SdCard::Project,
@@ -256,16 +256,25 @@ impl Sim {
     }
 
     pub fn field_layout(&self) -> crate::scene::FieldLayout {
-        crate::sim_events::field_layout(self.effective_field_id())
-            .unwrap_or(crate::scene::FieldLayout::Match)
+        crate::sim_events::field_layout(self.layout_id).unwrap_or_default()
+    }
+
+    pub(crate) fn set_field_layout(&mut self, layout: crate::scene::FieldLayout) {
+        if !self.locked() {
+            self.layout_id = layout.id();
+        }
     }
 
     pub fn select_route(&mut self, route: &str) {
         self.route = route.to_owned();
     }
 
-    pub fn capture_path(&self) -> Option<&Path> {
-        Some(self.bridge.as_ref()?.capture_path.as_path())
+    pub fn trace_base(&self) -> Option<PathBuf> {
+        Some(self.socket_dir.as_ref()?.path().join("live"))
+    }
+
+    pub(crate) fn feed(&self) -> ozton_workspace::field::Feed {
+        self.feed.clone()
     }
 
     pub(crate) fn live_viewport(&self) -> Option<Arc<LiveViewport>> {
@@ -304,6 +313,7 @@ impl Sim {
     }
 
     pub(crate) fn reset_run(&mut self) {
+        self.feed = Default::default();
         self.practice.active = None;
         self.load_plan = Default::default();
         self.last_sent_controllers = [ControllerInput::idle(0), ControllerInput::idle(1)];
@@ -509,10 +519,6 @@ impl Sim {
         profiles.validate_route(&self.route)?;
         let worker = ozton_simulation_runner::batch::jobs::try_worker()?
             .ok_or("All simulation workers are busy")?;
-        let runs_dir = root.join("runs");
-        std::fs::create_dir_all(&runs_dir)
-            .map_err(|error| format!("Could not create runs folder: {error}"))?;
-        let capture_path = runs_dir.join(crate::workspaces::field::capture_name("sim"));
         let socket_dir = tempfile::Builder::new()
             .prefix("ozton-sim-")
             .tempdir_in(ozton_simulator::local_socket::temp_root())
@@ -522,7 +528,7 @@ impl Sim {
         let robot = ozton_simulator::load_project_description(root)
             .ok()
             .map(|manifest| manifest.name);
-        let trace = ozton_simulator::behavior::Trace::path(&capture_path);
+        let trace = ozton_simulator::behavior::Trace::path(&socket_dir.path().join("live"));
         let mut settings = ozton_simulator::launch::Settings::from_environment();
         settings.set(
             ozton_simulator::behavior::Library::LAUNCH_SETTING,
@@ -557,7 +563,7 @@ impl Sim {
         let output = ozton_simulator::launch::Output::redirect(&mut cmd)?;
         let bridge = ipc::IpcBridge::bind(
             socket_path,
-            capture_path,
+            self.feed.clone(),
             robot,
             self.game,
             self.layout_id,

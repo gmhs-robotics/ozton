@@ -13,7 +13,7 @@ impl Run {
 fn segments(runs: &[&Run]) -> Vec<Sample<1>> {
     let mut samples = Vec::new();
     for run in runs {
-        let (Some(reference), Some(d)) = (&run.camera, run.diameter()) else {
+        let Some(d) = run.diameter() else {
             continue;
         };
         let mut start = None;
@@ -43,7 +43,7 @@ fn segments(runs: &[&Run]) -> Vec<Sample<1>> {
                 continue;
             }
             start = Some((t, l, r));
-            if let Some(forward) = reference.straight_travel(a, t) {
+            if let Some(forward) = run.observed_travel(a, t) {
                 if forward * travel > 0. {
                     samples.push(([travel / d], forward));
                 }
@@ -55,7 +55,7 @@ fn segments(runs: &[&Run]) -> Vec<Sample<1>> {
 
 impl Data<'_> {
     pub(super) fn fit_diameter(&self, report: &mut Vec<String>) -> Option<f64> {
-        if self.train.iter().all(|r| r.camera.is_none()) {
+        if self.train.iter().all(|r| r.references.is_empty()) {
             report.push(
                 "Skipped drive diameter · attach iPhone tracking for independent straight travel."
                     .into(),

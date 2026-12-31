@@ -58,10 +58,10 @@ impl Tracking {
                 continue;
             };
             let (left, right) = (left * scale, right * scale);
-            let heading = match &run.camera {
-                Some(camera) => {
+            let heading = match run.references.first() {
+                Some(_) => {
                     if let Some(prev) = previous {
-                        if let Some(delta) = camera.turn(prev.time, time) {
+                        if let Some(delta) = run.observed_turn(prev.time, time) {
                             yaw += delta;
                         } else {
                             previous = None;

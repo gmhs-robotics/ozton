@@ -15,7 +15,7 @@ pub(crate) enum SimulationCommand {
     DriveDemo,
     RunBehaviorBatch,
     CancelBuild,
-    Stop { setup_again: bool },
+    Stop,
     SwitchToPractice,
     MountSd,
     EjectSd,
@@ -71,6 +71,13 @@ impl Sim {
         if let Some(bridge) = &self.bridge {
             bridge.send(ipc::SimCommand::SetCompetition(flags));
         }
+    }
+
+    pub(crate) fn configure_source(&mut self, ui: &mut Form, root: Option<&Path>, blocked: bool) {
+        self.refresh_routes(root);
+        self.setup(ui, 0, true);
+        self.routine_controls(ui, 0, !blocked && !self.locked());
+        self.simulation_settings(ui, 0, root);
     }
 
     pub fn toolbar(
@@ -189,7 +196,7 @@ impl Sim {
     ) {
         self.refresh_routes(root);
         if let Some(root) = root {
-            let capture = self.capture_path().map(Path::to_owned);
+            let capture = self.trace_base();
             editor.load_once(root);
             let editable = self.can_edit_physics()
                 && (!self.running() || self.status().is_some_and(|s| s.behavior_draft_ready));
@@ -242,8 +249,7 @@ impl Sim {
                 }
             }
             SimulationCommand::CancelBuild if self.building_host() => self.cancel_build(),
-            SimulationCommand::Stop { setup_again } if self.running() => {
-                self.return_to_setup = setup_again;
+            SimulationCommand::Stop if self.running() => {
                 self.stop();
             }
             SimulationCommand::SwitchToPractice
@@ -319,19 +325,11 @@ impl Sim {
             ui.strong("Match complete");
         }
 
-        ui.row(|ui| {
-            ui.command_button(
-                true,
-                false,
-                if done { "Review" } else { "Stop & review" },
-                session(id, SimulationCommand::Stop { setup_again: false }),
-            );
-            ui.command_button(
-                true,
-                false,
-                "Set up again",
-                session(id, SimulationCommand::Stop { setup_again: true }),
-            );
-        });
+        ui.command_button(
+            true,
+            false,
+            "Stop simulation",
+            session(id, SimulationCommand::Stop),
+        );
     }
 }

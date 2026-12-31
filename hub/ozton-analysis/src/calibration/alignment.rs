@@ -4,7 +4,7 @@ use super::{
     run::{wrap, MAX_START_M, MAX_START_RAD},
     MAX_GAP_S,
 };
-use crate::pose_comparison::CameraTrack;
+use crate::pose_comparison::PoseTrack;
 pub(super) struct Errors {
     pub distance: f64,
     pub angle: f64,
@@ -13,7 +13,7 @@ pub(super) struct Errors {
 
 pub(super) fn residuals(
     poses: &[(f64, RobotPose)],
-    track: &CameraTrack,
+    track: &PoseTrack,
     start: f64,
 ) -> Option<Errors> {
     let mut distance = 0.;
@@ -45,7 +45,7 @@ pub(super) fn residuals(
     })
 }
 
-pub(super) fn estimate(poses: &[(f64, RobotPose)], track: &CameraTrack) -> Result<f64, String> {
+pub(super) fn estimate(poses: &[(f64, RobotPose)], track: &PoseTrack) -> Result<f64, String> {
     // Bound work for long captures. At most 512 evenly spaced pose samples
     // and two minutes of pre-roll. Refine a 20 ms search to millisecond resolution.
     let sample: Vec<_> = poses
@@ -58,7 +58,7 @@ pub(super) fn estimate(poses: &[(f64, RobotPose)], track: &CameraTrack) -> Resul
         (p.x_m - first.x_m).hypot(p.y_m - first.y_m) > MAX_START_M
             || wrap(p.heading_rad - first.heading_rad).abs() > MAX_START_RAD
     }) {
-        return Err("Need distinct motion to synchronize the iPhone.".into());
+        return Err("Need distinct motion to synchronize sessions.".into());
     }
     let [a, b] = track.bounds();
     let initial = a - t;
@@ -73,8 +73,9 @@ pub(super) fn estimate(poses: &[(f64, RobotPose)], track: &CameraTrack) -> Resul
     let candidates: Vec<_> = (0..=((b - a).min(120.) / 0.02) as usize)
         .filter_map(|i| score(initial + 0.02 * i as f64))
         .collect();
-    let best = candidates.iter().min_by(|a,b|a.0.total_cmp(&b.0))
-        .ok_or("No matching iPhone trajectory. Capture the whole route and start near the same field pose.")?;
+    let best = candidates.iter().min_by(|a, b| a.0.total_cmp(&b.0)).ok_or(
+        "No matching trajectory. Capture the whole route and start near the same field pose.",
+    )?;
     let (error, start) = (-20..=20)
         .filter_map(|i| score(best.1 + 0.001 * f64::from(i)))
         .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -86,7 +87,55 @@ pub(super) fn estimate(poses: &[(f64, RobotPose)], track: &CameraTrack) -> Resul
             .iter()
             .any(|(e, t)| (t - start).abs() > MAX_GAP_S && *e <= error + 0.1)
     {
-        return Err("Ambiguous iPhone timing or large trajectory mismatch. Use one distinct route per recording.".into());
+        return Err("Ambiguous session timing or large trajectory mismatch. Use one distinct route per recording.".into());
     }
     Ok(start)
+}
+
+pub(super) fn motion(
+    left: &crate::log::Session,
+    right: &crate::log::Session,
+) -> Result<String, String> {
+    use crate::pose_comparison::{sources, Recording};
+    let select = |session: &crate::log::Session| {
+        sources(session)
+            .into_iter()
+            .filter(|name| !name.starts_with("fusion"))
+            .min_by_key(|name| {
+                if name.starts_with("truth") {
+                    0
+                } else if name.starts_with("robot") {
+                    1
+                } else {
+                    2
+                }
+            })
+            .ok_or("No independent registered pose stream")
+    };
+    let a = select(left)?;
+    let b = select(right)?;
+    let (poses, track) = PoseTrack::motion(
+        Recording {
+            session: left,
+            session_index: 0,
+            path: "left",
+            source: &a,
+        },
+        Recording {
+            session: right,
+            session_index: 0,
+            path: "right",
+            source: &b,
+        },
+        MAX_GAP_S,
+    )
+    .map_err(|error| error.to_string())?;
+    let start = estimate(&poses, &track)?;
+    let check = residuals(&poses, &track, start).ok_or("Insufficient common coverage")?;
+    Ok(format!(
+        "offset {start:+.3} s · {} pairs · {:.1} mm RMS · {:.2}° RMS",
+        check.count,
+        check.distance * 1000.,
+        check.angle.to_degrees()
+    ))
 }

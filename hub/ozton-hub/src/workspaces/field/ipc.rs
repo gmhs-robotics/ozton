@@ -36,7 +36,7 @@ impl crate::App {
                 Source::Usb(live) => {
                     live_active = live.active();
                     live_connected = live.connected();
-                    live_capture = live.capture_path().map(Path::to_path_buf);
+                    live_capture = self.field.capture_path(owner.id).map(Path::to_path_buf);
                     open_log = live_capture.clone();
                     live_pose = live.pose();
                     (live_rows, live_bytes) = live
@@ -49,22 +49,56 @@ impl crate::App {
                     session_index = *index;
                     session_count = run.sessions.len();
                 }
-                Source::Simulation(sim) => open_log = sim.capture_path().map(Path::to_path_buf),
-                Source::Camera(camera) => {
-                    open_log = self
-                        .field
-                        .publishers
-                        .get(&camera.publisher)
-                        .and_then(|camera| camera.recording_path())
-                        .map(Path::to_path_buf);
+                _ => {
+                    open_log = self.field.capture_path(owner.id).map(Path::to_path_buf);
+                    live_active = owner.connected();
+                    live_connected = live_active;
+                    live_capture = open_log.clone();
+                    if let Some(Data::Camera(camera)) = &owner.data {
+                        active_session = camera.history();
+                    }
                 }
             }
         }
         let duration_s = active_session
             .as_ref()
             .map_or(0.0, |session| session.duration);
+        use serde_json::json;
+        let field = &self.field;
+        let sessions:Vec<_>=field.session_views().map(|(id,primary)|{
+            let inputs:Vec<_>=field.tabs.iter().filter(|source|field.session_id(source.id)==Some(id)).filter_map(|source|{
+                let provider=source.source.provider()?;
+                Some(json!({"id":source.id,"title":source.title(),"kind":provider.label,"recordable":provider.claims.recordable,
+                  "connected":source.connected(),"field_control":source.source.has_field_control(),
+                  "remote_field_control":source.source.remote_control(),"robot":provider.claims.robot}))
+            }).collect();
+            let estimate=primary.replay.estimate.borrow();
+            let recording=field.recording_status(primary.id);
+            json!({"id":id,"sources":inputs,"layout":primary.replay.field_layout(),"layout_locked":field.layout_locked(id),
+                "field_objects_observed":field.supplies_field_objects(id),"estimate_physics":estimate.enabled,"physics_status":estimate.issue,
+                "field_control":!field.live_targets(primary.id).is_empty(),
+                "recording":recording.is_some_and(|(_,on,_)|on),"recording_status":recording.map(|(status,_,_)|status),
+                "can_record":recording.is_some_and(|(_,_,ready)|ready) && self.project.is_some(),
+                "log":primary.recording_path().or_else(||field.capture_path(primary.id))})
+        }).collect();
+        let active = field.active.and_then(|view| field.session_id(view));
+        let phones = field
+            .publishers()
+            .iter()
+            .filter_map(|(name, camera)| camera.active().then_some(name))
+            .collect::<Vec<_>>();
+        let devices = if let Some(Source::Usb(live)) = &field.draft {
+            live.devices()
+        } else {
+            Vec::new()
+        };
+        let fit = &self.calibration.fit;
+        let field = json!({"sessions":sessions,"active_session":active,"active_source":field.active.filter(|view|!field.overview(*view)),
+            "publishers":phones,"usb_devices":devices,"calibration":{"busy":self.calibration.job.is_some(),"sessions":fit.sessions,"issues":fit.issues,
+                "report":fit.report.as_ref().map(|report|json!({"sections":report.sections,"profile":report.profile}))}});
         ipc.update(HubSnapshot {
             summary: WorkspaceSummary {
+                field,
                 project_dir: self.root().map(Path::to_path_buf),
                 project_name: self.project.as_ref().map(|p| p.name.clone()),
                 active_page: self.page.label().to_owned(),

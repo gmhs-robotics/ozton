@@ -32,15 +32,12 @@ impl Hub {
             | Control::Step { session, .. } => session,
             Control::Cancel { .. } => return false,
         };
-        let Some(tab) = self
-            .model
-            .field
-            .tabs
-            .iter()
-            .find(|t| t.id == id && matches!(t.source, Source::Replay { .. }))
-        else {
+        let Some(tab) = self.model.field.session_views().find_map(|(session, tab)| {
+            (session == id && matches!(tab.source, Source::Replay { .. })).then_some(tab)
+        }) else {
             return false;
         };
+        let id = tab.id;
         let Some(Data::Telemetry(data)) = &tab.data else {
             return false;
         };

@@ -34,14 +34,16 @@ ozton::diagnostics::serial::set_usb_preview(Some(std::time::Duration::from_milli
 
 With SD recording active, this sends priority records and up to ten robot poses per second over USB. SD still receives all selected channels. Pass `None` for full USB output. The preview has no effect on host recordings or when the card fails to open. Check `SD_QUEUE` and `TELEMETRY_GAP` for recording loss.
 
-## Capture a source
+## Build a session
 
-- **USB** — connect the Brain or a paired V5 Controller. Choose **Field → Add source → USB robot**. Hub connects when one V5 device is available. If several are available, select one and choose **Connect**. Once logging-enabled firmware is running, look for samples. USB works without an SD card.
-- **SD card** — logging firmware opens a numbered `.log` on a writable card. Copy the completed file to the computer. Preserve the original if Hub reports damage.
-- **Simulation** — run a [practice session](/docs/simulator/). The recording can include simulated body motion and firmware estimates from the same run.
-- **Phone** — [pair and share poses](/docs/ios/), then choose **iPhone…** and pick a phone. Preview starts immediately. Choose **Record iPhone** to save a standalone capture.
+Start a session with **+** beside **Sessions**. Choose **Add source** and configure the source before adding it. Use **Overview** for the combined view and a source tab to inspect its data.
 
-Use **Disconnect & review** for a USB log or **Stop & review** for a standalone iPhone or simulation capture. Let saving finish before closing the project. To review a file later, use **Open recording…** and select the relevant session when offered.
+- **USB** lets you select the Brain or a paired Controller port.
+- **iPhone** accepts a [paired phone sharing poses](/docs/ios/). Add several phones and one USB robot in either order.
+- **Simulation** has its own robot and clock. Set up the simulation before launch.
+- **Recording** opens an immutable file in its own session. Brain SD recordings can also be opened here.
+
+Set **Empty**, **Override Skills** or **Override Match** in the session field menu. The operator chooses the layout for every source. **Estimate pieces and moving fixtures with physics** uses robot CAD and measured motion to estimate unobserved objects and lifts. This setting starts off. Estimates are for visualization only. A recorded field track takes precedence even when some samples are missing.
 
 ## Run field control from the PC
 
@@ -53,18 +55,18 @@ Connect a paired **V5 Controller** as a USB source. Find **Field control** under
 
 ### Supervised autonomous run
 
-1. With the project open, choose **Field → Add source → New live session**. Add **USB robot**, then **+ iPhone** and pick the phone sharing poses. The views open side by side. Either source can be added first.
+1. With the project open, choose **Field → Sessions → +**. Add **USB**, then **iPhone** and pick the phone sharing poses. Overview shows the combined session. Either source can be added first.
 2. In **Field control**, choose **Disabled** and verify the Controller shows Pause. Start your program on the Brain and select the route.
 3. Check both readings in **Sources**. **Connected** means the USB link is open. **Tag locked** means the phone has a fresh robot observation. Choose **Record session** once for both inputs.
-4. For an untimed run, choose **∞** and **Auton**. When finished, choose **Disabled**, verify the robot has stopped, then choose **Stop recording**. Use **Review last recording** when ready to leave the live view.
+4. For an untimed run, choose **∞** and **Auton**. When finished, choose **Disabled**, verify the robot has stopped, then choose **Stop recording**. Open the saved file as a Recording to review it.
 
 The PC sends timed transitions over USB. A disconnected cable or a stopped PC can prevent the next command, including Disabled. Keep the field clear and the physical stop accessible. Verify the mode on the hardware if Hub reports a failed command.
 
 ## Record several inputs together
 
-Add the sources to one live session. Hub keeps a USB log from connection. The iPhone preview starts without writing a log. **Record session** starts capture for the included preview phones and follows the USB log, including earlier USB samples. **Stop recording** closes the session file and the phone captures it started. The USB connection and any separately started captures stay open.
+Live data appears with recording off. Open a project and use the recording control above the scene. The first start creates one OZLOG file in the project’s runs directory. All sources write to that file in arrival order. Each source retains its timestamps and stream identities. You can start recording before launching a simulation.
 
-Open **Session options** to change which inputs to include or adjust clock alignment. The recording uses the alignment in effect at the start. Independent clocks stay independent until you align matching events in **Source options**. For existing recordings, use **Save session**.
+Stop recording to flush a readable file. Live viewing continues. Start again in the same session to append to that file with a gap. No samples from before recording or from the gap are saved. Closing the session finalizes the file.
 
 ## Investigate a missed turn
 

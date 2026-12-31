@@ -36,6 +36,7 @@ pub use competition::{CompetitionMode, CompetitionSource, CompetitionStatus, Com
 pub use decode::Decoder;
 pub use encode::{
     encode, encode as encode_typed, encode_in, encode_in as encode_typed_in, encode_record,
+    remap_stream,
 };
 pub use field::{Field, FormattedField};
 pub use flatbuffers;

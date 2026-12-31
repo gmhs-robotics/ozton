@@ -62,6 +62,14 @@ macro_rules! tool {
 
 const DESKTOP: &[Command] = &[
     Command {
+        name: "hub-field",
+        tool: tool!("Manage Field sessions. Use workspace_state for IDs, publishers, devices, capabilities and calibration results. Omit session on add to start a new session. Use hub_open_recording for immutable files. Pairing requires local confirmation. Only simulated robots accept remote field control.",false,false;action:crate::field::Action,),
+    },
+    Command {
+        name: "calibrate-sessions",
+        tool: tool!("Align saved OZLOG sessions and report errors and proposed hardware calibration without modifying the project. Use matching routes and builds. The last physical run validates a multi-run fit.",false,true;directory:Option<String>,sessions:Vec<String>,),
+    },
+    Command {
         name: "hub-open-project",
         tool: tool!("Ask the running Hub to open a project directory using its normal save and transition prompts. Check workspace_state after loading.",false,false;directory:String,),
     },

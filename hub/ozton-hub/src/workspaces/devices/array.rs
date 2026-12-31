@@ -1,6 +1,6 @@
 //! Paired iPhone publisher cards and Combined Multi-iPhone Array fusion controls.
 use gpui::{prelude::*, *};
-use gpui_component::{checkbox::Checkbox, Disableable as _};
+use gpui_component::checkbox::Checkbox;
 
 use super::status_pill;
 use crate::{
@@ -17,7 +17,6 @@ impl Hub {
     pub(super) fn iphone_publishers_row(&self, p: Palette, cx: &Context<Self>) -> Div {
         let publishers = self.model.field.publishers();
         let devices = &self.model.field.devices;
-        let locked_selection = devices.is_recording() || devices.is_fusing();
 
         let container = div().flex().flex_col().gap_2p5().px_4().py_3p5().child(
             div()
@@ -121,7 +120,6 @@ impl Hub {
                                     .child(
                                         Checkbox::new(("devices-phone-check", idx))
                                             .checked(selected)
-                                            .disabled(locked_selection)
                                             .accessibility_label(format!(
                                                 "Include {publisher} in fused array"
                                             ))
@@ -201,11 +199,6 @@ impl Hub {
         let field = &self.model.field;
         let devices = &field.devices;
         let selected = fusion::normalize_selection(&devices.selected_cameras);
-        let is_recording = devices.is_recording();
-        let is_fusing = devices.is_fusing();
-        let has_project = field.companion_project().is_some();
-        let listener_running = field.listener().is_some();
-
         let mut panel = div().flex().flex_col().gap_3().px_4().py_3p5().child(
             div()
                 .flex()
@@ -239,7 +232,7 @@ impl Hub {
                 div()
                     .text_size(ui_px(12.5))
                     .text_color(p.muted)
-                    .child("Select 2 or more iPhones above to view a live fused field pose, open a combined Field viewport, or record and fuse synchronized .log runs."),
+                    .child("Select 2 or more iPhones above to view a live fused field pose, or open a Field session with all selected sources."),
             );
         } else {
             let fused = fusion::fuse_cameras(field.publishers(), &selected);
@@ -310,39 +303,6 @@ impl Hub {
             );
 
             let selected_for_view = selected.clone();
-            let can_record = listener_running && has_project && !is_fusing;
-
-            let record_btn = if is_fusing {
-                Button::Secondary
-                    .component("devices-combined-fusing", false, p)
-                    .child(icon("layers", p.muted))
-                    .child("Fusing recordings…")
-            } else if is_recording {
-                Button::Destructive
-                    .component("devices-combined-stop", true, p)
-                    .child(icon("stop", p.on_danger))
-                    .child("Stop & Fuse Recording")
-                    .on_click(cx.listener(|hub, _, window, cx| {
-                        hub.dispatch(
-                            Command::Device(DeviceCommand::StopCombinedRecording),
-                            window,
-                            cx,
-                        );
-                    }))
-            } else {
-                Button::Primary
-                    .component("devices-combined-start", can_record, p)
-                    .child(icon("record", p.on_action))
-                    .child("Start Combined Recording")
-                    .on_click(cx.listener(|hub, _, window, cx| {
-                        hub.dispatch(
-                            Command::Device(DeviceCommand::StartCombinedRecording),
-                            window,
-                            cx,
-                        );
-                    }))
-            };
-
             let open_combined_btn = Button::Secondary
                 .component("devices-open-combined-field", true, p)
                 .child(icon("field", p.accent))
@@ -362,70 +322,7 @@ impl Hub {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(record_btn)
                     .child(open_combined_btn),
-            );
-        }
-
-        if let Some(err) = &devices.last_fusion_error {
-            panel = panel.child(
-                div()
-                    .text_size(ui_px(12.))
-                    .text_color(p.red)
-                    .child(format!("Fusion error: {err}")),
-            );
-        }
-
-        if let Some(path) = &devices.last_fused_recording {
-            let path_for_open = path.clone();
-            let path_menu = path.clone();
-            let display = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string());
-            panel = panel.child(
-                div()
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |hub, event: &MouseDownEvent, w, cx| {
-                            cx.stop_propagation();
-                            hub.open_recording_menu(&path_menu, event.position, w, cx);
-                        }),
-                    )
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .bg(p.bg)
-                    .border_1()
-                    .border_color(p.border)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .text_size(ui_px(12.))
-                            .text_color(p.muted)
-                            .child(icon("check", p.green))
-                            .child(format!("Last fused recording: {display}")),
-                    )
-                    .child(
-                        Button::Quiet
-                            .component("devices-open-last-fused", true, p)
-                            .child(icon("record", p.accent))
-                            .child("Open in Field")
-                            .on_click(cx.listener(move |hub, _, window, cx| {
-                                hub.dispatch(
-                                    Command::LoadRecording(path_for_open.clone()),
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    ),
             );
         }
 

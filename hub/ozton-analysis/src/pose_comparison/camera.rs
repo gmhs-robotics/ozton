@@ -1,13 +1,13 @@
 //! Independent chassis motion for calibration. Use the same clock/frame checks as comparison.
 use super::*;
 
-pub struct CameraTrack {
+pub struct PoseTrack {
     samples: Vec<Sample>,
     timing: Timing,
     origin: i128,
     max_gap: i128,
 }
-impl CameraTrack {
+impl PoseTrack {
     pub fn aligned(
         robot: Recording<'_>,
         camera: Recording<'_>,
@@ -30,8 +30,58 @@ impl CameraTrack {
         {
             return Err("Expected external robot observations from the phone".into());
         }
+        Self::between(&robot, camera, alignment, max_gap_s)
+    }
+
+    pub(crate) fn motion(
+        left: Recording<'_>,
+        right: Recording<'_>,
+        max_gap_s: f64,
+    ) -> Result<(Vec<(f64, ozton_log::RobotPose)>, Self), crate::AnalysisError> {
+        use ozton_log::{PoseMethod, RobotPose};
+        let left = Stream::read(left)?;
+        let right = Stream::read(right)?;
+        let method = match left.recording.source.split([':', '@']).next() {
+            Some("robot") => PoseMethod::Estimated,
+            Some("truth") => PoseMethod::Truth,
+            Some("camera") => PoseMethod::Observed,
+            _ => return Err("Use an independent pose stream".into()),
+        };
+        let origin = left.session_origin_us();
+        let poses = left
+            .samples
+            .iter()
+            .filter(|sample| sample.trusted)
+            .map(|sample| {
+                let pose = sample.pose;
+                (
+                    seconds(sample.time_us - origin),
+                    RobotPose::new(method, [pose.x, pose.y, pose.heading]),
+                )
+            })
+            .collect();
+        Ok((
+            poses,
+            Self::between(
+                &left,
+                right,
+                Alignment::ElapsedOrigins {
+                    left_s: 0.,
+                    right_s: 0.,
+                },
+                max_gap_s,
+            )?,
+        ))
+    }
+
+    fn between(
+        robot: &Stream<'_>,
+        camera: Stream<'_>,
+        alignment: Alignment,
+        max_gap_s: f64,
+    ) -> Result<Self, crate::AnalysisError> {
         robot.check_field_frame(&camera)?;
-        let timing = Timing::new(&robot, &camera, alignment)?;
+        let timing = Timing::new(robot, &camera, alignment)?;
         let max_gap = Duration::try_from_secs_f64(max_gap_s)
             .ok()
             .map(|d| d.as_micros() as i128)

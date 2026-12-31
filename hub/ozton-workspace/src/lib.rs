@@ -3,6 +3,7 @@ mod error;
 pub use error::WorkspaceError;
 
 pub mod capture;
+pub mod field;
 pub mod instance;
 pub mod onshape;
 mod session;

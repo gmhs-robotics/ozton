@@ -5,11 +5,10 @@ use ozton_analysis::{
     pose_comparison::{self, Recording},
 };
 
-use super::super::{tab::Data, Source, Tab};
+use super::super::{Source, Tab};
 use crate::Form;
 
 type Key = (u64, usize);
-type CandidateData<'a> = (Arc<Session>, &'a Path, usize, Cow<'a, [String]>);
 
 pub(super) struct Candidate<'a> {
     tab: &'a Tab,
@@ -29,18 +28,10 @@ impl<'a> Candidate<'a> {
                 *index,
                 Cow::Borrowed(run.pose_sources.get(*index)?.as_slice()),
             ),
-            Source::Usb(live) => Self::live(tab, live.capture_path()?)?,
-            Source::Simulation(sim) => Self::live(tab, sim.capture_path()?)?,
-            Source::Camera(_) if matches!(tab.data, Some(Data::Telemetry(_))) => {
-                Self::live(tab, tab.recording_path()?)?
-            }
-            Source::Camera(_) => {
-                let Data::Camera(camera) = tab.data.as_ref()? else {
-                    return None;
-                };
-                let session = camera.recording_session()?;
+            _ => {
+                let session = tab.history()?;
                 let sources = Cow::Owned(pose_comparison::sources(&session));
-                (session, camera.recording_path()?, 0, sources)
+                (session, Path::new("live"), 0, sources)
             }
         };
         if sources.is_empty() {
@@ -53,15 +44,6 @@ impl<'a> Candidate<'a> {
             index,
             sources,
         })
-    }
-
-    fn live(tab: &'a Tab, path: &'a Path) -> Option<CandidateData<'a>> {
-        let Data::Telemetry(data) = tab.data.as_ref()? else {
-            return None;
-        };
-        let session = Arc::clone(data.session.as_ref()?);
-        let sources = Cow::Owned(pose_comparison::sources(&session));
-        Some((session, path, 0, sources))
     }
 
     fn key(&self) -> Key {
