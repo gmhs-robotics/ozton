@@ -1,5 +1,5 @@
 //! Interactive replay controls, plots and native 3D viewport.
-use std::collections::HashMap;
+use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 pub(crate) use scene_view::SceneView;
 pub(crate) use timeline::PLAYBACK_SPEEDS;
@@ -15,7 +15,35 @@ const FIELD_HALF_M: f32 = 1.83;
 const FIELD_WALL_TOP_M: f32 = 0.30;
 const FIELD_FIT_MARGIN: f32 = 0.84;
 
+pub(crate) type SharedGizmos = Rc<Cell<GizmoSettings>>;
+
+#[derive(Clone, Copy)]
+pub(crate) struct GizmoSettings {
+    pub visible: bool,
+    pub choices: scene::Gizmos,
+}
+
+impl Default for GizmoSettings {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            choices: scene::Gizmos::replay(),
+        }
+    }
+}
+
+impl GizmoSettings {
+    pub fn active(self) -> scene::Gizmos {
+        if self.visible {
+            self.choices
+        } else {
+            scene::Gizmos::default()
+        }
+    }
+}
+
 pub struct Replay {
+    pub(crate) gizmo_settings: SharedGizmos,
     pub(crate) policy: ozton_scene::resolution::Policy,
     pub t: f64,
     pub follow_live: bool,
@@ -30,9 +58,6 @@ pub struct Replay {
     magnification: f32,
     lens_shift: Vec2,
     pub(crate) follow: bool,
-    pub(crate) show_gizmos: bool,
-    pub(crate) gizmos: scene::Gizmos,
-    pub(crate) estimate: crate::workspaces::field::estimate::Shared,
     pub(crate) layout: std::rc::Rc<std::cell::Cell<scene::FieldLayout>>,
     pub(crate) scoring: bool,
     pub(crate) scene_view: Option<SceneView>,
@@ -56,6 +81,7 @@ pub struct Replay {
 impl Default for Replay {
     fn default() -> Self {
         Self {
+            gizmo_settings: Default::default(),
             policy: Default::default(),
             t: 0.0,
             follow_live: true,
@@ -70,10 +96,7 @@ impl Default for Replay {
             magnification: 1.,
             lens_shift: Vec2::ZERO,
             follow: false,
-            show_gizmos: true,
-            gizmos: scene::Gizmos::replay(),
             layout: Default::default(),
-            estimate: Default::default(),
             scoring: true,
             scene_view: None,
             az: DEFAULT_CAMERA_AZIMUTH,
@@ -107,11 +130,11 @@ impl Replay {
         self.follow_live = false;
     }
     pub(crate) fn gizmos(&self) -> scene::Gizmos {
-        if self.show_gizmos {
-            self.gizmos
-        } else {
-            scene::Gizmos::default()
-        }
+        self.gizmo_settings.get().active()
+    }
+
+    pub(crate) fn show_gizmos(&self) -> bool {
+        self.gizmo_settings.get().visible
     }
 
     pub(crate) fn reset_simulation(&mut self) {
@@ -128,12 +151,10 @@ impl Replay {
 
     pub fn reset(&mut self) {
         *self = Self {
+            gizmo_settings: self.gizmo_settings.clone(),
             policy: self.policy,
             layout: self.layout.clone(),
-            estimate: self.estimate.clone(),
             effects: self.effects,
-            gizmos: self.gizmos,
-            show_gizmos: self.show_gizmos,
             show_statistics: self.show_statistics,
             ..Self::default()
         };

@@ -72,10 +72,9 @@ impl crate::App {
                   "connected":source.connected(),"field_control":source.source.has_field_control(),
                   "remote_field_control":source.source.remote_control(),"robot":provider.claims.robot}))
             }).collect();
-            let estimate=primary.replay.estimate.borrow();
             let recording=field.recording_status(primary.id);
             json!({"id":id,"sources":inputs,"layout":primary.replay.field_layout(),"layout_locked":field.layout_locked(id),
-                "field_objects_observed":field.supplies_field_objects(id),"estimate_physics":estimate.enabled,"physics_status":estimate.issue,
+                "field_objects_observed":field.supplies_field_objects(id),
                 "field_control":!field.live_targets(primary.id).is_empty(),
                 "recording":recording.is_some_and(|(_,on,_)|on),"recording_status":recording.map(|(status,_,_)|status.label()),
                 "can_record":recording.is_some_and(|(_,_,ready)|ready) && self.project.is_some(),

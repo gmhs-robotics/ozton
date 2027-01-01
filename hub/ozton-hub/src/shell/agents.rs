@@ -93,29 +93,17 @@ impl Hub {
                 Command::CloseSession(session)
             }
             Action::Remove { source } if valid(source) => Command::CloseTab(source),
-            Action::Field {
-                session,
-                layout,
-                estimate_physics,
-            } => {
+            Action::Field { session, layout } => {
                 let Some(id) = primary(session) else {
                     return false;
                 };
-                if estimate_physics
-                    && (layout == crate::scene::FieldLayout::Empty
-                        || field.supplies_field_objects(session))
-                {
-                    return false;
-                }
                 if field.layout_locked(session) {
-                    return field.tabs.iter().any(|tab| {
-                        tab.id == id
-                            && tab.replay.field_layout() == layout
-                            && tab.replay.estimate.borrow().enabled == estimate_physics
-                    });
+                    return field
+                        .tabs
+                        .iter()
+                        .any(|tab| tab.id == id && tab.replay.field_layout() == layout);
                 }
                 field.set_session_layout(session, layout);
-                field.set_estimate(session, estimate_physics);
                 return true;
             }
             Action::Record { session, enabled } => {
