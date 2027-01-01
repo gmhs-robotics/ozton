@@ -3,23 +3,374 @@
 mod agents;
 pub(crate) mod command_palette;
 pub(crate) mod commands;
-mod companion;
+mod companion {
+    use super::{
+        commands::{Command, ReplayCommand},
+        *,
+    };
+    use crate::{
+        companion::Control,
+        workspaces::field::{Data, Source},
+    };
+
+    impl Hub {
+        pub(super) fn poll_phone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+            while let Some(pending) = self.model.field.listener().and_then(|l| l.next_control()) {
+                if pending.reply.is_closed() {
+                    continue;
+                }
+                let accepted =
+                    !self.model.modal_open() && self.phone_replay(pending.command, window, cx);
+                let _ = pending.reply.send(accepted);
+            }
+        }
+
+        fn phone_replay(
+            &mut self,
+            action: Control,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) -> bool {
+            let id = match action {
+                Control::Play { session }
+                | Control::Pause { session }
+                | Control::Seek { session, .. }
+                | Control::Step { session, .. } => session,
+                Control::Cancel { .. } => return false,
+            };
+            let Some(tab) = self.model.field.session_views().find_map(|(session, tab)| {
+                (session == id && matches!(tab.source, Source::Replay { .. })).then_some(tab)
+            }) else {
+                return false;
+            };
+            let id = tab.id;
+            let Some(Data::Telemetry(data)) = &tab.data else {
+                return false;
+            };
+            let Some(recording) = data.session.as_ref() else {
+                return false;
+            };
+            let command = match action {
+                Control::Play { .. } if tab.replay.is_playing() => return true,
+                Control::Pause { .. } if !tab.replay.is_playing() => return true,
+                Control::Play { .. } | Control::Pause { .. } => {
+                    Command::Replay(id, ReplayCommand::TogglePlay)
+                }
+                Control::Step { forward, .. } => {
+                    Command::Replay(id, ReplayCommand::StepSample { forward })
+                }
+                Control::Seek { seconds, .. } if (0.0..=recording.duration).contains(&seconds) => {
+                    Command::SeekField(Some(id), seconds)
+                }
+                _ => return false,
+            };
+            self.dispatch(command, window, cx)
+        }
+    }
+}
 pub(crate) mod context_menus;
 mod controller;
 pub(crate) mod deploy_bar;
 pub(crate) mod detached;
 pub(crate) mod device_bar;
-pub(crate) mod dialogs;
+pub(crate) mod dialogs {
+    use gpui_component::scroll::ScrollableElement as _;
+
+    use super::*;
+    use crate::theme::ui_px;
+
+    impl Hub {
+        pub(super) fn dialog(&mut self, p: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
+            let mut ui = Form::new("dialog", p, &mut self.fields, w, cx);
+            self.model.dialogs(&mut ui);
+            div()
+                .absolute()
+                .inset_0()
+                .bg(rgba(0x00000055))
+                .flex()
+                .items_center()
+                .justify_center()
+                .px_4()
+                .occlude()
+                .child(
+                    div()
+                        .overflow_y_scrollbar()
+                        .id("dialog")
+                        .w_full()
+                        .h_auto()
+                        .max_w(ui_px(440.))
+                        .max_h(relative(0.85))
+                        .bg(p.panel)
+                        .border_1()
+                        .border_color(p.border)
+                        .p_6()
+                        .rounded_lg()
+                        .shadow_lg()
+                        .child(ui.finish()),
+                )
+        }
+    }
+}
 mod driver;
-mod feedback_ui;
+mod feedback_ui {
+    //! Floating toast notifications.
+    use super::*;
+    use crate::{app::feedback::NoticeKind, theme::ui_px};
+
+    impl Hub {
+        pub(super) fn render_toasts(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
+            let toasts = self.model.feedback.active_toasts();
+            if toasts.is_empty() {
+                return None;
+            }
+            let mut stack = div()
+                .absolute()
+                .right_4()
+                .top(ui_px(56.))
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap_2()
+                .max_w(ui_px(420.));
+            for (id, text, kind) in toasts {
+                let (glyph, color) = match kind {
+                    NoticeKind::Error => ("alert", p.red),
+                    NoticeKind::Success => ("check", p.green),
+                    NoticeKind::Info => ("info", p.accent),
+                };
+                stack = stack.child(
+                    div()
+                        .id(("toast", id))
+                        .flex()
+                        .items_start()
+                        .gap_2p5()
+                        .min_w(ui_px(220.))
+                        .max_w(ui_px(420.))
+                        .px_3()
+                        .py_2p5()
+                        .rounded_lg()
+                        .bg(p.panel)
+                        .border_1()
+                        .border_color(color)
+                        .shadow_md()
+                        .occlude()
+                        .child(div().pt(ui_px(1.)).child(icon(glyph, color)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(ui_px(12.5))
+                                .text_color(p.text)
+                                .child(text.to_owned()),
+                        )
+                        .child(
+                            div()
+                                .id(("toast-dismiss", id))
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(ui_px(20.))
+                                .rounded_sm()
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(p.raised))
+                                .child(icons::icon_sized("close", p.dim, 13.))
+                                .on_click(cx.listener(move |hub, _, _, cx| {
+                                    cx.stop_propagation();
+                                    hub.model.feedback.dismiss(id);
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            }
+            Some(stack)
+        }
+    }
+}
 pub(crate) mod header;
-mod input;
+mod input {
+    //! The main window owns input modality and the focus/driver boundary.
+    //! Each source uses the same GPUI controls and Hub command dispatch.
+    use super::*;
+
+    #[derive(Clone, Copy, Default, PartialEq, Eq)]
+    pub(super) enum InputSource {
+        #[default]
+        Keyboard,
+        Mouse,
+        Gamepad,
+    }
+
+    #[derive(Default)]
+    pub(crate) struct Input {
+        pub(super) source: InputSource,
+        pub(super) forwarding: bool,
+        pub(crate) active: bool,
+    }
+
+    impl Hub {
+        pub(crate) fn using_gamepad(&self) -> bool {
+            self.input.source == InputSource::Gamepad && self.controller.connected()
+        }
+
+        pub(crate) fn active_input_label(&self) -> &'static str {
+            match self.input.source {
+                InputSource::Keyboard => "Keyboard",
+                InputSource::Mouse => "Mouse",
+                InputSource::Gamepad => "Gamepad",
+            }
+        }
+
+        pub(super) fn desktop_input(&mut self, source: InputSource) {
+            if !self.input.forwarding {
+                self.input.source = source;
+                self.controller.dismiss_keyboard();
+            }
+        }
+
+        pub(crate) fn release_held_input(&mut self) {
+            self.fields.held = None;
+        }
+
+        pub(super) fn route_input(&mut self, dt: f64, window: &mut Window, cx: &mut Context<Self>) {
+            self.input.active = window.is_window_active()
+                && self.context_menu.is_none()
+                && !self.settings.open
+                && !self.model.v5.popover_open
+                && !self.model.modal_open()
+                && !self.popup_focused(window);
+            let workspace_focused = self.focus.is_focused(window) || self.viewport_focused(window);
+            if !self.input.active || !workspace_focused {
+                self.release_held_input();
+            }
+            self.model.gamepads.poll();
+            self.navigate_with_controller(dt, window, cx);
+            if !self.controller.connected() && self.input.source == InputSource::Gamepad {
+                self.input.source = InputSource::Keyboard;
+            }
+            self.model.update_sim_input(&self.input);
+        }
+    }
+}
 mod jobs;
 pub(crate) mod launch;
 pub(crate) mod navigator;
 pub(crate) mod new_project;
-pub(crate) mod overlays;
-pub(crate) mod pages;
+pub(crate) mod overlays {
+    //! Modal surfaces share one keyboard focus scope above the workspace.
+    use gpui_component::FocusTrapElement;
+
+    use super::*;
+
+    impl Hub {
+        pub(super) fn with_overlays(
+            &mut self,
+            mut root: Div,
+            p: Palette,
+            w: &mut Window,
+            cx: &mut Context<Self>,
+        ) -> Div {
+            // Only the frontmost surface participates in keyboard traversal.
+            let previous = w.focused(cx);
+            let mut overlays = Vec::new();
+            if self.model.v5.popover_open {
+                overlays.push(("devices", self.device_popover(p, cx).into_any_element()));
+            }
+            if self.model.modal_open() && !self.model.palette_open {
+                overlays.push(("dialog", self.dialog(p, w, cx).into_any_element()));
+            }
+            if let Some(modal) = self.settings_modal(p, w, cx) {
+                overlays.push(("settings", modal.into_any_element()));
+            }
+            if self.model.palette_open {
+                overlays.push((
+                    "commands",
+                    self.command_palette(p, w, cx).into_any_element(),
+                ));
+            }
+            if let Some((name, overlay)) = overlays.pop() {
+                let (current, focus) = self
+                    .overlay_focus
+                    .get_or_insert_with(|| ("", cx.focus_handle()));
+                let changed = *current != name;
+                *current = name;
+                // Preserve focus requested by an input when the overlay opened.
+                if (changed && w.focused(cx) == previous)
+                    || self.focus.is_focused(w)
+                    || w.focused(cx).is_none()
+                {
+                    focus.focus(w, cx);
+                }
+                root = root.children(overlays.into_iter().map(|(_, el)| el)).child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .tab_group()
+                        .tab_stop(false)
+                        .child(overlay)
+                        .focus_trap(name, focus),
+                );
+            } else if let Some((_, focus)) = self.overlay_focus.take() {
+                if focus.contains_focused(w, cx) || previous.is_none() {
+                    self.focus.focus(w, cx);
+                }
+            }
+            root
+        }
+    }
+}
+pub(crate) mod pages {
+    use super::*;
+    #[derive(Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) enum Page {
+        #[default]
+        Robot,
+        Field,
+        Behaviors,
+        Calibration,
+        Recordings,
+        Devices,
+        Deploy,
+    }
+
+    impl Page {
+        pub(crate) const ALL: [Self; 7] = [
+            Self::Robot,
+            Self::Field,
+            Self::Behaviors,
+            Self::Calibration,
+            Self::Recordings,
+            Self::Devices,
+            Self::Deploy,
+        ];
+
+        pub(crate) fn label(self) -> &'static str {
+            match self {
+                Self::Robot => "Robot",
+                Self::Field => "Field",
+                Self::Calibration => "Calibration",
+                Self::Behaviors => "Behaviors",
+                Self::Recordings => "Recordings",
+                Self::Devices => "Devices",
+                Self::Deploy => "Firmware",
+            }
+        }
+    }
+
+    impl Model {
+        pub(super) fn page_form(&mut self, ui: &mut Form) {
+            match self.page {
+                Page::Robot => self.robot_ui(ui),
+                Page::Behaviors
+                | Page::Calibration
+                | Page::Deploy
+                | Page::Devices
+                | Page::Recordings => {}
+                Page::Field => self.field_inspector(ui),
+            }
+        }
+    }
+}
 pub(crate) mod popup_menus;
 pub(crate) mod resize;
 pub(crate) mod shortcuts;

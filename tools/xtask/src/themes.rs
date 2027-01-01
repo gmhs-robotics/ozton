@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 
 use toml_edit::{DocumentMut, Table};
 
-use crate::error::{Error, Result};
+use crate::{Error, Result};
 
 pub fn generate(check: bool) -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

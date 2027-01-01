@@ -1,9 +1,7 @@
 use rapier3d_f64::math::Vector;
 
 use super::*;
-use crate::simulation::field::judging::Release;
-mod lifts;
-mod reporting;
+use crate::simulation::field::judging::{Action, Release};
 
 const HOLD_S: f64 = 0.5;
 
@@ -198,5 +196,117 @@ impl Stock {
     }
 }
 
+impl Stock {
+    pub fn observe(&mut self, f: &Frame) {
+        let manual_enabled = enabled(f);
+        let station = manual_enabled.then(|| west(f));
+        if self.manual_west.is_some() && self.manual_west != station {
+            self.revisions = self.revisions.map(|r| r + 1);
+            if self.jobs.iter().any(Option::is_some) {
+                self.jobs = [None, None];
+                self.last = Some("Loading closed · cancelled remaining drops".into());
+            }
+        }
+        self.manual_west = station;
+        if manual_enabled || f.phase == Phase::Disabled {
+            self.scripted_lifts = [false; 2];
+        }
+        if !manual_enabled && !self.scripted_lifts.contains(&true) {
+            // Stop the operator at the measured height when the period ends.
+            if self.active {
+                self.active = false;
+                for (target, height) in self.targets.iter_mut().zip(f.slide_m) {
+                    *target = *height;
+                }
+            }
+            self.hold_until = [0.; 2];
+            return;
+        }
+        self.active = true;
+        for end in 0..2 {
+            if !manual_enabled && !self.scripted_lifts[end] {
+                continue;
+            }
+            let i = index(f, end);
+            let back = self.jobs[end]
+                .as_ref()
+                .is_some_and(|j| j.plan.entry == Entry::Back);
+            // Keep the chute open through a hand-off and avoid cycling at a zone edge.
+            if back || f.robot.in_zone(LoaderId::ALL[i].zone_id()) {
+                self.hold_until[end] = f.time_s + HOLD_S;
+            }
+            let up = match self.lifts[end] {
+                Lift::Auto => f.time_s < self.hold_until[end],
+                Lift::Up => true,
+                Lift::Down => false,
+            };
+            self.targets[i] = if up { STROKE } else { 0. };
+        }
+    }
+
+    pub fn target(&self, i: usize) -> f64 {
+        self.targets[i]
+    }
+}
+
 #[cfg(test)]
 mod tests;
+
+impl Stock {
+    pub fn status(&self, f: &Frame) -> Status {
+        let stock = self.available(f);
+        Status {
+            heights_m: f.slide_m.try_into().unwrap_or_default(),
+            controls: enabled(f).then(|| Controls {
+                lifts: self.lifts,
+                revisions: self.revisions,
+                pending_back: std::array::from_fn(|i| {
+                    self.jobs[i]
+                        .as_ref()
+                        .is_some_and(|j| j.plan.entry == Entry::Back)
+                }),
+                pending: std::array::from_fn(|i| {
+                    self.jobs[i].as_ref().map_or(0, |j| j.plan.quantity)
+                }),
+                pins: [Pin::Red, Pin::Blue, Pin::Yellow]
+                    .into_iter()
+                    .zip(stock)
+                    .filter(|(p, _)| supply(f)[*p as usize] > 0)
+                    .collect(),
+                cups: stock[3],
+                west: west(f),
+            }),
+        }
+    }
+
+    pub fn actions(&self, f: &Frame) -> Vec<Action> {
+        let mut actions = vec![];
+        if let Some(controls) = self.status(f).controls {
+            for (piece, remaining) in ["red", "blue", "yellow", "cup"]
+                .into_iter()
+                .zip(self.available(f))
+            {
+                if remaining == 0 {
+                    continue;
+                }
+                for end in ["north", "south"] {
+                    let Ok(plan) = DropPlan::parse(&format!("{end}_{piece}"))
+                        .and_then(|p| controls.evaluate(p))
+                    else {
+                        continue;
+                    };
+                    actions.push(Action {
+                        id: serde_json::json!({
+                            "loader": plan.loader, "pin": plan.pin, "cup": plan.cup,
+                            "expected": plan.expected,
+                        })
+                        .to_string(),
+                        label: format!("{end} · {piece}"),
+                        remaining,
+                    });
+                }
+            }
+        }
+        actions
+    }
+}

@@ -17,15 +17,165 @@ use ozton_math::{
     },
 };
 
-mod limits;
-mod pid;
-mod tuning;
-use limits::{limit_lateral_acceleration, limit_transition};
+mod pid {
+    //! Per-command forward and yaw feedback in SI units.
+
+    use std::time::Duration;
+
+    #[cfg(feature = "logging")]
+    use ozton_diagnostics::log_row;
+    use ozton_math::control::Pid;
+
+    use super::DriveTuning;
+
+    const RATE_FILTER: Duration = Duration::from_millis(55);
+
+    pub struct MotionPid {
+        forward: Pid,
+        angular: Pid,
+        forward_limit: f64,
+        angular_limit: f64,
+        linear_filter: Duration,
+        angular_filter: Duration,
+    }
+
+    impl Default for MotionPid {
+        fn default() -> Self {
+            Self::new(DriveTuning::STANDARD)
+        }
+    }
+
+    impl MotionPid {
+        pub const fn new(tuning: DriveTuning) -> Self {
+            let mut pid = Self {
+                forward: tuning.linear,
+                angular: tuning.angular,
+                forward_limit: match tuning.linear.output_limit() {
+                    Some(limit) => limit,
+                    None => f64::INFINITY,
+                },
+                angular_limit: match tuning.angular.output_limit() {
+                    Some(limit) => limit,
+                    None => f64::INFINITY,
+                },
+                linear_filter: RATE_FILTER,
+                angular_filter: RATE_FILTER,
+            };
+            pid.reset();
+            pid
+        }
+
+        pub const fn with_rate_filters(mut self, linear: Duration, angular: Duration) -> Self {
+            self.linear_filter = linear;
+            self.angular_filter = angular;
+            self
+        }
+
+        pub const fn reset(&mut self) {
+            self.forward.reset();
+            self.angular.reset();
+        }
+
+        pub fn forward(&mut self, error: f64, measured_rate: f64, limit: f64, dt: Duration) -> f64 {
+            self.forward
+                .set_output_limit(Some(limit.max(0.0).min(self.forward_limit)));
+            let output =
+                self.forward
+                    .update_with_rate(error, -measured_rate, dt, self.linear_filter, 0.0);
+            #[cfg(feature = "logging")]
+            log_row!(
+                Trace,
+                "MOTION_PID",
+                "axis=forward,error_m={error:.5},rate_mps={measured_rate:.5},limit_mps={limit:.5},output_mps={output:.5}"
+            );
+            output
+        }
+
+        pub fn yaw(
+            &mut self,
+            error: f64,
+            measured_rate: f64,
+            feedforward: f64,
+            limit: f64,
+            dt: Duration,
+        ) -> f64 {
+            self.angular
+                .set_output_limit(Some(limit.min(self.angular_limit)));
+            let output = feedforward
+                + self.angular.update_with_rate(
+                    error,
+                    feedforward - measured_rate,
+                    dt,
+                    self.angular_filter,
+                    0.0,
+                );
+            #[cfg(feature = "logging")]
+            log_row!(
+                Trace,
+                "MOTION_PID",
+                "axis=yaw,error_rad={error:.5},rate_radps={measured_rate:.5},feedforward_radps={feedforward:.5},correction_limit_radps={limit:.5},output_radps={output:.5}"
+            );
+            output
+        }
+    }
+}
+mod tuning {
+    //! PID configuration for wheel-velocity autonomous commands.
+
+    use ozton_math::control::Pid;
+
+    /// Gains for the outer motion loop. Linear feedback uses metres and commands
+    /// metres per second. Angular feedback uses radians and commands radians per second.
+    /// PID output limits apply to the feedback term of each loop.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct DriveTuning {
+        pub linear: Pid,
+        pub angular: Pid,
+    }
+
+    impl DriveTuning {
+        pub const STANDARD: Self = Self {
+            linear: Pid::new(3.1, 0.6, 0.12, Some(0.08)),
+            angular: Pid::new(2.2, 0.3, 0.12, Some(0.24)),
+        };
+
+        pub const fn new() -> Self {
+            Self::STANDARD
+        }
+
+        #[must_use]
+        pub const fn with_linear_controller(mut self, controller: Pid) -> Self {
+            self.linear = controller;
+            self
+        }
+
+        #[must_use]
+        pub const fn with_angular_controller(mut self, controller: Pid) -> Self {
+            self.angular = controller;
+            self
+        }
+
+        pub fn valid(self) -> bool {
+            [self.linear, self.angular].into_iter().all(|pid| {
+                let (kp, ki, kd) = pid.gains();
+                [kp, ki, kd].into_iter().all(f64::is_finite)
+                    && [pid.integration_range(), pid.output_limit()]
+                        .into_iter()
+                        .flatten()
+                        .all(|value| value.is_finite() && value >= 0.0)
+            })
+        }
+    }
+
+    impl Default for DriveTuning {
+        fn default() -> Self {
+            Self::STANDARD
+        }
+    }
+}
 use pid::MotionPid;
 pub use tuning::DriveTuning;
 
-mod options;
-pub use options::DriveOptions;
 mod target;
 pub use target::DifferentialTarget;
 use target::TurnProgress;
@@ -507,5 +657,109 @@ impl DifferentialFeedback {
             }
         };
         (wheels, ready)
+    }
+}
+
+/// Bound lateral acceleration of a differential wheel command while preserving
+/// curvature. The same bound is needed after independent linear/yaw slew.
+fn limit_lateral_acceleration(wheels: [f64; 2], track_width: f64, maximum: f64) -> [f64; 2] {
+    let linear = (wheels[0] + wheels[1]) * 0.5;
+    let angular = (wheels[1] - wheels[0]) / track_width;
+    let lateral = (linear * angular).abs();
+    if lateral <= maximum {
+        return wheels;
+    }
+    let scale = (maximum / lateral).sqrt();
+    wheels.map(|speed| speed * scale)
+}
+
+/// Limit the growing component of a slew-limited command rather than
+/// abruptly scaling both components. If the previous and desired twists
+/// are feasible, at most one component can grow into an infeasible region.
+/// Reducing its change preserves the linear, yaw and wheel slew bounds.
+fn limit_transition(
+    previous: [f64; 2],
+    candidate: [f64; 2],
+    width: f64,
+    wheel_maximum: f64,
+    lateral_maximum: f64,
+) -> [f64; 2] {
+    let previous_v = (previous[0] + previous[1]) * 0.5;
+    let mut v = (candidate[0] + candidate[1]) * 0.5;
+    let mut w = (candidate[1] - candidate[0]) / width;
+    let half = width * 0.5;
+    if v.abs() > previous_v.abs() {
+        let maximum = (wheel_maximum - w.abs() * half)
+            .max(0.0)
+            .min(lateral_maximum / w.abs());
+        v = v.clamp(-maximum, maximum);
+    } else {
+        let maximum = ((wheel_maximum - v.abs()) / half)
+            .max(0.0)
+            .min(lateral_maximum / v.abs());
+        w = w.clamp(-maximum, maximum);
+    }
+    [v - w * half, v + w * half]
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DriveOptions {
+    pub track_width: Length,
+    pub maximum_wheel_speed: Velocity,
+    pub position_tolerance: Length,
+    pub heading_tolerance: Angle,
+    pub speed_tolerance: Velocity,
+    pub angular_speed_tolerance: AngularVelocity,
+    pub settle: Duration,
+}
+
+impl DriveOptions {
+    /// Supply arrival tolerances, velocity tolerances, and required settle time.
+    pub const fn with_settling(
+        mut self,
+        position: Length,
+        heading: Angle,
+        speed: Velocity,
+        angular_speed: AngularVelocity,
+        settle: Duration,
+    ) -> Self {
+        self.position_tolerance = position;
+        self.heading_tolerance = heading;
+        self.speed_tolerance = speed;
+        self.angular_speed_tolerance = angular_speed;
+        self.settle = settle;
+        self
+    }
+
+    /// Settling defaults for a differential robot.
+    pub const fn differential(track_width: Length, maximum_wheel_speed: Velocity) -> Self {
+        Self {
+            track_width,
+            maximum_wheel_speed,
+            position_tolerance: ozton_math::qty!(0.025 m),
+            heading_tolerance: ozton_math::qty!(0.06 rad),
+            speed_tolerance: Velocity {
+                value: 0.04,
+                ..Velocity::ZERO
+            },
+            angular_speed_tolerance: AngularVelocity {
+                value: 0.12,
+                ..AngularVelocity::ZERO
+            },
+            settle: Duration::from_millis(120),
+        }
+    }
+
+    pub fn valid(self) -> bool {
+        [
+            self.track_width.value,
+            self.maximum_wheel_speed.value,
+            self.position_tolerance.value,
+            self.heading_tolerance.value,
+            self.speed_tolerance.value,
+            self.angular_speed_tolerance.value,
+        ]
+        .iter()
+        .all(|value| value.is_finite() && *value > 0.0)
     }
 }

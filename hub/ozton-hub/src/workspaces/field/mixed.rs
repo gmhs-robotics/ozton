@@ -2,12 +2,311 @@
 mod alignment;
 mod capture;
 pub(crate) use capture::CaptureStatus;
-mod evidence;
+mod evidence {
+    use ozton_scene::resolution::{Missing, Origin};
+
+    use super::{
+        alignment::{in_range, micros, pose},
+        ClockMap, Tab,
+    };
+    use crate::Form;
+
+    pub(super) fn inspect(
+        ui: &mut Form,
+        clock: ClockMap,
+        time: Option<i64>,
+        other: &Tab,
+        primary: &Tab,
+        observed: Option<[f64; 3]>,
+    ) {
+        let history = other.history();
+        let aligned = time.and_then(|t| in_range(clock, t, history.as_ref()?));
+        let elapsed = micros(aligned.unwrap_or_else(|| other.cursor()));
+        let active = history
+            .as_ref()
+            .and_then(|s| s.input.as_ref())
+            .filter(|info| info.clock == Some(clock))
+            .and_then(|info| info.clock_at(elapsed))
+            .unwrap_or(clock);
+        if let Some(t) = active.session_us(elapsed) {
+            let offset = i128::from(t) - i128::from(elapsed);
+            ui.readout("Clock offset", format!("{:+.3} s", offset as f64 / 1e6));
+        }
+        let bound = active.uncertainty_us(elapsed);
+        ui.readout(
+            "Clock uncertainty",
+            bound.map_or_else(|| "Unknown".to_string(), |us| format!("±{us} µs")),
+        );
+        if !primary.compatible(other) || time.is_none() {
+            return;
+        }
+        let (Some(history), Some(t)) = (history, aligned) else {
+            ui.weak("No coverage at this time");
+            return;
+        };
+        let (p, evidence) = match pose(&history, t, primary.replay.policy) {
+            Ok(sample) => sample,
+            Err(Missing::Stale { age_s }) => {
+                ui.weak(format!("Stale pose · {age_s:.3} s old"));
+                return;
+            }
+            Err(Missing::Discontinuity) => {
+                ui.weak("Gap in pose history");
+                return;
+            }
+            Err(_) => {
+                ui.weak("No registered pose at this time");
+                return;
+            }
+        };
+        ui.readout("Pose", super::super::tab::pose_label(&evidence));
+        let origin = match evidence.origin {
+            Origin::Recorded => "Recorded",
+            Origin::Interpolated => "Interpolated",
+            Origin::Kinematics => "Kinematics",
+            Origin::Predicted => "Predicted",
+        };
+        ui.readout(origin, format!("{:.1} ms old", evidence.age_s * 1000.));
+        if let Some(q) = observed {
+            let angle = p[2] - q[2];
+            ui.readout(
+                "Difference",
+                format!(
+                    "{:.3} m · {:.1}°",
+                    (p[0] - q[0]).hypot(p[1] - q[1]),
+                    angle.sin().atan2(angle.cos()).to_degrees()
+                ),
+            );
+        }
+    }
+}
 
 mod inspector;
-mod lanes;
-mod options;
-mod reopen;
+mod lanes {
+    //! Intersect continuous clock segments in session time before projecting onto the view.
+    use ozton_analysis::{log::Session, synchronized::ClockSegment};
+
+    use super::{alignment::micros, ClockMap, Workspace};
+
+    struct Span {
+        start: i64,
+        end: i64,
+        clock: ClockMap,
+    }
+
+    fn spans(history: Option<&Session>, clock: ClockMap, duration: i64) -> Vec<Span> {
+        let segments = history
+            .and_then(|s| s.input.as_ref())
+            .filter(|info| info.clock == Some(clock))
+            .map_or(&[][..], |i| i.segments.as_slice());
+        let first = ClockSegment {
+            start_elapsed_us: 0,
+            clock,
+        };
+        std::iter::once(&first)
+            .chain(segments)
+            .enumerate()
+            .take_while(|(_, s)| s.start_elapsed_us < duration)
+            .filter_map(|(i, s)| {
+                let end = segments
+                    .get(i)
+                    .map_or(duration, |next| next.start_elapsed_us.min(duration));
+                Some(Span {
+                    start: s.clock.session_us(s.start_elapsed_us)?,
+                    end: s.clock.session_us(end)?,
+                    clock: s.clock,
+                })
+            })
+            .collect()
+    }
+
+    fn intersections(mut base: &[Span], mut other: &[Span], duration: i64) -> Vec<(f32, f32)> {
+        let mut ranges = vec![];
+        while let (Some(a), Some(b)) = (base.first(), other.first()) {
+            let start = a.start.max(b.start);
+            let end = a.end.min(b.end);
+            if start < end {
+                let fraction = |t| (a.clock.elapsed_us(t) / duration as f64).clamp(0., 1.) as f32;
+                ranges.push((fraction(start), fraction(end)));
+            }
+            if a.end <= b.end {
+                base = &base[1..];
+            }
+            if b.end <= a.end {
+                other = &other[1..];
+            }
+        }
+        ranges
+    }
+
+    impl Workspace {
+        pub(in crate::workspaces::field) fn lanes(
+            &self,
+            id: u64,
+            duration: f64,
+        ) -> Vec<Vec<(f32, f32)>> {
+            let Some(view) = self.tabs.iter().find(|t| t.id == id) else {
+                return vec![];
+            };
+            let base = self.sessions.inputs[&view.input];
+            let Some(clock) = base.clock.filter(|_| duration > 0.) else {
+                return vec![];
+            };
+            let duration = micros(duration);
+            let primary = spans(view.history().as_deref(), clock, duration);
+            self.sessions
+                .inputs
+                .iter()
+                .filter(|(key, i)| **key != view.input && i.session == base.session)
+                .filter_map(|(&key, i)| {
+                    let history = self.owner_view(key)?.history()?;
+                    let other = spans(Some(&history), i.clock?, micros(history.duration));
+                    Some(intersections(&primary, &other, duration))
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn paused_source_has_a_gap_and_paused_view_skips_the_gap() {
+        let identity = ClockMap::identity();
+        let mut input = ozton_analysis::recording::InputInfo::new("sim", "robot", Some(identity));
+        input.segments.push(ClockSegment {
+            start_elapsed_us: 250_000,
+            clock: super::anchor(250_000, 750_000),
+        });
+        let history = Session {
+            input: Some(input),
+            ..Default::default()
+        };
+        let pauses = spans(Some(&history), identity, 500_000);
+        let full = spans(None, identity, 1_000_000);
+        assert_eq!(
+            intersections(&full, &pauses, 1_000_000),
+            [(0., 0.25), (0.75, 1.)]
+        );
+        assert_eq!(
+            intersections(&pauses, &full, 500_000),
+            [(0., 0.5), (0.5, 1.)]
+        );
+    }
+}
+mod options {
+    use super::{alignment::micros, anchor, Sessions, Source, Tab};
+    use crate::Form;
+
+    impl Sessions {
+        pub(super) fn source_options(&mut self, ui: &mut Form, primary: &Tab, other: &Tab) -> bool {
+            let key = other.input;
+            let input = self.inputs[&key];
+            let base = self.inputs[&primary.input];
+            let compatible = primary.compatible(other);
+            let toggle = ui.action(
+                compatible && input.clock.is_some(),
+                false,
+                if primary.hidden.contains(&key) {
+                    "Show overlay"
+                } else {
+                    "Hide overlay"
+                },
+            );
+            if self
+                .open
+                .get(&base.session)
+                .is_some_and(|state| state.capture.busy())
+                || matches!(primary.source, Source::Replay { .. })
+            {
+                return toggle;
+            }
+            let time = base.clock.and_then(|c| primary.session_time(c));
+            let alignment = time.map(|t| (other, t)).or_else(|| {
+                input
+                    .clock
+                    .and_then(|c| other.session_time(c))
+                    .map(|t| (primary, t))
+            });
+            if let Some((target, t)) = alignment {
+                let ready = [primary, other]
+                    .iter()
+                    .all(|tab| tab.history().is_some_and(|s| !s.rows.is_empty()));
+                if ui.action(ready, false, "Align current cursors") {
+                    if let Some(meta) = self.inputs.get_mut(&target.input) {
+                        meta.clock = Some(anchor(micros(target.cursor()), t));
+                    }
+                }
+            }
+            if let Some(meta) = self.inputs.get_mut(&key) {
+                if ui.action(
+                    time.is_some() && input.clock.is_some(),
+                    false,
+                    "Unlink clock",
+                ) {
+                    meta.clock = None;
+                }
+            }
+            toggle
+        }
+    }
+}
+mod reopen {
+    //! Opening a mixed OZLOG mounts all producer epochs from the same immutable file.
+    use std::{collections::BTreeMap, sync::Arc};
+
+    use super::{Source, Workspace};
+    use crate::app::tasks::Loaded;
+
+    impl Workspace {
+        pub(in crate::workspaces::field) fn reopen_inputs(&mut self, id: u64, run: Arc<Loaded>) {
+            let Some(primary) = self.tab_mut(id).map(|t| t.input) else {
+                return;
+            };
+            let active = self.active;
+            let mut entities = BTreeMap::new();
+            for (index, history) in run.sessions.iter().enumerate() {
+                let Some(info) = &history.input else {
+                    continue;
+                };
+                let input = if index == 0 {
+                    primary
+                } else {
+                    let view = self.mount(
+                        Source::Replay {
+                            run: run.clone(),
+                            index,
+                            loader: None,
+                        },
+                        entities.get(&info.entity).copied(),
+                    );
+                    let Some(tab) = self.tab_mut(view) else {
+                        continue;
+                    };
+                    tab.data = tab.telemetry().map(super::Data::Telemetry);
+                    tab.input
+                };
+                if let Some(metadata) = self.sessions.inputs.get_mut(&input) {
+                    if entities.insert(&info.entity, metadata.session).is_none() {
+                        let session = self
+                            .sessions
+                            .open
+                            .get(&metadata.session)
+                            .filter(|state| !state.layout_selected);
+                        let layout = info
+                            .references
+                            .get("operator_field")
+                            .and_then(|name| crate::sim_events::field_layout(name));
+                        if let (Some(session), Some(layout)) = (session, layout) {
+                            session.layout.set(layout);
+                        }
+                    }
+                    metadata.clock = info.clock;
+                }
+            }
+            if let Some(active) = active {
+                self.focus(active);
+            }
+        }
+    }
+}
 #[cfg(test)]
 mod tests;
 mod views;

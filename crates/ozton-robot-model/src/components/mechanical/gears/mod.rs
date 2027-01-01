@@ -25,10 +25,53 @@ const fn material(rows: &[Product], teeth: u16) -> MaterialKind {
     bulk::GEAR
 }
 
-mod hs;
+mod hs {
+    //! Original high-strength spur gears and steel pinion.
+    use crate::{
+        MaterialKind,
+        engineering::{gear, gears},
+        spec::INCH_M,
+    };
+
+    pub const FACE_WIDTH_M: f64 = gear::HS_FACE_WIDTH_IN * INCH_M;
+    pub const SIZES: &[(&str, u16)] = &super::sizes::<{ gears::HS.len() }>(gears::HS);
+
+    pub const fn material(teeth: u16) -> MaterialKind {
+        super::material(gears::HS, teeth)
+    }
+}
 pub use hs::SIZES as HS_SIZES;
-pub mod hs_v2;
-pub mod standard;
+pub mod hs_v2 {
+    //! VEX high-strength v2 spur gears. The 12T metal pinion is in the original HS family.
+    //! https://www.vexrobotics.com/gears.html
+    use crate::{
+        MaterialKind,
+        engineering::{gear, gears},
+        spec::INCH_M,
+    };
+
+    pub const FACE_WIDTH_M: f64 = gear::HS_V2_FACE_WIDTH_IN * INCH_M;
+    pub const SIZES: &[(&str, u16)] = &super::sizes::<{ gears::HS_V2.len() }>(gears::HS_V2);
+
+    pub const fn material(teeth: u16) -> MaterialKind {
+        super::material(gears::HS_V2, teeth)
+    }
+}
+pub mod standard {
+    //! Standard VEX spur gear kit (276-2169).
+    use crate::{
+        MaterialKind,
+        engineering::{gear, gears},
+        spec::INCH_M,
+    };
+
+    pub const FACE_WIDTH_M: f64 = gear::STANDARD_FACE_WIDTH_IN * INCH_M;
+    pub const SIZES: &[(&str, u16)] = &super::sizes::<{ gears::STANDARD.len() }>(gears::STANDARD);
+
+    pub const fn material(teeth: u16) -> MaterialKind {
+        super::material(gears::STANDARD, teeth)
+    }
+}
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

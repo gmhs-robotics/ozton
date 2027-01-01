@@ -24,11 +24,127 @@ use crate::{
     traversal::{Feature, MirrorBinding, Part, Scene},
     vex_catalog::Component,
 };
+mod mesh {
+    //! Validate the direction of an explicit relation's speed ratio from the mating
+    //! pitch circles. A compound shaft may have different gears at different depths.
+    use ozton_robot_model::components::mechanical::gears::SpurGear;
 
-mod assignments;
-use assignments::{JointParts, direct_joint, find_shared_shaft_revolute};
-mod mesh;
-mod screen;
+    use super::*;
+
+    pub(super) fn resolve_ratios(
+        relations: &mut [CadGearRelation],
+        joints: &[CadRevoluteJoint],
+        gears: &[CadGearMeta],
+        warnings: &mut Vec<String>,
+    ) {
+        let shaft = |id: &str| joints.iter().find(|j| j.id == id);
+        let size = |g: &CadGearMeta| SpurGear {
+            series: g.series,
+            teeth: g.teeth,
+        };
+        for relation in relations {
+            let (Some(a), Some(b)) = (shaft(&relation.joint_a), shaft(&relation.joint_b)) else {
+                continue;
+            };
+            if dot(a.axis_onshape, b.axis_onshape).abs() < 0.9999 {
+                continue;
+            }
+            let mut candidates = Vec::new();
+            for ga in gears.iter().filter(|g| g.body_id == a.child_body) {
+                for gb in gears.iter().filter(|g| g.body_id == b.child_body) {
+                    let delta = sub(ga.center_onshape_m, gb.center_onshape_m);
+                    let (sa, sb) = (size(ga), size(gb));
+                    if dot(delta, a.axis_onshape).abs()
+                        >= (sa.face_width_m() + sb.face_width_m()) * 0.5
+                    {
+                        continue;
+                    }
+                    let distance = norm(cross(delta, a.axis_onshape));
+                    let pitch = sa.pitch_radius_m() + sb.pitch_radius_m();
+                    // Reject non-contacting shafts (belts, chains, or remote relations).
+                    if (distance - pitch).abs()
+                        <= (sa.outside_diameter_m() + sb.outside_diameter_m()) * 0.5 - pitch
+                    {
+                        candidates.push((sa.teeth, sb.teeth));
+                    }
+                }
+            }
+            candidates.sort_unstable();
+            candidates.dedup();
+            if let &[(driver, driven)] = candidates.as_slice() {
+                let measured = f64::from(driver) / f64::from(driven);
+                let ratio = relation.ratio_b_per_a;
+                if (ratio - measured).abs() > 1e-6 && (ratio * measured - 1.).abs() < 1e-6 {
+                    relation.ratio_b_per_a = measured;
+                    warnings.push(format!("{}: resolved reciprocal ratio from meshing {driver}T and {driven}T gears ({ratio} to {measured})",relation.name));
+                }
+            }
+        }
+    }
+}
+mod screen {
+    //! Find the LCD in the V5 component's local frame (+X right, +Y up, +Z out).
+    use std::collections::BTreeMap;
+
+    use ozton_robot_model::BrainScreenSpec;
+
+    use crate::{
+        geometry::{Bounds, TriangleMesh},
+        math::*,
+    };
+
+    pub(super) fn from_mesh(
+        mesh: &TriangleMesh,
+        mount: Matrix,
+        body_id: &str,
+    ) -> Option<BrainScreenSpec> {
+        // Combine coplanar front-facing triangles, allowing for GLB f32 rounding.
+        let bounds = mesh.aabb()?;
+        let mut planes = BTreeMap::<i64, (Bounds, f64)>::new();
+        for tri in &mesh.triangles {
+            let vertices = tri.map(|i| mesh.vertices[i as usize]);
+            let [a, b, c] = vertices;
+            let normal = cross(sub(b, a), sub(c, a));
+            if normal[2] <= 0. || normal[2] < norm(normal) * 0.99999 {
+                continue;
+            }
+            let plane = planes
+                .entry((a[2] * 1e6).round() as i64)
+                .or_insert((Bounds { min: a, max: a }, 0.));
+            for p in vertices {
+                for (i, v) in p.into_iter().enumerate() {
+                    plane.0.min[i] = plane.0.min[i].min(v);
+                    plane.0.max[i] = plane.0.max[i].max(v);
+                }
+            }
+            plane.1 += normal[2] * 0.5;
+        }
+        // A screen is a filled rectangle on the front half of the enclosure.
+        // Reject the case, bezel, PCB and buttons by occupancy and V5 pixel aspect.
+        let (lcd, _) = planes
+            .into_values()
+            .filter(|(rect, area)| {
+                let [w, h, _] = rect.size();
+                rect.min[2] > bounds.center()[2]
+                    && w > bounds.size()[0] * 0.5
+                    && (w / h / (480. / 272.) - 1.).abs() < 0.05
+                    && (area / (w * h) - 1.).abs() < 0.05
+            })
+            .max_by(|a, b| a.0.min[2].total_cmp(&b.0.min[2]))?;
+        let mut center = lcd.center();
+        // Project the LCD to the outside of the protective cover.
+        center[2] = bounds.max[2];
+        Some(BrainScreenSpec {
+            body_id: body_id.into(),
+            center_m: point(mount, center),
+            right_axis: unit(rot(mount, X)),
+            down_axis: unit(rot(mount, scale(Y, -1.))),
+            normal_axis: unit(rot(mount, Z)),
+            width_m: lcd.size()[0],
+            height_m: lcd.size()[1],
+        })
+    }
+}
 pub(crate) fn extract_constraints(
     scene: &mut Scene<'_>,
     mut built: BuiltBodies,
@@ -542,4 +658,70 @@ fn reachable_bodies(
         }
     }
     seen
+}
+
+type JointParts = (String, usize, usize, usize);
+
+#[derive(Debug, PartialEq, thiserror::Error)]
+#[error("multiple joints match the requested assignment")]
+struct AmbiguousJoint;
+
+fn unique_joint<'a>(
+    ids: impl Iterator<Item = &'a String>,
+) -> Result<Option<String>, AmbiguousJoint> {
+    let mut ids = ids;
+    let Some(first) = ids.next() else {
+        return Ok(None);
+    };
+    if ids.any(|id| id != first) {
+        return Err(AmbiguousJoint);
+    }
+    Ok(Some(first.clone()))
+}
+
+fn direct_joint(part: usize, pairs: &[JointParts]) -> Result<Option<String>, AmbiguousJoint> {
+    unique_joint(
+        pairs
+            .iter()
+            .filter(|(_, a, b, _)| *a == part || *b == part)
+            .map(|(id, ..)| id),
+    )
+}
+
+/// A rotation sensor may share the shaft of an existing motor joint.
+fn find_shared_shaft_revolute(
+    scene: &Scene<'_>,
+    sensor_part: usize,
+    joint_part_pairs: &[JointParts],
+) -> Result<Option<String>, AmbiguousJoint> {
+    let mut shafts = BTreeSet::new();
+    for f in &scene.features {
+        if f.kind() != "REVOLUTE" {
+            continue;
+        }
+        let ents = &f.data.feature_data.mated_entities;
+        if ents.len() < 2 {
+            continue;
+        }
+        let Some((p0, p1)) = resolve_pair(scene, f, &ents[0], &ents[1]) else {
+            continue;
+        };
+        let other = if p0 == sensor_part {
+            p1
+        } else if p1 == sensor_part {
+            p0
+        } else {
+            continue;
+        };
+        let other_body = scene.parts[other].body;
+        if other_body != 0 {
+            shafts.insert(other_body);
+        }
+    }
+    unique_joint(
+        joint_part_pairs
+            .iter()
+            .filter(|(_, _, _, body)| shafts.contains(body))
+            .map(|(id, ..)| id),
+    )
 }

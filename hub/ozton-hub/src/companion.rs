@@ -1,11 +1,281 @@
 //! Opt-in private connection used by the field companion.
 mod approvals;
-mod cameras;
-mod controls;
+mod cameras {
+    //! Serialize uploads per publisher while readers use the last committed snapshot.
+    use std::{
+        collections::BTreeMap,
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, Mutex,
+        },
+    };
+
+    use axum::http::StatusCode;
+
+    use super::{Camera, Data, MAX_CAMERAS};
+
+    #[derive(Default)]
+    pub(super) struct CameraSlot {
+        pub(super) snapshot: Camera,
+        writer: Arc<Mutex<()>>,
+    }
+
+    impl Data {
+        fn prune_cameras(&mut self) {
+            self.cameras.retain(|_, slot| {
+                // Only explicit revocation can retire a slot during an upload.
+                slot.snapshot.active()
+                    || slot.snapshot.recording_enabled()
+                    || Arc::strong_count(&slot.writer) > 1
+            });
+        }
+
+        pub(super) fn camera_snapshots(&mut self) -> BTreeMap<String, Camera> {
+            self.prune_cameras();
+            self.cameras
+                .iter()
+                .filter(|(_, slot)| slot.snapshot.active() || slot.snapshot.recording_enabled())
+                .map(|(id, slot)| (id.clone(), slot.snapshot.clone()))
+                .collect()
+        }
+    }
+
+    pub(super) fn store(
+        data: &Mutex<Data>,
+        id: String,
+        revoked: Option<&AtomicBool>,
+        update: impl FnOnce(&mut Camera, &str) -> Result<StatusCode, StatusCode>,
+    ) -> Result<StatusCode, StatusCode> {
+        let lock_data = || data.lock().expect("companion data lock poisoned");
+        let writer = {
+            let mut data = lock_data();
+            // A request may have authenticated before revocation and finished uploading after it.
+            if revoked.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+            data.prune_cameras();
+            if data.cameras.len() >= MAX_CAMERAS && !data.cameras.contains_key(&id) {
+                return Err(StatusCode::TOO_MANY_REQUESTS);
+            }
+            let slot = data.cameras.entry(id.clone()).or_default();
+            Arc::clone(&slot.writer)
+        };
+
+        let _writing = writer
+            .lock()
+            .expect("companion camera writer lock poisoned");
+        let current = |slot: &&mut CameraSlot| Arc::ptr_eq(&slot.writer, &writer);
+        let mut camera = lock_data()
+            .cameras
+            .get_mut(&id)
+            .filter(current)
+            .ok_or(StatusCode::UNAUTHORIZED)?
+            .snapshot
+            .clone();
+        let result = update(&mut camera, &id);
+        lock_data()
+            .cameras
+            .get_mut(&id)
+            .filter(current)
+            .ok_or(StatusCode::UNAUTHORIZED)?
+            .snapshot = camera;
+        result
+    }
+}
+mod controls {
+    //! Restricted to replay transport and cancellation of this project's simulation jobs.
+    use std::time::Duration;
+
+    use axum::{
+        extract::{Request, State},
+        http::StatusCode,
+    };
+    use serde::Deserialize;
+    use tokio::sync::oneshot;
+
+    use super::{http, identity::Pairing, Listener};
+
+    #[derive(Deserialize)]
+    #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+    pub(crate) enum Control {
+        Cancel { job: String },
+        Play { session: u64 },
+        Pause { session: u64 },
+        Seek { session: u64, seconds: f64 },
+        Step { session: u64, forward: bool },
+    }
+
+    pub(crate) struct Pending {
+        pub command: Control,
+        pub reply: oneshot::Sender<bool>,
+    }
+
+    impl Listener {
+        pub fn controls_enabled(&self) -> bool {
+            self.data.lock().unwrap().controls
+        }
+
+        pub fn set_controls(&self, enabled: bool) -> Result<(), crate::HubError> {
+            if self.certificate_fingerprint.is_none() {
+                return Err("Pair over private HTTPS first".into());
+            }
+            Pairing::update(&self.token, |p| p.controls = enabled)?;
+            let mut data = self.data.lock().unwrap();
+            data.controls = enabled;
+            data.commands.clear();
+            Ok(())
+        }
+
+        pub fn next_control(&self) -> Option<Pending> {
+            self.data.lock().unwrap().commands.pop_front()
+        }
+    }
+
+    pub(super) async fn submit(
+        State(state): State<http::Connection>,
+        request: Request,
+    ) -> Result<StatusCode, StatusCode> {
+        let body = http::body(request, "application/json", 512).await?;
+        let command: Control =
+            serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let (reply, result) = oneshot::channel();
+        {
+            let mut data = state.data.lock().unwrap();
+            if !data.controls {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            if let Control::Cancel { job } = command {
+                let root = data.project_root.as_deref().ok_or(StatusCode::NOT_FOUND)?;
+                return ozton_simulation_runner::batch::jobs::cancel_scoped(&job, Some(root))
+                    .map(|_| StatusCode::NO_CONTENT)
+                    .ok_or(StatusCode::NOT_FOUND);
+            }
+            if data.commands.len() >= 8 {
+                return Err(StatusCode::TOO_MANY_REQUESTS);
+            }
+            data.commands.push_back(Pending { command, reply });
+        }
+        match tokio::time::timeout(Duration::from_secs(2), result).await {
+            Ok(Ok(true)) => Ok(StatusCode::NO_CONTENT),
+            _ => Err(StatusCode::CONFLICT),
+        }
+    }
+}
 pub(crate) mod fusion;
 mod http;
 mod identity;
-mod journal;
+mod journal {
+    //! Bounded, authenticated iPhone events in the desktop Hub journal.
+    use std::time::{Duration, Instant};
+
+    use axum::{
+        extract::{Path, Request, State},
+        http::StatusCode,
+    };
+    use serde::Deserialize;
+
+    use super::http::{body, validate_id, Connection};
+
+    #[derive(Deserialize)]
+    struct Batch {
+        events: Vec<Event>,
+    }
+
+    #[derive(Deserialize)]
+    struct Event {
+        time_unix_ms: u64,
+        level: Level,
+        component: Component,
+        message: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "UPPERCASE")]
+    enum Level {
+        Info,
+        Warn,
+        Error,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Component {
+        Scanner,
+        Connection,
+        Capture,
+    }
+
+    pub(super) async fn ingest(
+        State(state): State<Connection>,
+        Path(id): Path<String>,
+        request: Request,
+    ) -> Result<StatusCode, StatusCode> {
+        validate_id(&id)?;
+        let bytes = body(request, "application/json", 8 * 1024).await?;
+        let batch: Batch = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+        if !(1..=16).contains(&batch.events.len())
+            || batch.events.iter().any(|event| {
+                event.time_unix_ms == 0
+                    || event.message.is_empty()
+                    || event.message.chars().count() > 256
+                    || event.message.chars().any(char::is_control)
+            })
+        {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+
+        {
+            let mut data = state.data.lock().expect("companion data lock poisoned");
+            if data
+                .last_diagnostic_batch
+                .is_some_and(|last| last.elapsed() < Duration::from_millis(100))
+            {
+                return Err(StatusCode::TOO_MANY_REQUESTS);
+            }
+            data.last_diagnostic_batch = Some(Instant::now());
+        }
+        tokio::task::spawn_blocking(move || {
+            let messages: Vec<_> = batch
+                .events
+                .into_iter()
+                .map(|event| {
+                    let level = match event.level {
+                        Level::Info => "INFO",
+                        Level::Warn => "WARN",
+                        Level::Error => "ERROR",
+                    };
+                    let component = match event.component {
+                        Component::Scanner => "scanner",
+                        Component::Connection => "connection",
+                        Component::Capture => "capture",
+                    };
+                    (
+                        level,
+                        format!(
+                            "{id} {component} captured_at_ms={} {}",
+                            event.time_unix_ms, event.message
+                        ),
+                    )
+                })
+                .collect();
+            let events: Vec<_> = messages
+                .iter()
+                .map(|(level, message)| ozton_analysis::journal::Event {
+                    level,
+                    source: "iPhone",
+                    message,
+                })
+                .collect();
+            crate::app::journal::receive(&events).map_err(|error| {
+                eprintln!("iPhone diagnostic batch could not be saved: {error}");
+                StatusCode::SERVICE_UNAVAILABLE
+            })
+        })
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+        Ok(StatusCode::NO_CONTENT)
+    }
+}
 mod pairing;
 mod pose_wire;
 mod poses;
@@ -14,7 +284,6 @@ mod robot;
 mod stream;
 pub(crate) use controls::Control;
 pub(crate) use robot::RobotView;
-mod reference;
 mod tls;
 
 use std::{
@@ -27,7 +296,6 @@ use std::{
 
 pub(crate) use identity::{forget, remove_saved_phone, saved_listener};
 pub(crate) use pairing::PairingCode;
-pub(crate) use reference::RobotReference;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
@@ -390,3 +658,38 @@ mod tests;
 
 #[cfg(test)]
 mod job_tests;
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub(crate) struct RobotReference {
+    pub lock_id: String,
+    pub tag_id: u16,
+    pub capture_unix_us: u64,
+    pub x_m: f32,
+    pub y_m: f32,
+    pub heading_rad: f32,
+    pub confidence: f32,
+    pub reprojection_rmse_px: f32,
+    #[serde(skip)]
+    pub uncertainty: ozton_log::PoseUncertainty,
+}
+
+impl RobotReference {
+    fn valid(&self) -> bool {
+        self.lock_id.len() == 36
+            && self.lock_id.bytes().enumerate().all(|(index, byte)| {
+                if [8, 13, 18, 23].contains(&index) {
+                    byte == b'-'
+                } else {
+                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+                }
+            })
+            && (200..=255).contains(&self.tag_id)
+            && (1..=(1_u64 << 53)).contains(&self.capture_unix_us)
+            && self.x_m.is_finite()
+            && self.y_m.is_finite()
+            && (-std::f32::consts::PI..=std::f32::consts::PI).contains(&self.heading_rad)
+            && (0.0..=1.0).contains(&self.confidence)
+            && self.reprojection_rmse_px.is_finite()
+            && self.reprojection_rmse_px >= 0.0
+    }
+}

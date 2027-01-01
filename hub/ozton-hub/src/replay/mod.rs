@@ -1,7 +1,6 @@
 //! Interactive replay controls, plots and native 3D viewport.
 use std::collections::HashMap;
 
-pub(crate) use camera_presets::DriverSide;
 pub(crate) use scene_view::SceneView;
 pub(crate) use timeline::PLAYBACK_SPEEDS;
 pub(crate) use view_cube::CubeHit;
@@ -275,17 +274,225 @@ impl Replay {
         navigation::axes_for(self.az, self.pitch, self.top)
     }
 }
-
-mod bookmark;
-mod camera_presets;
 pub(crate) mod capture;
 pub(crate) mod diagnostics;
 mod inspector;
-mod joints;
+mod joints {
+    //! Mechanism observations from any canonical recording.
+    use ozton_log::JointUnit;
+    use ozton_scene::replay::Frame;
+
+    use crate::Form;
+
+    pub(super) fn show(ui: &mut Form, frame: Frame<'_>) {
+        let mut samples = frame.joints().peekable();
+        if samples.peek().is_none() {
+            return;
+        }
+        ui.collapsing("Mechanisms", |ui| {
+            ui.table("mechanism_positions", |ui| {
+                for sample in samples {
+                    let (scale, unit) = match sample.unit {
+                        JointUnit::Metres => (1000.0, "mm"),
+                        JointUnit::Radians => (180.0 / std::f64::consts::PI, "°"),
+                    };
+                    ui.label(sample.name);
+                    ui.label(sample.source.label());
+                    ui.monospace(format!("{:+.1} {unit}", sample.position * scale));
+                    ui.monospace(sample.velocity.map_or_else(
+                        || "—".to_owned(),
+                        |velocity| format!("{:+.1} {unit}/s", velocity * scale),
+                    ));
+                    ui.end_row();
+                }
+            });
+        });
+    }
+}
 mod navigation;
-pub(crate) use bookmark::Navigation;
-mod recording_timing;
+mod recording_timing {
+    use ozton_analysis::recording_timing::StreamTiming;
+
+    use super::Replay;
+    use crate::{theme, Form};
+
+    impl Replay {
+        pub(crate) fn recording_timing(
+            &mut self,
+            ui: &mut Form,
+            streams: &[(String, StreamTiming)],
+        ) {
+            ui.collapsing("Recording timing", |ui| {
+                if streams.is_empty() {
+                    ui.label("No timestamped streams");
+                    return;
+                }
+
+                let selected = self.recording_stream.get_or_insert_with(|| {
+                    streams
+                        .iter()
+                        .position(|(name, _)| name.starts_with("ROBOT_POSE "))
+                        .unwrap_or(0)
+                });
+                let name = &streams[*selected].0;
+                ui.menu(name, |ui| {
+                    for (index, (name, _)) in streams.iter().enumerate() {
+                        ui.choice(selected, index, name);
+                    }
+                });
+
+                let timing = &streams[*selected].1;
+                theme::inspector_row(ui, "Records", &timing.records.to_string(), true);
+                theme::inspector_row(
+                    ui,
+                    "Distinct sample times",
+                    &timing.distinct_sample_times.to_string(),
+                    true,
+                );
+                let rate = timing.observed_hz.map(|value| {
+                    if value < 0.001 {
+                        "<0.001 Hz".to_owned()
+                    } else {
+                        format!("{value:.3} Hz")
+                    }
+                });
+                theme::inspector_row(
+                    ui,
+                    "Observed rate",
+                    rate.as_deref().unwrap_or("—"),
+                    rate.is_some(),
+                );
+                let gap = timing.largest_gap_s.map(|value| {
+                    if value < 1.0 {
+                        format!("{:.3} ms", value * 1000.0)
+                    } else {
+                        format!("{value:.3} s")
+                    }
+                });
+                theme::inspector_row(
+                    ui,
+                    "Largest gap",
+                    gap.as_deref().unwrap_or("—"),
+                    gap.is_some(),
+                );
+                if let Some(missing) = timing.missing_sequences {
+                    theme::inspector_row(ui, "Missing pose sequences", &missing.to_string(), true);
+                }
+            });
+        }
+    }
+}
 mod scene_view;
 mod timeline;
 mod view_cube;
 mod viewport;
+
+/// Restore the operator's framing after a focused edit without replacing the replay.
+pub(crate) struct Navigation {
+    direction: Vec3,
+    pan: Vec3,
+    shift: Vec2,
+    distance: f32,
+    zoom: f32,
+    orthographic: bool,
+    adjusted: bool,
+}
+
+impl Replay {
+    pub(crate) fn align(&mut self, normal: Vec3) {
+        self.fit_view();
+        self.orthographic = true;
+        self.animate_to(normal);
+    }
+    pub(crate) fn navigation(&self) -> Navigation {
+        let (right, up) = self.axes();
+        Navigation {
+            direction: right.cross(up).normalize(),
+            pan: self.pan,
+            shift: self.lens_shift,
+            distance: self.distance,
+            zoom: self.magnification,
+            orthographic: self.orthographic,
+            adjusted: self.user_adjusted,
+        }
+    }
+    pub(crate) fn restore_navigation(&mut self, view: Navigation) {
+        self.pan = view.pan;
+        self.lens_shift = view.shift;
+        self.distance = view.distance;
+        self.magnification = view.zoom;
+        self.orthographic = view.orthographic;
+        self.user_adjusted = view.adjusted;
+        self.animate_to(view.direction);
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum DriverSide {
+    West,
+    East,
+    South,
+    North,
+}
+
+impl DriverSide {
+    pub(crate) const ALL: [Self; 4] = [Self::West, Self::East, Self::South, Self::North];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::West => "Red driver (west)",
+            Self::East => "Blue driver (east)",
+            Self::South => "Red driver (south)",
+            Self::North => "Blue driver (north)",
+        }
+    }
+
+    fn eye(self) -> Vec3 {
+        // Standing eye height and clearance outside the field perimeter, in meters.
+        let offset = FIELD_HALF_M + 0.52;
+        let [x, y] = match self {
+            Self::West => [-offset, 0.],
+            Self::East => [offset, 0.],
+            Self::South => [0., -offset],
+            Self::North => [0., offset],
+        };
+        scene::ground(x, y, 1.6)
+    }
+}
+
+impl Replay {
+    pub(crate) fn field_overview(&mut self) {
+        self.scene_view = Some(SceneView::Field);
+        self.reset_camera();
+    }
+
+    pub(crate) fn driver_view(&mut self, side: DriverSide) {
+        self.scene_view = Some(SceneView::Field);
+        self.follow = false;
+        let eye = side.eye();
+        self.orbit_from_camera(eye, -eye.normalize());
+    }
+
+    pub(crate) fn toggle_robot_follow(&mut self) {
+        let follow = !self.follow;
+        self.field_overview();
+        self.follow = follow;
+        if follow {
+            // Frame the robot and its immediate surroundings.
+            self.distance = 2.6;
+            self.user_adjusted = true;
+        }
+    }
+
+    pub(crate) fn field_camera_target(&self, robot: Option<Vec3>) -> Vec3 {
+        self.pan
+            + if self.follow {
+                if robot.is_some() {
+                    self.follow_target.set(robot);
+                }
+                self.follow_target.get().unwrap_or_default()
+            } else {
+                Vec3::ZERO
+            }
+    }
+}
