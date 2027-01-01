@@ -119,6 +119,12 @@ impl RobotCadBundle {
             && let Some(bytes) = &doc.blob
         {
             let parts = crate::spec::parts::parts(cad, doc);
+            crate::components::wheel::Pads::install(
+                &mut spec.components.flex_wheels,
+                &mut spec.bodies,
+                &parts,
+                bytes,
+            );
             fasteners::refine(
                 &mut compiler.profiles,
                 &mut spec.bodies,

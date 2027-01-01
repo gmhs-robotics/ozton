@@ -272,6 +272,7 @@ fn coupled_flex_rig() -> crate::SimRobotSpec {
         crate::components::wheel::FlexWheel {
             shore_a: 30,
             rubber_volume_m3: Some(8.67e-6),
+            pads: None,
         },
     );
     spec.components.flex_wheels.insert(
@@ -279,6 +280,7 @@ fn coupled_flex_rig() -> crate::SimRobotSpec {
         crate::components::wheel::FlexWheel {
             shore_a: 30,
             rubber_volume_m3: Some(8.67e-6),
+            pads: None,
         },
     );
     spec.components
@@ -301,7 +303,14 @@ fn coupled_flex_roller_holds_below_stiction_and_backdrives_in_sync_above() {
                 .translation(Vector::new(0.0, 0.030, 0.12))
                 .gravity_scale(0.0)
                 .lock_rotations(),
-            ColliderBuilder::cuboid(0.02, 0.01, 0.02).mass(0.05),
+            // With 4 N of normal force the aluminum default slips before
+            // transmitting 4 N. Use the measured silicone/ABS interface.
+            contact_materials::collider_material(
+                ColliderBuilder::cuboid(0.02, 0.01, 0.02).mass(0.05),
+                0,
+                crate::materials::ContactMaterial::ABS,
+                false,
+            ),
         );
         let tick = PHYSICS_TICK.as_secs_f64();
         for step in 0..200 {

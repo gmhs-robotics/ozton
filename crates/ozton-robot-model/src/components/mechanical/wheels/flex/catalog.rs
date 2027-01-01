@@ -54,6 +54,7 @@ impl FlexWheel {
         Some(Self {
             shore_a,
             rubber_volume_m3: None,
+            pads: None,
         })
     }
 }
