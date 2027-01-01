@@ -84,7 +84,7 @@ final class CompanionStream: NSObject, URLSessionDataDelegate, Sendable {
         }
         // Older Hubs ignore the offer and return the original pose prefix.
         if let selection = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Ozton-Subscription") {
-            guard selection == "render/5", let revision else {
+            guard selection == "render/6", let revision else {
                 output.finish(throwing: CompanionError.invalidResponse)
                 completionHandler(.cancel)
                 return
@@ -147,7 +147,7 @@ extension CompanionClient {
         if let view {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if view.motion {
-                request.setValue("render/5", forHTTPHeaderField: "Ozton-Subscription")
+                request.setValue("render/6", forHTTPHeaderField: "Ozton-Subscription")
             }
             request.httpBody = try JSONEncoder().encode(view)
         }

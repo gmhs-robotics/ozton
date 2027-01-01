@@ -36,6 +36,9 @@ ozton::diagnostics::serial::set_usb_preview(Some(std::time::Duration::from_milli
 
 With SD recording active, this sends priority records and up to ten robot poses per second over USB. SD still receives all selected channels. Pass `None` for full USB output. The preview has no effect on host recordings or when the card fails to open. Check `SD_QUEUE` and `TELEMETRY_GAP` for recording loss.
 
+OZLOG v6 requires matching firmware, Hub and iPhone companion builds. Keep an
+OZLOG v5 Hub if you need to open an existing v5 recording.
+
 ## Build a session
 
 Start a session with **+** beside **Sessions**. Pick the field and physics, then select **Choose sources → Add source**. Use **Overview** for the combined view and a source tab to inspect its data.

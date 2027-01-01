@@ -31,8 +31,8 @@ impl Subscription {
             return Err(StatusCode::BAD_REQUEST);
         }
         match offer.as_bytes() {
-            b"render/5" => Ok(Self::Render(PoseFormat::Ozlog)),
-            b"telemetry/5" => Ok(Self::Telemetry),
+            b"render/6" => Ok(Self::Render(PoseFormat::Ozlog)),
+            b"telemetry/6" => Ok(Self::Telemetry),
             _ => Err(StatusCode::NOT_ACCEPTABLE),
         }
     }
@@ -72,8 +72,8 @@ impl Subscription {
     pub(super) fn confirm(self, headers: &mut HeaderMap) {
         let name = match self {
             Self::Jpeg | Self::Render(PoseFormat::CountPrefixed) => return,
-            Self::Render(PoseFormat::Ozlog) => "render/5",
-            Self::Telemetry => "telemetry/5",
+            Self::Render(PoseFormat::Ozlog) => "render/6",
+            Self::Telemetry => "telemetry/6",
         };
         headers.insert(HEADER, HeaderValue::from_static(name));
     }
@@ -108,12 +108,12 @@ mod tests {
                 Err(StatusCode::BAD_REQUEST)
             );
         }
-        headers.insert(HEADER, HeaderValue::from_static("render/6"));
+        headers.insert(HEADER, HeaderValue::from_static("render/5"));
         assert_eq!(
             Subscription::select(&headers, true),
             Err(StatusCode::NOT_ACCEPTABLE)
         );
-        headers.append(HEADER, HeaderValue::from_static("render/5"));
+        headers.append(HEADER, HeaderValue::from_static("render/6"));
         assert_eq!(
             Subscription::select(&headers, true),
             Err(StatusCode::BAD_REQUEST)

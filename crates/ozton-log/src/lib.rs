@@ -1,6 +1,6 @@
 //! Versioned binary telemetry shared by the V5 recorder, USB receiver and Hub.
 //! File header followed by independent frames: sync, LE payload length, payload,
-//! CRC-16/CCITT-FALSE. Each payload is a FlatBuffers Record from schema/ozlog.fbs.
+//! CRC-16/CCITT-FALSE. Each payload contains a stream, optional timestamp, kind, and typed fields.
 
 use std::io;
 
@@ -14,19 +14,16 @@ mod field;
 mod joint;
 pub mod mcl;
 pub mod mixed;
-#[rustfmt::skip]
-#[allow(warnings, clippy::all, clippy::undocumented_unsafe_blocks, clippy::unwrap_used)]
-mod ozlog_generated;
 mod pose;
 pub mod shaft;
 mod source;
 mod view;
 
-pub const SCHEMA: u8 = 5;
-pub const FILE_HEADER: &[u8; 7] = b"OZLOG\x05\xfb";
+pub const SCHEMA: u8 = 6;
+pub const FILE_HEADER: &[u8; 7] = b"OZLOG\x06\xfb";
 pub const ELAPSED_CLOCK: &str = "elapsed_microseconds";
 pub const TRACKING_CLOCK: &str = "tracking_monotonic_microseconds";
-const SYNC: [u8; 2] = [0xD3, 0xFB];
+const SYNC: [u8; 2] = [0xD3, 0xFC];
 const PREFIX: usize = SYNC.len() + 2;
 pub const MAX_PAYLOAD: usize = 8192;
 pub const MAX_FRAME_LEN: usize = PREFIX + MAX_PAYLOAD + 2;
@@ -35,13 +32,10 @@ mod decode;
 pub use competition::{CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
 pub use decode::Decoder;
 pub use encode::{
-    encode, encode as encode_typed, encode_in, encode_in as encode_typed_in, encode_record,
-    remap_stream,
+    encode, encode as encode_typed, encode_in, encode_in as encode_typed_in, remap_stream,
 };
 pub use field::{Field, FormattedField};
-pub use flatbuffers;
 pub use joint::{JointPosition, JointSource, JointUnit};
-pub use ozlog_generated::oz_log as flat;
 pub use source::Source;
 pub use view::Packet;
 
@@ -110,4 +104,79 @@ fn crc(bytes: &[u8]) -> u16 {
         crc = (crc << 8) ^ (mixed << 12) ^ (mixed << 5) ^ mixed;
     }
     crc
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn wire_vector_and_stream_remap_preserve_all_field_types() {
+        let fields = [
+            ("b", Value::Bool(false)),
+            ("u", Value::Unsigned(128)),
+            ("i", Value::Signed(-1)),
+            ("f", Value::Number(1.5)),
+            ("d", Value::Number(f64::from_bits(1.0_f64.to_bits() + 1))),
+            ("t", Value::Text("é")),
+            ("x", Value::Bytes(&[0xd3, 0xfc])),
+        ];
+        let expected = [
+            0xd3, 0xfc, 0x31, 0x00, 0xac, 0x02, 0x01, 0x80, 0x01, 0x01, 0x54, 0x01, 0x62, 0x00,
+            0x01, 0x75, 0x02, 0x80, 0x01, 0x01, 0x69, 0x03, 0x01, 0x01, 0x66, 0x04, 0x00, 0x00,
+            0xc0, 0x3f, 0x01, 0x64, 0x05, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f, 0x01,
+            0x74, 0x06, 0x02, 0xc3, 0xa9, 0x01, 0x78, 0x07, 0x02, 0xd3, 0xfc, 0xdd, 0x25,
+        ];
+        let mut frame = Vec::new();
+        encode_in(
+            &mut frame,
+            300,
+            "T",
+            Some(Duration::from_micros(128)),
+            fields,
+        )
+        .unwrap();
+        assert_eq!(frame, expected);
+
+        let packet = Packet::from_frame(&frame).unwrap();
+        remap_stream(&mut frame, &packet, u64::MAX).unwrap();
+        let remapped = Packet::from_frame(&frame).unwrap();
+        assert_eq!(remapped.stream_id(), u64::MAX);
+        assert_eq!(remapped.micros(), Some(128));
+        assert_eq!(remapped.kind(), "T");
+        assert!(remapped.fields().eq(fields));
+        assert_eq!(remapped.after_stream(), packet.after_stream());
+    }
+
+    #[test]
+    fn decoder_recovers_after_bad_frames_and_preserves_integer_extremes() {
+        let mut bad = Vec::new();
+        encode(&mut bad, "T", None, [("v", Value::Unsigned(5))]).unwrap();
+        let checksum = bad.len() - 2;
+        bad[checksum - 2] = 8;
+        let crc = crc(&bad[2..checksum]);
+        bad[checksum..].copy_from_slice(&crc.to_le_bytes());
+        assert!(Packet::from_frame(&bad).is_none());
+
+        let mut good = Vec::new();
+        let fields = [
+            ("min", Value::Signed(i64::MIN)),
+            ("max", Value::Unsigned(u64::MAX)),
+            ("zero", Value::Number(-0.0)),
+        ];
+        encode(&mut good, "T", None, fields).unwrap();
+        let mut decoder = Decoder::default();
+        decoder.push(&bad);
+        decoder.push(&good[..3]);
+        assert!(decoder.next().is_none());
+        decoder.push(&good[3..]);
+        let packet = decoder.next().unwrap();
+        assert!(packet.fields().eq(fields));
+        assert!(
+            matches!(packet.value("zero"), Some(Value::Number(value)) if value.is_sign_negative())
+        );
+        assert_eq!(decoder.corrupt(), 1);
+    }
 }

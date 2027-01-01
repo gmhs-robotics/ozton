@@ -41,7 +41,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 - **Calibration** aligns independent OZLOG sessions and uses measured robot and iPhone observations to compare them with simulation. Review the fitted models, save them with the project and rebuild firmware. Detected drivetrains apply the saved measurements automatically.
 - **CAD-driven 3D simulator (`simulation/`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, cable-driven lifts and rubber bands, and battery sag.
 - **[Ozton for iPhone](ios/README.md)** scans VEX GPS strips and robot AprilTags offline. Pair with Hub to watch live 3D simulations, review MCP connections, control replays, cancel simulation jobs, print project tags and share live poses.
-- **One shared log format:** Firmware and Hub use CRC-checked `OZLOG v5` recordings for Brain SD, Controller USB, simulator, and iPhone pose data. Select additive `log-*` channels at build time. With none selected, Ozton compiles out the recorder.
+- **One shared log format:** Firmware and Hub use CRC-checked `OZLOG v6` recordings for Brain SD, Controller USB, simulator, and iPhone pose data. Select additive `log-*` channels at build time. With none selected, Ozton compiles out the recorder.
 
 ## Monorepo layout
 
