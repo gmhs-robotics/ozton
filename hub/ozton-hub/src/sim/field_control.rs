@@ -42,6 +42,9 @@ impl Sim {
         use crate::workspaces::field::competition::Action;
         match action {
             Action::Run(timing) => {
+                if timing.autonomous_s > 0 && !self.can_enable_autonomous() {
+                    return false;
+                }
                 let Some(bridge) = &self.bridge else {
                     return false;
                 };
@@ -49,11 +52,27 @@ impl Sim {
                 self.mode = SimMode::Match;
                 bridge.send(ipc::SimCommand::RunMatch(timing));
             }
-            Action::Set(mode) => self.set_mode(match mode {
-                CompetitionMode::Disabled => SimMode::Disabled,
-                CompetitionMode::Autonomous => SimMode::Autonomous,
-                CompetitionMode::DriverControl => SimMode::Driver,
-            }),
+            Action::Set(mode) => {
+                if mode == CompetitionMode::Autonomous && !self.can_enable_autonomous() {
+                    return false;
+                }
+                self.set_mode(match mode {
+                    CompetitionMode::Disabled => SimMode::Disabled,
+                    CompetitionMode::Autonomous => SimMode::Autonomous,
+                    CompetitionMode::DriverControl => SimMode::Driver,
+                });
+            }
+        }
+        true
+    }
+
+    fn can_enable_autonomous(&mut self) -> bool {
+        if self.bridge.is_some() && !self.launched_with_route {
+            self.last_error = Some(
+                "Stop the simulation and select an autonomous routine before starting again."
+                    .into(),
+            );
+            return false;
         }
         true
     }
@@ -164,7 +183,7 @@ impl Sim {
                     );
                 }
                 ui.command_button_kind(
-                    valid && !build_blocked,
+                    valid && !build_blocked && self.routine_ready(),
                     Button::Primary,
                     label,
                     session(id, SimulationCommand::Start),
@@ -262,6 +281,9 @@ impl Sim {
             SimulationCommand::SetMode(mode)
                 if !self.locked() || (self.running() && self.mode != SimMode::Match) =>
             {
+                if mode == SimMode::Autonomous && !self.can_enable_autonomous() {
+                    return false;
+                }
                 self.set_mode(mode);
             }
             SimulationCommand::ResetRobot | SimulationCommand::ResetField if self.running() => {

@@ -22,6 +22,9 @@ ozton-motion = { workspace = true }
 ozton-drivetrain = { workspace = true, features = ["vex"] }
 ozton-tracking = { workspace = true, features = ["vex"] }
 
+[target.'cfg(not(target_os = "vexos"))'.dependencies]
+vex-sdk = "0.29"
+
 [features]
 logging = ["ozton-diagnostics/logging", "ozton-tracking/logging", "ozton-localization/logging", "ozton-motion/logging", "ozton-drivetrain/logging"]
 override = ["ozton-game/override"]

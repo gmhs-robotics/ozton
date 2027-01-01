@@ -92,6 +92,8 @@ pub struct SimWorld {
     pub ipc: IpcClient,
     auto_start: Option<(f64, RunMode)>,
     max_duration: Option<std::time::Duration>,
+    waiting_for_route: bool,
+    duration_start_ns: u64,
     verbose: bool,
     last_truth_ms: f64,
     last_score_ms: f64,
@@ -137,8 +139,17 @@ impl SimWorld {
     }
 
     pub(crate) fn switch(&mut self, flags: u32) {
+        self.begin_run();
         self.auto_start = None;
         self.apply_competition(competition::Snapshot::from_flags(flags));
+    }
+
+    fn begin_run(&mut self) {
+        if self.waiting_for_route {
+            self.waiting_for_route = false;
+            self.duration_start_ns = self.next_step_ns.saturating_sub(STEP_NS);
+        }
+        self.ipc.usb_input.clear();
     }
 
     fn apply_competition(&mut self, state: competition::Snapshot) {
@@ -215,7 +226,12 @@ impl SimWorld {
         // The next deadline is one tick ahead. Summing floating-point seconds
         // can push a long run one tick beyond the requested stop time.
         let finished = self.max_duration.is_some_and(|limit| {
-            let completed_ns = self.next_step_ns - self.started_ns - STEP_NS;
+            let completed_ns = self
+                .next_step_ns
+                .saturating_sub(self.duration_start_ns + STEP_NS);
+            if self.waiting_for_route {
+                return false;
+            }
             std::time::Duration::from_nanos(completed_ns) >= limit
         });
 

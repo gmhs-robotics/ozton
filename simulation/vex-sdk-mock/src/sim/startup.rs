@@ -11,8 +11,7 @@ use ozton_simulator::{
 use vex_sdk::{V5_TouchEvent, V5_TouchStatus, V5MotorEncoderUnits};
 
 use super::{
-    PendingTouch, SimWorld, clock, input::load_controller_script, ipc::IpcClient, launch::settings,
-    stats,
+    SimWorld, clock, input::load_controller_script, ipc::IpcClient, launch::settings, stats,
 };
 
 fn resolve_start_pose<'a>(
@@ -82,8 +81,6 @@ impl SimWorld {
         drop(bundle);
 
         let route = settings().get("OZTON_SIM_ROUTE").unwrap_or("blue_right");
-        // Direct launches supply the resolved pose. Only legacy launches use
-        // CAD touchscreen scripts, which could otherwise change the selection.
         let placement = settings().get("OZTON_SIM_PLACEMENT");
         let (mut start_pose, pose_spec) = match placement {
             Some(name) => ((0., 0., 0.), robot.start_poses.get(name)),
@@ -107,15 +104,6 @@ impl SimWorld {
             start_pose.0 += dx;
             start_pose.1 += dy;
             start_pose.2 += dh;
-        }
-
-        let mut touch_queue = VecDeque::new();
-        if placement.is_none()
-            && let Some(sp) = pose_spec
-        {
-            for &(at_ms, x, y) in &sp.startup_touches {
-                touch_queue.push_back(PendingTouch { at_ms, x, y });
-            }
         }
 
         let game = ozton_simulator::games::ProjectGame::read(&cwd)
@@ -187,7 +175,12 @@ impl SimWorld {
             };
         }
 
-        let auto_start = resolve_auto_start(game);
+        let waiting_for_route = settings().get("OZTON_SIM_WAIT_FOR_ROUTE") == Some("1");
+        let auto_start = if waiting_for_route {
+            None
+        } else {
+            resolve_auto_start(game)
+        };
         let controller_script = settings()
             .get("OZTON_SIM_CONTROLLER_SCRIPT")
             .filter(|s| !s.trim().is_empty())
@@ -240,6 +233,8 @@ impl SimWorld {
             ipc,
             auto_start,
             max_duration,
+            waiting_for_route,
+            duration_start_ns: started_ns,
             verbose,
             competition_dirty: false,
             last_truth_ms: 0.0,
@@ -248,7 +243,7 @@ impl SimWorld {
             last_display_ms: -100.0,
             last_verbose_ms: -1000.0,
             profiler: stats::ResourceProfiler::new(stats::real_wall_ns()),
-            touch_queue,
+            touch_queue: VecDeque::new(),
             controller_script,
             touch_status: V5_TouchStatus {
                 lastEvent: V5_TouchEvent::kTouchEventRelease,

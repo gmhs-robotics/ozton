@@ -3,7 +3,7 @@ use ozton_simulator::local_socket::{STOP_GRACE, UnixListener, UnixStream};
 use super::*;
 
 /// Reap on every exit, including telemetry or setup errors.
-pub(super) struct Robot(std::process::Child);
+pub(in crate::batch) struct Robot(std::process::Child);
 impl Drop for Robot {
     fn drop(&mut self) {
         if !matches!(self.0.try_wait(), Ok(Some(_))) {

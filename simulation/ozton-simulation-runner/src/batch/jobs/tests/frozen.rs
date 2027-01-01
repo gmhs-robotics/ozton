@@ -39,7 +39,11 @@ fn isolated_model_survives_a_save_and_detects_changed_dependencies() {
     fs::write(frozen.root().join("Cargo.toml"), b"invalid").unwrap();
     assert!(frozen.verify(&binary).is_err());
     fs::remove_file(&binary.path).unwrap();
-    assert!(binary.catalog(root, &CancellationToken::new()).is_err());
+    assert!(
+        binary
+            .discover_routes(root, &CancellationToken::new())
+            .is_err()
+    );
     let dir = frozen.root().to_owned();
     drop(frozen);
     assert!(!dir.exists());
@@ -104,7 +108,9 @@ fn override_single_worker_save_between_seeds() {
         root,
         std::env::var_os("OZTON_TEST_HOST_BINARY").unwrap().into(),
     );
-    let catalog = binary.catalog(root, &CancellationToken::new()).unwrap();
+    let catalog = binary
+        .discover_routes(root, &CancellationToken::new())
+        .unwrap();
     assert_eq!(project.spec.start_poses.len(), 2);
     assert!(!catalog.is_empty() && catalog.iter().all(|e| e.label == "Blue Tower"));
     let mut plan = plan(root);
@@ -122,7 +128,7 @@ fn override_single_worker_save_between_seeds() {
         }),
     };
     let job = Job::register(&plan).unwrap();
-    let prepared = plan.prepare(&job, None, &binary).unwrap();
+    let prepared = plan.prepare(&job, None, &binary, &catalog).unwrap();
     let worker = worker::Context {
         job: &job,
         prepared: &prepared,
