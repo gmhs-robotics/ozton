@@ -6,44 +6,6 @@ use super::*;
 // belongs to observation, never to the callback deadline.
 const SETTLING_US: u64 = 250_000;
 
-// Detailed contacts and concurrent jobs can take several real seconds per
-// simulated second. Only an advancing physics clock proves the child is alive.
-struct ClockWatch {
-    latest_us: Option<u64>,
-    advanced: Instant,
-}
-
-impl ClockWatch {
-    fn observe(&mut self, time_us: u64, now: Instant) {
-        if self.latest_us.is_none_or(|previous| time_us > previous) {
-            self.latest_us = Some(time_us);
-            self.advanced = now;
-        }
-    }
-
-    fn stalled(&self, now: Instant) -> bool {
-        now.duration_since(self.advanced) >= Duration::from_secs(15)
-    }
-}
-
-#[test]
-fn slow_physics_keeps_running_but_a_frozen_clock_times_out() {
-    let start = Instant::now();
-    let mut clock = ClockWatch {
-        latest_us: None,
-        advanced: start,
-    };
-    assert!(clock.stalled(start + Duration::from_secs(15)));
-    for second in 0..=8 {
-        let now = start + Duration::from_secs(second * 4);
-        assert!(!clock.stalled(now));
-        clock.observe(second * 1_000_000, now);
-    }
-    clock.observe(8_000_000, start + Duration::from_secs(40));
-    clock.observe(7_000_000, start + Duration::from_secs(46));
-    assert!(clock.stalled(start + Duration::from_secs(47)));
-}
-
 #[derive(Default)]
 pub(super) struct Capture {
     pub truth: Vec<TruthSnapshot>,
@@ -87,6 +49,7 @@ pub(super) fn receive(
     let mut draft_ready = false;
 
     let mut clock = ClockWatch {
+        first_us: None,
         latest_us: None,
         advanced: start,
     };
