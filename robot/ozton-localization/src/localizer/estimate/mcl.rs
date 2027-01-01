@@ -20,10 +20,18 @@ pub struct Mcl {
     candidate: ParticleFilter,
     config: ParticleConfig,
     yaw_rate: f64,
+    used_sensors: u8,
 }
 
 #[cfg(feature = "logging")]
 impl crate::Localizer<'_> {
+    pub(crate) fn mcl_used_sensors(&self) -> u8 {
+        match &self.filter {
+            crate::Filter::Mcl(mcl) if self.corrections_enabled() => mcl.used_sensors,
+            _ => 0,
+        }
+    }
+
     pub(crate) fn mcl_filter(&self) -> Option<&ParticleFilter> {
         match &self.filter {
             crate::Filter::Mcl(mcl) if self.corrections_enabled() => Some(&mcl.filter),
@@ -41,6 +49,7 @@ impl Mcl {
             candidate,
             config,
             yaw_rate: 0.0,
+            used_sensors: 0,
         })
     }
 }
@@ -61,10 +70,12 @@ impl PoseEstimator for Mcl {
         Some(self.filter.position_covariance())
     }
     fn reset(&mut self, pose: Pose) {
+        self.used_sensors = 0;
         self.filter.reset(pose);
         self.yaw_rate = 0.0;
     }
     fn reset_at_contact(&mut self, pose: Pose, contact: WallContactConstraint) {
+        self.used_sensors = 0;
         self.filter.reset_at_contact(pose, contact);
         self.yaw_rate = 0.0;
     }
@@ -89,6 +100,7 @@ impl PoseEstimator for Mcl {
         true
     }
     fn observe(&mut self, observations: Observations<'_>) -> Option<Pose> {
+        self.used_sensors = 0;
         let turning = self
             .config
             .max_correction_yaw_rate
@@ -145,10 +157,6 @@ impl PoseEstimator for Mcl {
                     continue;
                 }
                 Err(_) => continue,
-            }
-            if self.config.max_range_residual.is_some() && report.constraint.is_err() {
-                geometry_rejected |= 1 << index;
-                continue;
             }
             let range_sigma = sensor
                 .range_sigma(distance)
@@ -219,18 +227,22 @@ impl PoseEstimator for Mcl {
             Some(&qualities[..count]),
             observations.fixes,
         );
+        let used = self.candidate.last_used_beams();
+        let mut used_mask = 0u8;
+        for (index, sensor) in sensor_indices[..count].iter().enumerate() {
+            if used & (1 << index) != 0 {
+                used_mask |= 1 << sensor;
+            }
+        }
         let rank = if const { channel_enabled("MCL") } {
-            let used = self.candidate.last_used_beams();
-            let mut used_mask = 0u8;
             let mut used_constraints = [(Constraint::default(), 0.0); MAX_RANGES];
             let mut constraint_count = 0;
-            for index in 0..count {
-                if used & (1 << index) != 0 {
-                    used_mask |= 1 << sensor_indices[index];
-                    if let Some(constraint) = constraints[index] {
-                        used_constraints[constraint_count] = constraint;
-                        constraint_count += 1;
-                    }
+            for (index, constraint) in constraints[..count].iter().enumerate() {
+                if used & (1 << index) != 0
+                    && let Some(constraint) = constraint
+                {
+                    used_constraints[constraint_count] = *constraint;
+                    constraint_count += 1;
                 }
             }
             let residual_rejected = submitted_mask & !used_mask;
@@ -280,6 +292,7 @@ impl PoseEstimator for Mcl {
             );
         }
         core::mem::swap(&mut self.filter, &mut self.candidate);
+        self.used_sensors = used_mask;
         Some(pose)
     }
 }

@@ -19,7 +19,7 @@ mod samples {
     use ozton_math::{geometry::Pose, localization::observation::RangeObservation};
 
     use super::{Localizer, MAX_RANGES, Update, meters};
-    use crate::localizer::PoseTrust;
+    use crate::localizer::{DistanceReset, PoseTrust};
 
     pub(super) fn pose(frame: Frame, update: &Update, localizer: &Localizer<'_>) {
         let pose = update.pose;
@@ -82,7 +82,13 @@ mod samples {
         localizer: &Localizer<'_>,
         readings: &[Option<RangeObservation>; MAX_RANGES],
     ) {
+        let used = if update.reset == DistanceReset::Idle {
+            localizer.mcl_used_sensors()
+        } else {
+            0
+        };
         for (index, &reading) in readings.iter().enumerate().take(localizer.range_count()) {
+            let mcl_used = used & (1 << index) != 0;
             let report = update.ranges[index];
             let reading = report.and_then(|report| report.observation).or(reading);
             let (verdict, reason, hit, residual) = match report.map(|report| report.constraint) {
@@ -92,6 +98,7 @@ mod samples {
                     Some(constraint.hit.surface),
                     constraint.residual,
                 ),
+                Some(Err(rejection)) if mcl_used => ("accepted", Some(rejection), None, f64::NAN),
                 Some(Err(rejection)) => ("rejected", Some(rejection), None, f64::NAN),
                 None => ("inactive", None, None, f64::NAN),
             };
@@ -105,7 +112,7 @@ mod samples {
                     sensor.range_sigma(ozton_math::qty!((distance.value.max(c.hit.distance)) m))
                 });
             frame.record(Level::Trace, "LOCALIZATION_RANGE", format_args!(
-                "index={index},status={verdict},reason={reason:?},sample_ms={:.0},distance_m={:.4},calibrated_m={:.4},confidence={:.3},occluded={},surface={hit:?},residual_m={residual:.4},predicted_m={predicted_m:.4},range_sigma_m={sigma_m:.4}",
+                "index={index},status={verdict},reason={reason:?},sample_ms={:.0},distance_m={:.4},calibrated_m={:.4},confidence={:.3},occluded={},surface={hit:?},residual_m={residual:.4},predicted_m={predicted_m:.4},range_sigma_m={sigma_m:.4},mcl_used={mcl_used}",
                 reading.map_or(f64::NAN, |reading| reading.timestamp.as_secs_f64() * 1000.0),
                 meters(reading.map(|reading| reading.distance)),
                 meters(report.and_then(|report| report.calibrated_distance).or_else(|| {

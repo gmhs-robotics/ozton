@@ -85,9 +85,7 @@ mod tests {
     };
 
     fn localizer() -> Result<Localizer<'static>, Fault> {
-        let config = ParticleConfig::new()
-            .with_particles(mcl::MAX_PARTICLES)
-            .with_max_range_residual(qty!(0.1 m));
+        let config = ParticleConfig::new().with_particles(mcl::MAX_PARTICLES);
         let mut localizer = Localizer::new_owned(
             Config::new(Duration::from_secs(1), Estimator::Mcl(config), false),
             Pose::default(),

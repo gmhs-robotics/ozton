@@ -36,7 +36,11 @@ Tracking reports timestamped measurements. Localization owns the pose. The build
 
 Localization fits each motion increment to the wheel projections, drive geometry and inertial heading change. A measurement with lower variance has more weight. `VelocityConfig::with_wheel_variances(drive, passive)` sets displacement variance in m² per metre of travel. The defaults are 0.04 for the drive and 0.0004 for passive wheels. Treat these as starting values. Estimate them from measured travel errors on your own surface. The fits also use the configured encoder and heading measurement noise.
 
-A forward wheel error affects both field position and signed travel. The EKF tracks that correlation in its covariance. Each MCL particle carries its own accumulated travel error. A fresh range can therefore change both the position estimate and the distance a motion command counts. MCL checks the configured maximum range residual against each particle. A correction to initial placement alone adds no wheel travel. Velocity estimation uses the corrected increment together with available rates and acceleration.
+A forward wheel error affects both field position and signed travel. The EKF tracks that correlation in its covariance. Each MCL particle carries its own accumulated travel error. A fresh range can therefore change both the position estimate and the distance a motion command counts. A correction to initial placement alone adds no wheel travel. Velocity estimation uses the corrected increment together with available rates and acceleration.
+
+MCL casts each valid beam from each particle. Near a corner, different particles can predict different walls. The weight of a match depends on the range error relative to the sensor's distance-dependent uncertainty and the configured noise floor. Short or random returns reduce the influence of the beam. Missing, stale, duplicate, occluded and invalid samples stay out of the update.
+
+In `LOCALIZATION_RANGE`, `mcl_used=true` means the observation contributed to the particle update. A `NearEdge` reason describes the ray from the central pose and can coexist with an accepted particle update. Explicit distance resets still require unambiguous geometry.
 
 An absolute field fix (`Measurement::AbsolutePose`) must have the current sample time and a positive finite `standard_deviation` for X, Y and yaw in metres, metres and radians. Heading is optional. A fix updates the filter without granting motion trust. Register a surveyed start with `set_pose`.
 

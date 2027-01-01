@@ -19,8 +19,6 @@ mod config {
         pub range_sigma: Length,
         pub outlier_weight: f64,
         pub beam_model: BeamModel,
-        /// Maximum difference for a wall hit at each particle. Outlier likelihood remains.
-        pub max_range_residual: Option<Length>,
         /// Defer live range corrections above this yaw speed while still predicting pose.
         pub max_correction_yaw_rate: Option<AngularVelocity>,
     }
@@ -44,7 +42,6 @@ mod config {
             range_sigma: crate::qty!(0.025 m),
             outlier_weight: 0.08,
             beam_model: BeamModel::DEFAULT,
-            max_range_residual: None,
             max_correction_yaw_rate: None,
         };
 
@@ -103,12 +100,6 @@ mod config {
         #[must_use]
         pub const fn with_beam_model(mut self, model: BeamModel) -> Self {
             self.beam_model = model;
-            self
-        }
-
-        #[must_use]
-        pub const fn with_max_range_residual(mut self, value: Length) -> Self {
-            self.max_range_residual = Some(value);
             self
         }
 
@@ -224,13 +215,9 @@ impl ParticleFilter {
             || config.range_sigma.value <= 0.0
             || !(0.001..=0.9).contains(&config.outlier_weight)
             || !config.beam_model.is_valid()
-            || [
-                config.max_range_residual.map(|limit| limit.value),
-                config.max_correction_yaw_rate.map(|limit| limit.value),
-            ]
-            .into_iter()
-            .flatten()
-            .any(|limit| !limit.is_finite() || limit <= 0.0)
+            || config
+                .max_correction_yaw_rate
+                .is_some_and(|limit| !limit.value.is_finite() || limit.value <= 0.0)
         {
             return None;
         }
