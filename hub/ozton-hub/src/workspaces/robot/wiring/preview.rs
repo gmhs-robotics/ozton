@@ -5,7 +5,7 @@ use ozton_robot::{
 
 use crate::Form;
 
-pub(super) fn show(ui: &mut Form, result: Result<Hardware<'_>, DescriptionError>, legacy: bool) {
+pub(super) fn show(ui: &mut Form, result: Result<Hardware<'_>, DescriptionError>) {
     let hardware = match result {
         Ok(hw) => hw,
         Err(error) => {
@@ -13,30 +13,21 @@ pub(super) fn show(ui: &mut Form, result: Result<Hardware<'_>, DescriptionError>
             return;
         }
     };
-    let migrating = legacy && hardware.grouped;
-    let title = if migrating {
-        "Migration preview"
-    } else {
-        "Generated fields"
-    };
-    ui.section(title, true, |ui| {
-        let field = |ui: &mut Form, old: &str, path: &str| {
-            if migrating && old != path {
-                ui.weak(format!("hw.{old} →"));
-            }
+    ui.section("Generated fields", true, |ui| {
+        for (path, accessory) in hardware.accessories {
             ui.monospace(format!("hw.{path}"));
-        };
+            ui.weak(super::accessories::title(&accessory.kind));
+        }
         for (path, suffix) in &hardware.groups {
             ui.monospace(format!("hw.{path}"));
             ui.weak(format!("Hardware{suffix}"));
         }
-        if hardware.ports.values().any(|c| c.owner == Owner::Model) {
-            let prefix = if hardware.grouped { "drivetrain." } else { "" };
+        if let Some(prefix) = hardware.drive {
             for (owner, name, ty) in [
                 (Owner::Model, "model", "Differential<Footprint>"),
                 (Owner::Tracking, "tracking", "HardwareTracking"),
             ] {
-                field(ui, name, &format!("{prefix}{name}"));
+                ui.monospace(format!("hw.{prefix}.{name}"));
                 ui.weak(ty);
                 let ports = hardware
                     .ports
@@ -48,36 +39,20 @@ pub(super) fn show(ui: &mut Form, result: Result<Hardware<'_>, DescriptionError>
                     ui.weak(ports.join(", "));
                 }
             }
-            field(ui, "velocity", &format!("{prefix}velocity"));
+            ui.monospace(format!("hw.{prefix}.velocity"));
             ui.weak("VelocityConfig");
         }
         for (port, claim) in &hardware.ports {
             if claim.owner == Owner::Radio {
                 ui.weak(format!("P{port} · Radio · diagnostics only"));
             } else if claim.owner == Owner::Field {
-                field(ui, &format!("port_{port}"), &claim.path);
+                ui.monospace(format!("hw.{}", claim.path));
                 let ty = kind(claim.device.kind);
-                if claim.device.mount.is_some() {
+                if claim.device.mount.is_some() && claim.device.kind != DeviceKind::Motor {
                     ui.weak(format!("P{port} · Mounted<{ty}>"));
                 } else {
                     ui.weak(format!("P{port} · {ty}"));
                 }
-            }
-        }
-        if hardware.grouped {
-            ui.collapsing("hw.peripherals", |ui| {
-                ui.monospace("adi_a … adi_h");
-                for p in hardware.available() {
-                    ui.monospace(format!("port_{p}"));
-                }
-            });
-        } else {
-            let ports = hardware
-                .available()
-                .map(|p| p.to_string())
-                .collect::<Vec<_>>();
-            if !ports.is_empty() {
-                ui.weak(format!("Unused Smart Ports · {}", ports.join(", ")));
             }
         }
     });

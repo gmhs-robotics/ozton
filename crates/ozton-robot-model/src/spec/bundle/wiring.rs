@@ -31,8 +31,8 @@ impl RobotCadBundle {
         if let Some(wiring) = &mut self.hardware.wiring {
             wiring.remap(old, new);
         }
-        if self.hardware.drivetrain.excluded_sensors.remove(old) {
-            self.hardware.drivetrain.excluded_sensors.insert(new.into());
+        if let Some(drive) = &mut self.hardware.drivetrain {
+            drive.remap(old, new);
         }
         part.attachment = attachment;
         self.hardware.components.insert(new.into(), part);
@@ -60,6 +60,11 @@ impl RobotCadBundle {
 
     pub fn can_assign_cad_port(&self, id: &str, port: u8) -> bool {
         (1..=21).contains(&port)
+            && !self.hardware.wiring.as_ref().is_some_and(|w| {
+                w.accessories
+                    .values()
+                    .any(|d| d.kind.smart_port() == Some(port))
+            })
             && self.hardware.components.iter().all(|(other, part)| {
                 other == id
                     || part.smart_port != Some(port)
@@ -111,10 +116,5 @@ impl RobotCadBundle {
             part.gearset = part.gearset.or(gearset);
         }
         part.smart_port = port;
-        if let Some(wiring) = &mut self.hardware.wiring
-            && let Some(device) = part.device()
-        {
-            wiring.suggest(id, &device);
-        }
     }
 }

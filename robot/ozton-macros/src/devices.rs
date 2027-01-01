@@ -14,7 +14,7 @@ pub(super) struct Generated {
 }
 
 impl Generated {
-    fn insert(&mut self, name: &Ident, ty: Tokens, init: Tokens) {
+    pub(super) fn insert(&mut self, name: &Ident, ty: Tokens, init: Tokens) {
         self.struct_fields.push(quote!(pub #name: #ty));
         self.field_inits.push(quote!(#name: #init));
     }
@@ -28,7 +28,7 @@ impl Generated {
     }
 }
 
-fn split_path(path: &str) -> (&str, Ident) {
+pub(super) fn split_path(path: &str) -> (&str, Ident) {
     let (parent, name) = path.rsplit_once('.').unwrap_or(("", path));
     (parent, format_ident!("{name}"))
 }
@@ -37,7 +37,7 @@ pub(super) fn build_device_tokens(hw: &Ident, robot: &Robot, hardware: &Hardware
     let mut groups = BTreeMap::<&str, Generated>::new();
     let mut root = Generated::default();
     for claim in hardware.ports.values() {
-        if claim.owner == Owner::Radio {
+        if matches!(claim.owner, Owner::Radio | Owner::Unassigned) {
             continue;
         }
         let dev = claim.device;
@@ -45,7 +45,7 @@ pub(super) fn build_device_tokens(hw: &Ident, robot: &Robot, hardware: &Hardware
         let (base_ty, base_init) = device_type_and_init(dev, &port_ident);
 
         let (ty, init) = if let Some(mount) = dev.mount
-            && claim.owner != Owner::Model
+            && dev.kind != DeviceKind::Motor
         {
             let [rx, fy, uz] = mount.rebased_xyz(robot.geometry.tracking_origin);
             let yaw_rad = mount.yaw.radians();
@@ -75,6 +75,7 @@ pub(super) fn build_device_tokens(hw: &Ident, robot: &Robot, hardware: &Hardware
             root.owned.push(quote!(let #port_ident=#init;));
         }
     }
+    accessories::generate(hardware, &mut root, &mut groups);
     // A child path sorts after its parent. Fold the completed children into each
     // parent once, without generating any aliases or runtime device tables.
     for (path, suffix) in hardware.groups.iter().rev() {
@@ -84,30 +85,6 @@ pub(super) fn build_device_tokens(hw: &Ident, robot: &Robot, hardware: &Hardware
             .entry(parent)
             .or_default()
             .group(&field, format_ident!("{hw}{suffix}"), group);
-    }
-    if hardware.grouped {
-        let mut raw = Generated::default();
-        for port in hardware.available() {
-            let field = format_ident!("port_{port}");
-            raw.insert(
-                &field,
-                quote!(::ozton::vexide::smart::SmartPort),
-                quote!(__p.#field),
-            );
-        }
-        for letter in 'a'..='h' {
-            let field = format_ident!("adi_{letter}");
-            raw.insert(
-                &field,
-                quote!(::ozton::vexide::adi::AdiPort),
-                quote!(__p.#field),
-            );
-        }
-        root.group(
-            &format_ident!("peripherals"),
-            format_ident!("{hw}Peripherals"),
-            raw,
-        );
     }
     if let Some(fields) = groups.remove("") {
         root.groups.extend(fields.groups);
@@ -179,5 +156,6 @@ pub(super) fn build_port_entries(hardware: &Hardware<'_>) -> Vec<Tokens> {
             };
             quote!(::ozton::ui::menu::ExpectedPort::new(#port, #kind, #label))
         })
+        .chain(accessories::port_entries(hardware))
         .collect()
 }

@@ -24,7 +24,6 @@ impl Wheels {
         cad: &Bounds,
         config: &Configuration,
         transmission: &Transmission<'_>,
-        powered: &BTreeSet<usize>,
     ) -> Result<Self, DescriptionError> {
         let frame = cad.frame(config);
         let mut centers = [None, None];
@@ -32,14 +31,10 @@ impl Wheels {
         let mut drive = BTreeMap::new();
         let mut occurrences = BTreeSet::new();
         for w in &cad.wheels {
-            let selected = config.drive_wheels.as_ref().map_or_else(
-                || {
-                    cad.wheel_contact_z_onshape_m.is_some_and(|ground| {
-                        super::super::ground_wheel(w.center_onshape_m[2], w.radius_m, ground)
-                    })
-                },
-                |paths| paths.contains(&w.occurrence),
-            );
+            let selected = config
+                .drive_wheels
+                .as_ref()
+                .is_some_and(|paths| paths.contains(&w.occurrence));
             if !selected {
                 continue;
             }
@@ -49,10 +44,6 @@ impl Wheels {
                     w.body_id
                 )));
             };
-            // Passive tracking pods can touch the floor alongside the drive wheels.
-            if config.drive_wheels.is_none() && !powered.contains(&shaft.group) {
-                continue;
-            }
             occurrences.insert(w.occurrence.clone());
             let x = frame.point(w.center_onshape_m)[0];
             let (s, c) = frame.yaw_in_onshape_rad.sin_cos();

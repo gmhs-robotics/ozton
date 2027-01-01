@@ -7,7 +7,7 @@ description: "Choose a drive model, map the sticks and isolate a wiring problem 
 
 `Drivetrain::new(model, tracking, localization)` keeps the drive hardware and its feedback together. The model turns a chassis demand into wheel commands. Tracking reads sensors. Localization estimates a field pose. A controller creates an action and borrows this state while the action runs.
 
-The [two-motor program](/docs/getting-started/) uses `Differential::new(left, right)` with one motor per side and `()` for each feedback argument. The [CAD starter](/docs/localization/) uses a generated model, encoder tracking and localization. Register either with `.with_drivetrain(|robot| &mut robot.drivetrain)` so the runtime can stop the chassis on mode changes.
+[Create the drivetrain in Hub](/docs/sim-components/#connect-the-drivetrain) and [initialize tracking and localization](/docs/localization/). Register the completed drivetrain with `.with_drivetrain(|robot| &mut robot.drivetrain)` so the runtime can stop the chassis on mode changes.
 
 ## Choose a driver mapping
 

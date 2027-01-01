@@ -16,6 +16,9 @@ fn chain_slack_replaces_the_rigid_mate_and_requires_a_live_relation() {
         .components
         .chains
         .insert(id.clone(), Chain { slack_rad: 0.08 });
+    // The chain reverses one selected wheel relative to the other drive wheels.
+    assert!(bundle.differential_hardware(Default::default()).is_err());
+    bundle.hardware.drivetrain = None;
     let robot = bundle.compile().unwrap();
     let coupling = robot.couplings[0];
     assert_eq!(coupling.half_gap_rad, 0.04);

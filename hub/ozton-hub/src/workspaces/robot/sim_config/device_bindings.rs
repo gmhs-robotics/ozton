@@ -154,6 +154,12 @@ pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) ->
             });
         }
         if let Some(part) = bundle.hardware.components.get_mut(&id) {
+            if matches!(
+                part.kind,
+                ozton_robot::DeviceKind::Motor | ozton_robot::DeviceKind::Rotation
+            ) {
+                edited |= ui.toggle(&mut part.reversed, "Reverse in firmware");
+            }
             let mut label = part.label.clone().unwrap_or_default();
             ui.label("Display label");
             if ui.text(&mut label, "Use device name") {

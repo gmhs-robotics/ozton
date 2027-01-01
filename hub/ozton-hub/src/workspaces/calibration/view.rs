@@ -134,7 +134,7 @@ impl Hub {
                 saved.gyro_sigma_rad_s.len(),
                 saved.wheel_lever_m.len()
             );
-            let usage = "Save Project and rebuild firmware to apply the profile to the detected drivetrain. Start a new simulation to use it there.";
+            let usage = "Save Project and rebuild firmware to apply the profile to the configured drivetrain. Start a new simulation to use it there.";
             body = body.child(counts).child(usage).child(div().child(clear));
         }
         div()

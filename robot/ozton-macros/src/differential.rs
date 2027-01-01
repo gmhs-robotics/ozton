@@ -69,32 +69,24 @@ pub(super) fn generate(hw: &Ident, drive: &DifferentialHardware) -> Generated {
         pub velocity: ::ozton::localization::VelocityConfig,
     };
     let init = quote! { model,tracking,velocity:#velocity, };
-    let (groups, fields, init) = if drive.robot.wiring.is_some() {
-        let ty = format_ident!("{hw}Drive");
-        (
-            quote!(pub struct #ty { #fields }),
-            quote!(pub drivetrain: #ty,),
-            quote!(drivetrain: #ty { #init },),
-        )
-    } else {
-        (TokenStream::new(), fields, init)
-    };
+    let ty = format_ident!("{hw}Drive");
+    let name = format_ident!("{}", drive.name);
     Generated {
         aliases: quote! {
-            #groups
+            pub struct #ty { #fields }
             pub type #tracking=(#(#types,)* ::ozton::tracking::odometric::DifferentialTracking,);
             pub type #drivetrain<B=()> = ::ozton::drivetrain::Drivetrain<
                 ::ozton::drivetrain::Differential<::ozton::drivetrain::Footprint>,
                 ::ozton::tracking::Tracking<#tracking>,::ozton::localization::Localization<B>>;
         },
-        fields,
+        fields: quote!(pub #name: #ty,),
         build: quote! {
             let model=::ozton::drivetrain::Differential::new(#left,#right)
                 .with_motor_balance(#balance)
-                .with_footprint(footprint)
+                .with_footprint(#hw::footprint()?)
                 .with_wheel_calibration(::ozton::qty!((#width) m),::ozton::qty!((#diameter) m),[#lg,#rg])?;
             let tracking=(#(#sources,)* model.encoder_source()?,);
         },
-        init,
+        init: quote!(#name: #ty { #init },),
     }
 }
