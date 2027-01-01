@@ -23,7 +23,7 @@ pub(crate) struct PathObservation {
 }
 
 pub(crate) struct ProfiledFollower<'path> {
-    pub(crate) follow_through: bool,
+    terminal_pose_correction: bool,
     progress: Progress<'path>,
     geometric: PathSample,
     lookahead: Lookahead,
@@ -36,7 +36,7 @@ impl<'path> ProfiledFollower<'path> {
     pub fn new(path: &'path Path, config: crate::PathConfig, guidance: Guidance) -> Self {
         Self {
             progress: Progress::new(path),
-            follow_through: false,
+            terminal_pose_correction: config.terminal_pose_correction,
             geometric: path.start(),
             lookahead: config.lookahead,
             guidance,
@@ -62,6 +62,9 @@ impl<'path> ProfiledFollower<'path> {
     }
 
     pub fn needs_terminal(&self, remaining: f64, distance_to_end: f64, tolerance: Length) -> bool {
+        if !self.terminal_pose_correction {
+            return false;
+        }
         if remaining <= 1e-6 {
             return true;
         }
@@ -121,7 +124,7 @@ impl<'path> ProfiledFollower<'path> {
             let end = path.end().pose;
             // Extend only the steering reference. Shrinking the preview to a
             // point turns small lateral errors into sharp turns at contact.
-            let carrot = if self.follow_through && remaining < radius {
+            let carrot = if !self.terminal_pose_correction && remaining < radius {
                 end.position + direction(end.heading) * (radius - remaining)
             } else {
                 self.progress.lookahead(pose.position, radius)
@@ -134,7 +137,14 @@ impl<'path> ProfiledFollower<'path> {
             (if reverse { -speed } else { speed }, speed * curvature)
         } else {
             let scale = self.reference_speed_scale;
-            let t = self.elapsed.min(path.end().time / scale);
+            // A finite-horizon LQR's last gain belongs to its last moving
+            // sample. Reusing it after the trajectory would seek a static pose.
+            if self.elapsed >= self.planned_duration()
+                || self.geometric.distance >= path.end().distance
+            {
+                return [0.; 2];
+            }
+            let t = self.elapsed;
             let reference = path.at_time(ozton_math::qty!((t * scale) s));
             let local = pose.to_local(reference.pose.position);
             let heading = wrap_heading(reference.pose.heading + facing - pose.heading).value;
@@ -167,6 +177,50 @@ impl<'path> ProfiledFollower<'path> {
 
 #[cfg(all(test, not(target_os = "vexos")))]
 #[test]
+fn pose_seeking_requires_an_explicit_opt_in_for_every_follower() {
+    use ozton_math::{geometry::DVec2, path::PathBuilder, qty};
+    for (default, opted_in) in [
+        (
+            crate::PurePursuit::new().config(),
+            crate::PurePursuit::new()
+                .with_terminal_pose_correction(true)
+                .config(),
+        ),
+        (
+            crate::Ramsete::new().config(),
+            crate::Ramsete::new()
+                .with_terminal_pose_correction(true)
+                .config(),
+        ),
+        (
+            crate::LtvLqr::new().config(),
+            crate::LtvLqr::new()
+                .with_terminal_pose_correction(true)
+                .config(),
+        ),
+    ] {
+        let path = PathBuilder::new(DVec2::ZERO, qty!(0.02 m))
+            .line_to(DVec2::Y)
+            .build(default.path_limits(qty!(0.3 m)))
+            .unwrap();
+        for (config, expected) in [(default, false), (opted_in, true)] {
+            let dt = config.timing.period;
+            let guidance = Guidance::prepare(&path, config.path, dt, false).unwrap();
+            let mut follower = ProfiledFollower::new(&path, config.path, guidance);
+            let tolerance = config.settling.position_tolerance;
+            assert_eq!(follower.needs_terminal(0.01, 0.01, tolerance), expected);
+            assert_eq!(follower.needs_terminal(0., 0.1, tolerance), expected);
+            if !matches!(follower.guidance, Guidance::PurePursuit) {
+                follower.elapsed = follower.planned_duration();
+                assert_eq!(follower.needs_terminal(0.1, 0.1, tolerance), expected);
+                assert_eq!(follower.command(path.start().pose, false, dt, 1.), [0.; 2]);
+            }
+        }
+    }
+}
+
+#[cfg(all(test, not(target_os = "vexos")))]
+#[test]
 fn tangent_preview_keeps_both_wheels_forward_near_an_offset_endpoint() {
     use ozton_math::{geometry::DVec2, path::PathBuilder, qty};
     let config = crate::PurePursuit::new().config();
@@ -175,7 +229,6 @@ fn tangent_preview_keeps_both_wheels_forward_near_an_offset_endpoint() {
         .build(config.path_limits(qty!(0.3 m)))
         .unwrap();
     let mut follower = ProfiledFollower::new(&path, config.path, Guidance::PurePursuit);
-    follower.follow_through = true;
     let pose = Pose::new(DVec2::new(0.01, 0.98), qty!(0 rad));
     follower.observe(pose, qty!(1 m));
     let [left, right] = follower.command(pose, false, config.timing.period, 1.);

@@ -241,15 +241,6 @@ impl Boomerang {
 }
 
 impl PurePursuit {
-    /// Follow the final tangent into the endpoint without switching to pose seeking.
-    /// Useful for a straight approach to a physical target where reversing to
-    /// correct a miss is undesirable. Arrival still requires position and heading.
-    pub fn follow_through<'a>(self, path: impl Into<FollowPath<'a>>) -> SeekMotion<'a> {
-        let mut path = path.into();
-        path.follow_through = true;
-        self.follow(path)
-    }
-
     #[must_use]
     pub const fn with_lookahead(mut self, radius: Lookahead) -> Self {
         self.engine.config.path = self.engine.config.path.with_lookahead(radius);
@@ -286,6 +277,14 @@ impl LtvLqr {
 macro_rules! path_follower {
     ($($name:ident),+ $(,)?) => {$(
         impl $name {
+            /// Allow a separate pose controller to turn or reverse near the endpoint.
+            /// By default the follower owns the entire approach.
+            #[must_use]
+            pub const fn with_terminal_pose_correction(mut self, enabled: bool) -> Self {
+                self.engine.config.path.terminal_pose_correction = enabled;
+                self
+            }
+
             /// Bind a generated [`crate::StaticPath`] or a borrowed [`ozton_math::path::Path`].
             /// The guarded run checks compatibility before any segment moves.
             pub fn follow<'a>(self, path: impl Into<FollowPath<'a>>) -> SeekMotion<'a> {
