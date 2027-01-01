@@ -242,6 +242,7 @@ mod tests {
             );
         }
         for write_only in [
+            "calibrate_sessions",
             "sim_routes",
             "sim_job_submit",
             "sim_job_cancel",

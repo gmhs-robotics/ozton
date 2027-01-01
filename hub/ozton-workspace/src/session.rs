@@ -136,8 +136,8 @@ pub(crate) fn calibrate(
         return Err("Select at least one recorded session".into());
     }
     let current = crate::project::load(root)?.calibration.unwrap_or_default();
-    let fit = ozton_analysis::calibration::fit_sessions(&paths, root, &current);
+    let fit = crate::calibration::fit_sessions(&paths, root, &current);
     Ok(
-        json!({"sessions":fit.sessions,"issues":fit.issues,"report":fit.report.map(|report|json!({"profile":report.profile,"sections":report.sections}))}),
+        json!({"sessions":fit.sessions,"baseline":fit.baseline,"issues":fit.issues,"report":fit.report.map(|report|json!({"profile":report.profile,"sections":report.sections}))}),
     )
 }

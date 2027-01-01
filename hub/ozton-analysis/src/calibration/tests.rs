@@ -307,3 +307,30 @@ fn independent_observation_sessions_align_without_route_events_or_a_project() {
         .any(|line| line.contains("+0.500 s")));
     assert_eq!(report.profile, Default::default());
 }
+
+#[test]
+fn physical_recordings_generate_one_baseline_and_keep_it_out_of_the_selection() {
+    let directory = tempfile::tempdir().unwrap();
+    let sim = directory.path().join("generated.log");
+    let real = directory.path().join("physical.log");
+    let held = directory.path().join("holdout.log");
+    fixture(&sim, Source::Simulation, 0., 0.30, "Straight");
+    fixture(&real, Source::PhysicalHardware, 0.01, 0.32, "Straight");
+    fixture(&held, Source::PhysicalHardware, 0.02, 0.32, "Straight");
+    let project =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
+    let paths = [real, held];
+    let fit = fit_recordings(&paths, &project, &Calibration::default(), |runs| {
+        assert_eq!(runs.len(), 2);
+        assert!(runs.iter().all(|run| !run.simulation));
+        assert_eq!(runs[0].label, "Straight");
+        assert_eq!(runs[0].alliance.as_deref(), Some("blue"));
+        assert_eq!(runs[0].side.as_deref(), Some("left"));
+        assert_eq!(runs[1].path, paths[1]);
+        Ok(sim.clone())
+    });
+    assert!(fit.issues.is_empty(), "{:?}", fit.issues);
+    assert_eq!(fit.baseline, Some(sim));
+    assert_eq!(fit.sessions, paths);
+    assert!(fit.report.is_some());
+}
