@@ -33,7 +33,20 @@ fn write_counter(path: &Path, highest: u64) -> io::Result<()> {
     counter.sync_all()
 }
 
-pub(super) fn open_log(directory: &Path) -> io::Result<(String, File, Option<io::Error>)> {
+fn log_name(commit: Option<&str>, number: u64) -> String {
+    match commit
+        .filter(|hash| hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .and_then(|hash| hash.get(..7))
+    {
+        Some(hash) => format!("{hash}-{number}.log"),
+        None => format!("{number}.log"),
+    }
+}
+
+pub(super) fn open_log(
+    directory: &Path,
+    commit: Option<&str>,
+) -> io::Result<(String, File, Option<io::Error>)> {
     let index = directory.join(INDEX);
     let backup = directory.join(BACKUP);
     let primary = read_counter(&index);
@@ -50,7 +63,7 @@ pub(super) fn open_log(directory: &Path) -> io::Result<(String, File, Option<io:
         highest = highest
             .checked_add(1)
             .ok_or_else(|| io::Error::other("SD log index exhausted"))?;
-        let name = format!("{highest}.log");
+        let name = log_name(commit, highest);
         // VEXos checks create and create_new independently: create_new alone
         // rejects missing files. Set both, retaining the existing-file check.
         let mut file = match OpenOptions::new()
@@ -82,5 +95,38 @@ pub(super) fn open_log(directory: &Path) -> io::Result<(String, File, Option<io:
             .and_then(|()| write_counter(second, highest))
             .err();
         return Ok((name, file, index_error));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_use_valid_application_hashes() {
+        assert_eq!(log_name(Some("d49b821f23456789"), 25), "d49b821-25.log");
+        for commit in [None, Some("unknown"), Some("abc"), Some("d49b821/abc")] {
+            assert_eq!(log_name(commit, 25), "25.log");
+        }
+    }
+
+    #[test]
+    fn share_the_counter_across_builds_and_skip_existing_recordings() -> io::Result<()> {
+        let directory = std::env::temp_dir().join(format!("ozton-sd-{}", std::process::id()));
+        std::fs::create_dir(&directory)?;
+        let next = |commit| {
+            open_log(&directory, commit).map(|(name, _, error)| {
+                assert!(error.is_none());
+                name
+            })
+        };
+        assert_eq!(next(None)?, "1.log");
+        assert_eq!(next(Some("123abcd"))?, "123abcd-2.log");
+        let existing = directory.join("abcdef0-3.log");
+        std::fs::write(&existing, b"previous run")?;
+        assert_eq!(next(Some("abcdef0"))?, "abcdef0-4.log");
+        assert_eq!(std::fs::read(existing)?, b"previous run");
+        assert_eq!(next(None)?, "5.log");
+        std::fs::remove_dir_all(directory)
     }
 }

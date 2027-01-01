@@ -115,12 +115,8 @@ impl Startup {
         Self::initialize(Some(metadata))
     }
 
-    fn initialize(
-        #[cfg_attr(not(feature = "logging"), allow(unused_variables))] metadata: Option<
-            BuildMetadata,
-        >,
-    ) -> Self {
-        let startup = Self::begin();
+    fn initialize(metadata: Option<BuildMetadata>) -> Self {
+        let startup = Self::begin(metadata.map(|build| build.source.commit));
         #[cfg(feature = "logging")]
         if const { ozton_diagnostics::channel_enabled("BUILD") }
             && let Some(metadata) = metadata
@@ -144,7 +140,9 @@ impl Startup {
         }
     }
 
-    pub(crate) fn begin() -> Self {
+    pub(crate) fn begin(
+        #[cfg_attr(not(feature = "logging"), allow(unused_variables))] commit: Option<&'static str>,
+    ) -> Self {
         #[cfg(feature = "logging")]
         {
             let started =
@@ -161,7 +159,7 @@ impl Startup {
                     previous(panic);
                 }));
             });
-            let writer = crate::diagnostics::start_sd_logging();
+            let writer = crate::diagnostics::start_sd_logging(commit);
             use ozton_diagnostics::serial;
             use ozton_log::Value;
             if const { ozton_diagnostics::channel_enabled("STREAM_CONTEXT") } {

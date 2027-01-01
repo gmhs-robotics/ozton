@@ -3,7 +3,6 @@ use std::{
     collections::BTreeMap,
     rc::Rc,
     sync::{mpsc, Arc},
-    time::Instant,
 };
 
 use ozton_scene::resolution::{Origin, Query};
@@ -25,8 +24,38 @@ pub(crate) struct Frame {
     pub pieces: Vec<DynamicPiece>,
     pub fixtures: Option<ozton_simulator::ScoreRecord>,
 }
+#[derive(Clone, Debug, PartialEq)]
+enum SourceClock {
+    Camera {
+        publisher: String,
+        lock: String,
+    },
+    Timeline {
+        channel: &'static str,
+        stream: Option<u64>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Stamp {
+    clock: SourceClock,
+    seconds: f64,
+    articulated: bool,
+}
+
+impl Stamp {
+    fn interval(&self, previous: &Self) -> Option<f64> {
+        let delta = self.seconds - previous.seconds;
+        (self.clock == previous.clock
+            && self.articulated == previous.articulated
+            && delta > 0.
+            && delta <= ObservedField::MAX_INTERVAL_S)
+            .then_some(delta)
+    }
+}
+
 struct Observation {
-    time: f64,
+    stamp: Stamp,
     pose: [f64; 3],
     bodies: Option<BTreeMap<String, BodyPose>>,
     mode: competition::Snapshot,
@@ -35,7 +64,7 @@ struct Worker {
     key: String,
     input: mpsc::SyncSender<Observation>,
     output: mpsc::Receiver<Result<Frame, String>>,
-    last: f64,
+    last: Option<Stamp>,
 }
 impl Estimate {
     pub fn reset(&mut self, enabled: bool) {
@@ -46,15 +75,32 @@ impl Estimate {
         };
     }
 
+    fn drain(&mut self) -> Result<(), String> {
+        if let Some(worker) = &self.worker {
+            for frame in worker.output.try_iter() {
+                self.frame = Some(Arc::new(frame?));
+                self.revision = self.revision.wrapping_add(1);
+            }
+        }
+        Ok(())
+    }
+
     fn update(&mut self, tab: &Tab, observation: Observation) -> Result<(), String> {
         let key = tab.geometry.revision().0;
-        let time = observation.time;
-        if self
-            .worker
-            .as_ref()
-            .is_some_and(|w| w.key != key || !(0.0..=0.25).contains(&(time - w.last)))
-        {
-            self.reset(true);
+        let stamp = &observation.stamp;
+        if let Some(worker) = &self.worker {
+            let rewind = worker.last.as_ref().is_some_and(|last| {
+                matches!(tab.source, super::Source::Replay { .. }) && stamp.seconds < last.seconds
+            });
+            if worker.key != key || rewind {
+                self.reset(true);
+            } else if worker
+                .last
+                .as_ref()
+                .is_some_and(|last| stamp.clock == last.clock && stamp.seconds <= last.seconds)
+            {
+                return Ok(());
+            }
         }
         if self.worker.is_none() {
             let model = tab.geometry.robot().ok_or("Waiting for robot CAD")?;
@@ -66,7 +112,7 @@ impl Estimate {
                 .name("field-physics".into())
                 .spawn(move || {
                     let mut world = None;
-                    let mut last = time;
+                    let mut last = None;
                     for event in events {
                         let result = (|| -> Result<_, ozton_simulator::SimulationError> {
                             if world.is_none() {
@@ -74,15 +120,20 @@ impl Estimate {
                                     Some(ObservedField::new(robot.clone(), layout, event.pose)?);
                             }
                             let field = world.as_mut().ok_or("Missing field")?;
-                            if event.time > last {
+                            if let Some(seconds) = last
+                                .as_ref()
+                                .and_then(|previous| event.stamp.interval(previous))
+                            {
                                 field.advance(
-                                    event.time - last,
+                                    seconds,
                                     event.pose,
                                     event.bodies.as_ref(),
                                     event.mode,
                                 )?;
+                            } else {
+                                field.reanchor(event.pose, event.bodies.as_ref())?;
                             }
-                            last = event.time;
+                            last = Some(event.stamp);
                             Ok(Frame {
                                 pieces: ozton_scene::simulation::pieces_from_wire(
                                     &field.world().wire_pieces(),
@@ -102,21 +153,16 @@ impl Estimate {
                 key: key.into(),
                 input,
                 output: frames,
-                last: f64::NEG_INFINITY,
+                last: None,
             });
         }
         if let Some(worker) = &mut self.worker {
-            for frame in worker.output.try_iter() {
-                self.frame = Some(Arc::new(frame?));
-                self.revision = self.revision.wrapping_add(1);
-            }
-            if time > worker.last {
-                match worker.input.try_send(observation) {
-                    Ok(()) => worker.last = time,
-                    Err(mpsc::TrySendError::Full(_)) => {}
-                    Err(mpsc::TrySendError::Disconnected(_)) => {
-                        return Err("Field physics stopped".into())
-                    }
+            let stamp = stamp.clone();
+            match worker.input.try_send(observation) {
+                Ok(()) => worker.last = Some(stamp),
+                Err(mpsc::TrySendError::Full(_)) => {}
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    return Err("Field physics stopped".into())
                 }
             }
         }
@@ -131,18 +177,23 @@ impl Workspace {
             if !estimate.enabled {
                 continue;
             }
-            let observation = self.observation(id, tab);
-            let result = observation.and_then(|sample| estimate.update(tab, sample));
-            if result.is_err() && (estimate.frame.is_some() || estimate.worker.is_some()) {
-                estimate.reset(true);
+            if self.supplies_field_objects(id) {
+                if estimate.worker.is_some() || estimate.frame.is_some() {
+                    estimate.reset(true);
+                }
+                estimate.issue = Some("Using source field objects".into());
+                continue;
             }
+            // A missing detection is not a fresh field. Keep the last estimate
+            // visible and collect pending frames even when tracking is interrupted.
+            let result = estimate.drain().and_then(|()| {
+                let observation = self.observation(id, tab)?;
+                estimate.update(tab, observation)
+            });
             estimate.issue = result.err();
         }
     }
     fn observation(&self, id: u64, tab: &Tab) -> Result<Observation, String> {
-        if self.supplies_field_objects(id) {
-            return Err("Using source field objects".into());
-        }
         let mut mode = competition::DRIVER;
         let mut bodies = None;
         if let Some(Data::Telemetry(data)) = &tab.data {
@@ -176,7 +227,18 @@ impl Workspace {
                         pose.h
                     };
                     return Ok(Observation {
-                        time: seconds,
+                        stamp: Stamp {
+                            clock: SourceClock::Timeline {
+                                channel: sample.evidence.channel,
+                                stream: sample.evidence.records.first().map(|r| r.stream),
+                            },
+                            seconds: if sample.evidence.origin == Origin::Recorded {
+                                seconds - sample.evidence.age_s
+                            } else {
+                                seconds
+                            },
+                            articulated: bodies.is_some(),
+                        },
                         pose: [pose.x, pose.y, heading].map(f64::from),
                         bodies,
                         mode: competition::Snapshot::from_flags(mode),
@@ -195,20 +257,59 @@ impl Workspace {
             .collect();
         let reference = crate::companion::fusion::fuse_cameras(&self.publishers, &cameras)
             .ok_or("Waiting for a measured robot pose")?;
-        let sample = cameras
+        let (publisher, sample) = reference
+            .contributors
             .iter()
-            .filter_map(|name| Some(self.publishers.get(name)?.pose.as_ref()?.received))
-            .max()
+            .filter_map(|name| Some((name, self.publishers.get(name)?.current_reference()?)))
+            .max_by_key(|(_, sample)| sample.capture_unix_us)
             .ok_or("Waiting for camera")?;
-        static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-        let time = sample
-            .saturating_duration_since(*ORIGIN.get_or_init(|| sample))
-            .as_secs_f64();
+        // Socket delivery can batch several exposures into a single poll.
+        // Receipt time would give the kinematic robot an arbitrary velocity.
         Ok(Observation {
-            time,
+            stamp: Stamp {
+                clock: SourceClock::Camera {
+                    publisher: publisher.clone(),
+                    lock: sample.lock_id.clone(),
+                },
+                seconds: sample.capture_unix_us as f64 / 1_000_000.,
+                articulated: bodies.is_some(),
+            },
             pose: [reference.x_m, reference.y_m, reference.heading_rad].map(f64::from),
             bodies,
             mode: competition::Snapshot::from_flags(mode),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_continuous_observations_drive_contacts() {
+        let first = Stamp {
+            clock: SourceClock::Camera {
+                publisher: "phone".into(),
+                lock: "tripod".into(),
+            },
+            seconds: 1_798_707_911.224,
+            articulated: false,
+        };
+        let mut next = first.clone();
+        assert_eq!(next.interval(&first), None);
+        next.seconds += 0.125;
+        assert_eq!(next.interval(&first), Some(0.125));
+        next.seconds += 0.5;
+        assert_eq!(next.interval(&first), None);
+        assert_eq!(first.interval(&next), None);
+        next.seconds = first.seconds + 0.125;
+        next.articulated = true;
+        assert_eq!(next.interval(&first), None);
+        next.articulated = false;
+        next.clock = SourceClock::Timeline {
+            channel: "robot",
+            stream: Some(1),
+        };
+        assert_eq!(next.interval(&first), None);
     }
 }

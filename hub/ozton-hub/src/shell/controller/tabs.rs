@@ -21,7 +21,7 @@ impl Hub {
                 .flat_map(|group| group.sections.iter().copied())
                 .collect();
             if let Some(section) = adjacent(&sections, self.settings.section, forward) {
-                self.settings.runs_confirm_cleanup = false;
+                self.settings.runs_confirm_cleanup.clear();
                 self.jump_to_setting(section, None, w, cx);
             }
             return;

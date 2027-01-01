@@ -83,6 +83,10 @@ pub fn registered_estimate(s: &Session, t: f64) -> Option<Pose> {
         .map(|v| v.value)
 }
 
+pub fn field_poses_recorded(s: &Session) -> bool {
+    crate::resolution::pose::recorded(s)
+}
+
 pub fn estimate_at(s: &Session, t: f64) -> Option<Pose> {
     crate::resolution::Query {
         session: Some(s),

@@ -1,6 +1,7 @@
 //! Input identities survive changes of view, split, and the handoff from capture to review.
 mod alignment;
 mod capture;
+pub(crate) use capture::CaptureStatus;
 mod evidence;
 
 mod inspector;
@@ -28,7 +29,7 @@ struct Input {
 pub(super) struct Sessions {
     inputs: BTreeMap<u64, Input>,
     open: BTreeMap<u64, Session>,
-    errors: Vec<String>,
+    notices: Vec<Result<&'static str, crate::HubError>>,
     next: u64,
 }
 
@@ -36,6 +37,7 @@ pub(super) struct Sessions {
 struct Session {
     sources: Vec<u64>,
     layout: std::rc::Rc<std::cell::Cell<crate::scene::FieldLayout>>,
+    layout_selected: bool,
     estimate: super::estimate::Shared,
     capture: capture::Capture,
     controls: Option<super::competition::Settings>,
@@ -81,12 +83,35 @@ impl Sessions {
         );
     }
 
+    pub(super) fn configure_new(
+        &mut self,
+        input: u64,
+        layout: crate::scene::FieldLayout,
+        estimate: bool,
+    ) {
+        if let Some(state) = self
+            .inputs
+            .get(&input)
+            .and_then(|input| self.open.get_mut(&input.session))
+        {
+            state.layout_selected = true;
+            state.layout.set(layout);
+            state
+                .estimate
+                .borrow_mut()
+                .reset(estimate && layout != crate::scene::FieldLayout::Empty);
+        }
+    }
+
     pub(super) fn remove(&mut self, id: u64) {
         if let Some(input) = self.inputs.remove(&id) {
             self.ensure_origin(input.session);
             if let Some(state) = self.open.get_mut(&input.session) {
                 state.sources.retain(|&source| source != id);
                 if state.sources.is_empty() {
+                    if let Some(result) = state.capture.close() {
+                        self.notices.push(result);
+                    }
                     self.open.remove(&input.session);
                 }
             }
@@ -124,16 +149,19 @@ impl Workspace {
     }
 
     pub(crate) fn layout_locked(&self, id: u64) -> bool {
-        self.tabs
-            .iter()
-            .any(|tab| self.session_id(tab.id) == Some(id) && tab.source.locks_layout())
+        self.busy_session(id)
+            || self.tabs.iter().any(|tab| {
+                self.session_id(tab.id) == Some(id)
+                    && (tab.source.locks_layout() || tab.connected())
+            })
     }
 
     pub(crate) fn set_session_layout(&mut self, id: u64, layout: crate::scene::FieldLayout) {
         if self.layout_locked(id) {
             return;
         }
-        if let Some(state) = self.sessions.open.get(&id) {
+        if let Some(state) = self.sessions.open.get_mut(&id) {
+            state.layout_selected = true;
             let enabled =
                 state.estimate.borrow().enabled && layout != crate::scene::FieldLayout::Empty;
             state.estimate.borrow_mut().reset(enabled);
@@ -162,6 +190,9 @@ impl Workspace {
     }
 
     pub(crate) fn set_estimate(&self, id: u64, enabled: bool) {
+        if self.layout_locked(id) {
+            return;
+        }
         if let Some(state) = self.sessions.open.get(&id) {
             state
                 .estimate
@@ -239,35 +270,50 @@ impl Workspace {
             self.close(view);
         }
     }
-    pub(crate) fn recording_status(&self, view: u64) -> Option<(&'static str, bool, bool)> {
+    pub(crate) fn recording_status(&self, view: u64) -> Option<(CaptureStatus, bool, bool)> {
         let session = self.sessions.open.get(&self.session_id(view)?)?;
-        let mut ready = true;
+        let mut ready = false;
         for &key in &session.sources {
             let tab = self.owner_view(key)?;
             if !tab.source.provider()?.claims.recordable {
                 return None;
             }
-            ready &= tab.feed().is_some();
+            ready |= tab.feed().is_some();
         }
         let capture = &session.capture;
         Some((
             capture.status(),
             capture.recording(),
-            ready && !capture.busy() && !capture.failed,
+            ready && !capture.busy() && (capture.failure.is_none() || capture.path().is_none()),
         ))
     }
     pub(crate) fn capture_path(&self, view: u64) -> Option<&Path> {
-        Some(
-            &self
-                .sessions
-                .open
-                .get(&self.session_id(view)?)?
-                .capture
-                .writer
-                .as_ref()?
-                .path,
-        )
+        self.sessions
+            .open
+            .get(&self.session_id(view)?)?
+            .capture
+            .path()
     }
+
+    pub(crate) fn capture_failure(&self, view: u64) -> Option<&str> {
+        self.sessions
+            .open
+            .get(&self.session_id(view)?)?
+            .capture
+            .failure
+            .as_deref()
+    }
+
+    pub(crate) fn capture_state(&self, path: &Path) -> Option<CaptureStatus> {
+        self.sessions.open.values().find_map(|session| {
+            (session.capture.path() == Some(path)).then(|| session.capture.status())
+        })
+    }
+
+    pub(crate) fn capture_busy(&self, path: &Path) -> bool {
+        self.capture_state(path).is_some_and(CaptureStatus::busy)
+    }
+
     pub(crate) fn toggle_recording(
         &mut self,
         view: u64,
@@ -275,7 +321,7 @@ impl Workspace {
     ) -> Result<(), crate::HubError> {
         let session = self.session_id(view).ok_or("Session closed")?;
         match self.recording_status(view) {
-            Some((_, true, _)) => self.finish_capture(session, None),
+            Some((_, true, _)) => self.pause_capture(session),
             Some((_, false, true)) => {
                 self.start_capture(session, root.ok_or("Open a project to record")?)?
             }

@@ -55,8 +55,8 @@ impl ProgramIcon {
 /// Binary upload mode.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UploadStrategy {
-    #[default]
     Differential,
+    #[default]
     Monolith,
 }
 
@@ -98,9 +98,9 @@ impl Default for V5Metadata {
             name: "ozton".to_owned(),
             description: "Built with ozton".to_owned(),
             icon: ProgramIcon::Robot,
-            program_type: "vexide".to_owned(),
+            program_type: "Rust".to_owned(),
             compress: true,
-            upload_strategy: UploadStrategy::Differential,
+            upload_strategy: UploadStrategy::Monolith,
         }
     }
 }

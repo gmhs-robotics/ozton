@@ -271,6 +271,27 @@ impl Recorder {
         Ok(())
     }
 
+    pub fn include(&mut self, mut info: InputInfo, feed: &Feed) -> Result<(), WorkspaceError> {
+        let interval = self.interval.as_ref().ok_or("Not recording")?;
+        // Publish locks the feed before the interval. Keep that order so the new
+        // input, metadata and subscription are atomic with respect to producers.
+        let mut publisher = feed.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut state = interval.lock().unwrap_or_else(|error| error.into_inner());
+        let owner = state.owner.as_mut().ok_or("Missing session writer")?;
+        info.epoch = self.epoch - 1;
+        if let Some(clock) = &mut info.clock {
+            let elapsed = self.origin.elapsed().as_micros().min(i64::MAX as u128) as i64;
+            clock.first.session_us = clock.first.session_us.saturating_add(elapsed);
+        }
+        let handle = owner.attach(info, Arc::default())?;
+        owner.include(&handle)?;
+        if !publisher.metadata.is_empty() {
+            owner.frames(&handle, &publisher.metadata)?;
+        }
+        publisher.listeners.push((Arc::downgrade(interval), handle));
+        Ok(())
+    }
+
     pub fn failure(&self) -> Option<String> {
         let state = self
             .interval
@@ -286,13 +307,18 @@ impl Recorder {
         })
     }
 
-    pub fn pause(&mut self) -> Result<std::sync::mpsc::Receiver<()>, WorkspaceError> {
+    fn detach(&mut self) -> Result<(), WorkspaceError> {
         let interval = self.interval.take().ok_or("Not recording")?;
         let mut state = interval.lock().unwrap_or_else(|error| error.into_inner());
         self.owner = state.owner.take();
         if let Some(error) = state.failure.take() {
             return Err(error.into());
         }
+        Ok(())
+    }
+
+    pub fn pause(&mut self) -> Result<std::sync::mpsc::Receiver<()>, WorkspaceError> {
+        self.detach()?;
         self.owner
             .as_ref()
             .ok_or("Missing session writer")?
@@ -300,10 +326,18 @@ impl Recorder {
     }
 
     pub fn finish(mut self) -> Result<(), WorkspaceError> {
-        if self.interval.is_some() {
-            self.pause()?;
-        }
-        self.owner.as_mut().ok_or("Missing session writer")?.stop()
+        // Closing the queue drains accepted frames and syncs the file even when
+        // a producer failed or there is no room for another checkpoint.
+        let detached = if self.interval.is_some() {
+            self.detach()
+        } else {
+            Ok(())
+        };
+        self.owner
+            .as_mut()
+            .ok_or("Missing session writer")?
+            .stop()?;
+        detached
     }
 }
 

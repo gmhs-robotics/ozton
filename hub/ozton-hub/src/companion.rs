@@ -121,7 +121,6 @@ pub(crate) struct Camera {
     pub pose: Option<Sample<Pose>>,
     pub alignment: Option<Arc<Sample<AlignedFrame>>>,
     last_pose_batch: Option<Arc<Vec<Pose>>>,
-    last_reference: Option<RobotReference>,
     pub feed: ozton_workspace::field::Feed,
     history: Arc<Mutex<CameraHistory>>,
 }

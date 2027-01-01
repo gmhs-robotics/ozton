@@ -183,7 +183,11 @@ impl Hub {
                     .size_full(),
             );
         if ids.is_empty() {
-            return host
+            use crate::{scene::FieldLayout, ui::Button};
+            let field = &self.model.field;
+            let layout = field.draft_layout;
+            let estimate = field.draft_estimate;
+            let setup = host
                 .items_center()
                 .justify_center()
                 .bg(p.bg)
@@ -195,13 +199,102 @@ impl Hub {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(crate::theme::ui_px(18.))
                         .child("New session"),
+                );
+            if !field.choosing_field() {
+                let summary = if estimate {
+                    format!("{} · Estimated physics", layout.label())
+                } else {
+                    layout.label().to_owned()
+                };
+                let setup = setup.child(div().text_color(p.muted).child(summary));
+                if field.draft.is_some() {
+                    return setup.child("Finish adding the source in the inspector.");
+                }
+                return setup
+                    .child(
+                        div()
+                            .text_color(p.muted)
+                            .child(if self.model.project.is_some() {
+                                "Live sources record automatically."
+                            } else {
+                                "Open a project to record live sources."
+                            }),
+                    )
+                    .child(self.source_button("new-source", true, p, cx))
+                    .child(
+                        Button::Quiet
+                            .component("change-field", true, p)
+                            .label("Back")
+                            .on_click(cx.listener(|hub, _, _, cx| {
+                                hub.model.field.choosing_sources = false;
+                                cx.notify();
+                            })),
+                    );
+            }
+            let choice = |selected| {
+                if selected {
+                    Button::Selected
+                } else {
+                    Button::Secondary
+                }
+            };
+            return setup
+                .child(div().text_color(p.muted).child("Field"))
+                .child(
+                    div().flex().flex_wrap().justify_center().gap_1().children(
+                        [FieldLayout::Empty, FieldLayout::Skills, FieldLayout::Match]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, option)| {
+                                choice(option == layout)
+                                    .component(("new-field", index), true, p)
+                                    .label(option.label())
+                                    .on_click(cx.listener(move |hub, _, _, cx| {
+                                        hub.model.field.draft_layout = option;
+                                        if option == FieldLayout::Empty {
+                                            hub.model.field.draft_estimate = false;
+                                        }
+                                        cx.notify();
+                                    }))
+                            }),
+                    ),
                 )
                 .child(
                     div()
                         .text_color(p.muted)
-                        .child("Choose a source to get started."),
+                        .child("Physics for unobserved pieces and fixtures"),
                 )
-                .child(self.source_button("new-source", true, p, cx));
+                .child(
+                    div().flex().gap_1().children(
+                        [(false, "Off"), (true, "Estimate")]
+                            .into_iter()
+                            .map(|(value, label)| {
+                                let available = !value || layout != FieldLayout::Empty;
+                                choice(estimate == value)
+                                    .component(("new-physics", usize::from(value)), available, p)
+                                    .label(label)
+                                    .when(available, |button| {
+                                        button.on_click(cx.listener(move |hub, _, _, cx| {
+                                            hub.model.field.draft_estimate = value;
+                                            cx.notify();
+                                        }))
+                                    })
+                            }),
+                    ),
+                )
+                .child(
+                    Button::Primary
+                        .component("choose-sources", true, p)
+                        .label(if field.draft.is_some() {
+                            "Configure simulation"
+                        } else {
+                            "Choose sources"
+                        })
+                        .on_click(cx.listener(|hub, _, _, cx| {
+                            hub.model.field.choosing_sources = true;
+                            cx.notify();
+                        })),
+                );
         }
         if ids.len() == 2 {
             let ratio = self.model.prefs.split_ratio();

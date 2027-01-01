@@ -6,9 +6,15 @@ use crate::{app::tasks::Loaded, workspaces::field::Telemetry};
 #[test]
 fn reopening_mixed_history_keeps_focus_and_restores_entity_and_clock() {
     use ozton_analysis::recording::InputInfo;
-    let history = |name, offset| crate::log::Session {
-        input: Some(InputInfo::new(name, "robot", Some(anchor(0, offset)))),
-        ..Default::default()
+    let history = |name, offset| {
+        let mut input = InputInfo::new(name, "robot", Some(anchor(0, offset)));
+        input
+            .references
+            .insert("operator_field".into(), "override_match".into());
+        crate::log::Session {
+            input: Some(input),
+            ..Default::default()
+        }
     };
     let run = Arc::new(Loaded::from_partial(
         "mixed.log".into(),
@@ -20,8 +26,12 @@ fn reopening_mixed_history_keeps_focus_and_restores_entity_and_clock() {
         index: 0,
         loader: None,
     });
-    field.reopen_inputs(id, run);
+    field.reopen_inputs(id, run.clone());
     field.update_views(0.);
+    assert!(field
+        .tabs
+        .iter()
+        .all(|tab| tab.replay.field_layout() == crate::scene::FieldLayout::Match));
     assert_eq!(field.active, Some(id));
     assert_eq!(field.tabs.len(), 2);
     let [first, second] = [0, 1].map(|i| field.sessions.inputs[&field.tabs[i].input]);
@@ -29,6 +39,20 @@ fn reopening_mixed_history_keeps_focus_and_restores_entity_and_clock() {
     assert_eq!(first.entity, second.entity);
     assert_eq!(first.clock.unwrap().first.session_us, 0);
     assert_eq!(second.clock.unwrap().first.session_us, 50_000);
+
+    field.begin_live();
+    field.choosing_sources = true;
+    field.draft_layout = crate::scene::FieldLayout::Empty;
+    let view = field.add(Source::Replay {
+        run: run.clone(),
+        index: 0,
+        loader: None,
+    });
+    field.reopen_inputs(view, run);
+    assert_eq!(
+        field.tab_mut(view).unwrap().replay.field_layout(),
+        crate::scene::FieldLayout::Empty
+    );
 }
 
 #[test]
@@ -222,25 +246,38 @@ fn phone_removal_and_listener_pause_checkpoint_only_affected_sessions() {
     send_pose(&field, "first", 1, &first);
     send_pose(&field, "second", 1, &second);
     poll(&mut field);
-    field.start_capture(mixed, root.path()).unwrap();
-    field.start_capture(separate, root.path()).unwrap();
+    assert!(field.recording_status(first_view).unwrap().1);
+    assert!(field.recording_status(separate_view).unwrap().1);
     let path = field.capture_path(first_view).unwrap().to_owned();
     send_pose(&field, "first", 2, &first);
     send_pose(&field, "second", 2, &second);
     field.remove_phone("first").unwrap();
-    wait(&mut field, mixed);
+    poll(&mut field);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !field.recording_status(second_view).unwrap().1 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "remaining phone did not resume"
+        );
+        poll(&mut field);
+        std::thread::yield_now();
+    }
     assert!(field.recording_status(separate_view).unwrap().1);
     assert_eq!(field.paired_phones().len(), 1);
     assert_eq!(field.publishers().len(), 1);
+    send_pose(&field, "second", 3, &second);
+    field.pause_companion_listener().unwrap();
+    wait(&mut field, mixed);
     let recorded = crate::log::read(&path).unwrap();
-    assert_eq!(recorded.len(), 2);
-    assert!(recorded.iter().all(|source| source
+    assert_eq!(recorded.len(), 3);
+    assert!(recorded.iter().take(2).all(|source| source
         .rows
         .iter()
         .any(|row| row.kind == "CAMERA_POSE" && row.timestamp_us == Some(20_000))));
-
-    send_pose(&field, "second", 3, &second);
-    field.pause_companion_listener().unwrap();
+    assert!(recorded[2]
+        .rows
+        .iter()
+        .any(|row| row.kind == "CAMERA_POSE" && row.timestamp_us == Some(30_000)));
     wait(&mut field, separate);
     assert_eq!(field.paired_phones().get("second"), Some(&false));
     assert!(field.publishers().is_empty());
@@ -257,15 +294,15 @@ fn phone_removal_and_listener_pause_checkpoint_only_affected_sessions() {
     publish_pose(&field, "first", 4);
     publish_pose(&field, "second", 4);
     poll(&mut field);
-    field.start_capture(mixed, root.path()).unwrap();
+    assert!(field.recording_status(first_view).unwrap().1);
     assert_eq!(field.capture_path(first_view).unwrap(), path);
     publish_pose(&field, "first", 5);
     publish_pose(&field, "second", 5);
-    field.finish_capture(mixed, None);
+    field.pause_capture(mixed);
     wait(&mut field, mixed);
     let recorded = crate::log::read(&path).unwrap();
-    assert_eq!(recorded.len(), 4);
-    assert!(recorded.iter().skip(2).all(|source| source
+    assert_eq!(recorded.len(), 5);
+    assert!(recorded.iter().skip(3).all(|source| source
         .rows
         .iter()
         .any(|row| row.kind == "CAMERA_POSE" && row.timestamp_us == Some(50_000))));
@@ -295,22 +332,21 @@ fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
     assert_eq!(field.open_phone("first".into()), first_phone);
     assert_eq!(field.tabs.len(), 2);
     let session = field.sessions.inputs[&field.tabs[0].input].session;
-    assert!(field.recording_status(field.tabs[0].id).unwrap().2);
+    assert!(field.recording_status(field.tabs[0].id).unwrap().1);
     assert!(field
         .tabs
         .iter()
         .all(|tab| tab.needs_live_frames() && !tab.source.streaming()));
-    assert!(!field.recording_sessions());
+    assert!(field.recording_sessions());
     assert!(field
         .tabs
         .iter()
         .all(|tab| matches!(&tab.data, Some(Data::Camera(camera))
-        if camera.pose.is_some() && !camera.recording_enabled() && tab.history().is_some())));
-    assert!(!root.path().join("runs").exists());
+        if camera.pose.is_some() && camera.recording_enabled() && tab.history().is_some())));
+    assert!(root.path().join("runs").exists());
 
     let first = field.tabs[0].id;
-    assert!(!field.last_live_view(first));
-    field.start_capture(session, root.path()).unwrap();
+    assert!(field.layout_locked(session));
     assert!(field.last_live_view(first));
     assert!(field.recording_sessions());
     for name in phones {
@@ -332,10 +368,16 @@ fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
             poll(field);
         }
     };
-    field.finish_capture(session, None);
-    wait_for_save(&mut field);
-    assert!(field.pending_recordings.is_empty());
     let path = field.capture_path(first).unwrap().to_owned();
+    assert_eq!(field.capture_state(&path), Some(CaptureStatus::Recording));
+    field.toggle_recording(first, Some(root.path())).unwrap();
+    assert_eq!(field.capture_state(&path), Some(CaptureStatus::Saving));
+    assert!(field.capture_busy(&path));
+    wait_for_save(&mut field);
+    assert_eq!(field.capture_state(&path), Some(CaptureStatus::Paused));
+    assert!(!field.capture_busy(&path));
+    assert!(field.pending_recordings.is_empty());
+    assert_eq!(field.capture_path(first), Some(path.as_path()));
     let saved = ozton_analysis::log::read(&path).unwrap();
     assert_eq!(saved.len(), 2);
     for source in saved {
@@ -361,6 +403,7 @@ fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
     for name in phones {
         publish_pose(&field, name, 5);
     }
+    field.pause_capture(session);
     field.close(first);
     wait_for_save(&mut field);
     assert_eq!(field.tabs.len(), 1);
@@ -457,4 +500,180 @@ fn simulation_can_record_from_the_first_packet_and_resume_after_reset() {
     let timeline = crate::log::Session::timeline(&inputs).unwrap();
     assert_eq!(timeline.stream_sources.len(), 2);
     assert!(timeline.duration >= 10.);
+}
+
+#[test]
+fn simulation_shortcut_asks_for_field_before_opening_the_private_source() {
+    use crate::scene::FieldLayout;
+    let mut field = Workspace::default();
+    let live = field.add_phone("observer".into()).unwrap();
+    field.configure(Source::Simulation(Default::default()));
+    assert!(field.choosing_field());
+    field.draft_layout = FieldLayout::Skills;
+    field.choosing_sources = true;
+    assert!(!field.choosing_field());
+    field.commit_draft().unwrap();
+    let simulation = field.active.unwrap();
+    assert_ne!(field.session_id(simulation), field.session_id(live));
+    assert_eq!(
+        field.tab_mut(simulation).unwrap().replay.field_layout(),
+        FieldLayout::Skills
+    );
+}
+
+#[test]
+fn setup_locks_both_choices_and_late_phone_joins_without_interrupting_recording() {
+    use crate::scene::FieldLayout;
+    let root = tempfile::tempdir().unwrap();
+    let mut field = Workspace {
+        companion_project: Some(root.path().to_owned()),
+        listen_address: "127.0.0.1:0".into(),
+        ..Default::default()
+    };
+    field.start_companion_listener().unwrap();
+    field.begin_live();
+    field.draft_layout = FieldLayout::Match;
+    field.draft_estimate = true;
+    field.choosing_sources = true;
+    let view = field.add_phone("first".into()).unwrap();
+    let session = field.session_id(view).unwrap();
+    let poll = |field: &mut Workspace| {
+        let notices = field.poll(Some(root.path()), 0., &Default::default());
+        assert!(notices.iter().all(Result::is_ok), "{notices:?}");
+    };
+    poll(&mut field);
+    assert!(field.capture_path(view).is_none());
+    publish_pose(&field, "first", 1);
+    poll(&mut field);
+    let path = field.capture_path(view).unwrap().to_owned();
+    field.set_session_layout(session, FieldLayout::Empty);
+    field.set_estimate(session, false);
+    let second = field.add_phone("second".into()).unwrap();
+    publish_pose(&field, "first", 2);
+    publish_pose(&field, "second", 1);
+    poll(&mut field);
+    let tab = field.tab_mut(second).unwrap();
+    assert_eq!(tab.replay.field_layout(), FieldLayout::Match);
+    assert!(tab.replay.estimate.borrow().enabled);
+    publish_pose(&field, "first", 3);
+    publish_pose(&field, "second", 2);
+    field.toggle_recording(view, Some(root.path())).unwrap();
+    field.close_session(session);
+    let saved = crate::log::read(&path).unwrap();
+    assert_eq!(saved.len(), 2);
+    let offset = |index: usize| {
+        saved[index]
+            .input
+            .as_ref()
+            .unwrap()
+            .clock
+            .unwrap()
+            .first
+            .session_us
+    };
+    assert!(offset(1) > offset(0));
+    assert_eq!(
+        saved
+            .iter()
+            .map(|s| s.rows.iter().filter(|r| r.kind == "CAMERA_POSE").count())
+            .collect::<Vec<_>>(),
+        [2, 1]
+    );
+}
+
+fn camera_session() -> (tempfile::TempDir, Workspace, u64) {
+    let root = tempfile::tempdir().unwrap();
+    let mut field = Workspace {
+        companion_project: Some(root.path().to_owned()),
+        listen_address: "127.0.0.1:0".into(),
+        ..Default::default()
+    };
+    field.start_companion_listener().unwrap();
+    publish_pose(&field, "tripod", 1);
+    let view = field.add_phone("tripod".into()).unwrap();
+    (root, field, view)
+}
+
+#[test]
+fn closing_the_only_camera_publishes_the_final_batch_and_save_notice() {
+    let (root, mut field, view) = camera_session();
+    let notices = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(notices.iter().all(Result::is_ok));
+    let path = field.capture_path(view).unwrap().to_owned();
+    assert!(path
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("field-camera-"));
+    for sequence in 2..=16 {
+        publish_pose(&field, "tripod", sequence);
+    }
+    field.close(view);
+    assert!(field.capture_state(&path).is_none());
+    let notices = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(notices
+        .iter()
+        .any(|notice| matches!(notice, Ok("Recording saved to runs/"))));
+    let saved = crate::log::read(&path).unwrap();
+    let times = saved[0]
+        .rows
+        .iter()
+        .filter(|row| row.kind == "CAMERA_POSE")
+        .filter_map(|row| row.timestamp_us)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        times,
+        (2..=16)
+            .map(|sequence| sequence * 10_000)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn failed_start_is_visible_and_can_be_retried_without_repeated_auto_attempts() {
+    let (root, mut field, view) = camera_session();
+    let blocked = root.path().join("runs");
+    std::fs::write(&blocked, b"").unwrap();
+    let first = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(first.iter().any(Result::is_err));
+    std::fs::remove_file(blocked).unwrap();
+    assert!(field.capture_failure(view).is_some());
+    let next = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(next.is_empty());
+    assert!(field.capture_path(view).is_none());
+    field.toggle_recording(view, Some(root.path())).unwrap();
+    assert!(field.capture_failure(view).is_none());
+    assert_eq!(
+        field.recording_status(view).unwrap().0,
+        CaptureStatus::Recording
+    );
+}
+
+#[test]
+fn a_failed_checkpoint_reports_the_cause_instead_of_a_saved_run() {
+    let (root, mut field, view) = camera_session();
+    let notices = field.poll(Some(root.path()), 0., &Default::default());
+    assert!(notices.iter().all(Result::is_ok));
+    let path = field.capture_path(view).unwrap().to_owned();
+    let feed = field.tab_mut(view).unwrap().feed().unwrap();
+    assert!(feed.publish(&[0xff]));
+    field.toggle_recording(view, Some(root.path())).unwrap();
+    let mut notices = Vec::new();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        field.poll_captures(&mut notices);
+        if !field.recording_sessions() {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(matches!(notices.as_slice(), [Err(_)]));
+    assert_eq!(field.capture_state(&path), Some(CaptureStatus::Failed));
+    assert!(field
+        .capture_failure(view)
+        .unwrap()
+        .contains("Incomplete native recording batch"));
+    assert!(!feed.recording());
 }

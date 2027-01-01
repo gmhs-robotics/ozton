@@ -230,6 +230,35 @@ impl Hub {
         }
     }
 
+    fn handle_dropped_paths(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        if !crate::app::commands::Action::OpenRecording.enabled(&self.model) {
+            self.model
+                .fail("Wait for the current recording job to finish before opening recordings");
+            cx.notify();
+            return;
+        }
+        let (accepted, rejected) = crate::workspaces::field::partition_recording_paths(paths);
+        if self.model.loading_project() || self.model.transition.is_some() {
+            self.model.field.pending_recordings.extend(accepted);
+            if let Err(error) =
+                crate::workspaces::field::format_batch_summary(0, rejected.len(), &rejected)
+            {
+                self.model.fail(error);
+            }
+        } else if self.model.open_recordings(accepted, rejected) > 0 && self.settings.open {
+            self.close_settings(window, cx);
+        }
+        cx.notify();
+    }
+
     fn request_window_close(&mut self, cx: &mut Context<Self>) -> bool {
         self.model.request_close();
         cx.notify();
@@ -336,6 +365,9 @@ impl Render for Hub {
             }))
             .capture_any_mouse_down(cx.listener(|hub, _, _, _| {
                 hub.desktop_input(input::InputSource::Mouse);
+            }))
+            .on_drop::<ExternalPaths>(cx.listener(|hub, paths: &ExternalPaths, w, cx| {
+                hub.handle_dropped_paths(paths.paths(), w, cx);
             }))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(

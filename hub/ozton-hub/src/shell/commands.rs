@@ -74,7 +74,7 @@ pub(crate) enum Command {
     CloseSession(u64),
     EstimateField(u64, bool),
     SetSessionLayout(u64, crate::scene::FieldLayout),
-    ToggleRecording(u64),
+    SetRecording(u64, bool),
     CancelBuild(Option<u64>),
     OpenV5,
     Device(DeviceCommand),
@@ -160,7 +160,19 @@ impl Command {
             Self::Navigate(_) => app.project.is_some(),
             Self::Preference(command) => command.enabled(hub),
             Self::Recordings(command) => command.enabled(hub),
-            Self::LoadRecording(_) => !app.recordings.busy(),
+            Self::LoadRecording(path) => !app.recordings.busy() && !app.field.capture_busy(path),
+            Self::SaveRecordingCopy(path) => !app.field.capture_busy(path),
+            Self::SetRecording(view, enable) => {
+                app.field
+                    .recording_status(*view)
+                    .is_some_and(|(_, active, ready)| {
+                        if *enable {
+                            ready && app.project.is_some()
+                        } else {
+                            active
+                        }
+                    })
+            }
             Self::ReloadRobot | Self::OpenRobotSection(_) => app.project.is_some(),
             Self::OpenFieldInspector(_) => app.field.active.is_some(),
             Self::ImportModel(command) => {
@@ -327,7 +339,7 @@ impl Hub {
                 self.model.field.set_session_layout(id, layout)
             }
             Command::CloseSession(id) => self.model.field.close_session(id),
-            Command::ToggleRecording(view) => {
+            Command::SetRecording(view, _) => {
                 let root = self.model.root().map(PathBuf::from);
                 if let Err(error) = self.model.field.toggle_recording(view, root.as_deref()) {
                     self.model.fail(error);

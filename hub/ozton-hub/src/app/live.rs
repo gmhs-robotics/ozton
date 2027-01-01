@@ -261,6 +261,7 @@ impl Live {
         let sample = self.latest()?;
         (self.connected
             && !self.retrying
+            && sample.registered != Some(false)
             && sample.trusted
             && sample.received.elapsed() < STALE_AFTER)
             .then_some(sample.position)
@@ -380,6 +381,9 @@ impl Live {
                 Some(sample) if sample.received.elapsed() >= STALE_AFTER => {
                     ("Telemetry stale", p.yellow)
                 }
+                Some(sample) if sample.registered == Some(false) => {
+                    ("Start pose missing", p.yellow)
+                }
                 Some(sample) if !sample.trusted => ("Pose untrusted", p.yellow),
                 Some(_) => ("Receiving pose", p.green),
             }
@@ -387,6 +391,12 @@ impl Live {
         ui.colored_label(color, status);
         if self.retrying {
             ui.label("Start logging-enabled firmware on the paired Brain. Capture remains open and retries automatically.");
+        } else if self.connected
+            && sample.is_some_and(|pose| {
+                pose.registered == Some(false) && pose.received.elapsed() < STALE_AFTER
+            })
+        {
+            ui.label("USB is receiving data. Register the start pose in robot code to show it on the field.");
         } else if self.connected && sample.is_none() {
             ui.label("Run logging-enabled firmware and register the robot’s start pose.");
         } else if !self.active() {
@@ -397,13 +407,14 @@ impl Live {
 
 impl App {
     pub(crate) fn save_recording_copy(&mut self, source: PathBuf) {
-        if self.field.capture_active(&source) {
-            self.fail("Stop the capture before saving a separate copy");
+        let source = source.canonicalize().unwrap_or(source);
+        if self.field.capture_busy(&source) {
+            self.fail("Pause recording and wait for saving to finish before copying it");
             return;
         }
         if !source.is_file() {
             self.fail(format!(
-                "USB capture file is unavailable: {}",
+                "Recording file is unavailable: {}",
                 source.display()
             ));
             return;
@@ -411,7 +422,7 @@ impl App {
         let name = source
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "usb-capture.log".into());
+            .unwrap_or_else(|| "recording.log".into());
         let Some(destination) = rfd::FileDialog::new()
             .set_file_name(&name)
             .add_filter("Ozton recording", &["log"])
@@ -425,19 +436,51 @@ impl App {
             .zip(destination.canonicalize().ok())
             .is_some_and(|(source, destination)| source == destination);
         if same_file {
-            self.succeed("USB capture is already saved at that location");
+            self.succeed("Recording is already saved at that location");
             return;
         }
-        match std::fs::copy(&source, &destination) {
-            Ok(_) => self.succeed(format!("USB telemetry copied to {}", destination.display())),
-            Err(error) => self.fail(format!("Could not copy USB telemetry: {error}")),
+        let target = destination
+            .canonicalize()
+            .unwrap_or_else(|_| destination.clone());
+        if self.field.capture_state(&target).is_some() {
+            self.fail("Choose another location. That file belongs to an open Field session.");
+            return;
+        }
+        match copy_recording(&source, &destination) {
+            Ok(()) => {
+                self.refresh_runs();
+                self.succeed(format!("Recording copied to {}", destination.display()));
+            }
+            Err(error) => self.fail(format!("Could not copy recording: {error}")),
         }
     }
+}
+
+fn copy_recording(source: &Path, destination: &Path) -> std::io::Result<()> {
+    let directory = destination.parent().unwrap_or_else(|| Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+    std::io::copy(&mut std::fs::File::open(source)?, &mut temporary)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(destination)?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_copy_preserves_the_existing_destination() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source.log");
+        let destination = directory.path().join("copy.log");
+        std::fs::write(&destination, b"original").unwrap();
+        assert!(copy_recording(&source, &destination).is_err());
+        assert_eq!(std::fs::read(&destination).unwrap(), b"original");
+        std::fs::write(&source, b"recorded").unwrap();
+        copy_recording(&source, &destination).unwrap();
+        assert_eq!(std::fs::read(destination).unwrap(), b"recorded");
+    }
 
     #[test]
     fn pending_capture_reserves_usb_and_never_substitutes_a_missing_port() {

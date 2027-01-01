@@ -35,16 +35,16 @@ fn source_label(
     max_width: f32,
     show_tooltip: bool,
 ) -> Stateful<Div> {
-    let filename = tab.title();
-    let title = if tab.recording_path().is_some() {
-        tab.recording_path()
-            .and_then(|path| path.file_name())
-            .map_or_else(
-                || tab.display_title(),
-                |name| name.to_string_lossy().into_owned(),
-            )
+    let (title, filename) = if let Some(path) = tab.recording_path() {
+        (
+            crate::workspaces::runs::recording_display_name(path, None).0,
+            path.display().to_string(),
+        )
     } else {
-        format!("Session {} · {}", session, tab.display_title())
+        (
+            format!("Session {} · {}", session, tab.display_title()),
+            tab.title(),
+        )
     };
     div()
         .id(("source-label", tab.id))

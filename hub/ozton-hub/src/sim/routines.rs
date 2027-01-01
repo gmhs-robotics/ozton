@@ -62,18 +62,13 @@ impl Sim {
                     .into_iter()
                     .map(|(name, sp)| (name, [sp.x_m, sp.y_m, sp.heading_rad]))
                     .collect();
-                if !self
+                if self
                     .practice
                     .placement
                     .as_ref()
-                    .is_some_and(|key| self.practice.starts.contains_key(key))
+                    .is_some_and(|key| !self.practice.starts.contains_key(key))
                 {
-                    self.practice.placement = self
-                        .practice
-                        .starts
-                        .get_key_value("default")
-                        .or_else(|| self.practice.starts.first_key_value())
-                        .map(|(key, _)| key.clone());
+                    self.practice.placement = None;
                 }
             }
             Err(e) => self.last_error = Some(e.to_string()),
@@ -89,7 +84,7 @@ impl Sim {
         Route {
             label: self.route.clone(),
             field: self.layout_id.into(),
-            placement: self.practice.placement.clone(),
+            placement: self.placement().map(str::to_owned),
             pose: self.launch_start().pose,
             binding: self.needs_routine().then(|| Choice {
                 setup: self.practice.setup.unwrap_or("auto").into(),

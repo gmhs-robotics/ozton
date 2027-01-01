@@ -29,7 +29,9 @@ fn autonomous_trace_fits_between_bounded_card_writes() {
 /// Queue startup records immediately; open the card after device startup yields. Keep the task
 /// alive for the program. Competition also calls this for applications that
 /// leave SD initialization to the runtime.
-pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
+pub(crate) fn start_sd_logging(
+    #[cfg_attr(not(target_os = "vexos"), allow(unused_variables))] commit: Option<&'static str>,
+) -> Option<vexide::task::Task<()>> {
     #[cfg(all(feature = "logging", target_os = "vexos"))]
     {
         use std::time::Instant;
@@ -41,12 +43,12 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
         if !sd::prepare_startup() {
             return None;
         }
-        Some(vexide::task::spawn(async {
+        Some(vexide::task::spawn(async move {
             // Give the caller's hardware initialization its first poll. The
             // synchronous SD open can then overlap hardware IMU calibration.
             vexide::time::sleep(Duration::from_millis(1)).await;
             let started = const { channel_enabled("EVENT") }.then(Instant::now);
-            let path = match sd::enable_at_startup() {
+            let path = match sd::enable_at_startup(commit) {
                 Some(Ok(path)) => {
                     if let Some(started) = started {
                         log_event!(

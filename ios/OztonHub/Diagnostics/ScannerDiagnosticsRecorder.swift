@@ -153,6 +153,11 @@ struct DiagnosticFrameRecord: Codable, Sendable {
     let drawnFieldBoundary: Bool
     let robotTagScanEnabled: Bool
     let robotPoseValid: Bool
+    let exposureUnixUs: Int64?
+    let poseForward: SIMD3<Double>?
+    let poseUp: SIMD3<Double>?
+    let robotTagCornersPx: [[SIMD2<Double>]]?
+    let robotTagFit: RobotTagFit?
 
     enum CodingKeys: String, CodingKey {
         case type
@@ -201,6 +206,11 @@ struct DiagnosticFrameRecord: Codable, Sendable {
         case drawnFieldBoundary = "drawn_field_boundary"
         case robotTagScanEnabled = "robot_tag_scan_enabled"
         case robotPoseValid = "robot_pose_valid"
+        case exposureUnixUs = "exposure_unix_us"
+        case poseForward = "pose_forward"
+        case poseUp = "pose_up"
+        case robotTagCornersPx = "robot_tag_corners_px"
+        case robotTagFit = "robot_tag_fit"
     }
 }
 
@@ -354,7 +364,7 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
             let pose = analysis.pose
             let k = frame.metrics.intrinsics
             let drawnGPS = analysis.outlines.filter { $0.kind == .gps }.map(\.id)
-            let drawnRobot = analysis.outlines.filter { $0.kind == .robotTag }.map(\.id)
+            let tags = analysis.outlines.filter { $0.kind == .robotTag }
             let record = DiagnosticFrameRecord(
                 frameID: frame.id,
                 captureUnixUs: frame.captureUnixUs,
@@ -400,10 +410,22 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
                 poseHeadingRad: pose?.headingRad,
                 drawnGPSOutlineIDs: drawnGPS,
                 verifiedGPSOutlines: diag?.verifiedGPSOutlines,
-                drawnRobotTagIDs: drawnRobot,
+                drawnRobotTagIDs: tags.map(\.id),
                 drawnFieldBoundary: showFieldBoundary && isPoseFresh && pose != nil,
                 robotTagScanEnabled: frame.detectRobotTags,
-                robotPoseValid: frame.robotReference != nil
+                robotPoseValid: frame.robotReference != nil,
+                exposureUnixUs: frame.exposureUnixUs,
+                poseForward: pose?.forwardVector,
+                poseUp: pose?.upVector,
+                robotTagCornersPx: tags.isEmpty ? nil : tags.map { tag in
+                    tag.corners.map { corner in
+                        SIMD2(
+                            corner.x * Double(frame.metrics.frameWidth) - 0.5,
+                            corner.y * Double(frame.metrics.frameHeight) - 0.5
+                        )
+                    }
+                },
+                robotTagFit: analysis.robotFit
             )
 
             if state.recordedFrames >= maxFrames {

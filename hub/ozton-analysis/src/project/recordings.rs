@@ -68,7 +68,10 @@ fn collect(dir: &Path, include_batches: bool, files: &mut Vec<Value>) -> io::Res
                 match name.split('-').next() {
                     Some("usb") => "usb",
                     Some("camera") => "camera",
-                    Some("mixed") => "mixed",
+                    Some("field") if name.starts_with("field-camera-") => "camera",
+                    Some("field") if name.starts_with("field-usb-") => "usb",
+                    Some("field") if name.starts_with("field-simulation-") => "simulation",
+                    Some("mixed" | "field") => "mixed",
                     Some("sim") => "simulation",
                     _ => "unknown",
                 }

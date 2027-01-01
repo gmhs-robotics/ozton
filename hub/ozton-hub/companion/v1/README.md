@@ -211,7 +211,9 @@ shows the latest accepted observation and uses arrival time for freshness.
 An optional `RobotPose` with method `Observed` describes a chassis observed in
 the same exposure. Its frame carries the same timestamp and sequence.
 Use an independent `tag36h11` chassis tag ID in 200–255. The `lock_id` field
-carries a lowercase UUID for the current tag mount session. Its position is the robot origin from the
+carries a lowercase UUID for the current set of tag mounts. The selected tag
+can change within a batch or between batches under the same lock. Every
+reference must still match its own camera exposure and sequence. Its position is the robot origin from the
 surveyed tag mount. Heading is in [-π, π]. Confidence is a geometry quality
 score in [0, 1] and reprojection RMS is in full capture pixels. Omit the reference
 when a calibrated camera pose or matching tag pose is unavailable. During recording,

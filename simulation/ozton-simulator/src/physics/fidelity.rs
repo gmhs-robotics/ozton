@@ -7,7 +7,6 @@ impl PhysicsWorld {
             band.set_resolution(&mut self.engine.sim, fidelity.band_segments());
         }
         self.robot_physics.mechanics.set_bearing_friction(
-            &self.robot_physics.hinges,
             &mut self.engine.sim,
             &self.motors,
             fidelity.drag_and_stiction,

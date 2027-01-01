@@ -21,9 +21,6 @@ pub enum V5Error {
     #[error("VEXos rejected command ({0:?})")]
     Nack(#[from] Cdc2Ack),
 
-    #[error("start acknowledgment missing ({0}). Check the Brain before retrying")]
-    StartUnconfirmed(SerialError),
-
     #[error("controller radio stuck in re-pairing channel (9); power-cycle controller and brain")]
     RadioChannelStuck,
 
@@ -35,9 +32,6 @@ pub enum V5Error {
 
     #[error("upload slot must be in 1..=8 (got {0})")]
     InvalidSlot(u8),
-
-    #[error("Brain still reports {0} after erase. The differential base was left unchanged.")]
-    SlotStillPresent(String),
 
     #[error("program binary is too large for differential upload ({0} bytes > 2 MiB)")]
     ProgramTooLarge(usize),
@@ -68,23 +62,6 @@ pub enum V5Error {
 
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
-}
-
-impl V5Error {
-    /// Returns true if retrying or reconnecting has a realistic chance of succeeding.
-    pub fn is_retryable(&self) -> bool {
-        match self {
-            Self::Serial(
-                SerialError::Timeout | SerialError::IoError(_) | SerialError::DecodeError(_),
-            )
-            | Self::RadioChannelDisconnectTimeout
-            | Self::RadioChannelReconnectTimeout => true,
-            Self::Serial(SerialError::Nack(ack)) | Self::Nack(ack) => {
-                !matches!(ack, Cdc2Ack::NackProgramFile)
-            }
-            _ => false,
-        }
-    }
 }
 
 pub type V5Result<T> = Result<T, V5Error>;

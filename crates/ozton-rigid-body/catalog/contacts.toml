@@ -10,6 +10,13 @@ mu_s = 1.5
 mu_k = 1.2
 source = "Measured Toggle bar and Flex wheel contact"
 
+# The geometric mean for ABS on steel holds the rounded bar 35 degrees
+# off a face. At that angle the CAD section gives a breakaway ratio of 0.27.
+[[contact.pairs]]
+materials = ["abs", "toggle_seat"]
+mu_s = 0.25
+source = "Estimated from two successive face changes in field videos IMG_4083–4085, not a direct friction measurement"
+
 # Legacy June 2011 four-wheel incline breakaway test (4.125" omni, taped rollers, pre-anti-static tiles).
 [[contact.pairs]]
 materials = ["omniwheel_rubber", "eva_foam"]

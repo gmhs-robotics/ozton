@@ -3,18 +3,12 @@ use std::time::{Duration, Instant};
 
 use ozton_log::{CompetitionMode as Mode, CompetitionStatus, Packet, Value};
 use ozton_simulator::competition::{MatchClock, MatchStage, MatchTiming};
-use vex_v5_serial::{
-    protocol::cdc2::controller::{
-        CompetitionControlPacket, CompetitionControlPayload, CompetitionControlReplyPacket,
-        MatchMode,
-    },
-    Connection,
+use vex_v5_serial::protocol::cdc2::controller::{
+    CompetitionControlPacket, CompetitionControlPayload, MatchMode,
 };
 
 use super::STALE_AFTER;
 use crate::workspaces::field::competition::Action;
-
-const COMMAND_TIMEOUT: Duration = Duration::from_millis(250);
 
 fn packet(mode: Mode, seconds: u32) -> CompetitionControlPacket {
     CompetitionControlPacket::new(CompetitionControlPayload {
@@ -28,21 +22,22 @@ fn packet(mode: Mode, seconds: u32) -> CompetitionControlPacket {
 }
 
 pub(super) async fn send(
-    serial: &mut impl Connection,
+    serial: &mut ozton_v5::controller::Controller,
     mode: Mode,
     seconds: u32,
 ) -> Result<(), String> {
-    // A mode change must never be replayed by a transport retry.
-    tokio::time::timeout(COMMAND_TIMEOUT, async {
-        serial
-            .handshake::<CompetitionControlReplyPacket>(COMMAND_TIMEOUT, 0, packet(mode, seconds))
-            .await
-            .map_err(|error| error.to_string())?
-            .payload
-            .map_err(|error| format!("Controller rejected field control ({error})"))
-    })
-    .await
-    .map_err(|_| "Controller did not acknowledge field control".to_owned())?
+    serial
+        .control(packet(mode, seconds))
+        .await
+        .map_err(|error| match error {
+            vex_v5_serial::serial::SerialError::Timeout => {
+                "Controller did not acknowledge field control".to_owned()
+            }
+            vex_v5_serial::serial::SerialError::Nack(ack) => {
+                format!("Controller rejected field control ({ack})")
+            }
+            error => error.to_string(),
+        })
 }
 
 #[derive(Clone, Copy, Default)]

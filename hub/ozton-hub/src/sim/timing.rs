@@ -62,8 +62,11 @@ impl Sim {
             ui.seg(&mut self.practice.alliance, Some("red"), "Red");
             ui.seg(&mut self.practice.alliance, Some("blue"), "Blue");
         });
-        let title = self.practice.placement.as_deref().unwrap_or("Custom");
+        let title = self.placement().unwrap_or("Custom");
         ui.collapsing(format!("Placement   {title}"), |ui| {
+            if ui.choice(&mut self.practice.placement, None, "Automatic") {
+                self.practice.custom = false;
+            }
             for name in self.practice.starts.keys() {
                 if ui.choice(
                     &mut self.practice.placement,

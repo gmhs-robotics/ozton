@@ -19,6 +19,11 @@ struct GearTrain {
     inertia: f64,
     root_pos: f64,
     root_vel: f64,
+    native: Option<rapier3d_f64::prelude::MultibodyIndex>,
+    has_flex: bool,
+    bearing_torque: f64,
+    applied_impulse: f64,
+    sticking: Option<coupling::BearingFriction>,
     motors: Vec<(u8, Member)>,
     joints: Vec<Member>,
 }
@@ -27,9 +32,8 @@ struct GearTrain {
 #[derive(Clone, Copy, Default)]
 struct JointStep {
     inertia: f64,
-    effort: f64,
-    pending_impulse: f64,
     impulse: f64,
+    native_link: Option<usize>,
 }
 
 struct ClearanceCoupling {
@@ -71,10 +75,6 @@ impl PhysicsWorld {
             .mechanics
             .step_free_motors(&mut self.motors, battery_v, dt, fidelity);
         let steps = &mut self.robot_physics.mechanics.steps;
-        for step in steps.iter_mut() {
-            step.effort = 0.;
-            step.impulse = 0.;
-        }
 
         // Reflect shaft loads through signed ratios for the motor model.
         for train in &self.robot_physics.mechanics.trains {
@@ -115,7 +115,7 @@ impl PhysicsWorld {
                 if train.bearings.is_empty() {
                     // Apply torque only at the actual motor. Rapier transmits
                     // the load through the coupled joint coordinates.
-                    steps[shaft.index].effort += m_tau * power_eff;
+                    steps[shaft.index].impulse += m_tau * power_eff * dt;
                 } else {
                     q_motor += m_tau * shaft.ratio * power_eff;
                 }
@@ -133,22 +133,27 @@ impl PhysicsWorld {
                 let w = live_i * tj.ratio * tj.ratio;
                 let share = w / w_sum;
                 let j_eff = (q_motor * share) / tj.ratio;
-                steps[tj.index].effort += j_eff * tj.efficiency;
-
-                if train.joints.len() > 1 {
-                    let j_state = &self.joints[tj.index];
-                    let dv = train.root_vel * tj.ratio - j_state.velocity;
-                    let dq = train.root_pos * tj.ratio - j_state.position;
-                    // Project velocities to their inertia-weighted common
-                    // shaft. Correct phase once over the next contact interval.
-                    let interval = fidelity.resolution().contacts.interval_ms() as f64
-                        * super::PHYSICS_TICK.as_secs_f64();
-                    let sync_imp = live_i * (dv + dq / interval);
-                    steps[tj.index].impulse += sync_imp;
-                }
+                steps[tj.index].impulse += j_eff * tj.efficiency * dt;
             }
         }
+    }
 
+    pub(super) fn load_shafts(&mut self, dt: f64) {
+        // Several device ticks can see the same Rapier state. Accumulate motor
+        // torques on those ticks, but correct each constraint only once per solve.
+        let steps = &mut self.robot_physics.mechanics.steps;
+        for train in &self.robot_physics.mechanics.trains {
+            if train.bearings.is_empty() || train.joints.len() < 2 || train.inertia <= 1e-12 {
+                continue;
+            }
+            for member in &train.joints {
+                let state = &self.joints[member.index];
+                let step = &mut steps[member.index];
+                let velocity_error = train.root_vel * member.ratio - state.velocity;
+                let phase_error = train.root_pos * member.ratio - state.position;
+                step.impulse += step.inertia * (velocity_error + phase_error / dt);
+            }
+        }
         for &(i, spring) in &self.robot_physics.mechanics.springs {
             let state = &self.joints[i];
             steps[i].impulse +=
@@ -159,18 +164,19 @@ impl PhysicsWorld {
             self.transmit_impulses(dt);
         }
 
-        for step in &mut self.robot_physics.mechanics.steps {
-            step.pending_impulse += step.effort * dt + step.impulse;
-        }
-    }
-
-    // Rapier integrates motor torque in the same solve as joint limits and
-    // contact. Preserve the exact impulse across partial and grouped ticks.
-    pub(super) fn load_shafts(&mut self, dt: f64) {
         let physics = &mut self.robot_physics;
+        for train in &mut physics.mechanics.trains {
+            if train.bearing_torque > 0. {
+                train.applied_impulse = train
+                    .joints
+                    .iter()
+                    .map(|member| physics.mechanics.steps[member.index].impulse * member.ratio)
+                    .sum();
+            }
+        }
         let bodies = &mut self.engine.sim.bodies;
         for (step, hinge) in physics.mechanics.steps.iter_mut().zip(&physics.hinges) {
-            let torque = std::mem::take(&mut step.pending_impulse) / dt;
+            let torque = std::mem::take(&mut step.impulse) / dt;
             if let Some(hinge) = hinge
                 && torque.is_finite()
                 && torque != 0.

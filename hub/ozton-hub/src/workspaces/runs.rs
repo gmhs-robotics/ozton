@@ -1,6 +1,6 @@
 //! Reusable Recordings storage & library UI rendered inside Settings → Recordings,
 //! plus readable display naming shared across Field session tabs.
-use std::path::Path;
+use std::{io::Read, path::Path};
 
 use gpui_component::scroll::ScrollableElement as _;
 
@@ -48,6 +48,92 @@ fn capture_timestamp_ms(rest: &str) -> Option<u64> {
     }
 }
 
+fn matches_recording(query: &str, filename: &str, title: &str, badge: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let searchable = format!("{title} {badge} {filename}").to_lowercase();
+    query
+        .split_whitespace()
+        .all(|word| searchable.contains(word))
+}
+
+fn field_name(stem: &str) -> Option<(&'static str, u64)> {
+    for (prefix, name) in [
+        ("field-camera-", "Camera"),
+        ("field-usb-", "USB"),
+        ("field-simulation-", "Simulation"),
+        ("field-", "Field session"),
+        ("mixed-", "Field session"),
+    ] {
+        if let Some(stamp) = stem.strip_prefix(prefix).and_then(capture_timestamp_ms) {
+            return Some((name, stamp));
+        }
+    }
+    None
+}
+
+fn field_title(name: &str, stamp: u64) -> String {
+    let Ok(time) = time::OffsetDateTime::from_unix_timestamp((stamp / 1000) as i64) else {
+        return name.to_owned();
+    };
+    format!(
+        "{name} · {} {:02}:{:02}:{:02} UTC",
+        time.date(),
+        time.hour(),
+        time.minute(),
+        time.second()
+    )
+}
+
+// Only inspect opening declarations. A later connection can add other sources.
+fn opening_sources(path: &Path) -> std::io::Result<String> {
+    use crate::log::{RecordingReader, SessionBuilder};
+    let file = std::fs::File::open(path)?;
+    let mut reader = RecordingReader::new(file.take(32 * 1024))?;
+    let mut decoder = ozton_log::Decoder::default();
+    let mut builder = SessionBuilder::default();
+    let mut buffer = [0; 4096];
+    'prefix: for _ in 0..8 {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        decoder.push(&buffer[..count]);
+        for packet in decoder.by_ref() {
+            if !matches!(
+                packet.kind(),
+                ozton_log::mixed::SESSION | ozton_log::mixed::INPUT
+            ) {
+                break 'prefix;
+            }
+            builder.push_packet(&packet)?;
+        }
+    }
+    let sources = builder
+        .snapshot()
+        .into_iter()
+        .filter_map(|session| session.input)
+        .map(|info| info.references.get("title").cloned().unwrap_or(info.id))
+        .collect::<Vec<_>>();
+    Ok(sources.join(" + "))
+}
+
+pub(crate) fn library_display_name(path: &Path, modified: Option<u64>) -> (String, &'static str) {
+    if let Some((fallback, stamp)) = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(field_name)
+    {
+        let sources = opening_sources(path).ok().filter(|names| !names.is_empty());
+        return (
+            field_title(sources.as_deref().unwrap_or(fallback), stamp),
+            "FIELD",
+        );
+    }
+    recording_display_name(path, modified)
+}
+
 /// Derives a readable display title and source badge from a recording filename.
 pub(crate) fn recording_display_name(
     path: &Path,
@@ -58,6 +144,17 @@ pub(crate) fn recording_display_name(
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Recording".to_owned());
 
+    if let Some((name, stamp)) = field_name(&stem) {
+        return (field_title(name, stamp), "FIELD");
+    }
+    if stem.split_once('-').is_some_and(|(commit, number)| {
+        commit.len() == 7
+            && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && !number.is_empty()
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+    }) {
+        return (stem, "SD LOG");
+    }
     if !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit()) {
         if stem.len() <= 5 {
             return (format!("SD Run #{stem}"), "SD LOG");
@@ -157,7 +254,7 @@ impl Hub {
         if self.model.run_filter != query_raw {
             self.model.run_filter = query_raw;
         }
-        let query = self.model.run_filter.trim().to_ascii_lowercase();
+        let query = self.model.run_filter.trim().to_lowercase();
         let busy = self.model.recordings.busy();
         let has_project = self.model.project.is_some();
         let total_bytes: u64 = self.model.runs.iter().map(|r| r.bytes).sum();
@@ -165,11 +262,11 @@ impl Hub {
             .model
             .runs
             .iter()
-            .filter(|r| !self.model.field.capture_active(&r.path))
+            .filter(|r| self.model.field.capture_state(&r.path).is_none())
             .count();
         let sort = self.runs_sort;
         let hi = self.settings.highlighted_id == Some("recordings-library");
-        let confirming_cleanup = self.settings.runs_confirm_cleanup;
+        let confirmed_count = self.settings.runs_confirm_cleanup.len();
 
         let mut rows: Vec<_> = self
             .model
@@ -177,16 +274,13 @@ impl Hub {
             .iter()
             .filter_map(|entry| {
                 let filename = entry.path.file_name()?.to_string_lossy().into_owned();
-                let (title, badge) = recording_display_name(&entry.path, entry.modified_unix_ms);
+                let (title, badge) = &entry.display;
                 if self.runs_confirm_delete.as_ref() != Some(&entry.path)
-                    && !query.is_empty()
-                    && !filename.to_ascii_lowercase().contains(&query)
-                    && !title.to_ascii_lowercase().contains(&query)
-                    && !badge.to_ascii_lowercase().contains(&query)
+                    && !matches_recording(&query, &filename, title, badge)
                 {
                     return None;
                 }
-                Some((filename, title, badge, entry.clone()))
+                Some((filename, title.clone(), badge, entry))
             })
             .collect();
 
@@ -281,7 +375,7 @@ impl Hub {
             "No project library loaded".to_owned()
         };
 
-        let cleanup_controls = if confirming_cleanup {
+        let cleanup_controls = if confirmed_count != 0 {
             div()
                 .flex()
                 .items_center()
@@ -289,7 +383,7 @@ impl Hub {
                 .child(
                     Button::Destructive
                         .component("runs-cleanup-confirm", true, p)
-                        .child(format!("Delete {deletable_count} recording(s)"))
+                        .child(format!("Delete {confirmed_count} recording(s)"))
                         .on_click(cx.listener(|hub, _, window, cx| {
                             hub.dispatch(Command::Recordings(LibraryCommand::CleanUp), window, cx);
                         })),
@@ -361,19 +455,15 @@ impl Hub {
                     .child(
                         Button::Primary
                             .component("runs-open-dialog", !busy, p)
+                            .tooltip("Select one or more .log files to open as separate sessions")
                             .when(!busy, |el| {
                                 el.on_click(cx.listener(|hub, _, w, cx| {
-                                    let before = hub.model.field.pending_recordings.len();
                                     hub.dispatch(Command::Action(Action::OpenRecording), w, cx);
-                                    if hub.model.field.pending_recordings.len() > before {
-                                        hub.model.page = Page::Field;
-                                        hub.close_settings(w, cx);
-                                    }
                                     cx.notify();
                                 }))
                             })
                             .child(icon("record", if busy { p.muted } else { p.on_action }))
-                            .child("Open recording…"),
+                            .child("Open recordings…"),
                     )
                     .child(toolbar_btn(
                         "runs-import",
@@ -455,9 +545,9 @@ impl Hub {
                             .text_size(ui_px(12.))
                             .text_color(p.dim)
                             .child(if has_project {
-                                "Import .log files or run a Live USB capture to populate your library."
+                                "Field sessions record automatically when a source is ready. You can also import .log files."
                             } else {
-                                "Open a project to browse its library, or use Open recording… for any standalone log."
+                                "Open a project to browse its library, or use Open recordings… for standalone logs."
                             }),
                     ),
             );
@@ -474,7 +564,7 @@ impl Hub {
         } else {
             for (idx, (filename, title, _, entry)) in rows.into_iter().enumerate() {
                 let opened = self.model.field.opened_path(&entry.path);
-                let live_capture = self.model.field.capture_active(&entry.path);
+                let capture = self.model.field.capture_state(&entry.path);
                 let confirming = self.runs_confirm_delete.as_ref() == Some(&entry.path);
 
                 let mut meta_parts = vec![format_bytes(entry.bytes)];
@@ -485,7 +575,6 @@ impl Hub {
                 let meta_line = meta_parts.join("    ");
 
                 let path_open = entry.path.clone();
-                let path_copy = entry.path.clone();
                 let path_menu = entry.path.clone();
                 let path_del_ask = entry.path.clone();
                 let path_del_confirm = entry.path.clone();
@@ -543,21 +632,17 @@ impl Hub {
                                                 .text_color(p.text)
                                                 .child(title),
                                         )
-                                        .when(live_capture || opened, |el| {
+                                        .when(capture.is_some() || opened, |el| {
                                             el.child(
                                                 div()
                                                     .flex_none()
                                                     .text_size(ui_px(12.))
-                                                    .text_color(if live_capture {
-                                                        p.green
-                                                    } else {
-                                                        p.muted
+                                                    .text_color(match capture {
+                                                        Some(crate::workspaces::field::CaptureStatus::Recording) => p.red,
+                                                        Some(crate::workspaces::field::CaptureStatus::Failed) => p.danger,
+                                                        _ => p.muted,
                                                     })
-                                                    .child(if live_capture {
-                                                        "Recording"
-                                                    } else {
-                                                        "Open"
-                                                    }),
+                                                    .child(capture.map_or("Open", |status| status.label())),
                                             )
                                         }),
                                 )
@@ -602,16 +687,19 @@ impl Hub {
                                     ))
                                 })
                                 .when(!confirming, |el| {
-                                    el.child(ghost_btn(
-                                        ("run-copy", idx),
-                                        "copy",
-                                        "",
-                                        p,
-                                        cx,
-                                        Command::CopyRecordingPath(path_copy),
-                                    ))
+                                    let actions = crate::shell::context_menus::recording_actions(&entry.path)
+                                        .into_iter()
+                                        .filter(|(_, _, action)| {
+                                            !matches!(action, Command::CopyRecordingLink(_)) && action.enabled(self)
+                                        })
+                                        .map(|(label, glyph, action)| {
+                                            ghost_btn((glyph, idx), glyph, "", p, cx, action)
+                                                .accessibility_label(label)
+                                                .tooltip(label)
+                                        });
+                                    el.children(actions)
                                     .when(
-                                        !busy && !live_capture,
+                                        !busy && capture.is_none(),
                                         |el| {
                                             el.child(
                                                 Button::Quiet
@@ -641,8 +729,10 @@ impl Hub {
                                 }),
                         )
                         .on_click(cx.listener(move |hub, _, w, cx| {
-                            if !hub.model.recordings.busy() {
-                                hub.dispatch(Command::LoadRecording(path_open.clone()), w, cx);
+                            if hub.model.field.capture_busy(&path_open) {
+                                hub.model.feedback.info("Pause recording and wait for saving to finish before opening it".into());
+                                cx.notify();
+                            } else if hub.dispatch(Command::LoadRecording(path_open.clone()), w, cx) {
                                 hub.model.page = Page::Field;
                                 hub.close_settings(w, cx);
                                 cx.notify();
@@ -720,7 +810,7 @@ impl Hub {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(initial)
-                .placeholder("Filter recordings by name or date…")
+                .placeholder("Search source, date or filename…")
         });
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         self.runs_search = Some(input.clone());
@@ -772,7 +862,48 @@ fn ghost_btn(
 mod tests {
     use std::path::Path;
 
-    use super::recording_link;
+    use super::{library_display_name, matches_recording, recording_link};
+
+    #[test]
+    fn sd_log_titles_keep_the_filterable_commit_and_run_number() {
+        let name = "d49b821-25.log";
+        let (title, badge) = library_display_name(Path::new(name), None);
+        assert_eq!(title, "d49b821-25");
+        assert_eq!(badge, "SD LOG");
+        assert!(matches_recording("d49b821 sd", name, &title, badge));
+        assert_eq!(
+            library_display_name(Path::new("25.log"), None).0,
+            "SD Run #25"
+        );
+    }
+
+    #[test]
+    fn legacy_mixed_camera_run_uses_the_source_and_start_time_even_after_copying() {
+        use ozton_workspace::capture::{InputInfo, MixedWriter};
+        let root = tempfile::tempdir().unwrap();
+        let filename = "mixed-1798707911347446684-43333-2.log";
+        let path = root.path().join(filename);
+        assert_eq!(
+            library_display_name(&path, None).0,
+            "Field session · 2026-12-31 09:05:11 UTC"
+        );
+        let mut writer = MixedWriter::compact(&path).unwrap();
+        let mut info = InputInfo::new("camera-1", "robot-1", None);
+        info.references
+            .insert("title".into(), "Camera · Tripod".into());
+        writer.attach(&info).unwrap();
+        writer.finish().unwrap();
+        let (title, badge) = library_display_name(&path, Some(0));
+        assert_eq!(title, "Camera · Tripod · 2026-12-31 09:05:11 UTC");
+        for query in ["camera 09:05", "field tripod", "mixed 2026-12-31", filename] {
+            assert!(matches_recording(query, filename, &title, badge));
+        }
+        assert!(!matches_recording("usb", filename, &title, badge));
+        assert_eq!(
+            library_display_name(Path::new("field-camera-1798707911347-1-2.log"), None).0,
+            "Camera · 2026-12-31 09:05:11 UTC"
+        );
+    }
 
     #[test]
     fn recording_links_round_trip_relative_paths_and_reserved_characters() {
