@@ -49,6 +49,8 @@ If the result helps the training runs but makes the holdout worse, keep the exis
 
 ## Apply and verify
 
+Review **Proposed project calibration changes** for the current and proposed value of each affected setting. **Unset** means there is no project calibration override for that setting.
+
 Choose **Apply to project**, then **Save Project**. Rebuild firmware to include the updated profile in the configured drivetrain. Start a new simulation to use the profile there. Earlier recordings and staged builds retain their original data.
 
 Run the same test again and compare against the saved baseline. To remove the profile, use **Clear project calibration**, save and rebuild. Keep the previous project revision if you need to restore specific values.
@@ -63,6 +65,6 @@ Save and restart the simulation. The document associates fitted values with comp
 
 ## Adding a calibration method
 
-In `ozton_analysis::calibration`, implement a `CalibrationMethod` function that reads the shared `FitContext` and contributes measurements and report lines. Use `Run::samples` for route telemetry, `Run::observed_motion` for independent displacement and `Data::compare` for regression against the simulation baseline. Record the reason when the evidence is insufficient.
+In `ozton_analysis::calibration`, implement a `CalibrationMethod` function that reads the shared `FitContext` and returns a `MethodResult` with a partial typed calibration profile and diagnostic sections. The context includes the current project profile with updates from earlier methods. Hub validates and merges each update in registration order. The merged result supplies the exact value preview and the Apply action. Use `Run::samples` for route telemetry, `Run::observed_motion` for independent displacement and `Data::compare` for regression against the simulation baseline. Record the reason when the evidence is insufficient.
 
 Register the function in `DEFAULT_METHODS` for Hub. Place methods that supply inputs to command replay before replay. A caller can also pass a method list to `Dataset::with_methods` or `fit_sessions_with_methods`. New persisted quantities need a typed profile field and a consumer.

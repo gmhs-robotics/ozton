@@ -2,10 +2,11 @@ use ozton_robot::{calibration::RangeNoise, DeviceKind};
 
 use super::{
     fit::{median, Sample},
-    Data, FitContext, Report, Run, MAX_GAP_S,
+    Data, FitContext, MethodResult, Run, MAX_GAP_S,
 };
 
-pub(super) fn power(context: &FitContext<'_>, report: &mut Report) {
+pub(super) fn power(context: &FitContext<'_>) -> MethodResult {
+    let mut result = MethodResult::default();
     let data = context.data;
     let mut lines = Vec::new();
     if let Some([resistance]) = data.compare(
@@ -17,38 +18,37 @@ pub(super) fn power(context: &FitContext<'_>, report: &mut Report) {
         &mut lines,
     ) {
         if resistance > 0. {
-            report.profile.battery_resistance_ohm = Some(resistance);
+            result.update.battery_resistance_ohm = Some(resistance);
             lines.push(format!("Battery and wiring · {:.1} mΩ", resistance * 1000.));
         } else {
             lines.push("Skipped battery resistance · voltage did not fall under load.".into());
         }
     }
-    report.sections.push(("Power".into(), lines));
+    result.sections.push(("Power".into(), lines));
+    result
 }
 
-pub(super) fn ranges(context: &FitContext<'_>, report: &mut Report) {
+pub(super) fn ranges(context: &FitContext<'_>) -> MethodResult {
     context.devices(
-        report,
         |kind| kind == DeviceKind::Distance,
         |device, profile, lines| {
             if let Some(range) = context.data.range(device.port, lines) {
                 profile.ranges.insert(device.port, range);
             }
         },
-    );
+    )
 }
 
-pub(super) fn rotation_travel(context: &FitContext<'_>, report: &mut Report) {
+pub(super) fn rotation_travel(context: &FitContext<'_>) -> MethodResult {
     context.devices(
-        report,
         |kind| kind == DeviceKind::Rotation,
         |device, _, lines| {
             context.data.rotation(device.port, lines);
         },
-    );
+    )
 }
 
-pub(super) fn gyros(context: &FitContext<'_>, report: &mut Report) {
+pub(super) fn gyros(context: &FitContext<'_>) -> MethodResult {
     let data = context.data;
     let imu_count = context
         .robot
@@ -57,7 +57,6 @@ pub(super) fn gyros(context: &FitContext<'_>, report: &mut Report) {
         .filter(|d| d.kind == DeviceKind::Inertial)
         .count();
     context.devices(
-        report,
         |kind| kind == DeviceKind::Inertial,
         |device, profile, lines| {
             let simulated = stationary_rates(&data.sim);
@@ -81,7 +80,7 @@ pub(super) fn gyros(context: &FitContext<'_>, report: &mut Report) {
                 profile.gyro_sigma_rad_s.insert(device.port, fitted);
             }
         },
-    );
+    )
 }
 
 fn stationary_rates(runs: &[&Run]) -> Vec<f64> {

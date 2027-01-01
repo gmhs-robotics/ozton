@@ -4,7 +4,6 @@ mod view;
 use std::{path::PathBuf, sync::mpsc};
 
 use ozton_analysis::calibration::{fit_sessions, SessionFit};
-use ozton_robot::calibration::Calibration;
 
 #[derive(Default)]
 pub(crate) struct Workspace {
@@ -79,18 +78,23 @@ impl crate::App {
         let Some(project) = self.project.as_mut() else {
             return;
         };
-        let mut merged = project.calibration.clone().unwrap_or_default();
-        merged.merge(&report.profile);
-        if merged == Calibration::default() {
+        let proposal = match report.proposal(project.calibration.as_ref()) {
+            Ok(proposal) => proposal,
+            Err(error) => {
+                self.fail(error);
+                return;
+            }
+        };
+        if proposal.changes.is_empty() {
             return;
         }
         if let Some(robot) = self.description.draft() {
-            if let Err(error) = merged.check_hardware(robot) {
+            if let Err(error) = proposal.profile.check_hardware(robot) {
                 self.fail(error);
                 return;
             }
         }
-        project.calibration = Some(merged);
+        project.calibration = Some(proposal.profile);
         self.dirty = true;
         self.succeed(
             "Calibration staged. Save Project to use it on the next build and simulation.",
