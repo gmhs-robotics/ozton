@@ -74,12 +74,33 @@ impl Tab {
     }
 
     pub(crate) fn display_title(&self) -> String {
-        if let Source::Replay { run, index, .. } = &self.source {
-            if run.sessions.get(*index).is_none_or(|s| s.input.is_none()) {
-                return crate::workspaces::runs::recording_display_name(&run.path, None).0;
+        let Source::Replay { run, index, .. } = &self.source else {
+            return self.title();
+        };
+        let title = if run.sessions.get(*index).is_none_or(|s| s.input.is_none()) {
+            crate::workspaces::runs::recording_display_name(&run.path, None).0
+        } else {
+            self.title()
+        };
+        let mut names = Vec::new();
+        if let Some(routes) = run
+            .reports
+            .get(*index)
+            .and_then(|report| report["routes"].as_array())
+        {
+            for route in routes {
+                if let Some(label) = route["label"].as_str().filter(|name| !name.is_empty()) {
+                    if !names.contains(&label) && !title.contains(label) {
+                        names.push(label);
+                    }
+                }
             }
         }
-        self.title()
+        if names.is_empty() {
+            title
+        } else {
+            format!("{} · {title}", names.join(", "))
+        }
     }
 
     pub(crate) fn title(&self) -> String {

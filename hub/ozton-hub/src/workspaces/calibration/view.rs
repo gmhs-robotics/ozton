@@ -25,7 +25,7 @@ impl Hub {
         } else {
             "Alignment uses recorded motion and route start events."
         };
-        let instruction = "Use the same route, build and starting pose. Include simulated and measured sessions to fit hardware. With multiple physical runs, the last one is held out for validation.";
+        let instruction = "Use the same field, route, build and starting pose. Include simulated and measured sessions to fit hardware. With multiple physical runs, the last one is held out for validation.";
         let mut body = div()
             .flex()
             .flex_col()

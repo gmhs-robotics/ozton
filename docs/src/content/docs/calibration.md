@@ -5,20 +5,26 @@ description: "Use a simulated run and repeated physical runs to test whether a c
 
 ## Collect comparable runs
 
-Choose one route with a straight section and a turn. Keep the hardware revision, field, start and route selection consistent. Capture at least one completed simulation and one completed physical run with [logging](/docs/recording/) enabled. Recorded starts must be within **75 mm and 5°**.
+Choose one route with a straight section and a turn. Select any Hub field layout before recording. Keep the hardware revision, field, start and route selection consistent. Capture at least one completed simulation and one completed physical run with [logging](/docs/recording/) enabled. Recorded starts must be within **75 mm and 5°**.
+
+Match and Skills layouts include game pieces. Use the same initial setup for each repeat. Pins and cups in a distance sensor’s line of sight can affect localization. Check the recorded ranges and independent camera track when investigating a pose error.
 
 A second real run matters. With one real recording the result is a training fit only. With more than one, Hub holds out the last real run for validation. Pick a representative run for that check.
 
 ### Four physical runs for command replay
 
-Use one compiled calibration route with the following manoeuvres and repeat it four times. Keep the same build, route name, alliance, side and start for the simulation and all four recordings. Enable motor requests and shaft feedback (`log-motors`) and tracking inputs. Save the CAD model first. Use clear foam tiles, a consistent battery state and the same starting mechanism configuration.
+Use one compiled calibration route with the following manoeuvres and repeat it four times. Keep the same build, route name, alliance, side and start for the simulation and all four recordings. Enable motor requests and shaft feedback (`log-motors`), registered poses and tracking inputs. Save the CAD model first. Use a consistent battery state and the same starting mechanism configuration.
 
 1. **Straight and coast.** Check that a small speed step from rest and the switch to coast both appear in the motor log. Include a voltage step and repeat the coast from a slower speed to separate speed-loop response, viscous damping and rolling resistance. A full-speed step can saturate the motor and hide the response time.
 2. **Spin and arc.** Check the IMU heading through an in-place spin and a gentle arc. Keep the robot tag in view to measure sideways drift through the turn. Allow the robot to stop between manoeuvres.
 3. **Loaded stroke.** Check powered travel in both directions with a repeatable load. One-way travel cannot separate static friction from a constant load.
 4. **Holdout.** Add a complete repeat last. Include the same takeoffs, turns and loaded motion. Hub reserves this whole recording for validation.
 
-Hub replays up to 800 ms from each clean takeoff in the simulator's empty calibration field. It needs at least five complete frames for all motors, starting at rest. It holds recorded voltage, velocity and brake requests between samples. Missing commands, unknown position offsets, current limiting, overheating or gaps over 150 ms break a slice. Use isolated steps and avoid impacts. A command change between logged requests cannot be timed exactly.
+Hub replays up to 800 ms from each clean takeoff on the recorded field. A recording without a layout inherits it from the other runs. If every recording lacks a layout, the report identifies the perimeter-only fallback. Hub flags conflicting layouts.
+
+Each slice starts at the observed camera pose or a registered robot pose within 250 ms of takeoff. Hub skips slices without a pose. Replay starts each slice with the layout’s initial piece positions. Keep takeoffs clear of pieces that moved earlier in the run.
+
+Replay needs at least five complete frames for all motors, starting at rest. It holds recorded voltage, velocity and brake requests between samples. Missing commands, unknown position offsets, current limiting, overheating or gaps over 150 ms break a slice. Use isolated steps and avoid impacts. A command change between logged requests cannot be timed exactly.
 
 The **Motor command replay** section compares encoder travel (or speed when position is unavailable) and terminal voltage when logged. With continuous iPhone observations, Hub also compares rightward travel, forward travel and turn relative to each takeoff. This includes arcs and pivots. When camera coverage breaks, Hub can still compare turns using the IMU.
 
@@ -34,7 +40,7 @@ Hub reads the `SMART_PORT` rows, estimates latency from the minimum delay and ji
 
 ## Align sessions
 
-1. Open **Calibration** and choose **Include** beside each saved session, **Use all sessions**, or **Add sessions…** to load files from elsewhere.
+1. Open **Calibration** and choose **Include** beside each saved session, **Use all sessions**, or **Add sessions…** to load files from elsewhere. Route names appear beside the filename when the recording contains route start events. You can also search by route in **Settings → Recordings**.
 2. Review the session offsets and position and heading errors. Completed runs use route start events. Independent pose tracks use matching motion and must cover the same trajectory. Include a distinctive turn to help separate possible clock offsets.
 3. A combined file already contains its robot and camera observations. Standalone phone sessions enter the same list. Hub excludes ambiguous matches from hardware fitting and reports insufficient evidence. No simulated field estimates enter calibration.
 4. Include comparable physical and simulation sessions to fit hardware parameters. Check the reported validation results before staging changes.

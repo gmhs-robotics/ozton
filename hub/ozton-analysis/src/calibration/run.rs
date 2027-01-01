@@ -13,6 +13,7 @@ pub struct Run {
     pub(super) fingerprint: [u8; 32],
     pub simulation: bool,
     pub route: String,
+    pub field_id: Option<&'static str>,
     pub build: [String; 3],
     pub start: RobotPose,
     pub(super) begin: f64,
@@ -50,6 +51,7 @@ impl Run {
             Some(Some(Source::PhysicalHardware)) => false,
             _ => return Err("Missing or ambiguous firmware source.".into()),
         };
+        let field_id = recorded_field(&session)?;
         let route = run.description(&session.rows);
         if run.label.trim().is_empty() {
             return Err("Missing route name.".into());
@@ -106,6 +108,7 @@ impl Run {
             fingerprint,
             simulation,
             route,
+            field_id,
             build,
             start,
             begin,
@@ -117,6 +120,13 @@ impl Run {
     }
 
     pub(super) fn compatible(&self, other: &Self) -> Result<(), String> {
+        if let (Some(left), Some(right)) = (self.field_id, other.field_id) {
+            if left != right {
+                return Err(format!(
+                    "Choose recordings from the same field ({left} and {right})."
+                ));
+            }
+        }
         if self.route != other.route {
             return Err("Choose the same route, alliance and side.".into());
         }
@@ -154,6 +164,34 @@ impl Run {
             r.kind == kind && port.is_none_or(|p| r.num("port") == Some(f64::from(p)))
         })
     }
+}
+
+fn recorded_field(session: &Session) -> Result<Option<&'static str>, String> {
+    let operator = session
+        .input
+        .as_ref()
+        .and_then(|input| input.references.get("operator_field"))
+        .map(String::as_str);
+    let contexts = session
+        .rows
+        .iter()
+        .filter(|row| row.kind == "STREAM_CONTEXT")
+        .map(|row| row.text("field"));
+    let mut field = None;
+    for name in operator
+        .into_iter()
+        .chain(contexts)
+        .filter(|name| !name.trim().is_empty())
+    {
+        // Recording metadata may identify a registered layout, never a filesystem path.
+        let layout = ozton_simulator::FieldRegistry::builtin(name)
+            .ok_or_else(|| format!("Unknown recorded field {name:?}."))?;
+        if field.is_some_and(|id| id != layout.id) {
+            return Err("Recording contains conflicting field layouts.".into());
+        }
+        field = Some(layout.id);
+    }
+    Ok(field)
 }
 
 pub(super) fn wrap(angle: f64) -> f64 {

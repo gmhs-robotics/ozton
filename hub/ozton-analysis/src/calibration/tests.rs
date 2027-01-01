@@ -103,6 +103,29 @@ fn paired_recordings_fit_and_reject_incompatible_evidence() {
 }
 
 #[test]
+fn mixed_recordings_keep_the_operator_field_and_route() {
+    use crate::{
+        recording::{save_mixed, MixedInput},
+        synchronized::ClockMap,
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("robot.log");
+    fixture(&source, Source::PhysicalHardware, 0., 0.32, "Left");
+    let (session, _) = Run::recording(&source).unwrap();
+    let mut input = MixedInput::new("brain", "robot", ClockMap::identity(), &session);
+    input
+        .info
+        .references
+        .insert("operator_field".into(), "skills".into());
+    let path = directory.path().join("mixed.log");
+    save_mixed(&path, &[input]).unwrap();
+    let run = Run::read(&path).unwrap();
+    assert_eq!(run.field_id, Some("override_skills"));
+    assert_eq!(crate::log::recorded_routes(&path).unwrap(), "Left");
+    assert_eq!(Run::read(&source).unwrap().field_id, None);
+}
+
+#[test]
 fn registered_method_receives_route_channels_and_the_shared_holdout() {
     fn measure(context: &FitContext<'_>) -> MethodResult {
         let data = context.data;
@@ -147,6 +170,8 @@ fn registered_method_receives_route_channels_and_the_shared_holdout() {
     let result =
         fit_sessions_with_methods(&paths, &project, &current, &[measure, check_previous_fit]);
     assert!(result.issues.is_empty(), "{:?}", result.issues);
+    assert_eq!(result.routes[&paths[1]], "Left");
+    assert_eq!(crate::log::recorded_routes(&paths[1]).unwrap(), "Left");
     let report = result.report.unwrap();
     let proposal = report.proposal(Some(&current)).unwrap();
     assert_eq!(proposal.changes.len(), 1);
