@@ -157,7 +157,6 @@ pub(super) mod companion_network {
 mod comparison;
 pub(crate) mod competition;
 mod display;
-pub(crate) mod estimate;
 pub(crate) mod evidence;
 pub(crate) mod field_controls;
 pub(crate) mod field_preview;
@@ -212,14 +211,13 @@ mod render {
             let camera = self.build_camera(rect, self.field_camera_target(position), 1., true);
             self.set_scene_camera(&camera);
             let layout = self.field_layout();
-            let estimate = self.estimate.borrow();
-            let field =
-                scene::FieldState::new(&resolved, layout).with_estimate(estimate.frame.as_deref());
+            let field = scene::FieldState::new(&resolved, layout);
+            let gizmos = self.gizmos();
             scene::draw(
                 session,
                 cfg,
-                scene::Trail::new(resolved.seconds, self.gizmos.full_trail, self.gizmos.future),
-                self.gizmos(),
+                scene::Trail::new(resolved.seconds, gizmos.full_trail, gizmos.future),
+                gizmos,
                 assets,
                 robot,
                 &field,
@@ -319,8 +317,8 @@ pub(crate) struct Workspace {
     next_id: u64,
     closing: std::collections::BTreeSet<u64>,
     pub(crate) draft: Option<Source>,
-    pub(crate) draft_layout: crate::scene::FieldLayout,
-    draft_estimate: bool,
+    draft_layout: Option<crate::scene::FieldLayout>,
+    gizmos: crate::replay::SharedGizmos,
     choosing_sources: bool,
     sessions: mixed::Sessions,
     tiled: bool,
@@ -549,8 +547,8 @@ impl Workspace {
         let follow_live = !matches!(&source, Source::Replay { .. });
         let simulation = matches!(source, Source::Simulation(_));
         let mut replay = Replay::default();
+        replay.gizmo_settings = self.gizmos.clone();
         if simulation {
-            replay.gizmos = crate::scene::Gizmos::simulation();
             self.select_inspector(0);
         }
         replay.apply_render_prefs(
@@ -575,8 +573,7 @@ impl Workspace {
         });
         self.sessions.insert(id, session);
         if session.is_none() && self.active.is_none() && self.choosing_sources {
-            self.sessions
-                .configure_new(id, self.draft_layout, self.draft_estimate && !simulation);
+            self.sessions.configure_new(id, self.draft_layout());
             self.choosing_sources = false;
         }
         self.bind_layout(id);

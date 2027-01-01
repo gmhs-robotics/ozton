@@ -226,6 +226,8 @@ pub struct Scene<'a> {
     /// Registration is a reference only. It never replaces missing telemetry.
     pub reference: Value<Pose>,
     pub motion: Value<Motion<'a>>,
+    /// A piece track can be present even when it has no sample at the cursor.
+    pub supplies_pieces: bool,
     pub pieces: Value<Vec<Piece>>,
     pub score: Value<ScoreRecord>,
     pub screen: Option<ScreenPlane>,
@@ -242,6 +244,10 @@ impl<'a> Query<'a> {
             .revisions
             .recorded_field
             .is_none_or(|v| Some(v) == self.revisions.field);
+        let supplies_pieces = self.latest.is_some()
+            || self
+                .session
+                .is_some_and(|session| session.streams.contains_key(simulation::FIELD_OBJECTS));
         let pieces = if !field {
             Err(Missing::IncompatibleField)
         } else if let Some(live) = self.latest {
@@ -285,6 +291,7 @@ impl<'a> Query<'a> {
             primary,
             reference: self.reference(),
             motion: self.motion(),
+            supplies_pieces,
             pieces,
             score,
             screen,

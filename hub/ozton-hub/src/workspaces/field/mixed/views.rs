@@ -38,12 +38,22 @@ impl Workspace {
             && matches!(self.draft, None | Some(Source::Simulation(_)))
     }
 
+    pub(in crate::workspaces::field) fn draft_layout(&self) -> crate::scene::FieldLayout {
+        self.draft_layout
+            .unwrap_or(crate::scene::FieldLayout::Match)
+    }
+
+    pub(crate) fn set_draft_layout(&mut self, layout: crate::scene::FieldLayout) {
+        if self.choosing_field() {
+            self.draft_layout = Some(layout);
+        }
+    }
+
     pub(crate) fn begin_live(&mut self) {
         self.set_split(None, super::super::SplitMode::Single);
         self.active = None;
         self.draft = None;
-        self.draft_layout = Default::default();
-        self.draft_estimate = false;
+        self.draft_layout = None;
         self.choosing_sources = false;
         self.tiled = false;
         self.comparison.open = false;

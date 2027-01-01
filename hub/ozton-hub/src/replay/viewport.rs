@@ -24,24 +24,7 @@ impl Replay {
             }
         }
         if let Some(assets) = assets {
-            if layout == scene::FieldLayout::Empty {
-                assets.draw_field(layout);
-            } else {
-                let estimate = self.estimate.borrow();
-                assets.draw_field_dynamic(
-                    estimate
-                        .frame
-                        .as_ref()
-                        .map_or(&[][..], |frame| &frame.pieces),
-                );
-                assets.draw_moving(
-                    estimate
-                        .frame
-                        .as_ref()
-                        .and_then(|frame| frame.fixtures.as_ref()),
-                );
-            }
-            scene::draw_obstacles(cfg);
+            scene::draw_field(cfg, assets, layout);
         }
         if let Some(position) = pose {
             scene::draw_live_robot(position, cfg, robot_model, self.gizmos(), motion);

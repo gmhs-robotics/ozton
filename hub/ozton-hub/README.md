@@ -84,7 +84,7 @@ Use the `LOCALIZATION_RANGE` index for the scene's sensor key. `override_goals` 
 ## Interpretation and current limitations
 
 - The displayed robot is its estimated pose, not independent ground truth. Missing pose samples are not simulated. Trails break across sample gaps longer than 0.5 s; the pose is held at the most recent sample.
-- The field uses native CAD meshes. The robot is a pose-aligned cuboid with configurable width, length, and height. Choose the field layout in the session. Optional physics estimates motion of unobserved field pieces and fixtures. Recorded tracks take precedence.
+- The field uses native CAD meshes. The robot is a pose-aligned cuboid with configurable width, length, and height. Choose the field layout in the session. Game pieces and fixtures use their static layout unless the source supplies their motion. Robot mechanisms still animate from replay telemetry.
 - The current firmware logs MCL mean/covariance and decisions, not individual particle positions. A true particle cloud, full intended route geometry, lookahead points, contact state, lift geometry or actual scoring events require appropriate recorded data. PATH_TICK is a measured trajectory, not the planned route.
 - Untimed records are visible as metadata, not placed at fabricated timestamps. The raw t_ms values are retained. When at least two TRACKING_UPDATE pairs establish a consistent tracking/logger clock offset, snapshot-derived localization telemetry is aligned to the logger clock and sample_ms is converted using the same offset. Otherwise original timestamps are used. Rows and channels from unknown kinds are retained automatically.
 - Use a known real run to verify coordinate orientation, sensor mounts, decoding, and performance before relying on replay for tuning.
@@ -138,11 +138,11 @@ The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code 
 
 ## Field sessions
 
-Use **+** beside **Sessions** to start a session. Choose the field and optional physics estimates, then use **Choose sources → Add source** to configure a simulation, select a USB port, choose a paired iPhone or load an immutable recording. The Overview tab combines compatible sources. A Controller connection or running simulator provides field control throughout the session.
+Use **+** beside **Sessions** to start a session. Choose the field from the dropdown, which defaults to Override Match, then use **Choose sources → Add source** to configure a simulation, select a USB port, choose a paired iPhone or load an immutable recording. The Overview tab combines compatible sources. A Controller connection or running simulator provides field control throughout the session.
 
 The first ready live source starts recording automatically in the open project’s `.ozton/runs` directory. Later sources join the same OZLOG. Field and physics controls lock during live use. Without a project, Hub previews only. Stopping and restarting recording appends later observations to the same file. Each producer retains its own clock and stream identities. No preview samples are copied into the file.
 
-MCP exposes sessions and source capabilities in **workspace_state**. Use **hub_field** with an approved desktop connection to select sessions, configure sources and field physics, record, manage simulations and review calibration. Remote field control is limited to simulation. **calibrate_sessions** uses a test key to fit available physical samples against an Ultra-quality simulation, including partial routes, and return a calibration report.
+MCP exposes sessions and source capabilities in **workspace_state**. Use **hub_field** with an approved desktop connection to select sessions, configure sources and the field, record, manage simulations and review calibration. Remote field control is limited to simulation. **calibrate_sessions** uses a test key to fit available physical samples against an Ultra-quality simulation, including partial routes, and return a calibration report.
 
 ## Workspace terminal and diagnostics
 

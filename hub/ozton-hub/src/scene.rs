@@ -534,15 +534,19 @@ mod gizmos {
         #[test]
         fn hiding_gizmos_preserves_choices_and_game_scoring() {
             let mut view = Replay::default();
-            view.gizmos = Gizmos::simulation();
-            view.gizmos.outline = false;
-            view.gizmos.collisions = true;
+            let mut settings = view.gizmo_settings.get();
+            settings.choices = Gizmos::simulation();
+            settings.choices.outline = false;
+            settings.choices.collisions = true;
+            view.gizmo_settings.set(settings);
             let chosen = view.gizmos();
-            view.show_gizmos = false;
+            settings.visible = false;
+            view.gizmo_settings.set(settings);
             assert_eq!(view.gizmos(), Gizmos::default());
             assert!(view.scoring);
             view.reset_simulation();
-            view.show_gizmos = true;
+            settings.visible = true;
+            view.gizmo_settings.set(settings);
             assert_eq!(view.gizmos(), chosen);
             assert!(!view.gizmos().outline && view.gizmos().collisions);
         }

@@ -125,7 +125,7 @@ pub(crate) enum Command {
     StopAndClose(u64),
     Overview(u64),
     CloseSession(u64),
-    EstimateField(u64, bool),
+    SetDraftLayout(crate::scene::FieldLayout),
     SetSessionLayout(u64, crate::scene::FieldLayout),
     SetRecording(u64, bool),
     CancelBuild(Option<u64>),
@@ -411,7 +411,7 @@ impl Hub {
                 self.model.page = Page::Field;
                 self.model.field.show_overview(id);
             }
-            Command::EstimateField(id, enabled) => self.model.field.set_estimate(id, enabled),
+            Command::SetDraftLayout(layout) => self.model.field.set_draft_layout(layout),
             Command::SetSessionLayout(id, layout) => {
                 self.model.field.set_session_layout(id, layout)
             }

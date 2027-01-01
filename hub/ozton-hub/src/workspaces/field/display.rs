@@ -4,7 +4,6 @@ use gpui_component::{checkbox::Checkbox, scroll::ScrollableElement as _, Disable
 
 use super::{brain_overlay, Source};
 use crate::{
-    replay::Replay,
     scene::{self, Gizmos},
     shell::{commands::Command, Hub},
     theme::{ui_px, Palette},
@@ -82,19 +81,18 @@ impl DisplayMenu {
         let has_physics =
             sim || matches!(&tab.data, Some(super::Data::Telemetry(data)) if data.simulator);
         let camera = matches!(tab.data, Some(super::Data::Camera(_)));
+        let settings = replay.gizmo_settings.get();
         let toggle = |name, field: fn(&mut Gizmos) -> &mut bool| {
-            let mut state = replay.gizmos;
-            self.row(name, *field(&mut state), move |hub, _, _| {
-                edit_gizmos(hub, id, |replay| *field(&mut replay.gizmos) ^= true);
+            let mut choices = settings.choices;
+            self.row(name, *field(&mut choices), move |hub, _, _| {
+                hub.edit_field_gizmos(|settings| *field(&mut settings.choices) ^= true);
             })
-            .disabled(!replay.show_gizmos)
+            .disabled(!settings.visible)
         };
         panel = panel
-            .child(
-                self.row("Show gizmos", replay.show_gizmos, move |hub, _, _| {
-                    edit_gizmos(hub, id, |r| r.show_gizmos ^= true);
-                }),
-            )
+            .child(self.row("Show gizmos", settings.visible, |hub, _, _| {
+                hub.edit_field_gizmos(|settings| settings.visible ^= true);
+            }))
             .child(div().h_px().bg(self.p.border).my_1());
         let mut left = self
             .section("Robot")
@@ -145,7 +143,12 @@ impl DisplayMenu {
                 ("Predicted", Policy::Predicted),
             ] {
                 let choice = self.row(label, replay.policy == policy, move |hub, _, _| {
-                    edit_gizmos(hub, id, |r| r.policy = policy);
+                    if let Some(replay) = hub.model.replay(id) {
+                        replay.policy = policy;
+                    }
+                    if let Some(pane) = hub.views.get_mut(&id) {
+                        pane.dirty = true;
+                    }
                 });
                 policies = policies.child(if policy == Policy::Predicted {
                     choice.tooltip("Requires calibrated prediction bounds and recorded uncertainty. Otherwise shows reconstructed evidence.")
@@ -178,25 +181,30 @@ impl DisplayMenu {
     }
 }
 
-fn edit_gizmos(hub: &mut Hub, id: u64, edit: impl FnOnce(&mut Replay)) {
-    let Some(replay) = hub.model.replay(id) else {
-        return;
-    };
-    edit(replay);
-    let active = replay.gizmos();
-    if let Some(pane) = hub.views.get_mut(&id) {
-        pane.dirty = true;
-        if !active.placement {
-            pane.placement_drag = None;
-            pane.placement_hover = None;
-        }
-        if !active.controls {
-            pane.sim_hover = None;
-            pane.sim_selected = None;
-            pane.sim_popover_open = false;
-        }
-        if !active.cube {
-            pane.cube_hover = None;
+impl Hub {
+    fn edit_field_gizmos(&mut self, edit: impl FnOnce(&mut crate::replay::GizmoSettings)) {
+        let shared = &self.model.field.gizmos;
+        let mut settings = shared.get();
+        edit(&mut settings);
+        shared.set(settings);
+        let active = settings.active();
+        for tab in &self.model.field.tabs {
+            let Some(pane) = self.views.get_mut(&tab.id) else {
+                continue;
+            };
+            pane.dirty = true;
+            if !active.placement {
+                pane.placement_drag = None;
+                pane.placement_hover = None;
+            }
+            if !active.controls {
+                pane.sim_hover = None;
+                pane.sim_selected = None;
+                pane.sim_popover_open = false;
+            }
+            if !active.cube {
+                pane.cube_hover = None;
+            }
         }
     }
 }
