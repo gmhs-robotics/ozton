@@ -129,7 +129,7 @@ impl Pads {
         .then_some(pads)
     }
 
-    pub(super) fn segment(self, radius: f64, height: f64, angle: f64) -> (f64, f64) {
+    pub(super) fn segment(self, radius: f64, height: f64, angle: f64) -> (f64, f64, f64) {
         let pitch = TAU / f64::from(self.count);
         let mut start =
             (self.center_rad - self.span_rad / 2. + angle).rem_euclid(pitch) - pitch - angle;
@@ -137,25 +137,31 @@ impl Pads {
         // intersects it. Its derivative is the occupied chord length.
         let primitive = |theta: f64| {
             let (sin, cos) = theta.sin_cos();
+            let depth = (radius * cos - height).max(0.);
+            // First moment of indentation along the chord, with zero at
+            // the uncompressed edge to avoid cancellation in shallow patches.
             (
                 radius * (0.5 * radius * (theta + sin * cos) - height * sin),
                 radius * sin,
+                -depth * depth * (0.5 * height + depth / 3.),
             )
         };
         let mut area = 0.;
         let mut chord = 0.;
+        let mut moment = 0.;
         while start < angle {
             let lo = start.max(-angle);
             let hi = (start + self.span_rad).min(angle);
             if hi > lo {
-                let (a, x) = primitive(lo);
-                let (b, y) = primitive(hi);
+                let (a, x, left) = primitive(lo);
+                let (b, y, right) = primitive(hi);
                 area += b - a;
                 chord += y - x;
+                moment += right - left;
             }
             start += pitch;
         }
-        (area.max(0.), chord)
+        (area.max(0.), chord, moment)
     }
 }
 
@@ -187,6 +193,10 @@ mod tests {
             let pad = tread.facing(center);
             assert!((pad.response(0.001).0 - solid.response(0.001).0).abs() < 1e-8);
         }
+        let left = tread.facing(half_span).pressure_offset(0.001);
+        let right = tread.facing(-half_span).pressure_offset(0.001);
+        assert!(left < 0. && (left + right).abs() < 1e-10);
+        assert_eq!(gap.pressure_offset(0.001), 0.);
         let depth = 0.004;
         let (force, stiffness) = gap.response(depth);
         assert!(force > 0. && force < solid.response(depth).0);

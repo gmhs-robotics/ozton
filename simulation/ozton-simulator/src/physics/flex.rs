@@ -84,9 +84,9 @@ impl Treads {
             .filter(|&index| index < self.mounted.len())
     }
 
-    pub fn stroke(&self, col: &Collider, normal: Vector) -> f64 {
+    pub fn stroke(&self, col: &Collider, normal: Vector, point: Vector) -> f64 {
         self.index(col).map_or(0., |index| {
-            self.mounted[index].tread.stroke * radial(col, normal).length()
+            contact_stroke(self.mounted[index].tread, col, normal, point)
         })
     }
 
@@ -169,17 +169,21 @@ impl Treads {
                     depth,
                 } in &self.indentations
                 {
-                    let ra = radial(a, n);
-                    let rb = radial(b, -n);
-                    let Some(load) = compress(
-                        (facing(a_tread, a, n), ra.length()),
-                        b_tread.map(|t| (facing(t, b, -n), rb.length())),
-                        depth,
-                    ) else {
+                    let opposite = point - n * depth;
+                    let first = contact_tread(a_tread, a, n, point);
+                    let second = b_tread.map(|t| contact_tread(t, b, -n, opposite));
+                    let Some(load) = compress(first, second, depth) else {
                         continue;
                     };
-                    let shift = n * load.x;
-                    let point = point - shift;
+                    let offset = |c: &Collider, normal: Vector, tread: Tread, depth: f64| {
+                        let axis = c.rotation() * Vector::Y;
+                        axis.cross(normal) * tread.pressure_offset(depth)
+                    };
+                    let mut center = offset(a, n, first.0, load.x);
+                    if let Some((t, _)) = second {
+                        center = (center + offset(b, -n, t, load.y)) * 0.5;
+                    }
+                    let point = point - n * load.x + center;
                     if load.x > 0. {
                         self.mounted[i].patches.push((n, load.x));
                     }
@@ -210,15 +214,24 @@ impl Treads {
     }
 }
 
-fn facing(tread: Tread, collider: &Collider, normal: Vector) -> Tread {
-    let local = collider.rotation().inverse() * normal;
-    // HullCache maps the CAD cylinder Z axle onto Rapier Y.
-    tread.facing((-local.z).atan2(local.x))
+fn contact_tread(tread: Tread, collider: &Collider, normal: Vector, point: Vector) -> (Tread, f64) {
+    let local = collider.position().inverse_transform_point(point);
+    // HullCache maps the CAD cylinder Z axle onto Rapier Y. Use the
+    // surface point because a side contact can have a purely axial normal.
+    (
+        tread.facing((-local.z).atan2(local.x)),
+        contact_stroke(tread, collider, normal, point),
+    )
 }
 
-fn radial(c: &Collider, n: Vector) -> Vector {
-    let axle = c.rotation() * Vector::Y;
-    n - axle * axle.dot(n)
+fn contact_stroke(tread: Tread, collider: &Collider, normal: Vector, point: Vector) -> f64 {
+    let axis = collider.rotation() * Vector::Y;
+    let radius = axis.cross(point - collider.translation()).length();
+    // The web can bend sideways at the rim but is fixed at the bore.
+    // Bound this travel by the midplane, even at the outermost tip.
+    let free = ((radius - (tread.radius - tread.stroke)) / tread.stroke).clamp(0., 1.);
+    let axial = 0.5 * tread.width * free;
+    (tread.stroke * axis.cross(normal).length()).hypot(axial * axis.dot(normal))
 }
 
 impl super::robot::RobotPhysics {
@@ -266,4 +279,22 @@ fn compound_seams_share_one_tread_segment() {
     assert_eq!(samples[0].depth, 0.003);
     assert_eq!(samples[1].depth, 0.002);
     assert_eq!(samples[2].depth, 0.001);
+}
+
+#[test]
+fn axial_compliance_is_confined_to_the_web() {
+    let tread = crate::components::wheel::FlexWheel::detect("217-6350")
+        .unwrap()
+        .tread(0.0206375, 0.0127);
+    let wheel = ColliderBuilder::cylinder(tread.width / 2., tread.radius)
+        .translation(Vector::new(1., 2., 3.))
+        .rotation(Vector::Z * 0.8)
+        .build();
+    let axis = wheel.rotation() * Vector::Y;
+    let radial = wheel.rotation() * Vector::X;
+    let center = wheel.translation() + axis * (tread.width / 2.);
+    let rim = center + radial * tread.radius;
+    assert!(contact_stroke(tread, &wheel, axis, center) < 1e-12);
+    assert!((contact_stroke(tread, &wheel, axis, rim) - tread.width / 2.).abs() < 1e-12);
+    assert!((contact_stroke(tread, &wheel, radial, rim) - tread.stroke).abs() < 1e-12);
 }

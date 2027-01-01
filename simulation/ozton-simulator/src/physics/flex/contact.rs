@@ -13,13 +13,8 @@ pub(super) struct Load {
 }
 
 pub(super) fn compress(a: (Tread, f64), b: Option<(Tread, f64)>, depth: f64) -> Option<Load> {
-    let (t, p) = a;
-    let (u, q) = b.unwrap_or((t, 0.));
-    // Indent along the contact normal. Only the radial component can
-    // expose the hub. This leaves the flat ends rigid and avoids a
-    // singular force at grazing incidence.
-    let limit_a = t.stroke * p;
-    let limit_b = u.stroke * q;
+    let (t, limit_a) = a;
+    let (u, limit_b) = b.unwrap_or((t, 0.));
     let d = depth.min(limit_a + limit_b);
     if d <= f64::EPSILON {
         return None;

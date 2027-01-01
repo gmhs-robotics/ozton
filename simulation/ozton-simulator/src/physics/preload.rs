@@ -71,9 +71,9 @@ impl PhysicsWorld {
             else {
                 continue;
             };
-            // Rubber may compress radially. The hub and rigid hardware cannot.
+            // Rubber may compress. The hub and rigid hardware cannot.
             let stroke = if installed {
-                self.robot_physics.flex.stroke(c, hit.normal2)
+                self.robot_physics.flex.stroke(c, hit.normal2, hit.point2)
             } else {
                 0.
             };

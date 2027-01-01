@@ -140,14 +140,9 @@ impl PhysicsHooks for MaterialHooks<'_> {
         let ModifiableContacts::Rigid(contacts) = &mut context.contacts else {
             return;
         };
-        // Leave the web to the spring solver. The hub and flat end faces
-        // remain hard constraints even while the tread is compressed.
-        let stroke = self.robot.flex.stroke(a, *contacts.normal)
-            + self.robot.flex.stroke(b, *contacts.normal);
-        if stroke > 0. {
-            for point in contacts.solver_contacts.iter_mut() {
-                point.dist += stroke;
-            }
+        for point in contacts.solver_contacts.iter_mut() {
+            point.dist += self.robot.flex.stroke(a, *contacts.normal, point.anchor1)
+                + self.robot.flex.stroke(b, *contacts.normal, point.anchor2);
         }
         let body1 = context.rigid_body1.and_then(|h| context.bodies.get(h));
         let body2 = context.rigid_body2.and_then(|h| context.bodies.get(h));
