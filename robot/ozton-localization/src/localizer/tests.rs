@@ -492,3 +492,31 @@ fn faster_encoder_frames_do_not_dilute_sparse_range_updates() {
         assert!(speed.abs() < 0.10);
     }
 }
+
+#[test]
+fn a_delayed_fix_at_rest_corrects_travel_without_a_speed_spike() {
+    for estimator in estimators() {
+        let mut localizer = setup(estimator, false);
+        for step in 1..=30 {
+            tick(&mut localizer, step, 0.01, [None; 4]);
+        }
+        for step in 31..=45 {
+            tick(&mut localizer, step, 0., [None; 4]);
+        }
+        let before = localizer.forward_travel();
+        for step in 46..=55 {
+            let update = tick(
+                &mut localizer,
+                step,
+                0.,
+                [Some(0.78), None, Some(1.22), None],
+            );
+            assert!(
+                update.forward_velocity.abs() < 0.08,
+                "{estimator:?} {}",
+                update.forward_velocity
+            );
+        }
+        assert!(localizer.forward_travel() < before - 0.03);
+    }
+}

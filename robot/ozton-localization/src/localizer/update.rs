@@ -178,13 +178,7 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
                 correction = Correction::Rejected;
             }
         }
-        let mut fused = movement;
-        fused.translation.y += travel_correction;
-        self.forward_travel += fused.translation.y;
-        let mut rates = rates;
-        rates.forward_rate = rates
-            .forward_rate
-            .map(|rate| rate + travel_correction / seconds);
+        self.forward_travel += movement.translation.y + travel_correction;
         let rate_variance =
             if self.corrections_enabled && !self.config.shadow && self.filter.corrects_pose() {
                 travel_variance / seconds.powi(2)
@@ -192,7 +186,8 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
                 0.0
             };
         let [lateral_velocity, forward_velocity, angular_velocity] =
-            self.velocity.update(fused, seconds, rates, rate_variance);
+            self.velocity
+                .update(movement, seconds, rates, rate_variance, travel_correction);
         self.forward_velocity = forward_velocity;
         self.angular_velocity = angular_velocity;
         if let Some(reset) = &mut self.reset {
