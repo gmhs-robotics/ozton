@@ -58,7 +58,7 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
                 qty!((options.maximum_wheel_speed.value * dt.as_secs_f64() * config.path.progress_window_scale) m),
             );
             let remaining = (end.distance - obs.distance).max(0.0);
-            let distance_to_end = feedback.pose.position.distance(target_pose.position);
+            let distance_to_end = follower.arrival_error(feedback.pose, target_pose);
             let heading_error = wrap_heading(target_pose.heading - feedback.pose.heading)
                 .value
                 .abs();

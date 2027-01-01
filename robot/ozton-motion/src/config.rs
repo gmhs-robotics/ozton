@@ -1,8 +1,9 @@
 //! Robot-specific physical motion configuration. All scalar dynamics use SI units.
 use std::time::Duration;
 
-use ozton_math::uom::si::f64::{
-    Acceleration, Angle, AngularAcceleration, AngularVelocity, Length, Velocity,
+use ozton_math::{
+    geometry::DVec2,
+    uom::si::f64::{Acceleration, Angle, AngularAcceleration, AngularVelocity, Length, Velocity},
 };
 
 use crate::{
@@ -240,6 +241,10 @@ pub struct PathConfig {
     pub guidance: PathGuidance,
     /// Hand off to DriveToPose near the endpoint, allowing turns and reversals.
     pub terminal_pose_correction: bool,
+    /// Robot-local point in metres used for the path arrival tolerance.
+    pub arrival_reference: DVec2,
+    /// Maximum distance a timed reference may lead measured path progress.
+    pub maximum_reference_lead: Option<Length>,
     pub lookahead: Lookahead,
     /// Uniform time dilation for timed reference trajectories; pure pursuit is unaffected.
     pub reference_speed_scale: f64,
@@ -266,6 +271,8 @@ impl PathConfig {
     pub const DEFAULT: Self = Self {
         guidance: PathGuidance::PurePursuit,
         terminal_pose_correction: false,
+        arrival_reference: DVec2::ZERO,
+        maximum_reference_lead: None,
         lookahead: Lookahead::fixed(ozton_math::qty!(0.16 m)),
         reference_speed_scale: 1.0,
         maximum_cross_track_error: ozton_math::qty!(0.20 m),
@@ -429,6 +436,11 @@ impl MotionConfig {
     pub fn valid(self) -> bool {
         self.tuning.valid()
             && self.path.guidance.valid()
+            && self.path.arrival_reference.is_finite()
+            && self
+                .path
+                .maximum_reference_lead
+                .is_none_or(|lead| lead.value.is_finite() && lead.value > 0.)
             && self.path.lookahead.valid()
             && self.path.reference_speed_scale.is_finite()
             && self.path.reference_speed_scale > 0.0

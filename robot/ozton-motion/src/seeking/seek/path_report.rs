@@ -114,7 +114,7 @@ impl PathReport {
         if const { channel_enabled("PATH_RESULT") }
             && let Some(pose) = localization.pose()
         {
-            let error = pose.position.distance(target_pose.position);
+            let error = follower.arrival_error(pose, target_pose);
             let heading_error = wrap_heading(target_pose.heading - pose.heading).value.abs();
             let passed = error <= options.position_tolerance.value
                 && heading_error <= options.heading_tolerance.value;

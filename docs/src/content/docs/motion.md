@@ -43,6 +43,10 @@ By default, `follow(path)` keeps the selected follower in control through the en
 
 Use `LtvLqr::new().with_terminal_pose_correction(true).follow(path)` when there is room to turn or reverse near the endpoint. This allows a separate pose controller to finish within the original stage timeout. The same option works on `PurePursuit` and `Ramsete`.
 
+For a tool that must land on a target, `with_arrival_reference(point)` checks the endpoint tolerance at the same robot-local point on both the measured and planned poses. Express the point in metres to the right and forward of the drive origin. Heading and settling checks still apply.
+
+When a reversal delays a timed start, `LtvLqr::with_maximum_reference_lead` limits how far the reference can advance along the path ahead of measured progress. The reference and feedback gains slow together. The stage timeout still uses elapsed time.
+
 ## Tune one stage
 
 Start with one straight segment and a turn from a repeatable pose. Record wheel travel, estimated pose and motion error. Compare the estimate with simulation truth before adjusting `DriveTuning`.
