@@ -262,6 +262,7 @@ impl Hub {
         strip = strip.child(
             self.titlebar_drag_region("launch-titlebar-drag", w, cx)
                 .flex_1()
+                .min_w_0()
                 .h_full(),
         );
         if let Some(right) = right {
