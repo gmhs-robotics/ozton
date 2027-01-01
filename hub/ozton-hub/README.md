@@ -142,7 +142,7 @@ Use **+** beside **Sessions** to start a session. Choose the field and optional 
 
 The first ready live source starts recording automatically in the open project’s `.ozton/runs` directory. Later sources join the same OZLOG. Field and physics controls lock during live use. Without a project, Hub previews only. Stopping and restarting recording appends later observations to the same file. Each producer retains its own clock and stream identities. No preview samples are copied into the file.
 
-MCP exposes sessions and source capabilities in **workspace_state**. Use **hub_field** with an approved desktop connection to select sessions, configure sources and field physics, record, manage simulations and review calibration. Remote field control is limited to simulation. **calibrate_sessions** accepts a project and a list of saved session paths and returns a read-only report.
+MCP exposes sessions and source capabilities in **workspace_state**. Use **hub_field** with an approved desktop connection to select sessions, configure sources and field physics, record, manage simulations and review calibration. Remote field control is limited to simulation. **calibrate_sessions** uses a test key to run a full Ultra-quality baseline from physical session paths and return a calibration report.
 
 ## Workspace terminal and diagnostics
 

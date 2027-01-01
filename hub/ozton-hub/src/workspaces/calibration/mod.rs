@@ -3,7 +3,8 @@ mod view;
 
 use std::{path::PathBuf, sync::mpsc};
 
-use ozton_analysis::calibration::{fit_sessions, SessionFit};
+use ozton_analysis::calibration::SessionFit;
+use ozton_workspace::calibration::fit_sessions;
 
 #[derive(Default)]
 pub(crate) struct Workspace {
@@ -56,6 +57,16 @@ impl crate::App {
         true
     }
 
+    fn select_calibration_sessions(&mut self, sessions: Vec<PathBuf>) {
+        if self.calibration.job.is_none() {
+            self.calibration.fit = SessionFit {
+                sessions,
+                routes: std::mem::take(&mut self.calibration.fit.routes),
+                ..Default::default()
+            };
+        }
+    }
+
     fn import_calibration(&mut self) {
         let Some(root) = self.root().map(PathBuf::from) else {
             return;
@@ -66,8 +77,12 @@ impl crate::App {
             .pick_files()
         {
             let mut selected = self.calibration.fit.sessions.clone();
-            selected.extend(paths);
-            self.fit_calibration(selected);
+            for path in paths {
+                if !selected.contains(&path) {
+                    selected.push(path);
+                }
+            }
+            self.select_calibration_sessions(selected);
         }
     }
 

@@ -1,12 +1,10 @@
-use ozton_robot::{calibration::Calibration, Device, DeviceKind, Robot};
-use ozton_robot_model::RobotCadBundle;
+use ozton_robot::{Device, DeviceKind, Robot, calibration::Calibration};
 
-use super::{dynamics, motors, sensors, smart_port, Data};
+use super::{Data, motors, sensors, smart_port};
 
 pub struct FitContext<'a> {
     pub data: &'a Data<'a>,
     pub robot: &'a Robot,
-    pub model: Option<&'a RobotCadBundle>,
     /// Project calibration with supported updates from earlier methods applied.
     pub current: &'a Calibration,
 }
@@ -21,7 +19,6 @@ pub struct MethodResult {
     pub sections: Vec<(String, Vec<String>)>,
 }
 
-// Replay consumes the earlier motor and power measurements.
 pub const DEFAULT_METHODS: &[CalibrationMethod] = &[
     sensors::power,
     smart_port::links,
@@ -29,7 +26,6 @@ pub const DEFAULT_METHODS: &[CalibrationMethod] = &[
     sensors::ranges,
     sensors::gyros,
     sensors::rotation_travel,
-    dynamics::command_replay,
 ];
 
 impl FitContext<'_> {

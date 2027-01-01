@@ -17,6 +17,9 @@ impl Hub {
         let busy = state.job.is_some();
         let selected = &state.fit.sessions;
         let mut sessions = selected.clone();
+        let simulations = self.model.root().map(|root| {
+            ozton_workspace::project::runs_dir(root).join("simulation")
+        });
         for path in self
             .model
             .field
@@ -27,6 +30,12 @@ impl Hub {
             })
             .chain(self.model.runs.iter().map(|entry| entry.path.as_path()))
         {
+            if simulations
+                .as_ref()
+                .is_some_and(|directory| path.starts_with(directory))
+            {
+                continue;
+            }
             if !sessions.iter().any(|existing| existing == path) {
                 sessions.push(path.to_owned());
             }
@@ -38,7 +47,7 @@ impl Hub {
                     .component("calibration-all", !busy, p)
                     .child("Use all sessions")
                     .on_click(cx.listener(move |hub, _, _, cx| {
-                        hub.model.fit_calibration(all.clone());
+                        hub.model.select_calibration_sessions(all.clone());
                         cx.notify();
                     })),
             );
@@ -92,7 +101,7 @@ impl Hub {
                                 } else {
                                     next.push(path.clone());
                                 }
-                                hub.model.fit_calibration(next);
+                                hub.model.select_calibration_sessions(next);
                                 cx.notify();
                             })),
                     ),
