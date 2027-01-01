@@ -87,14 +87,24 @@ struct Frame {
     displacement: Option<[f64; 2]>,
 }
 
-#[derive(Default)]
+struct Slice {
+    origin: [f64; 3],
+    frames: Vec<Frame>,
+}
+
 pub(super) struct Replay {
-    slices: Vec<Vec<Frame>>,
+    field: &'static str,
+    slices: Vec<Slice>,
+    pub missing_poses: usize,
 }
 
 impl Replay {
-    pub fn collect(runs: &[&Run], spec: &SimRobotSpec) -> Self {
-        let mut replay = Self::default();
+    pub fn collect(runs: &[&Run], spec: &SimRobotSpec, field: &'static str) -> Self {
+        let mut replay = Self {
+            field,
+            slices: Vec::new(),
+            missing_poses: 0,
+        };
         for run in runs {
             let headings: Vec<_> = run
                 .samples("TRACKING_INPUT", None)
@@ -110,7 +120,7 @@ impl Replay {
             let mut initial_heading = None;
             for rows in rows.chunk_by(|a, b| a.time == b.time) {
                 let Some(time) = rows.first().and_then(|row| row.time) else {
-                    replay.finish(&mut slice);
+                    replay.finish(run, &mut slice);
                     continue;
                 };
                 if last_command.is_some_and(|last| time - last > 0.15)
@@ -119,7 +129,7 @@ impl Replay {
                         .first()
                         .is_some_and(|first| time - first.time > 0.8 + 1e-6)
                 {
-                    replay.finish(&mut slice);
+                    replay.finish(run, &mut slice);
                 }
                 let mut motors = BTreeMap::new();
                 let clean = if rows.iter().any(|r| r.kind == "MOTOR") {
@@ -166,7 +176,7 @@ impl Replay {
                 } && motors.len() == spec.motors.len()
                     && spec.motors.iter().all(|m| motors.contains_key(&m.port));
                 if !clean {
-                    replay.finish(&mut slice);
+                    replay.finish(run, &mut slice);
                     continue;
                 }
                 // A fresh world has no momentum or controller history. Only
@@ -204,23 +214,40 @@ impl Replay {
                     displacement: motion.map(|[right, forward, _]| [right, forward]),
                 });
                 if stopped {
-                    replay.finish(&mut slice);
+                    replay.finish(run, &mut slice);
                 }
             }
-            replay.finish(&mut slice);
+            replay.finish(run, &mut slice);
         }
         replay
     }
 
-    fn finish(&mut self, slice: &mut Vec<Frame>) {
-        if slice.len() >= 5
-            && slice
+    fn finish(&mut self, run: &Run, slice: &mut Vec<Frame>) {
+        if slice.len() < 5
+            || !slice
                 .iter()
                 .any(|frame| frame.motors.values().any(|reading| reading.rpm.abs() > 3.))
         {
-            self.slices.push(std::mem::take(slice));
-        } else {
             slice.clear();
+            return;
+        }
+        let frames = std::mem::take(slice);
+        let Some(first) = frames.first() else { return };
+        let origin = run.observed_pose(first.time).or_else(|| {
+            run.samples("ROBOT_POSE", None)
+                .filter(|row| {
+                    row.pose_role() == Some("robot")
+                        && row.value("registered") == Some(ozton_log::Value::Bool(true))
+                })
+                .filter_map(|row| Some(((row.time? - first.time).abs(), row.robot_pose()?)))
+                .filter(|(gap, _)| *gap <= super::MAX_GAP_S)
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, pose)| [pose.x_m, pose.y_m, pose.heading_rad])
+        });
+        if let Some(origin) = origin {
+            self.slices.push(Slice { origin, frames });
+        } else {
+            self.missing_poses += 1;
         }
     }
 
@@ -230,7 +257,7 @@ impl Replay {
 
     pub fn excited(&self, ports: &[u8], velocity: bool) -> bool {
         self.slices.iter().any(|slice| {
-            slice.windows(2).any(|pair| {
+            slice.frames.windows(2).any(|pair| {
                 ports.iter().any(|port| {
                     let reading = &pair[0].motors[port];
                     if velocity {
@@ -247,7 +274,7 @@ impl Replay {
 
     pub fn coasting(&self) -> bool {
         self.slices.iter().any(|slice| {
-            slice.windows(2).any(|interval| {
+            slice.frames.windows(2).any(|interval| {
                 interval.iter().all(|frame| {
                     frame.motors.values().all(|reading| {
                         reading.demand == 0
@@ -262,25 +289,31 @@ impl Replay {
     pub fn turning(&self) -> bool {
         self.slices
             .iter()
-            .flatten()
+            .flat_map(|slice| &slice.frames)
             .any(|frame| frame.turn.is_some_and(|angle| angle.abs() > 0.05))
     }
 
     pub fn chassis_motion(&self) -> bool {
         self.turning()
-            || self.slices.iter().flatten().any(|frame| {
-                frame
-                    .displacement
-                    .is_some_and(|[right, forward]| right.hypot(forward) > 0.05)
-            })
+            || self
+                .slices
+                .iter()
+                .flat_map(|slice| &slice.frames)
+                .any(|frame| {
+                    frame
+                        .displacement
+                        .is_some_and(|[right, forward]| right.hypot(forward) > 0.05)
+                })
     }
 
     pub fn residuals(&self, spec: &SimRobotSpec) -> Result<DVector<f64>, String> {
         let mut errors = Vec::new();
         for slice in &self.slices {
-            let mut world = PhysicsWorld::new(spec.clone(), "calibration_arena", (0., 0., 0.), 0)
+            let [x, y, heading] = slice.origin;
+            let (sin, cos) = heading.sin_cos();
+            let mut world = PhysicsWorld::new(spec.clone(), self.field, (x, y, heading), 0)
                 .map_err(|error| error.to_string())?;
-            for pair in slice.windows(2) {
+            for pair in slice.frames.windows(2) {
                 let [from, to] = pair else { continue };
                 for (&port, reading) in &from.motors {
                     reading.command(&mut world.motors[usize::from(port - 1)]);
@@ -302,6 +335,7 @@ impl Replay {
                         .copied()
                         .unwrap_or_default();
                     let initial = slice
+                        .frames
                         .first()
                         .and_then(|frame| frame.motors.get(&port)?.position_rev);
                     if let (Some(initial), Some(position)) = (initial, reading.position_rev) {
@@ -322,11 +356,13 @@ impl Replay {
                     }
                 }
                 if let Some(turn) = to.turn {
-                    errors.push(wrap(world.chassis.heading_rad - turn) / 0.2);
+                    errors.push(wrap(world.chassis.heading_rad - heading - turn) / 0.2);
                 }
                 if let Some([right, forward]) = to.displacement {
-                    errors.push((world.chassis.x_m - right) / 0.1);
-                    errors.push((world.chassis.y_m - forward) / 0.1);
+                    let dx = world.chassis.x_m - x;
+                    let dy = world.chassis.y_m - y;
+                    errors.push((cos * dx + sin * dy - right) / 0.1);
+                    errors.push((cos * dy - sin * dx - forward) / 0.1);
                 }
             }
         }

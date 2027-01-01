@@ -52,6 +52,7 @@ pub struct SessionFit {
     pub report: Option<Report>,
     pub issues: Vec<String>,
     pub sessions: Vec<PathBuf>,
+    pub routes: std::collections::BTreeMap<PathBuf, String>,
 }
 
 pub fn fit_sessions(
@@ -85,6 +86,13 @@ pub fn fit_sessions_with_methods(
                 .issues
                 .push(format!("{} · Duplicate session", path.display()));
             continue;
+        }
+        let mut names = Vec::new();
+        for row in inputs.iter().flat_map(|input| &input.rows) {
+            crate::route::collect_name(row, &mut names);
+        }
+        if !names.is_empty() {
+            result.routes.insert(path.clone(), names.join(", "));
         }
         let mut robot = None;
         for (index, source) in inputs.iter().enumerate() {

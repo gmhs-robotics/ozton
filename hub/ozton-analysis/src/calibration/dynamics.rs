@@ -325,8 +325,20 @@ impl Data<'_> {
         if self.test.is_empty() {
             return Err("Add a second physical run for held-out validation.".into());
         }
-        let train = Replay::collect(&self.train, spec);
-        let test = Replay::collect(&self.test, spec);
+        let field = self.field_id().unwrap_or("empty");
+        if self.field_id().is_none() {
+            lines.push("No recorded field · using the perimeter-only layout.".into());
+        } else {
+            lines.push(format!("Replay field · {field}"));
+        }
+        let train = Replay::collect(&self.train, spec, field);
+        let test = Replay::collect(&self.test, spec, field);
+        let missing = train.missing_poses + test.missing_poses;
+        if missing > 0 {
+            lines.push(format!(
+                "Skipped {missing} takeoffs without a recorded field pose."
+            ));
+        }
         lines.push(format!(
             "{} training / {} held-out slices · up to 800 ms each",
             train.count(),

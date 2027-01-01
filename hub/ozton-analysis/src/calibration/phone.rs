@@ -17,6 +17,12 @@ pub(super) struct Reference {
 }
 
 impl Run {
+    pub(super) fn observed_pose(&self, time: f64) -> Option<[f64; 3]> {
+        self.references
+            .iter()
+            .find_map(|reference| reference.track.pose(reference.start + time))
+    }
+
     /// Independent right and forward travel (m) and turn (rad) in the starting frame.
     pub fn observed_motion(&self, start: f64, end: f64) -> Option<[f64; 3]> {
         let mut observations = self.references.iter().filter_map(|reference| {
