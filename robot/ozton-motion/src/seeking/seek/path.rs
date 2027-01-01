@@ -25,6 +25,7 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
         target_pose.heading = wrap_heading(target_pose.heading + qty!(180 deg));
     }
     let mut terminal = false;
+    let mut settled = Duration::ZERO;
     #[cfg(feature = "logging")]
     let (mut warnings, mut best_remaining, mut no_progress) =
         (MotionWarnings::default(), end.distance, Duration::ZERO);
@@ -79,14 +80,26 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
                     }
                 }
             }
-            let continuous_done = handoff == Handoff::Continuous
-                && remaining <= options.position_tolerance.value
+            let arrived = remaining <= options.position_tolerance.value
                 && distance_to_end <= options.position_tolerance.value
                 && heading_error <= options.heading_tolerance.value;
+            let continuous_done = handoff == Handoff::Continuous && arrived;
+            if follower.follow_through && handoff == Handoff::Stop {
+                if arrived
+                    && feedback.forward_velocity.value.abs() <= config.settling.velocity_tolerance.value
+                    && feedback.angular_velocity.value.abs() <= config.settling.angular_velocity_tolerance.value
+                {
+                    ctx.brake(config.settling.brake_mode)?;
+                    settled += dt;
+                    return Ok(settled >= config.settling.settle);
+                }
+                settled = Duration::ZERO;
+            }
 
             // Progress alone is not an arrival certificate. Preserve a rolling
             // handoff only after reaching the actual endpoint pose.
             if !continuous_done
+                && !follower.follow_through
                 && !terminal
                 && follower.needs_terminal(remaining, distance_to_end, options.position_tolerance)
             {

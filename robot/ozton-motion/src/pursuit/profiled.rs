@@ -2,7 +2,7 @@
 use core::f64::consts::PI;
 
 use ozton_math::{
-    geometry::{Pose, pursuit_curvature, wheel_speeds, wrap_heading},
+    geometry::{Pose, direction, pursuit_curvature, wheel_speeds, wrap_heading},
     path::{Path, PathSample, progress::Progress},
     uom::si::{
         angular_velocity::radian_per_second,
@@ -23,6 +23,7 @@ pub(crate) struct PathObservation {
 }
 
 pub(crate) struct ProfiledFollower<'path> {
+    pub(crate) follow_through: bool,
     progress: Progress<'path>,
     geometric: PathSample,
     lookahead: Lookahead,
@@ -35,6 +36,7 @@ impl<'path> ProfiledFollower<'path> {
     pub fn new(path: &'path Path, config: crate::PathConfig, guidance: Guidance) -> Self {
         Self {
             progress: Progress::new(path),
+            follow_through: false,
             geometric: path.start(),
             lookahead: config.lookahead,
             guidance,
@@ -115,9 +117,15 @@ impl<'path> ProfiledFollower<'path> {
                 .at_distance(ozton_math::qty!((self.geometric.distance + launch) m))
                 .speed;
             let travel_pose = Pose::new(pose.position, pose.heading - facing);
-            let carrot = self
-                .progress
-                .lookahead(pose.position, self.lookahead.nominal().value);
+            let radius = self.lookahead.nominal().value;
+            let end = path.end().pose;
+            // Extend only the steering reference. Shrinking the preview to a
+            // point turns small lateral errors into sharp turns at contact.
+            let carrot = if self.follow_through && remaining < radius {
+                end.position + direction(end.heading) * (radius - remaining)
+            } else {
+                self.progress.lookahead(pose.position, radius)
+            };
             let curvature = pursuit_curvature(travel_pose.to_local(carrot));
             let wheel =
                 limits.wheel_speed.value / (1.0 + limits.track_width.value * curvature.abs() * 0.5);
@@ -155,6 +163,28 @@ impl<'path> ProfiledFollower<'path> {
         )
         .map(|speed| speed.value)
     }
+}
+
+#[cfg(all(test, not(target_os = "vexos")))]
+#[test]
+fn tangent_preview_keeps_both_wheels_forward_near_an_offset_endpoint() {
+    use ozton_math::{geometry::DVec2, path::PathBuilder, qty};
+    let config = crate::PurePursuit::new().config();
+    let path = PathBuilder::new(DVec2::ZERO, qty!(0.01 m))
+        .line_to(DVec2::Y)
+        .build(config.path_limits(qty!(0.3 m)))
+        .unwrap();
+    let mut follower = ProfiledFollower::new(&path, config.path, Guidance::PurePursuit);
+    follower.follow_through = true;
+    let pose = Pose::new(DVec2::new(0.01, 0.98), qty!(0 rad));
+    follower.observe(pose, qty!(1 m));
+    let [left, right] = follower.command(pose, false, config.timing.period, 1.);
+    assert!(right > left && left > 0.);
+    follower.observe(path.end().pose, qty!(0.1 m));
+    assert_eq!(
+        follower.command(path.end().pose, false, config.timing.period, 1.),
+        [0.; 2]
+    );
 }
 
 #[cfg(all(test, not(target_os = "vexos")))]
