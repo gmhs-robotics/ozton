@@ -9,7 +9,7 @@ use crate::{
     Form,
 };
 
-pub(super) fn show(
+pub(in crate::workspaces::robot) fn show(
     ui: &mut Form,
     bundle: &mut RobotCadBundle,
     p: Palette,
@@ -20,7 +20,7 @@ pub(super) fn show(
     let mut active = bundle.effective_drivetrain_origin();
     let is_override = bundle.overrides.drivetrain_origin.is_some();
 
-    ui.panel(|ui| {
+    ui.stack(|ui| {
         ui.row(|ui| {
             ui.strong("Drivetrain origin (CAD)");
             ui.colored_label(
@@ -60,7 +60,7 @@ pub(super) fn show(
             .map(|w| w.occurrence.clone())
             .collect()
     });
-    ui.panel(|ui| {
+    ui.stack(|ui| {
         let count = selected.len();
         let left = bundle
             .constraints

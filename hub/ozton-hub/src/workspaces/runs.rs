@@ -517,13 +517,7 @@ impl Hub {
         let mut list = div().flex().flex_col().gap_1();
         if self.model.runs.is_empty() {
             list = list.child(
-                div()
-                    .p_8()
-                    .rounded_lg()
-                    .bg(p.bg)
-                    .border_1()
-                    .border_dashed()
-                    .border_color(p.border)
+                div().py_4()
                     .flex()
                     .flex_col()
                     .items_center()
@@ -554,9 +548,7 @@ impl Hub {
         } else if rows.is_empty() {
             list = list.child(
                 div()
-                    .p_5()
-                    .rounded_lg()
-                    .bg(p.bg)
+                    .py_2()
                     .text_size(ui_px(12.))
                     .text_color(p.dim)
                     .child("No recordings match the current filter."),
@@ -597,9 +589,7 @@ impl Hub {
                         .items_center()
                         .justify_between()
                         .gap_3()
-                        .pl_3()
-                        .pr_2p5()
-                        .py_2p5()
+                        .py_2()
                         .border_b_1()
                         .border_color(p.border)
                         .map(|el| controls::interactive(el, p))
@@ -742,12 +732,7 @@ impl Hub {
             }
         }
 
-        let library_card = div()
-            .p_4()
-            .rounded_xl()
-            .bg(p.panel)
-            .border_1()
-            .border_color(p.border)
+        let library = div()
             .flex()
             .flex_col()
             .gap_3()
@@ -794,7 +779,7 @@ impl Hub {
                     .flex_col()
                     .gap_2p5()
                     .child(actions_bar)
-                    .child(library_card),
+                    .child(library),
             )
     }
 

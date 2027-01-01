@@ -60,7 +60,7 @@
 
 ### Firmware, motion, and coordinates
 * Use SI units (`uom` / `qty!`). Field and robot coordinates are right / forward / up (`+X` right, `+Y` forward, `+Z` up); zero heading faces `+Y`, positive yaw turns left (CCW); `position_xyzh!`. glTF viewport coordinates map to `(right, up, -forward)`.
-* Preserve `vexide`'s single-owner model. Only devices and groups explicitly created in Hub become `hw.*` fields, initialized before `.compete().await`. A named drivetrain owns its selected left/right motors and tracking sources. Never infer membership from CAD or expose raw ports.
+* Preserve `vexide`'s single-owner model. Only devices explicitly created in Hub become top-level `hw.*` fields, initialized before `.compete().await`. A named drivetrain owns its selected left/right motors and tracking sources. Never infer membership from CAD or expose raw ports.
 * Motion API: passive `Drivetrain { model, tracking, localization }`, `const`-constructible controllers, assists independent of the controller, executed via `controller.action.run(&mut drivetrain).await?`.
 * Routes live only in compiled Rust (`Route::new`). Direct motion commands never search or replan; put motion exclusions in `MotionMap`, never optical localization.
 * Default firmware compiles out logging; additive `log-*` / `logging` / `logging-all` features enable recording. Preserve safety invariants, mode-change cancellation, field containment, and hardware fault propagation. Calibration uses production actuation, localization, motion, and safety code.

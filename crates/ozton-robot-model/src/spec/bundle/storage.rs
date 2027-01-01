@@ -12,9 +12,7 @@ use ozton_robot::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{
-    BundleManifest, CadConstraints, CadGroup, CadHardware, CadOverrides, RobotCadBundle, SpecError,
-};
+use super::{BundleManifest, CadConstraints, CadHardware, CadOverrides, RobotCadBundle, SpecError};
 use crate::{SimFidelity, StartPoseSpec};
 
 #[derive(Serialize, Deserialize)]
@@ -24,8 +22,6 @@ struct Document {
     constraints: CadConstraints,
     configuration: CadOverrides,
     hardware: CadHardware,
-    #[serde(default)]
-    groups: BTreeMap<String, CadGroup>,
     #[serde(default)]
     calibration: Option<Calibration>,
     #[serde(default)]
@@ -74,7 +70,6 @@ impl RobotCadBundle {
             constraints: doc.constraints,
             overrides: doc.configuration,
             hardware: doc.hardware,
-            groups: doc.groups,
             calibration: doc.calibration,
             robot_tags: doc.robot_tags,
             document_path: path.into(),
@@ -136,7 +131,6 @@ impl RobotCadBundle {
             constraints: self.constraints.clone(),
             configuration: self.overrides.clone(),
             hardware: self.hardware.clone(),
-            groups: self.groups.clone(),
             calibration: self.calibration.clone(),
             robot_tags: self.robot_tags.clone(),
         };

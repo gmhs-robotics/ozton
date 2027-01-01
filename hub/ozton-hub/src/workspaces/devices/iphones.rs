@@ -36,8 +36,7 @@ impl Hub {
             PairingPanel::Forget => {
                 rows.push(
                     div()
-                        .px_4()
-                        .py_3()
+                        .py_2()
                         .flex()
                         .flex_wrap()
                         .items_center()
@@ -80,7 +79,6 @@ impl Hub {
         if !field.listener_error().is_empty() {
             rows.push(
                 div()
-                    .px_4()
                     .py_2()
                     .text_color(p.red)
                     .child(field.listener_error().to_owned())
@@ -123,8 +121,7 @@ impl Hub {
             .items_center()
             .justify_between()
             .gap_3()
-            .px_4()
-            .py_3()
+            .py_2()
             .child(
                 div()
                     .flex()

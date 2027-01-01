@@ -43,33 +43,22 @@ const ROBOT: &str = r#"
     }
   },
   "wiring": {
-    "groups": {
-      "score": {
-        "name": "scoring"
-      },
-      "raise": {
-        "name": "lift",
-        "group": "score"
-      }
-    },
     "accessories": {
-      "stop": {"name":"limit","group":"raise","kind":"adi","port":1,"device":"digital_in"}
+      "stop": {"name":"limit","kind":"adi","port":1,"device":"digital_in"}
     },
     "devices": {
       "motor-id": {
-        "name": "motor",
-        "group": "raise"
+        "name": "motor"
       },
       "sensor-id": {
-        "name": "sensor",
-        "group": "raise"
+        "name": "sensor"
       }
     }
   }
 }
 "#;
 
-fn nested_wiring_bundle() -> RobotCadBundle {
+fn wiring_bundle() -> RobotCadBundle {
     let robot: Robot = serde_json::from_str(ROBOT).unwrap();
     let mut bundle = example();
     bundle.hardware = Default::default();
@@ -92,7 +81,7 @@ fn example() -> RobotCadBundle {
 }
 
 #[test]
-fn group_paths_survive_explicit_replacement_and_rewiring() {
+fn names_survive_explicit_replacement_and_rewiring() {
     let mut bundle = example();
     let old = bundle
         .hardware
@@ -150,11 +139,10 @@ fn group_paths_survive_explicit_replacement_and_rewiring() {
 
 #[test]
 fn cad_ownership_survives_bundle_round_trip() {
-    let mut bundle = nested_wiring_bundle();
+    let mut bundle = wiring_bundle();
     let preview = bundle.firmware_hardware(Default::default()).unwrap();
     let layout = preview.hardware().unwrap();
-    assert_eq!(layout.ports[&9].path, "scoring.lift.motor");
-    assert_eq!(layout.groups["scoring.lift"], "ScoringLift");
+    assert_eq!(layout.ports[&9].path, "motor");
     assert_eq!(layout.ports.len(), 3);
     let dir = tempfile::tempdir().unwrap();
     let mesh = bundle.meshes_path();
@@ -192,7 +180,6 @@ fn wiring_a_port_never_creates_a_device_or_drive() {
         "color".into(),
         ozton_robot::wiring::Accessory {
             name: "color".into(),
-            group: None,
             kind: ozton_robot::wiring::AccessoryKind::Optical { port: 17 },
         },
     );

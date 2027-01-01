@@ -87,7 +87,7 @@ fn wizard_ui(
 ) -> (Option<Wizard>, bool) {
     let mut changed = false;
     let mut next = Some(state.clone());
-    ui.panel(|ui| match state {
+    ui.stack(|ui| match state {
         Wizard::PickKind => {
             ui.heading("Add device");
             for kind in OZTON_DEVICE_KINDS {

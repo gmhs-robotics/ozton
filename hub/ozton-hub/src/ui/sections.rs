@@ -1,72 +1,7 @@
-//! Unified Card, SectionBlock, and SettingRow layout primitives.
-
 use gpui::{prelude::*, *};
 
 use crate::theme::{ui_px, Palette};
 
-/// Bordered surface card with optional 1px dividers between rows.
-#[derive(IntoElement)]
-pub(crate) struct Card {
-    p: Palette,
-    divided: bool,
-    children: Vec<AnyElement>,
-}
-
-impl Card {
-    pub(crate) fn new(p: Palette) -> Self {
-        Self {
-            p,
-            divided: false,
-            children: Vec::new(),
-        }
-    }
-
-    /// Insert 1px horizontal dividers between consecutive children.
-    pub(crate) fn divided(mut self) -> Self {
-        self.divided = true;
-        self
-    }
-
-    pub(crate) fn child(mut self, el: impl IntoElement) -> Self {
-        self.children.push(el.into_any_element());
-        self
-    }
-
-    pub(crate) fn children(mut self, items: impl IntoIterator<Item = impl IntoElement>) -> Self {
-        self.children
-            .extend(items.into_iter().map(IntoElement::into_any_element));
-        self
-    }
-
-    pub(crate) fn into_div(self) -> Div {
-        let p = self.p;
-        let mut card = div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .rounded_xl()
-            .border_1()
-            .border_color(p.border)
-            .bg(p.panel)
-            .overflow_hidden();
-
-        for (idx, child) in self.children.into_iter().enumerate() {
-            if self.divided && idx > 0 {
-                card = card.child(div().w_full().h_px().bg(p.border));
-            }
-            card = card.child(child);
-        }
-        card
-    }
-}
-
-impl RenderOnce for Card {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        self.into_div()
-    }
-}
-
-/// Titled section containing a divided [`Card`] of rows.
 #[derive(IntoElement)]
 pub(crate) struct SectionBlock {
     title: SharedString,
@@ -102,13 +37,12 @@ impl SectionBlock {
             .flex()
             .flex_col()
             .w_full()
-            .gap_2p5()
+            .gap_1()
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    .px_3()
                     .child(
                         div()
                             .text_size(ui_px(15.))
@@ -120,7 +54,12 @@ impl SectionBlock {
                         el.child(div().text_size(ui_px(12.)).text_color(p.dim).child(desc))
                     }),
             )
-            .child(Card::new(p).divided().children(self.rows))
+            .children(self.rows.into_iter().enumerate().map(|(index, row)| {
+                div()
+                    .w_full()
+                    .when(index > 0, |el| el.border_t_1().border_color(p.border))
+                    .child(row)
+            }))
     }
 }
 
@@ -168,15 +107,14 @@ impl SettingRow {
             .flex_wrap()
             .items_center()
             .justify_between()
-            .gap_x_6()
+            .gap_x_4()
             .gap_y_2()
-            .px_4()
-            .py_3p5()
+            .py_2()
             .when(self.highlighted, |el| {
                 el.bg(p.raised)
                     .border_l(px(3.))
                     .border_color(p.accent)
-                    .pl(ui_px(13.))
+                    .px_2()
             })
             .child(
                 div()

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use ozton_robot::wiring::{AccessoryKind, AdiDevice, Hardware};
 use proc_macro2::TokenStream;
@@ -6,29 +6,25 @@ use quote::{format_ident, quote};
 
 use super::devices::Generated;
 
-pub(super) fn generate<'a>(
-    hardware: &'a Hardware<'_>,
-    root: &mut Generated,
-    groups: &mut BTreeMap<&'a str, Generated>,
-) {
+pub(super) fn generate(hardware: &Hardware<'_>, root: &mut Generated) {
     use AccessoryKind::*;
     let mut expanders = BTreeSet::new();
-    for (path, accessory) in &hardware.accessories {
-        let (parent, name) = super::devices::split_path(path);
+    for accessory in &hardware.accessories {
+        let name = format_ident!("{}", accessory.name);
         let smart = accessory.kind.smart_port().map(|number| {
             let field = format_ident!("port_{number}");
             quote!(__p.#field)
         });
         let (ty, init) = match &accessory.kind {
-            Display => (
+            Display {} => (
                 quote!(::ozton::vexide::display::Display),
                 quote!(__p.display),
             ),
-            PrimaryController => (
+            PrimaryController {} => (
                 quote!(::ozton::vexide::controller::Controller),
                 quote!(__p.primary_controller),
             ),
-            PartnerController => (
+            PartnerController {} => (
                 quote!(::ozton::vexide::controller::Controller),
                 quote!(__p.partner_controller),
             ),
@@ -102,7 +98,7 @@ pub(super) fn generate<'a>(
                 adi(*device, quote!(#bank.#field), second)
             }
         };
-        groups.entry(parent).or_default().insert(&name, ty, init);
+        root.insert(&name, ty, init);
     }
 }
 
@@ -167,7 +163,7 @@ pub(super) fn port_entries(hardware: &Hardware<'_>) -> Vec<TokenStream> {
     use AccessoryKind::*;
     let mut seen = BTreeSet::new();
     let mut entries = Vec::new();
-    for (_, accessory) in &hardware.accessories {
+    for accessory in &hardware.accessories {
         let Some(port) = accessory.kind.smart_port() else {
             continue;
         };
@@ -175,7 +171,7 @@ pub(super) fn port_entries(hardware: &Hardware<'_>) -> Vec<TokenStream> {
             continue;
         }
         let (device, label) = match accessory.kind {
-            Display | PrimaryController | PartnerController => continue,
+            Display {} | PrimaryController {} | PartnerController {} => continue,
             Adi { .. } => (quote!(AdiExpander), "ADI expander"),
             Optical { .. } => (quote!(Optical), accessory.name.as_str()),
             Vision { .. } => (quote!(Vision), accessory.name.as_str()),

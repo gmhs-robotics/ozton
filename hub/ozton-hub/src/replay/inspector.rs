@@ -54,11 +54,11 @@ impl Replay {
 
         self.physics_truth_card(ui, s);
 
-        ui.card_section("Motion & Path", false, |ui| {
+        ui.section("Motion & Path", false, |ui| {
             self.motion_inspector(ui, s);
         });
 
-        ui.card_section("Brain & Smart Ports", true, |ui| {
+        ui.section("Brain & Smart Ports", true, |ui| {
             self.brain_inspector(ui, s);
         });
     }
@@ -68,7 +68,7 @@ impl Replay {
         ui.text(&mut self.filter, "Filter series, events, or streams…");
         let filter = self.filter.to_lowercase();
 
-        ui.card_section("Events", true, |ui| {
+        ui.section("Events", true, |ui| {
             let mut count = 0;
             for &idx in &s.event_indices {
                 let r = &s.rows[idx];
@@ -86,7 +86,7 @@ impl Replay {
             }
         });
 
-        ui.card_section("Pinned graphs", false, |ui| {
+        ui.section("Pinned graphs", false, |ui| {
             ui.weak("Select numeric channels to plot.");
             for key in s
                 .series
@@ -104,7 +104,7 @@ impl Replay {
             }
         });
 
-        ui.card_section("Streams", false, |ui| {
+        ui.section("Streams", false, |ui| {
             let mut streams = s
                 .streams
                 .keys()
@@ -122,7 +122,7 @@ impl Replay {
             }
         });
 
-        ui.card_section("Run JSON", false, |ui| crate::value_ui(ui, report));
+        ui.section("Run JSON", false, |ui| crate::value_ui(ui, report));
     }
 
     fn brain_inspector(&mut self, ui: &mut Form, s: &Session) {
@@ -183,7 +183,7 @@ impl Replay {
         let p = ui.p;
         if let Some(tr) = crate::sim_events::sim_truth_at(s, self.t) {
             let est = scene::estimate_at(s, self.t).map(|pos| (pos.x, pos.y, pos.h));
-            ui.card_section("Physics truth", true, |ui| {
+            ui.section("Physics truth", true, |ui| {
                 if tr.colliding {
                     ui.colored_label(p.yellow, "Physical Contact (Wall / Goal)");
                 }

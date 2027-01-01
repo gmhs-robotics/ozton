@@ -146,7 +146,7 @@ impl SimConfigPanel {
         let Some(spec) = self.spec.as_ref() else {
             return;
         };
-        ui.panel(|ui| {
+        ui.stack(|ui| {
             ui.strong("Gravity preview");
             ui.weak(
                 "Chassis fixed · motors off. Captures joint angles, guide travel and free parts.",

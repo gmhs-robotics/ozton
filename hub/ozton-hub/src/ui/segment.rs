@@ -2,7 +2,7 @@
 
 use gpui::{prelude::*, *};
 use gpui_component::{
-    button::{Toggle, ToggleGroup, ToggleVariants as _},
+    button::{Toggle, ToggleGroup},
     Disableable as _, Sizable as _, Size,
 };
 
@@ -18,8 +18,6 @@ pub(crate) fn segments(p: Palette) -> Div {
         .gap_0p5()
         .p_0p5()
         .rounded_md()
-        .border_1()
-        .border_color(p.border)
         .bg(p.bg)
 }
 
@@ -44,7 +42,6 @@ pub(crate) fn segmented_choices<V: 'static, T: Copy + PartialEq + 'static>(
     ToggleGroup::new(id_prefix)
         .segmented()
         .single()
-        .outline()
         .with_size(Size::Medium)
         .children(options.iter().enumerate().map(|(idx, &(value, label))| {
             let selected = value == current;

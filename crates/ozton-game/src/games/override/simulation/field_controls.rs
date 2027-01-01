@@ -25,7 +25,7 @@ impl Default for Settings {
 }
 
 pub(super) fn settings(ui: &mut dyn GameUi, value: &mut Value) {
-    ui.card_section("Field display", false, &mut |ui| {
+    ui.section("Field display", false, &mut |ui| {
         let mut options = Settings::deserialize(&*value).unwrap_or_default();
         let mut changed = ui.toggle(&mut options.buttons, "Loader buttons");
         if options.buttons {

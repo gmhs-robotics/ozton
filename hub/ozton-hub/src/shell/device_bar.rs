@@ -308,11 +308,6 @@ impl Hub {
         if v5.paused_for_io {
             card = card.child(
                 div()
-                    .p_2p5()
-                    .rounded_md()
-                    .bg(p.bg)
-                    .border_1()
-                    .border_color(p.yellow)
                     .text_size(ui_px(12.))
                     .text_color(p.yellow)
                     .child("Polling paused while Live USB capture, upload, or terminal job owns the serial port."),
@@ -321,15 +316,7 @@ impl Hub {
 
         // Brain & Controller detail rows
         if let Some(s) = snap {
-            let mut details = div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .p_2p5()
-                .rounded_lg()
-                .bg(p.bg)
-                .border_1()
-                .border_color(p.border);
+            let mut details = div().flex().flex_col().gap_1p5();
 
             let title = s
                 .brain_name
@@ -422,8 +409,7 @@ impl Hub {
                         .h(ui_px(28.))
                         .rounded_md()
                         .bg(bg)
-                        .border(px(if is_target { 2. } else { 1. }))
-                        .border_color(if is_target { p.accent } else { p.border })
+                        .when(is_target, |el| el.border_b_2().border_color(p.accent))
                         .flex()
                         .items_center()
                         .justify_center()

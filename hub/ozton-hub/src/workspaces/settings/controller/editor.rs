@@ -190,11 +190,7 @@ impl Hub {
             .flex()
             .when(stacked, |el| el.flex_col())
             .flex_none()
-            .rounded_lg()
-            .border_1()
-            .border_color(p.border)
             .overflow_hidden()
-            .bg(p.deep)
             .children(if stacked { [map, rows] } else { [rows, map] })
     }
 }

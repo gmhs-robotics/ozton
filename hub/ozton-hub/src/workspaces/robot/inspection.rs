@@ -4,7 +4,7 @@ use ozton_simulator::field::judging::{Decision, Finding};
 use crate::Form;
 
 pub(super) fn ui(ui: &mut Form, findings: Option<&[Finding]>, game: &str) {
-    ui.card_section("Robot inspection", true, |ui| {
+    ui.section("Robot inspection", true, |ui| {
         let Some(findings) = findings else {
             ui.weak("Add a robot physics model to check starting size and motor power.");
             return;

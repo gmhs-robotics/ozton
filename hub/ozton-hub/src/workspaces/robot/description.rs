@@ -84,7 +84,7 @@ impl DescriptionEditor {
     pub fn tracking_ui(&mut self, ui: &mut Form) {
         let Some(r) = &mut self.draft else { return };
         let mut changed = false;
-        ui.panel(|ui| {
+        ui.stack(|ui| {
             ui.strong("Tracking origin");
             changed |= ui.vec3_length(
                 "Offset in survey frame (X, Y, Z)",

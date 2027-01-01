@@ -107,7 +107,7 @@ fn source_row(ui: &mut Form, tab: &Tab, selected: bool) -> bool {
 
 impl App {
     pub(crate) fn session_controls(&mut self, ui: &mut Form, id: u64) {
-        ui.card_section("Sources", true, |ui| {
+        ui.section("Sources", true, |ui| {
             self.source_list(ui, id);
             self.source_controls(ui, id);
             if let Some(tab) = self.field.tab_mut(id) {

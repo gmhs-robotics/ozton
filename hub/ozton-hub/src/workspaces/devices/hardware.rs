@@ -26,7 +26,6 @@ pub(super) fn brain_hardware_rows(snap: &V5BrainSnapshot, p: Palette) -> Vec<Any
     if !snap.smart_devices.is_empty() {
         rows.push(
             div()
-                .px_4()
                 .pt_3()
                 .pb_1()
                 .text_size(ui_px(12.))

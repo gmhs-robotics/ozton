@@ -28,7 +28,7 @@ impl Hub {
             .clone()
             .find(|(t, _)| Some(t.id) == field.input_target())
             .or_else(|| tabs.next());
-        let mut panel = div().flex().flex_col().px_4().py_3().gap_3();
+        let mut panel = div().flex().flex_col().py_2().gap_3();
         let mut row = div().flex().flex_wrap().gap_2().items_center();
         if let Some((tab, sim)) = target {
             let id = tab.id;
@@ -149,7 +149,7 @@ impl Hub {
         let routing = SectionBlock::new("Driving inputs", p)
             .description(format!("On-screen controls · {}", model.gamepads.status()))
             .rows(vec![
-                div().px_4().py_2().child(row).into_any_element(),
+                div().py_2().child(row).into_any_element(),
                 panel.child(note(hint)).into_any_element(),
             ])
             .into_div();

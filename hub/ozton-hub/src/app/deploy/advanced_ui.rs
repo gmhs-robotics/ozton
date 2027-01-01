@@ -32,8 +32,7 @@ impl Hub {
             }
             rows.push(
                 div()
-                    .px_4()
-                    .py_3()
+                    .py_2()
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -109,8 +108,7 @@ impl Hub {
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .px_4()
-                .py_3()
+                .py_2()
                 .child(
                     Button::Quiet
                         .component("firmware-edit-cargo", true, p)
@@ -135,7 +133,6 @@ impl Hub {
         if let Some(error) = &deployment.firmware_discovery_error {
             rows.push(
                 div()
-                    .px_4()
                     .py_2()
                     .text_color(p.muted)
                     .child(format!("Could not load Cargo features. {error}"))

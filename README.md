@@ -17,7 +17,7 @@
   Open-source Rust framework for VEX V5, native 3D desktop Hub, CAD-driven simulator, and iPhone companion.
 </p>
 
-In **Robot → Wiring**, assign the Smart Ports. **Robot → Drivetrain** detects a differential drive from the CAD assembly. Save the project and use `#[ozton::main]`. The [28002A example](examples/drivetrain-28002a/src/main.rs) starts its drive with these values.
+Open **Robot → Devices** with the port icon in the top bar. Assign Smart Ports under **Physical wiring**, then select **Add a device → Drivetrain**. Choose the left and right motors and any tracking sensors. Select **Done**, save the project and use `#[ozton::main]`. The [28002A example](examples/drivetrain-28002a/src/main.rs) starts its drive with these values.
 
 ```rust
 let drive = hw.drivetrain;

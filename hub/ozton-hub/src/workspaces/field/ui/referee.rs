@@ -16,7 +16,7 @@ impl Tab {
             return;
         }
 
-        ui.card_section(
+        ui.section(
             "Game referee",
             !matches!(self.source, super::super::Source::Simulation(_)),
             |ui| {

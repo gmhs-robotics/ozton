@@ -10,7 +10,7 @@ use crate::{
         Hub,
     },
     theme::{mono_font, ui_px, Palette},
-    ui::{icons::icon, Button, ButtonSize, Card},
+    ui::{icons::icon, Button, ButtonSize},
 };
 
 impl Hub {
@@ -27,7 +27,7 @@ impl Hub {
             .keys()
             .chain(publishers.keys())
             .collect::<std::collections::BTreeSet<_>>();
-        let container = div().flex().flex_col().gap_2p5().px_4().py_3p5().child(
+        let container = div().flex().flex_col().gap_2p5().py_2().child(
             div()
                 .flex()
                 .items_center()
@@ -106,127 +106,105 @@ impl Hub {
             let pub_for_removal = publisher.clone();
 
             list = list.child(
-                Card::new(p)
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .py_2()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w(ui_px(240.))
                             .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .px_3p5()
-                            .py_2p5()
-                            .bg(p.bg)
+                            .items_start()
+                            .gap_2p5()
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(ui_px(240.))
-                                    .flex()
-                                    .items_start()
-                                    .gap_2p5()
-                                    .child(
-                                        Checkbox::new(("devices-phone-check", idx))
-                                            .checked(selected)
-                                            .disabled(!active && !selected)
-                                            .accessibility_label(format!(
-                                                "Include {publisher} in fused array"
-                                            ))
-                                            .on_change(cx.listener(move |hub, _, window, cx| {
-                                                hub.dispatch(
-                                                    Command::Device(DeviceCommand::ToggleCamera(
-                                                        pub_for_toggle.clone(),
-                                                    )),
-                                                    window,
-                                                    cx,
-                                                );
-                                            })),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_1()
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .text_size(ui_px(13.))
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(p.text)
-                                                            .child(format!(
-                                                                "iPhone · {}",
-                                                                publisher
-                                                                    .get(..8)
-                                                                    .unwrap_or(publisher)
-                                                            )),
-                                                    )
-                                                    .child(status_pill(state_text, state_color, p))
-                                                    .when(active && online, |row| {
-                                                        row.child(status_pill(
-                                                            lock_text, lock_color, p,
-                                                        ))
-                                                    }),
-                                            )
-                                            .child(
-                                                div()
-                                                    .font_family(mono_font())
-                                                    .text_size(ui_px(11.5))
-                                                    .text_color(p.muted)
-                                                    .truncate()
-                                                    .child(pose_text),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                Button::Secondary
-                                    .component_sized(
-                                        ("devices-phone-open", idx),
-                                        ButtonSize::Sm,
-                                        active,
-                                        p,
-                                    )
-                                    .child(icon("field", p.accent))
-                                    .child("Open in Field")
-                                    .on_click(cx.listener(move |hub, _, w, cx| {
-                                        hub.focus.focus(w, cx);
+                                Checkbox::new(("devices-phone-check", idx))
+                                    .checked(selected)
+                                    .disabled(!active && !selected)
+                                    .accessibility_label(format!(
+                                        "Include {publisher} in fused array"
+                                    ))
+                                    .on_change(cx.listener(move |hub, _, window, cx| {
                                         hub.dispatch(
-                                            Command::Device(DeviceCommand::OpenPhone(
-                                                pub_for_open.clone(),
+                                            Command::Device(DeviceCommand::ToggleCamera(
+                                                pub_for_toggle.clone(),
                                             )),
-                                            w,
+                                            window,
                                             cx,
                                         );
                                     })),
                             )
-                            .when(phones.contains_key(publisher), |row| {
-                                row.child(
-                                    Button::Quiet
-                                        .component_sized(
-                                            ("remove-phone", idx),
-                                            ButtonSize::Sm,
-                                            true,
-                                            p,
-                                        )
-                                        .label("Revoke")
-                                        .on_click(cx.listener(move |hub, _, window, cx| {
-                                            hub.dispatch(
-                                                Command::Device(DeviceCommand::RemovePhone(
-                                                    pub_for_removal.clone(),
-                                                )),
-                                                window,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                            }),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .text_size(ui_px(13.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(p.text)
+                                                    .child(format!(
+                                                        "iPhone · {}",
+                                                        publisher.get(..8).unwrap_or(publisher)
+                                                    )),
+                                            )
+                                            .child(status_pill(state_text, state_color, p))
+                                            .when(active && online, |row| {
+                                                row.child(status_pill(lock_text, lock_color, p))
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(mono_font())
+                                            .text_size(ui_px(11.5))
+                                            .text_color(p.muted)
+                                            .truncate()
+                                            .child(pose_text),
+                                    ),
+                            ),
                     )
-                    .into_div(),
+                    .child(
+                        Button::Secondary
+                            .component_sized(("devices-phone-open", idx), ButtonSize::Sm, active, p)
+                            .child(icon("field", p.accent))
+                            .child("Open in Field")
+                            .on_click(cx.listener(move |hub, _, w, cx| {
+                                hub.focus.focus(w, cx);
+                                hub.dispatch(
+                                    Command::Device(DeviceCommand::OpenPhone(pub_for_open.clone())),
+                                    w,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .when(phones.contains_key(publisher), |row| {
+                        row.child(
+                            Button::Quiet
+                                .component_sized(("remove-phone", idx), ButtonSize::Sm, true, p)
+                                .label("Revoke")
+                                .on_click(cx.listener(move |hub, _, window, cx| {
+                                    hub.dispatch(
+                                        Command::Device(DeviceCommand::RemovePhone(
+                                            pub_for_removal.clone(),
+                                        )),
+                                        window,
+                                        cx,
+                                    );
+                                })),
+                        )
+                    }),
             );
         }
 
@@ -237,7 +215,7 @@ impl Hub {
         let field = &self.model.field;
         let devices = &field.devices;
         let selected = fusion::normalize_selection(&devices.selected_cameras);
-        let mut panel = div().flex().flex_col().gap_3().px_4().py_3p5().child(
+        let mut panel = div().flex().flex_col().gap_3().py_2().child(
             div()
                 .flex()
                 .flex_wrap()
@@ -304,11 +282,7 @@ impl Hub {
                     .flex()
                     .flex_col()
                     .gap_1p5()
-                    .p_3()
-                    .rounded_lg()
-                    .bg(p.bg)
-                    .border_1()
-                    .border_color(p.border)
+                    .py_2()
                     .child(
                         div()
                             .flex()

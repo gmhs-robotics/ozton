@@ -1,8 +1,8 @@
 //! Brain, battery, and interactive V5 Smart Port assignments for CAD components.
 
-use ozton_robot::MotorKind;
 use ozton_robot_model::{BatteryModelSpec, CadSensorKind, RobotCadBundle};
 
+use super::super::wiring::controls;
 use crate::{
     theme::Palette,
     workspaces::robot::{RobotInteraction, RobotSelection},
@@ -83,6 +83,7 @@ pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) ->
         .motors
         .iter()
         .find(|motor| motor.id == id);
+    let default_gear = motor.map(|m| m.default_gearset.robot_kind());
     let is_motor = motor.is_some();
     if !is_motor
         && !bundle
@@ -94,71 +95,56 @@ pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) ->
         return false;
     }
     let id = id.to_owned();
-    ui.card_section("Smart Port", true, |ui| {
+    ui.section("Smart Port", true, |ui| {
         let current_port = bundle
             .hardware
             .components
             .get(&id)
             .and_then(|part| part.smart_port);
-        for row_idx in 0..3 {
-            ui.row(|ui| {
-                for port in 1 + row_idx * 7..=7 + row_idx * 7 {
-                    let is_here = current_port == Some(port);
-                    let can_use = is_here || bundle.can_assign_cad_port(&id, port);
-                    if ui.action(can_use, is_here, format!("{port:02}")) {
-                        let next = if is_here { None } else { Some(port) };
-                        bundle.wire_cad_component(&id, next);
-                        edited = true;
-                    }
-                }
-            });
+        if let Some(port) = controls::ports(ui, false, |n| {
+            (
+                current_port == Some(n) || bundle.can_assign_cad_port(&id, n),
+                current_port == Some(n),
+            )
+        }) {
+            bundle.wire_cad_component(
+                &id,
+                if current_port == Some(port) {
+                    None
+                } else {
+                    Some(port)
+                },
+            );
+            edited = true;
         }
-        if is_motor {
-            let current_gs = bundle
+        if let Some(default_gear) = default_gear {
+            let mut gear = bundle
                 .hardware
                 .components
                 .get(&id)
-                .and_then(|c| c.gearset)
-                .or_else(|| {
-                    bundle
-                        .constraints
-                        .motors
-                        .iter()
-                        .find(|m| m.id == id)
-                        .map(|m| m.default_gearset.robot_kind())
-                });
-            ui.row(|ui| {
-                ui.weak("Cartridge");
-                for (gs, label) in [
-                    (MotorKind::Red, "100"),
-                    (MotorKind::Green, "200"),
-                    (MotorKind::Blue, "600"),
-                    (MotorKind::Exp, "5.5W"),
-                ] {
-                    if ui.action(true, current_gs == Some(gs), label) {
-                        let part =
-                            bundle
-                                .hardware
-                                .components
-                                .entry(id.clone())
-                                .or_insert_with(|| {
-                                    ozton_robot_model::HardwareComponent::unwired_cad(
-                                        ozton_robot::DeviceKind::Motor,
-                                        Some(gs),
-                                    )
-                                });
-                        part.gearset = Some(gs);
-                        edited = true;
-                    }
-                }
-            });
+                .and_then(|part| part.gearset)
+                .or(Some(default_gear));
+            if controls::motor(ui, &mut gear) {
+                bundle
+                    .hardware
+                    .components
+                    .entry(id.clone())
+                    .or_insert_with(|| {
+                        ozton_robot_model::HardwareComponent::unwired_cad(
+                            ozton_robot::DeviceKind::Motor,
+                            gear,
+                        )
+                    })
+                    .gearset = gear;
+                edited = true;
+            }
         }
         if let Some(part) = bundle.hardware.components.get_mut(&id) {
             if matches!(
                 part.kind,
                 ozton_robot::DeviceKind::Motor | ozton_robot::DeviceKind::Rotation
             ) {
-                edited |= ui.toggle(&mut part.reversed, "Reverse in firmware");
+                edited |= controls::direction(ui, &mut part.reversed);
             }
             let mut label = part.label.clone().unwrap_or_default();
             ui.label("Display label");
@@ -181,7 +167,7 @@ pub(super) fn show_port(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) ->
         .filter(|w| w.devices.contains_key(&id))
     {
         let mut detach = false;
-        ui.card_section("Rust field", true, |ui| {
+        ui.section("Rust field", true, |ui| {
             edited |= super::super::wiring::edit_device(ui, wiring, &id);
             ui.collapsing("Replace CAD occurrence", |ui| {
                 ui.weak("Save and reimport, then assign this port to the replacement part.");
@@ -203,7 +189,7 @@ pub(super) fn brain_and_battery_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p
     let missing_required = (!has_brain && !bundle.overrides.include_brain)
         || (!has_battery && !bundle.overrides.include_battery);
 
-    ui.card_section("V5 Brain & Battery", missing_required, |ui| {
+    ui.section("V5 Brain & Battery", missing_required, |ui| {
         ui.row(|ui| {
             if has_brain {
                 ui.colored_label(p.green, "Brain: CAD");

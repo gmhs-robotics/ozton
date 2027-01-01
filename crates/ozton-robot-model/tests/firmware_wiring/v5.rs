@@ -72,27 +72,21 @@ async fn main({argument}) -> InitResult<Runtime<()>> {{
         }
     };
     let application = r#"
-        let scoring: HardwareScoring = hw.scoring;
-        let lift: HardwareScoringLift = scoring.lift;
-        let _: ozton::vexide::smart::motor::Motor = lift.motor;
-        let _: ozton::vexide::adi::digital::AdiDigitalIn = lift.limit;
-        let _: ozton::tracking::Mounted<ozton::vexide::smart::rotation::RotationSensor> = lift.sensor;
+        let _: ozton::vexide::smart::motor::Motor = hw.motor;
+        let _: ozton::vexide::adi::digital::AdiDigitalIn = hw.limit;
+        let _: ozton::tracking::Mounted<ozton::vexide::smart::rotation::RotationSensor> = hw.sensor;
         let _ = (Hardware::ports(), Hardware::tracking_origin(), Hardware::footprint()?);
     "#;
     check("robot.yaml", "", Some("Use #[ozton::main]"));
     check("", "", Some("robot.ozton"));
-    let mut bundle = nested_wiring_bundle();
+    let mut bundle = wiring_bundle();
     let file = dir.join("robot.ozton");
     let geometry = fs::read(bundle.meshes_path()).unwrap();
     bundle.document_path = file.clone();
     let save = |bundle: &RobotCadBundle| bundle.save_with_geometry(&geometry).unwrap();
     save(&bundle);
     check("", application, None);
-    check(
-        "",
-        "let _a = hw.scoring.lift.motor; let _b = hw.scoring.lift.motor;",
-        Some("E0382"),
-    );
+    check("", "let _a = hw.motor; let _b = hw.motor;", Some("E0382"));
     check("", "let _radio = hw.peripherals.port_21;", Some("E0609"));
     let part = bundle.hardware.components.get_mut("motor-id").unwrap();
     part.label = Some("New label".into());

@@ -272,7 +272,7 @@ impl Sim {
                 .show(ui)
             });
             if !handled && !report.actions.is_empty() {
-                ui.panel(|ui| {
+                ui.stack(|ui| {
                     ui.strong("Field actions");
                     for action in &report.actions {
                         if ui.button(format!("{} ({})", action.label, action.remaining)) {

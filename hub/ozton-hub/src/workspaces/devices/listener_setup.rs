@@ -106,8 +106,7 @@ impl Hub {
             .flex()
             .flex_col()
             .gap_3()
-            .px_4()
-            .py_3p5()
+            .py_2()
             .child(
                 div()
                     .flex()
@@ -143,7 +142,7 @@ impl Hub {
                             .flex_col()
                             .gap_1()
                             .child(div().text_size(ui_px(12.)).text_color(p.muted).child("Network interface"))
-                            .child(div().rounded_md().border_1().border_color(p.border).child(interface_picker)),
+                            .child(interface_picker),
                     )
                     .child(
                         div()

@@ -33,33 +33,22 @@ impl Hub {
                     }))
             }),
         );
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_3()
-            .px_4()
-            .py_4()
-            .child(
-                div()
-                    .flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .child(tabs)
-                    .child(
-                        Button::Secondary
-                            .component_sized("close-pairing", ButtonSize::Sm, true, p)
-                            .label("Done")
-                            .on_click(cx.listener(|hub, _, w, cx| {
-                                hub.dispatch(
-                                    Command::Device(DeviceCommand::HidePairingCode),
-                                    w,
-                                    cx,
-                                );
-                            })),
-                    ),
-            );
+        let mut body = div().flex().flex_col().items_center().gap_3().py_4().child(
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(tabs)
+                .child(
+                    Button::Secondary
+                        .component_sized("close-pairing", ButtonSize::Sm, true, p)
+                        .label("Done")
+                        .on_click(cx.listener(|hub, _, w, cx| {
+                            hub.dispatch(Command::Device(DeviceCommand::HidePairingCode), w, cx);
+                        })),
+                ),
+        );
         if scan {
             if let Some(pair) = &self.model.field.pairing_code {
                 body = body

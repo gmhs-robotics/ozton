@@ -105,17 +105,6 @@ impl Form<'_, '_> {
     pub fn stack<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
         self.container(column(), body)
     }
-    pub fn panel<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
-        self.container(
-            column()
-                .p_3()
-                .rounded_lg()
-                .border_1()
-                .border_color(self.p.border)
-                .bg(self.p.panel),
-            body,
-        )
-    }
     pub fn segmented<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
         self.container(crate::ui::segments(self.p).w_full(), body)
     }
@@ -180,12 +169,10 @@ impl Form<'_, '_> {
             .gap_2()
             .w_full()
             .flex_none()
-            .min_h(ui_px(32.))
-            .px_2p5()
-            .rounded_md()
+            .min_h(ui_px(28.))
             .hover(move |s| s.bg(p.raised))
             .text_size(ui_px(13.))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.text)
             .child(div().min_w_0().truncate().child(title))
             .child(crate::ui::icons::icon(
@@ -214,58 +201,7 @@ impl Form<'_, '_> {
         let id = self.key("section");
         let (header, expanded) = self.disclosure(id, title.to_string(), open);
         self.push(header);
-        expanded.then(|| {
-            self.scope(id, |ui| {
-                ui.container(
-                    column()
-                        .pl_3()
-                        .pt_1()
-                        .border_l_1()
-                        .border_color(ui.p.border),
-                    body,
-                )
-            })
-        })
-    }
-    #[track_caller]
-    pub fn card_section<R>(
-        &mut self,
-        title: impl ToString,
-        open: bool,
-        body: impl FnOnce(&mut Self) -> R,
-    ) -> Option<R> {
-        let id = self.key("card-section");
-        let (header, is_open) = self.disclosure(id, title.to_string(), open);
-        let p = self.p;
-        let old = std::mem::take(&mut self.nodes);
-        let result = is_open.then(|| {
-            self.scope(id, |ui| {
-                ui.container(
-                    column()
-                        .px_2p5()
-                        .pb_2p5()
-                        .pt_2()
-                        .border_t_1()
-                        .border_color(ui.p.border),
-                    body,
-                )
-            })
-        });
-        let children = std::mem::replace(&mut self.nodes, old);
-        self.push(
-            div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .rounded_lg()
-                .border_1()
-                .border_color(p.border)
-                .bg(p.panel)
-                .overflow_hidden()
-                .child(header)
-                .children(children),
-        );
-        result
+        expanded.then(|| self.scope(id, |ui| ui.stack(body)))
     }
     #[track_caller]
     pub fn collapsing<R>(

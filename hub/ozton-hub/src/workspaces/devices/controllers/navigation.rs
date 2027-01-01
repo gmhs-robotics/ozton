@@ -33,7 +33,6 @@ impl Hub {
             .items_center()
             .flex_wrap()
             .gap_2()
-            .px_4()
             .py_2()
             .child(selector)
             .child(div().flex_1())
@@ -57,7 +56,7 @@ impl Hub {
             .prefs
             .keybindings
             .display_for(crate::app::keybindings::ShortcutAction::QuickActions);
-        let guide = div().flex().flex_col().gap_2().px_4().py_3()
+        let guide = div().flex().flex_col().gap_2().py_2()
             .text_size(ui_px(13.)).text_color(p.muted)
             .child(div().flex().items_center().flex_wrap().gap_3()
                 .child(g.hint(g.stick(false), "Move"))

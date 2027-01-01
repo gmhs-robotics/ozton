@@ -142,6 +142,9 @@ fn lucide_icon(name: &str) -> Option<Icon> {
 
 fn custom_hardware_svg(name: &str) -> Option<&'static [u8]> {
     match name {
+        "motor" => Some(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"><rect x="8" y="5" width="21" height="22" rx="3"/><path d="M8 9H3v5h5m0 4H3v5h5M14 5v22m4-16h8m-8 5h8m-8 5h8"/></svg>"#),
+        "drive" => Some(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"><rect x="8" y="4" width="16" height="24" rx="3"/><path d="M3 6h5v8H3zm21 0h5v8h-5zM3 18h5v8H3zm21 0h5v8h-5zM16 10v12m-4-8 4-4 4 4"/></svg>"#),
+        "smart-port" => Some(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"><path d="M2 7h5V4h10v3h5v13H2zM7 15v5m5-5v5m5-5v5"/></svg>"#),
         "brain" => Some(BRAIN_SVG),
         "phone" => Some(PHONE_SVG),
         "controller" => Some(CONTROLLER_SVG),

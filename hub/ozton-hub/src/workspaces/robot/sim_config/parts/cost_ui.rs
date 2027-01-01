@@ -51,7 +51,7 @@ impl CostEditor {
         } else {
             "Estimated total"
         };
-        ui.panel(|ui| {
+        ui.stack(|ui| {
             stat(ui, title, money(total));
             if missing > 0 {
                 let message = if missing == 1 {
@@ -64,7 +64,7 @@ impl CostEditor {
             ui.weak(format!("VEX US · {AS_OF} · before tax and shipping"));
         });
         let mut changed = false;
-        ui.card_section("Purchase breakdown", false, |ui| {
+        ui.section("Purchase breakdown", false, |ui| {
             ui.weak("Whole packs include extras. Cuts reuse offcuts and assume no saw loss.");
             ui.weak("Prices apply to all robots in Ozton.");
             if ui.text(&mut self.query, "Find a purchase by name or SKU") {

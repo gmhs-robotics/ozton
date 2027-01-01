@@ -27,11 +27,6 @@ impl Hub {
         let Some(root) = self.model.deployment.root.clone() else {
             return centered_shell(
                 div()
-                    .p_8()
-                    .rounded_xl()
-                    .bg(p.panel)
-                    .border_1()
-                    .border_color(p.border)
                     .flex()
                     .flex_col()
                     .items_center()
@@ -124,12 +119,6 @@ impl Hub {
                                 div()
                                     .max_w(ui_px(560.))
                                     .truncate()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_md()
-                                    .bg(p.panel)
-                                    .border_1()
-                                    .border_color(p.border)
                                     .font_family(mono_font())
                                     .text_size(ui_px(11.))
                                     .text_color(p.muted)
@@ -187,10 +176,10 @@ impl Hub {
                 el.child(self.firmware_project_settings(p, cx))
             })
             .when(view == FirmwareView::Staged, |el| {
-                el.child(self.render_builds_card(&search_input, p, cx))
+                el.child(self.render_builds(&search_input, p, cx))
             })
             .when(view != FirmwareView::Build, |el| {
-                el.child(render_slots_card(
+                el.child(render_slots(
                     snap.as_ref(),
                     connection_error,
                     v5_paused,
@@ -277,7 +266,7 @@ impl Hub {
 }
 
 fn centered_shell(content: Div) -> Div {
-    div().w_full().flex().justify_center().py_4().px_4().child(
+    div().w_full().flex().justify_center().child(
         div()
             .w_full()
             .max_w(ui_px(1080.))
@@ -289,7 +278,7 @@ fn centered_shell(content: Div) -> Div {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_slots_card(
+fn render_slots(
     snap: Option<&V5BrainSnapshot>,
     connection_error: Option<&'static str>,
     v5_paused: bool,
@@ -390,14 +379,13 @@ fn render_slots_card(
 
             row = row.child(
                 div()
-                    .id(("brain-slot-card", usize::from(slot_num)))
+                    .id(("brain-slot", usize::from(slot_num)))
                     .flex_1()
                     .min_w(ui_px(200.))
                     .when(snap.is_some(), |el| el.min_h(ui_px(96.)))
-                    .p_3()
-                    .rounded_lg()
-                    .bg(if is_target { p.raised } else { p.bg })
-                    .border(px(if is_target { 2. } else { 1. }))
+                    .px_2()
+                    .py_2()
+                    .border_l_2()
                     .border_color(if is_target {
                         p.accent
                     } else if is_running {
@@ -405,9 +393,7 @@ fn render_slots_card(
                     } else {
                         p.border
                     })
-                    .when(!occupied && snap.is_some() && !is_target, |el| {
-                        el.border_dashed()
-                    })
+                    .when(is_target, |el| el.bg(p.raised))
                     .flex()
                     .flex_col()
                     .justify_between()
@@ -415,13 +401,7 @@ fn render_slots_card(
                     .map(|el| controls::interactive(el, p))
                     .role(Role::Button)
                     .aria_selected(is_target)
-                    .hover(move |s| {
-                        if is_target {
-                            s
-                        } else {
-                            s.border_color(p.outline)
-                        }
-                    })
+                    .hover(move |s| if is_target { s } else { s.bg(p.raised) })
                     .child(
                         div()
                             .flex()
@@ -445,14 +425,6 @@ fn render_slots_card(
                                                 p.panel
                                             } else {
                                                 rgba(0)
-                                            })
-                                            .border_1()
-                                            .border_color(if is_target {
-                                                p.accent
-                                            } else if is_running {
-                                                p.green
-                                            } else {
-                                                p.border
                                             })
                                             .flex()
                                             .items_center()
@@ -587,11 +559,6 @@ fn render_slots_card(
     };
 
     div()
-        .p_4()
-        .rounded_xl()
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.border)
         .flex()
         .flex_col()
         .gap_3p5()

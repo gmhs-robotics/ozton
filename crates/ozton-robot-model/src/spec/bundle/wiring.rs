@@ -1,4 +1,4 @@
-use super::{Attachment, GroupMember, HardwareComponent, RobotCadBundle};
+use super::{Attachment, HardwareComponent, RobotCadBundle};
 
 impl RobotCadBundle {
     /// Keep a device's configuration and field while replacing its CAD occurrence.
@@ -36,11 +36,6 @@ impl RobotCadBundle {
         }
         part.attachment = attachment;
         self.hardware.components.insert(new.into(), part);
-        for group in self.groups.values_mut() {
-            if group.members.remove(&GroupMember::Component(old.into())) {
-                group.members.insert(GroupMember::Component(new.into()));
-            }
-        }
     }
 
     /// CAD port tags cannot select a replacement for a named device.

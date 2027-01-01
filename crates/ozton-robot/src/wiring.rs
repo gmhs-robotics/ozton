@@ -17,8 +17,6 @@ use crate::{DescriptionError, Device, DeviceKind, assembly::CadHardware};
 #[serde(deny_unknown_fields)]
 pub struct Wiring {
     #[serde(default, deserialize_with = "unique_ids")]
-    pub groups: BTreeMap<String, Field>,
-    #[serde(default, deserialize_with = "unique_ids")]
     pub devices: BTreeMap<String, Field>,
     #[serde(default, deserialize_with = "unique_ids")]
     pub accessories: BTreeMap<String, Accessory>,
@@ -28,18 +26,13 @@ pub struct Wiring {
 #[serde(deny_unknown_fields)]
 pub struct Field {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
 }
 
-/// Hardware paths are relative to the entrypoint parameter. Type suffixes are
-/// relative to its Rust type, so custom entrypoint names work as well.
 #[derive(Debug, PartialEq)]
 pub struct Hardware<'a> {
-    pub groups: BTreeMap<String, String>,
     pub ports: BTreeMap<u8, Claim<'a>>,
     pub drive: Option<String>,
-    pub accessories: Vec<(String, &'a Accessory)>,
+    pub accessories: Vec<&'a Accessory>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -97,7 +90,7 @@ impl Wiring {
             return;
         }
         let name = self.available_name(device.label.as_deref().unwrap_or(id));
-        self.devices.insert(id.into(), Field { name, group: None });
+        self.devices.insert(id.into(), Field { name });
     }
 
     pub fn available_name(&self, label: &str) -> String {
@@ -105,11 +98,7 @@ impl Wiring {
         let mut name = base.clone();
         let mut suffix = 2;
         while self.accessories.values().any(|device| device.name == name)
-            || self
-                .groups
-                .values()
-                .chain(self.devices.values())
-                .any(|field| field.name == name)
+            || self.devices.values().any(|field| field.name == name)
         {
             name = format!("{base}_{suffix}");
             suffix += 1;

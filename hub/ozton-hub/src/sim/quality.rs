@@ -66,7 +66,7 @@ impl Sim {
             {
                 settings.resolution = None;
             }
-            ui.card_section("Physics experiments", !settings.models_enabled(), |ui| {
+            ui.section("Physics experiments", !settings.models_enabled(), |ui| {
                 model_controls(ui, &mut settings);
             });
             if self.practice.fidelity.is_some() {

@@ -60,7 +60,7 @@ impl Sim {
         if hardware.battery_capacity.is_none() && !low && !over_temp && !limited {
             return;
         }
-        ui.panel(|ui| {
+        ui.stack(|ui| {
             if let Some(capacity) = hardware.battery_capacity {
                 let color = if low {
                     p.red

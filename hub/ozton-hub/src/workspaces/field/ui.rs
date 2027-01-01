@@ -13,7 +13,7 @@ impl App {
             let blocked = self.terminal.busy() || self.deployment.busy() || self.sim_building();
             let mut commit = false;
             let mut cancel = false;
-            ui.panel(|ui| {
+            ui.stack(|ui| {
                 match self.field.draft.as_mut() {
                     Some(Source::Usb(live)) => {
                         ui.heading("Add USB source");
@@ -54,7 +54,7 @@ impl App {
             if inspector_tab == 3 {
                 self.run_comparison_ui(ui);
             } else {
-                ui.panel(|ui| {
+                ui.stack(|ui| {
                     ui.weak("Select a source to see its controls here.");
                 });
             }
