@@ -1,9 +1,121 @@
-use ozton_robot::calibration::RangeNoise;
+use ozton_robot::{calibration::RangeNoise, DeviceKind};
 
 use super::{
     fit::{median, Sample},
-    Data, Run, MAX_GAP_S,
+    Data, FitContext, Report, Run, MAX_GAP_S,
 };
+
+pub(super) fn power(context: &FitContext<'_>, report: &mut Report) {
+    let data = context.data;
+    let mut lines = Vec::new();
+    if let Some([resistance]) = data.compare(
+        &battery(&data.sim),
+        &battery(&data.train),
+        &battery(&data.test),
+        "Voltage sag",
+        "V",
+        &mut lines,
+    ) {
+        if resistance > 0. {
+            report.profile.battery_resistance_ohm = Some(resistance);
+            lines.push(format!("Battery and wiring · {:.1} mΩ", resistance * 1000.));
+        } else {
+            lines.push("Skipped battery resistance · voltage did not fall under load.".into());
+        }
+    }
+    report.sections.push(("Power".into(), lines));
+}
+
+pub(super) fn ranges(context: &FitContext<'_>, report: &mut Report) {
+    context.devices(
+        report,
+        |kind| kind == DeviceKind::Distance,
+        |device, profile, lines| {
+            if let Some(range) = context.data.range(device.port, lines) {
+                profile.ranges.insert(device.port, range);
+            }
+        },
+    );
+}
+
+pub(super) fn rotation_travel(context: &FitContext<'_>, report: &mut Report) {
+    context.devices(
+        report,
+        |kind| kind == DeviceKind::Rotation,
+        |device, _, lines| {
+            context.data.rotation(device.port, lines);
+        },
+    );
+}
+
+pub(super) fn gyros(context: &FitContext<'_>, report: &mut Report) {
+    let data = context.data;
+    let imu_count = context
+        .robot
+        .devices
+        .values()
+        .filter(|d| d.kind == DeviceKind::Inertial)
+        .count();
+    context.devices(
+        report,
+        |kind| kind == DeviceKind::Inertial,
+        |device, profile, lines| {
+            let simulated = stationary_rates(&data.sim);
+            let real = stationary_rates(&data.train);
+            let Some(fitted) = sigma(&real).filter(|_| imu_count == 1 && !simulated.is_empty())
+            else {
+                lines.push("Need one identifiable IMU and stationary rate samples.".into());
+                return;
+            };
+            lines.push(format!(
+                "Stationary gyro σ · {:.3}°/s · {} samples",
+                fitted.to_degrees(),
+                real.len()
+            ));
+            if data.noise_improves(
+                sigma(&simulated),
+                fitted,
+                sigma(&stationary_rates(&data.test)),
+                lines,
+            ) {
+                profile.gyro_sigma_rad_s.insert(device.port, fitted);
+            }
+        },
+    );
+}
+
+fn stationary_rates(runs: &[&Run]) -> Vec<f64> {
+    let mut rates = Vec::new();
+    for run in runs {
+        let mut previous: Option<(f64, f64, f64)> = None;
+        let mut stationary_since = None;
+        for row in run.samples("TRACKING_INPUT", None) {
+            let (Some(time), Some(left), Some(right)) =
+                (row.time, row.num("left_m"), row.num("right_m"))
+            else {
+                previous = None;
+                stationary_since = None;
+                continue;
+            };
+            let last = previous.replace((time, left, right));
+            let Some((start, _, _)) = last.filter(|(t, l, r)| {
+                time > *t
+                    && time - t <= MAX_GAP_S
+                    && (left - l).abs() < 1e-6
+                    && (right - r).abs() < 1e-6
+            }) else {
+                stationary_since = None;
+                continue;
+            };
+            if time - *stationary_since.get_or_insert(start) >= 0.1 {
+                if let Some(rate) = row.num("raw_yaw_radps").filter(|v| v.is_finite()) {
+                    rates.push(rate);
+                }
+            }
+        }
+    }
+    rates
+}
 
 pub(super) fn battery(runs: &[&Run]) -> Vec<Sample<1>> {
     let mut samples = Vec::new();

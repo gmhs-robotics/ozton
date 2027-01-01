@@ -9,9 +9,6 @@ use crate::{DescriptionError, DeviceKind, MotorKind, Robot};
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Calibration {
-    /// Effective rolling diameter established against independent chassis motion.
-    pub drive_diameter_m: Option<f64>,
-    pub track_width_m: Option<f64>,
     pub battery_resistance_ohm: Option<f64>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub wheels: BTreeMap<String, WheelFit>,
@@ -23,8 +20,6 @@ pub struct Calibration {
     /// Stationary range repeatability, in metres, at the observed distance.
     pub ranges: BTreeMap<u8, RangeNoise>,
     pub gyro_sigma_rad_s: BTreeMap<u8, f64>,
-    /// Signed wheel travel per radian of chassis rotation, in tracking order.
-    pub wheel_lever_m: BTreeMap<u8, f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -80,8 +75,6 @@ pub struct LinkFit {
 impl Calibration {
     /// Keep prior measurements when this route did not exercise a device.
     pub fn merge(&mut self, update: &Self) {
-        self.drive_diameter_m = update.drive_diameter_m.or(self.drive_diameter_m);
-        self.track_width_m = update.track_width_m.or(self.track_width_m);
         self.battery_resistance_ohm = update
             .battery_resistance_ohm
             .or(self.battery_resistance_ohm);
@@ -109,7 +102,6 @@ impl Calibration {
         self.joint_damping_nm_s_rad
             .extend(update.joint_damping_nm_s_rad.clone());
         self.gyro_sigma_rad_s.extend(&update.gyro_sigma_rad_s);
-        self.wheel_lever_m.extend(&update.wheel_lever_m);
         for (&port, motor) in &update.motors {
             let mut next = *motor;
             if let Some(old) = self.motors.get(&port).filter(|m| m.gearset == next.gearset) {
@@ -143,9 +135,7 @@ impl Calibration {
     pub fn validate(&self) -> Result<(), DescriptionError> {
         let positive = |x: f64| x.is_finite() && x > 0.;
         let port = |p: &u8| (1..=21).contains(p);
-        if self.drive_diameter_m.is_some_and(|v| !positive(v))
-            || self.track_width_m.is_some_and(|v| !positive(v))
-            || self.battery_resistance_ohm.is_some_and(|v| !positive(v))
+        if self.battery_resistance_ohm.is_some_and(|v| !positive(v))
             || self.wheels.iter().any(|(id, fit)| {
                 id.trim().is_empty()
                     || [
@@ -167,7 +157,6 @@ impl Calibration {
                 .joint_damping_nm_s_rad
                 .iter()
                 .any(|(id, value)| id.trim().is_empty() || !value.is_finite() || *value < 0.)
-            || self.wheel_lever_m.values().any(|v| !v.is_finite())
             || self
                 .ranges
                 .iter()

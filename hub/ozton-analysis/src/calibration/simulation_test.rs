@@ -137,15 +137,35 @@ fn record_slice(
     source: Source,
     path: &Path,
 ) -> super::Run {
+    record_on_field(spec, demand, left_scale, source, path, "empty", [0.; 3])
+}
+
+fn record_on_field(
+    spec: &ozton_simulator::SimRobotSpec,
+    demand: f64,
+    left_scale: f64,
+    source: Source,
+    path: &Path,
+    field: &str,
+    start: [f64; 3],
+) -> super::Run {
     use std::time::Duration;
 
     use ozton_log::{encode, shaft, PoseMethod, RobotPose, Value};
     use ozton_simulator::MotorControlMode;
 
-    let mut world = PhysicsWorld::new(spec.clone(), "calibration_arena", (0., 0., 0.), 0).unwrap();
+    let mut world = PhysicsWorld::new(spec.clone(), field, start.into(), 0).unwrap();
     let mut buffer = Vec::new();
     source.encode(&mut buffer, 0).unwrap();
     let mut file = crate::log::RecordingFile::compact(path, &buffer).unwrap();
+    encode(
+        &mut buffer,
+        "STREAM_CONTEXT",
+        None,
+        [("field", Value::Text(field))],
+    )
+    .unwrap();
+    file.append(&buffer).unwrap();
     let event = |buffer: &mut Vec<u8>, verb: &str, millis| {
         encode(
             buffer,
@@ -160,7 +180,7 @@ fn record_slice(
     };
     event(&mut buffer, "Starting", 0);
     file.append(&buffer).unwrap();
-    RobotPose::new(PoseMethod::Estimated, [0.; 3])
+    RobotPose::new(PoseMethod::Estimated, start)
         .encode(
             &mut buffer,
             Duration::ZERO,
@@ -259,6 +279,39 @@ fn record_slice(
     file.append(&buffer).unwrap();
     file.sync().unwrap();
     super::Run::read(path).unwrap()
+}
+
+#[test]
+fn replay_uses_the_recorded_layout_and_takeoff_frame() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
+    let spec = ozton_simulator::SimRobotSpec::discover(&project).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut data = super::Dataset::default();
+    for field in ["override_match", "override_skills"] {
+        let path = dir.path().join(format!("{field}.log"));
+        let run = record_on_field(
+            &spec,
+            0.3,
+            -0.5,
+            Source::PhysicalHardware,
+            &path,
+            field,
+            [1.2, 0., 0.4],
+        );
+        assert_eq!(run.field_id, Some(field));
+        let replay = super::replay::Replay::collect(&[&run], &spec, field);
+        assert_eq!(replay.count(), 1);
+        let residual = replay.residuals(&spec).unwrap();
+        assert!(residual.amax() < 1e-4, "{}", residual.amax());
+        if data.runs().is_empty() {
+            data.add(run).unwrap();
+        } else {
+            assert!(data.runs()[0]
+                .compatible(&run)
+                .unwrap_err()
+                .contains("same field"));
+        }
+    }
 }
 
 #[test]
@@ -389,7 +442,7 @@ fn replay_requires_complete_requests_and_a_stationary_start() {
         Source::PhysicalHardware,
         &dir.path().join("gaps.log"),
     );
-    let count = |run: &super::Run| super::replay::Replay::collect(&[run], &spec).count();
+    let count = |run: &super::Run| super::replay::Replay::collect(&[run], &spec, "empty").count();
     assert_eq!(count(&run), 1);
     let rows = run.rows.clone();
     run.rows

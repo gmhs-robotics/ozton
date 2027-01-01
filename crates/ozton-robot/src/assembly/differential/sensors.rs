@@ -1,9 +1,6 @@
 //! Choose mounted observations independently of the motor output groups.
 
-use super::{
-    Calibration, DescriptionError, DeviceKind, TrackingSensor, Transmission, invalid,
-    wheels::Wheels,
-};
+use super::{DescriptionError, DeviceKind, TrackingSensor, Transmission, invalid, wheels::Wheels};
 use crate::assembly::{CadHardware, geometry::Bounds};
 
 pub(super) fn resolve(
@@ -12,7 +9,6 @@ pub(super) fn resolve(
     transmission: &Transmission<'_>,
     tracking: &[String],
     wheels: &Wheels,
-    calibration: &Calibration,
 ) -> Result<Vec<TrackingSensor>, DescriptionError> {
     let mut sensors = Vec::new();
     for id in tracking {
@@ -70,19 +66,6 @@ pub(super) fn resolve(
     // TrackingSources implements tuples up to 12 entries, including drive encoders.
     if sensors.len() >= 12 {
         return Err(invalid("select at most 11 sensors in Tracking sources"));
-    }
-    let wheel_count = sensors
-        .iter()
-        .filter(|s| matches!(s, TrackingSensor::Wheel { .. }))
-        .count();
-    if calibration
-        .wheel_lever_m
-        .keys()
-        .any(|i| usize::from(*i) >= wheel_count)
-    {
-        return Err(invalid(
-            "tracking wheel calibration no longer matches the mounted sensors",
-        ));
     }
     Ok(sensors)
 }

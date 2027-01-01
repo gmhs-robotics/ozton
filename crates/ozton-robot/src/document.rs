@@ -504,7 +504,36 @@ fn unpack(mut model: Value) -> Result<Value, DescriptionError> {
         model["constraints"][kind] =
             Value::Array(entries.into_iter().map(|(_, value)| value).collect());
     }
+    // Older documents stored dimensions on the profile and lever arms on components.
+    if let Some(profile) = model.get_mut("calibration").and_then(Value::as_object_mut) {
+        profile.remove("drive_diameter_m");
+        profile.remove("track_width_m");
+        profile.remove("wheel_lever_m");
+    }
     model["hardware"]["components"] = serde_json::to_value(devices)?;
     model["robot_tags"] = Value::Array(tags);
     Ok(model)
+}
+
+#[test]
+fn legacy_geometry_measurements_are_retired_on_load() {
+    let mut model = unpack(json!({
+        "hardware": {}, "constraints": {}, "configuration": {},
+        "calibration": {
+            "drive_diameter_m": 0.049784,
+            "track_width_m": 0.345,
+            "battery_resistance_ohm": 0.08
+        },
+        "components": {"0": {"measurements": {"wheel_lever_m": -0.032}}}
+    }))
+    .unwrap();
+    let profile: crate::calibration::Calibration =
+        serde_json::from_value(model["calibration"].take()).unwrap();
+    assert_eq!(
+        profile,
+        crate::calibration::Calibration {
+            battery_resistance_ohm: Some(0.08),
+            ..Default::default()
+        }
+    );
 }

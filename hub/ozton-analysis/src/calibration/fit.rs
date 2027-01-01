@@ -2,7 +2,7 @@
 //! speed run cannot separate static friction, viscous loss and inertia.
 use nalgebra::{DMatrix, DVector};
 
-pub(super) type Sample<const N: usize> = ([f64; N], f64);
+pub type Sample<const N: usize> = ([f64; N], f64);
 
 pub(super) struct Fit<const N: usize> {
     pub coefficients: [f64; N],

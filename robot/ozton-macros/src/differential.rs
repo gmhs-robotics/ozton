@@ -35,7 +35,6 @@ pub(super) fn generate(hw: &Ident, drive: &DifferentialHardware) -> Generated {
     let mut types = Vec::new();
     let mut sources = Vec::new();
     let mut velocity = quote!(::ozton::localization::VelocityConfig::new());
-    let mut wheel_index = 0u8;
     for sensor in &drive.sensors {
         let number = sensor.port();
         let field = port(number);
@@ -57,9 +56,11 @@ pub(super) fn generate(hw: &Ident, drive: &DifferentialHardware) -> Generated {
                         >,
                     >
                 ));
-                sources.push(quote!(#hw::calibration().wheel(#wheel_index,
-                    ::ozton::tracking::odometric::wheel::MountedWheel::mounted(#field,::ozton::qty!((#diameter_m) m),None))));
-                wheel_index += 1;
+                sources.push(quote!(
+                    ::ozton::tracking::odometric::wheel::MountedWheel::mounted(
+                        #field, ::ozton::qty!((#diameter_m) m), None
+                    )
+                ));
             }
         }
     }

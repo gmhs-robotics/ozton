@@ -37,10 +37,7 @@ fn source_label(
     show_tooltip: bool,
 ) -> Stateful<Div> {
     let (title, filename) = if let Some(path) = tab.recording_path() {
-        (
-            crate::workspaces::runs::recording_display_name(path, None).0,
-            path.display().to_string(),
-        )
+        (tab.display_title(), path.display().to_string())
     } else {
         (
             format!("Session {} · {}", session, tab.display_title()),

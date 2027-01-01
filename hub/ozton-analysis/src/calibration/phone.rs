@@ -16,45 +16,41 @@ pub(super) struct Reference {
     pub summary: String,
 }
 
+impl Run {
+    pub(super) fn observed_pose(&self, time: f64) -> Option<[f64; 3]> {
+        self.references
+            .iter()
+            .find_map(|reference| reference.track.pose(reference.start + time))
+    }
+
+    /// Independent right and forward travel (m) and turn (rad) in the starting frame.
+    pub fn observed_motion(&self, start: f64, end: f64) -> Option<[f64; 3]> {
+        let mut observations = self.references.iter().filter_map(|reference| {
+            reference
+                .track
+                .displacement(reference.start + start, reference.start + end)
+        });
+        let first = observations.next()?;
+        if self.references.len() == 1 {
+            return Some(first);
+        }
+        // Unwrap around one observation so cameras straddling ±π agree on a half turn.
+        let mut samples = vec![first];
+        samples.extend(
+            observations.map(|[x, y, turn]| [x, y, first[2] + super::run::wrap(turn - first[2])]),
+        );
+        let median =
+            |axis: usize| super::fit::median(samples.iter().map(|sample| sample[axis]).collect());
+        Some([median(0)?, median(1)?, super::run::wrap(median(2)?)])
+    }
+}
+
 impl Reference {
     pub fn disagreement(&self, simulation: &Run) -> Option<(f64, f64)> {
         let e = residuals(&simulation.truth, &self.track, self.start)?;
         Some((e.distance, e.angle))
     }
 
-    pub fn straight_travel(&self, a: f64, b: f64) -> Option<f64> {
-        if self.turn(a, b)?.abs() > 5_f64.to_radians() {
-            return None;
-        }
-        let [_, forward] = self.track.velocity(self.start + a, self.start + b)?;
-        Some(forward * (b - a))
-    }
-
-    pub fn turn(&self, a: f64, b: f64) -> Option<f64> {
-        self.track.turn(self.start + a, self.start + b)
-    }
-}
-
-impl Run {
-    pub(super) fn observed_turn(&self, a: f64, b: f64) -> Option<f64> {
-        super::fit::median(
-            self.references
-                .iter()
-                .filter_map(|reference| reference.turn(a, b))
-                .collect(),
-        )
-    }
-    pub(super) fn observed_travel(&self, a: f64, b: f64) -> Option<f64> {
-        super::fit::median(
-            self.references
-                .iter()
-                .filter_map(|reference| reference.straight_travel(a, b))
-                .collect(),
-        )
-    }
-}
-
-impl Reference {
     pub(super) fn align(
         run: &Run,
         robot: &crate::log::Session,
