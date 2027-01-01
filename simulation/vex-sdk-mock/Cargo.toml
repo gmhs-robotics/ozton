@@ -39,8 +39,8 @@ png = "0.18"
 time = "0.3"
 
 # Host robot applications reach the SDK transitively through vexide. The Cargo
-# target cfg lets an opt-in host build keep its original firmware manifest.
-[target.'cfg(ozton_parallel_physics)'.dependencies]
+# target cfg selects a serial build without changing the firmware manifest.
+[target.'cfg(not(ozton_serial_physics))'.dependencies]
 ozton-simulator = { path = "../ozton-simulator", features = ["parallel-physics"] }
 
 [target.'cfg(windows)'.dependencies]

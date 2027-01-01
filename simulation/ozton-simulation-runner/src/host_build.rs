@@ -66,12 +66,14 @@ pub fn build_host_with_features(
         "patch.crates-io.vex-sdk-mock.path={}",
         toml::Value::String(sim_sdk.to_owned()),
     );
-    // Keep the serial Rapier build for the default. Cargo's target cfg reaches
-    // the patched SDK through vexide without changing an application's features.
-    let rustflags = if Settings::from_environment().physics_threads()? > 1 {
-        r#"build.rustflags=["-Ctarget-cpu=native","--cfg=ozton_parallel_physics"]"#
-    } else {
+    // Default the SDK to parallel so project-specific RUSTFLAGS overriding
+    // build.rustflags cannot accidentally disable the requested worker pool.
+    let rustflags = if Settings::from_environment().physics_threads()? > 1
+        && crate::batch::jobs::capacity() > 1
+    {
         r#"build.rustflags=["-Ctarget-cpu=native"]"#
+    } else {
+        r#"build.rustflags=["-Ctarget-cpu=native","--cfg=ozton_serial_physics"]"#
     };
     let (mut cmd, version) = cargo_command(&root, cancel.as_ref(), &mut on_line)?;
     on_line(&version);
