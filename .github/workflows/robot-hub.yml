@@ -160,8 +160,9 @@ jobs:
       - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
         env:
           CARGO_TARGET_DIR: robot/target
-      - run: OZTON_APP_BUILD_TARGET=thumbv7a-vex-v5 cargo check --manifest-path ../examples/drivetrain-28002a/Cargo.toml --features ozton/override --target thumbv7a-vex-v5
+      - run: cargo check --manifest-path ../examples/drivetrain-28002a/Cargo.toml --features ozton/override --target thumbv7a-vex-v5
         working-directory: robot
         env:
+          OZTON_APP_BUILD_TARGET: thumbv7a-vex-v5
           CARGO_TARGET_DIR: target
       - run: cargo check --workspace --all-targets --locked

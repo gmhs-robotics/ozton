@@ -71,5 +71,7 @@ jobs:
           key: v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'robot/.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-${{ hashFiles('robot/Cargo.lock', '**/Cargo.toml') }}
           restore-keys: |
             v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'robot/.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-
-      - run: OZTON_APP_BUILD_TARGET=thumbv7a-vex-v5 cargo check --manifest-path ../examples/drivetrain-28002a/Cargo.toml --features ozton/override --target thumbv7a-vex-v5
+      - run: cargo check --manifest-path ../examples/drivetrain-28002a/Cargo.toml --features ozton/override --target thumbv7a-vex-v5
         working-directory: robot
+        env:
+          OZTON_APP_BUILD_TARGET: thumbv7a-vex-v5
