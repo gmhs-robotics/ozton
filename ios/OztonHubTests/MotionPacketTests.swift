@@ -6,19 +6,14 @@ final class MotionPacketTests: XCTestCase {
     // Produced by Hub's motion::records::encode with two compact identity
     // rotations, the second translated half a metre on X.
     private let records = Data(base64Encoded: """
-        0/vYARQAAABPWkZCDAAgAAwAFAAHAAgADAAAAAAAAAQgAAAASwAAAAAAAACQ0AMAAAAAAAAAAAAIAAwABAAIAAgA
-        AAAIAAAAGAAAAAwAAABSRU5ERVJfUE9TRVMAAAAABwAAAEwBAAAMAQAA5AAAAMAAAACMAAAAWAAAABQAAAAAAA4A
-        EAAIAAcAAAAAAAwADgAAAAAAAAEoAAAABAAAABwAAAAAAAAAAAAAAAAAAAD/fwAQAAAAAAAAAAAAAP9/CAAAAHh5
-        el94eXp3AAAAANr///8AAAACEAAAAAEAAAAAAAAAAAAAAAcAAABjb21wYWN0AAAACgAYAAgABwAMAAoAAAAAAAAD
-        EAAAAAIAAAAAAAAAAAAAAAgAAABlbnRpdGllcwAAAAAIAAwACAAHAAgAAAAAAAADBAAAAAwAAABmaXJzdF9lbnRp
-        dHkAAAAArP///xQAAAAEAAAABQAAAFRydXRoAAAABgAAAHNvdXJjZQAA0P///xwAAAAEAAAADwAAAGRlcml2ZWRf
-        cHJldmlldwAKAAAAcHJvdmVuYW5jZQAADAAMAAQAAAAAAAgADAAAABQAAAAEAAAABAAAAG1lc2gAAAAADgAAAHNj
-        ZW5lX3JldmlzaW9uAACHNw==
+        0/ybAEsBkKEPDFJFTkRFUl9QT1NFUw5zY2VuZV9yZXZpc2lvbgYEbWVzaApwcm92ZW5hbmNlBg9kZXJpdmVkX3By
+        ZXZpZXcGc291cmNlBgVUcnV0aAxmaXJzdF9lbnRpdHkCAAhlbnRpdGllcwICB2NvbXBhY3QBCHh5el94eXp3BxwA
+        AAAAAAAAAAAAAAD/fwAQAAAAAAAAAAAAAP9/dMU=
         """, options: .ignoreUnknownCharacters)!
 
     private let metadata = Data("""
         {"stream":"test","sequence":1,"mesh":"mesh","geometry":false,"geometryBytes":0,
-         "ozlog":5,"center":[0,0,0],"radius":1,"fieldRadius":2,"compact":true,
+         "ozlog":6,"center":[0,0,0],"radius":1,"fieldRadius":2,"compact":true,
          "frame":{"seconds":0.25,"duration":1,"source":"Truth"}}
         """.utf8)
 

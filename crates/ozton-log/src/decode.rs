@@ -93,5 +93,5 @@ pub(super) fn frame_len(input: &[u8]) -> Option<usize> {
     let len = usize::from(u16::from_le_bytes(
         input.get(SYNC.len()..PREFIX)?.try_into().ok()?,
     ));
-    (8..=MAX_PAYLOAD).contains(&len).then_some(PREFIX + len + 2)
+    (4..=MAX_PAYLOAD).contains(&len).then_some(PREFIX + len + 2)
 }

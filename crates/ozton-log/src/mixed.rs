@@ -1,8 +1,8 @@
-//! Native v5 events for a multi-input recording. Only the initial SESSION on
+//! Native events for a multi-input recording. Only the initial SESSION on
 //! stream zero opts in. INPUT and STREAM on zero precede first use of a mapped
 //! stream. All observation timestamps remain in the original source domain.
 //! ORIGINAL carries an intact producer frame when the analysis field projection
-//! is lossy (e.g. camera intrinsics), or remapping would exceed the frame limit.
+//! is lossy (e.g. repeated field names), or remapping would exceed the frame limit.
 use std::{io, time::Duration};
 
 use crate::{

@@ -118,7 +118,7 @@ mod tests {
         ]
         .concat();
         let (meta, payload) = super::super::tests::read_packet(&mut GzDecoder::new(&bytes[..]));
-        assert_eq!(meta["ozlog"], 5);
+        assert_eq!(meta["ozlog"], ozton_log::SCHEMA);
         assert_eq!(payload, records);
     }
 
