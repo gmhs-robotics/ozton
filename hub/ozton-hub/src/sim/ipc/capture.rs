@@ -5,7 +5,7 @@ use std::{
 
 use ozton_analysis::recording::{SceneDecoder, SceneFrame, SimulationClock};
 use ozton_log::Decoder;
-use ozton_simulator::protocol::MSG_OZLOG;
+use ozton_simulator::protocol::MSG_SERIAL;
 
 use super::{SimStatus, SimView};
 use crate::replay::capture::SimulationHistory;
@@ -65,7 +65,7 @@ impl Telemetry {
         status: &Mutex<SimStatus>,
         capture: &mut io::Result<Capture>,
     ) {
-        if kind == MSG_OZLOG {
+        if kind == MSG_SERIAL {
             self.receiver.push(body);
             for packet in self.receiver.by_ref() {
                 if matches!(packet.kind(), "MOTOR" | "BATTERY") {

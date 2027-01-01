@@ -16,16 +16,12 @@ impl Plan {
         job: &Job,
         profiles: Option<&Library>,
         binary: &Binary,
+        routes: &[Routine],
     ) -> Result<Prepared, RunError> {
         let mut model = Snapshot::capture(&job.root)?;
         check(&job.cancel)?;
-        let catalog = if self.routes.iter().any(|r| r.binding.is_some()) {
-            binary.catalog(&job.root, &job.cancel)?
-        } else {
-            Vec::new()
-        };
         for route in &mut self.routes {
-            route.resolve(model.game, &model.spec, &catalog)?;
+            route.resolve(model.game, &model.spec, routes)?;
         }
         binary.verify_project(&job.root)?;
         self.cfg.route.clone_from(&self.routes[0].label);

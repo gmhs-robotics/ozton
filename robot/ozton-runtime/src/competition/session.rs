@@ -112,12 +112,12 @@ impl<R: 'static, E: Display + 'static> CompetitionSession<'_, R, E> {
     pub(super) async fn disabled(&mut self) {
         let _activation = super::activation::Activation::enter();
         self.enter(CompetitionMode::Disabled);
-        while_in_mode(
-            pending::<()>(),
-            CompetitionMode::Disabled,
-            self.0.control_period,
-        )
-        .await;
+        let period = self.0.control_period;
+        #[cfg(not(target_os = "vexos"))]
+        let selector = self.0.poll_usb();
+        #[cfg(target_os = "vexos")]
+        let selector = pending::<()>();
+        while_in_mode(selector, CompetitionMode::Disabled, period).await;
     }
 
     pub(super) async fn driver(&mut self) {

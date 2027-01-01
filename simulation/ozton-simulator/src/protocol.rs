@@ -13,8 +13,6 @@ use serde::{Deserialize, Serialize};
 use crate::spec::SimFidelity;
 
 pub const MSG_SERIAL: u8 = 0x01;
-pub const MSG_OZLOG: u8 = 0x09;
-pub const MSG_STDOUT: u8 = 0x0a;
 pub const MSG_LIVE_SCENE: u8 = 0x0b;
 pub const MSG_BEHAVIOR_DRAFT_READY: u8 = 0x0c;
 /// One complete group of native physics records, independent of partial firmware output.
@@ -43,6 +41,7 @@ pub const CMD_SAMPLE_SCENE: u8 = 0x1C;
 pub const CMD_LOAD_BEHAVIORS: u8 = 0x1D;
 pub const CMD_PIECE_DRAG: u8 = 0x1E;
 pub const CMD_RUN_MATCH: u8 = 0x1F;
+pub const CMD_USB_WRITE: u8 = 0x20;
 
 // V5 competition-control flags carried by SET_COMP and TruthSnapshot.
 pub use ozton_log::competition::{
@@ -181,6 +180,7 @@ pub enum HubCommand {
     SampleScene,
     SetCompetition(u32),
     RunMatch(crate::competition::MatchTiming),
+    UsbWrite(Vec<u8>),
     Touch(i16, i16),
     ResetPose(f64, f64, f64),
     SetSpeed(SimSpeed),
@@ -242,6 +242,9 @@ pub struct WireJoint {
 
 pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
     match kind {
+        CMD_USB_WRITE if (1..=4097).contains(&body.len()) => {
+            Some(HubCommand::UsbWrite(body.to_vec()))
+        }
         CMD_SET_COMP if !body.is_empty() => Some(HubCommand::SetCompetition(u32::from(body[0]))),
         CMD_RUN_MATCH => serde_json::from_slice(body).ok().map(HubCommand::RunMatch),
         CMD_TOUCH if body.len() >= 4 => Some(HubCommand::Touch(

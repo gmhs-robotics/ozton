@@ -6,8 +6,7 @@ use super::*;
 pub(super) enum BuildResult {
     Demo(PathBuf),
     Project {
-        binary: Binary,
-        catalog: Option<Vec<Routine>>,
+        build: Arc<PreparedBinary>,
         discover: bool,
     },
 }
@@ -106,41 +105,48 @@ impl Sim {
                 self.host_features = None;
                 self.spawn_binary(root, &path, profiles)?;
             }
-            BuildResult::Project {
-                binary,
-                catalog,
-                discover,
-            } => {
-                binary.verify_project(root)?;
-                self.host_features = Some(binary.features.clone());
-                if let Some(entries) = catalog {
-                    if self.route == "default" {
-                        if let Some(label) = Routine::sole_label(&entries) {
-                            self.select_route(label);
-                        }
-                    }
-                    self.catalog = Some(entries);
-                    if discover {
-                        return Ok("Compiled routines loaded");
-                    }
+            BuildResult::Project { build, discover } => {
+                build.binary.verify_project(root)?;
+                self.host_features = Some(build.binary.features.clone());
+                if let Some(label) =
+                    Routine::sole_label(&build.routes).filter(|_| self.route == "default")
+                {
+                    self.select_route(label);
                 }
-                self.spawn_binary(root, &binary.path, profiles)?;
-                self.active_binary = Some(binary);
+                self.catalog = Some(build.routes.clone());
+                if discover || !self.routine_ready() {
+                    return Ok("Simulation build ready");
+                }
+                self.spawn_binary(root, &build.binary.path, profiles)?;
+                self.active_binary = Some(build);
             }
         }
         Ok("Simulation started")
     }
 
+    pub(super) fn routine_ready(&self) -> bool {
+        !self.needs_routine()
+            || self.catalog.as_ref().is_some_and(|entries| {
+                self.game
+                    .layout(self.layout_id)
+                    .is_ok_and(|layout| self.selection().supported(layout.mode, entries))
+            })
+    }
+
     pub(super) fn routine_controls(&mut self, ui: &mut Form, id: u64, enabled: bool) {
-        if !self.needs_routine() {
-            return;
-        }
         ui.command_button(
             enabled,
             false,
-            "Refresh routines",
+            if self.catalog.is_some() {
+                "Rebuild simulation"
+            } else {
+                "Build simulation"
+            },
             field_control::session(id, SimulationCommand::Discover),
         );
+        if !self.needs_routine() {
+            return;
+        }
         if let Some(entries) = &self.catalog {
             let labels: std::collections::BTreeSet<_> =
                 entries.iter().map(|e| e.label.clone()).collect();
@@ -157,7 +163,7 @@ impl Sim {
                 );
             }
         } else {
-            ui.weak("Refresh routines to build and read the project’s callbacks.");
+            ui.weak("Build the simulation to load autonomous routes.");
         }
         ui.weak("Setup");
         ui.segmented(|ui| {
