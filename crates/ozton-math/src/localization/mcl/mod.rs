@@ -14,10 +14,12 @@ mod config {
         pub initial_spread: DVec3,
         /// Motion diffusion coefficients: variance grows with accumulated travel.
         pub motion_noise: DVec3,
+        /// Position variance per second from unmeasured chassis motion (m²/s).
+        pub position_variance_per_second: f64,
         pub range_sigma: Length,
         pub outlier_weight: f64,
         pub beam_model: BeamModel,
-        /// Maximum difference between a range reading and the predicted wall distance.
+        /// Maximum difference for a wall hit at each particle. Outlier likelihood remains.
         pub max_range_residual: Option<Length>,
         /// Defer live range corrections above this yaw speed while still predicting pose.
         pub max_correction_yaw_rate: Option<AngularVelocity>,
@@ -38,6 +40,7 @@ mod config {
             seed: 1,
             initial_spread: DVec3::new(0.09, 0.09, 0.03),
             motion_noise: DVec3::new(0.04, 0.04, 0.03),
+            position_variance_per_second: 0.002,
             range_sigma: crate::qty!(0.025 m),
             outlier_weight: 0.08,
             beam_model: BeamModel::DEFAULT,
@@ -76,6 +79,12 @@ mod config {
         #[must_use]
         pub const fn with_motion_noise(mut self, noise: DVec3) -> Self {
             self.motion_noise = noise;
+            self
+        }
+
+        #[must_use]
+        pub const fn with_position_variance_per_second(mut self, variance: f64) -> Self {
+            self.position_variance_per_second = variance;
             self
         }
 
@@ -131,6 +140,7 @@ const MAX_PARTICLES: usize = 128;
 
 #[derive(Debug, Clone, Copy)]
 struct Particle {
+    travel_error: f64,
     pose: Pose,
     weight: f64,
 }
@@ -208,6 +218,8 @@ impl ParticleFilter {
             || config.initial_spread.min_element() <= 0.0
             || !config.motion_noise.is_finite()
             || config.motion_noise.min_element() < 0.0
+            || !config.position_variance_per_second.is_finite()
+            || config.position_variance_per_second < 0.0
             || !config.range_sigma.value.is_finite()
             || config.range_sigma.value <= 0.0
             || !(0.001..=0.9).contains(&config.outlier_weight)
@@ -274,6 +286,7 @@ impl ParticleFilter {
         for _ in 0..self.config.count {
             let noise = self.random.normal3() * spread;
             self.particles.push(Particle {
+                travel_error: 0.0,
                 pose: Pose::new(
                     pose.position + noise.truncate(),
                     wrap_heading(pose.heading + crate::qty!((noise.z) rad)),
@@ -284,17 +297,49 @@ impl ParticleFilter {
     }
 
     pub fn predict(&mut self, delta: BodyDelta) {
-        if !delta.is_finite() {
+        self.predict_with_travel(delta, 0.0, 0.0);
+    }
+
+    pub fn travel_error(&self) -> f64 {
+        self.particles
+            .iter()
+            .map(|particle| particle.travel_error * particle.weight)
+            .sum()
+    }
+
+    /// Sample each wheel error once, preserving its correlation with position
+    /// through weighting and resampling. Placement noise never counts as travel.
+    pub fn predict_with_travel(&mut self, delta: BodyDelta, travel_variance: f64, seconds: f64) {
+        if !seconds.is_finite()
+            || seconds < 0.0
+            || !delta.is_finite()
+            || !travel_variance.is_finite()
+            || travel_variance < 0.0
+        {
             return;
         }
         let magnitude =
             crate::numeric::sqrt(delta.translation.length_squared()) + delta.heading.value.abs();
-        if magnitude == 0.0 || !magnitude.is_finite() {
+        if !magnitude.is_finite() {
             return;
         }
-        let spread = self.config.motion_noise * crate::numeric::sqrt(magnitude);
-        for particle in &mut self.particles {
-            let noise = self.random.normal3() * spread;
+        let mut spread = self.config.motion_noise * crate::numeric::sqrt(magnitude);
+        let variance = self.config.position_variance_per_second * seconds;
+        spread.x = crate::numeric::sqrt(spread.x * spread.x + variance);
+        spread.y = crate::numeric::sqrt(spread.y * spread.y + variance + travel_variance);
+        // Subtract the sample mean so finite Monte Carlo noise cannot move
+        // an unobserved robot or create a systematic distance discrepancy.
+        let mut errors = [DVec3::ZERO; MAX_PARTICLES];
+        let mut mean = DVec3::ZERO;
+        for (particle, error) in self.particles.iter().zip(&mut errors) {
+            *error = self.random.normal3() * spread;
+            mean += *error * particle.weight;
+        }
+        for (particle, error) in self.particles.iter_mut().zip(&errors) {
+            let noise = *error - mean;
+            if delta.translation.y != 0.0 {
+                particle.travel_error += noise.y;
+            }
             particle.pose = particle.pose.integrate(BodyDelta {
                 translation: delta.translation + DVec2::new(noise.x, noise.y),
                 heading: delta.heading + crate::qty!((noise.z) rad),
@@ -306,6 +351,7 @@ impl ParticleFilter {
     }
 
     fn resample(&mut self) {
+        let posterior_travel = self.travel_error();
         let step = 1.0 / self.config.count as f64;
         let start = self.random.uniform() * step;
         let mut index = 0;
@@ -317,11 +363,17 @@ impl ParticleFilter {
                 cumulative += self.particles[index].weight;
             }
             self.scratch.push(Particle {
-                pose: self.particles[index].pose,
                 weight: step,
+                ..self.particles[index]
             });
         }
         core::mem::swap(&mut self.particles, &mut self.scratch);
+        // Motion consumes the posterior mean. Sampling error here would
+        // otherwise accumulate in the distance counter at every resample.
+        let shift = posterior_travel - self.travel_error();
+        for particle in &mut self.particles {
+            particle.travel_error += shift;
+        }
     }
 }
 

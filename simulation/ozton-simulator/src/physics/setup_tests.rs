@@ -185,6 +185,124 @@ fn sustained_load_cannot_push_one_channel_flange_through_another() {
     }
 }
 
+fn driven_rollout(robot: &SimRobotSpec, field: &str) -> PhysicsWorld {
+    let mut world = PhysicsWorld::new(robot.clone(), field, (0., -1.2, 0.), 42).unwrap();
+    for motor_spec in &world.robot.motors {
+        let motor = &mut world.motors[usize::from(motor_spec.port - 1)];
+        motor.reverse = motor_spec.firmware_reversed;
+        motor.mode = crate::motor::MotorControlMode::Voltage;
+        motor.target_voltage_mv = motor.voltage_limit_mv;
+    }
+    world
+}
+
+fn body_state(world: &PhysicsWorld) -> impl Iterator<Item = [u64; 13]> + '_ {
+    world.engine.sim.bodies.iter().map(|(_, body)| {
+        let [x, y, z] = body.translation().to_array();
+        let [qx, qy, qz, qw] = body.rotation().to_array();
+        let [vx, vy, vz] = body.linvel().to_array();
+        let [wx, wy, wz] = body.angvel().to_array();
+        [x, y, z, qx, qy, qz, qw, vx, vy, vz, wx, wy, wz].map(f64::to_bits)
+    })
+}
+
+#[test]
+#[cfg(feature = "parallel-physics")]
+fn physics_worker_count_preserves_the_seeded_rollout() {
+    let robot = drivetrain();
+    let mut worlds = [1, 2, 4].map(|count| {
+        let mut world = driven_rollout(&robot, "override_match");
+        world.configure_physics_threads(count).unwrap();
+        assert_eq!(
+            world
+                .engine
+                .sim
+                .thread_pool()
+                .unwrap()
+                .current_num_threads(),
+            count
+        );
+        world
+    });
+    for tick in 0..2000 {
+        for world in &mut worlds {
+            world.step(PHYSICS_TICK.as_secs_f64(), false);
+        }
+        if tick % 32 == 0 {
+            assert!(
+                body_state(&worlds[0]).eq(body_state(&worlds[1])),
+                "tick {tick}"
+            );
+            assert!(
+                body_state(&worlds[0]).eq(body_state(&worlds[2])),
+                "tick {tick}"
+            );
+        }
+    }
+    for world in &mut worlds {
+        world.finish_step();
+    }
+    assert!(body_state(&worlds[0]).eq(body_state(&worlds[1])));
+    assert!(body_state(&worlds[0]).eq(body_state(&worlds[2])));
+    assert!(worlds[0].chassis.y_m > -1.0);
+    let pool = worlds[2].engine.sim.thread_pool().unwrap();
+    worlds[2].reset_world((0., -1.2, 0.)).unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        &pool,
+        &worlds[2].engine.sim.thread_pool().unwrap()
+    ));
+}
+
+#[test]
+#[ignore = "physics benchmark; run alone in release mode"]
+fn benchmark_seeded_rollout() {
+    use std::{
+        hash::{DefaultHasher, Hash, Hasher},
+        time::Instant,
+    };
+
+    let robot = drivetrain();
+    for field in ["empty", "override_match"] {
+        for _ in 0..5 {
+            let mut world = driven_rollout(&robot, field);
+            #[cfg(feature = "parallel-physics")]
+            world
+                .configure_physics_threads(
+                    std::env::var("PHYSICS_TEST_THREADS").map_or(1, |value| value.parse().unwrap()),
+                )
+                .unwrap();
+            world.engine.sim.physics_pipeline.counters.enable();
+            let mut rapier_ms = 0.;
+            let mut broad_ms = 0.;
+            let mut narrow_ms = 0.;
+            let mut solver_ms = 0.;
+            let start = Instant::now();
+            for _ in 0..2000 {
+                world.step(PHYSICS_TICK.as_secs_f64(), false);
+                if world.engine.pending_dt_s == 0. {
+                    let counters = &world.engine.sim.physics_pipeline.counters;
+                    rapier_ms += counters.step_time_ms();
+                    broad_ms += counters.broad_phase_time_ms();
+                    narrow_ms += counters.narrow_phase_time_ms();
+                    solver_ms += counters.solver_time_ms();
+                }
+            }
+            world.finish_step();
+            let total_ms = start.elapsed().as_secs_f64() * 1000.;
+            let mut hash = DefaultHasher::new();
+            for body in body_state(&world) {
+                body.hash(&mut hash);
+            }
+            eprintln!(
+                "{field} total={total_ms:.2} rapier={rapier_ms:.2} broad={broad_ms:.2} narrow={narrow_ms:.2} solver={solver_ms:.2} (ms), {} bodies, {} colliders, final state {:016x}",
+                world.engine.sim.bodies.len(),
+                world.engine.sim.colliders.len(),
+                hash.finish(),
+            );
+        }
+    }
+}
+
 mod articulation;
 mod driving;
 mod field_cad;

@@ -71,7 +71,13 @@ impl PoseEstimator for Mcl {
     fn set_contact_constraint(&mut self, contact: Option<WallContactConstraint>) {
         self.filter.set_contact_constraint(contact);
     }
+    fn travel_error(&self) -> f64 {
+        self.filter.travel_error()
+    }
     fn predict(&mut self, delta: BodyDelta, seconds: f64) -> bool {
+        self.predict_with_travel(delta, seconds, 0.0)
+    }
+    fn predict_with_travel(&mut self, delta: BodyDelta, seconds: f64, variance: f64) -> bool {
         self.yaw_rate = if seconds.is_finite() && seconds > 0.0 {
             delta.heading.value.abs() / seconds
         } else {
@@ -79,15 +85,15 @@ impl PoseEstimator for Mcl {
         };
         let _span =
             ozton_diagnostics::profile::Span::new(ozton_diagnostics::profile::Stage::MclPredict);
-        self.filter.predict(delta);
+        self.filter.predict_with_travel(delta, variance, seconds);
         true
     }
     fn observe(&mut self, observations: Observations<'_>) -> Option<Pose> {
-        if self
+        let turning = self
             .config
             .max_correction_yaw_rate
-            .is_some_and(|limit| self.yaw_rate > limit.value)
-        {
+            .is_some_and(|limit| self.yaw_rate > limit.value);
+        if turning && observations.fixes.is_empty() {
             log_row!(
                 Trace,
                 "MCL",
@@ -116,13 +122,13 @@ impl PoseEstimator for Mcl {
         let mut constraints = [None; MAX_RANGES];
         let mut sensor_indices = [0; MAX_RANGES];
         let mut submitted_mask = 0u8;
-        let mut residual_rejected = 0u8;
         let mut geometry_rejected = 0u8;
         let mut count = 0;
         for (index, (sensor, report)) in observations
             .sensors
             .iter()
             .zip(observations.reports)
+            .take(if turning { 0 } else { MAX_RANGES })
             .enumerate()
         {
             let Some(report) = report else { continue };
@@ -140,20 +146,9 @@ impl PoseEstimator for Mcl {
                 }
                 Err(_) => continue,
             }
-            if let Some(limit) = self.config.max_range_residual {
-                // Local tracking with an association gate requires a valid
-                // geometric constraint; grazing and edge returns are not
-                // reliable innovations even when their range residual is small.
-                let Ok(constraint) = report.constraint else {
-                    geometry_rejected |= 1 << index;
-                    continue;
-                };
-                // The report was already raycast at the same predicted pose
-                // with the timestamp-aligned sensor mount. Reuse its residual.
-                if constraint.residual.abs() > limit.value {
-                    residual_rejected |= 1 << index;
-                    continue;
-                }
+            if self.config.max_range_residual.is_some() && report.constraint.is_err() {
+                geometry_rejected |= 1 << index;
+                continue;
             }
             let range_sigma = sensor
                 .range_sigma(distance)
@@ -181,15 +176,15 @@ impl PoseEstimator for Mcl {
             submitted_mask |= 1 << index;
             count += 1;
         }
-        if count == 0 {
+        if count == 0 && observations.fixes.is_empty() {
             if !const { channel_enabled("MCL") } {
                 return None;
             }
-            if residual_rejected != 0 || geometry_rejected != 0 {
+            if geometry_rejected != 0 {
                 log_row!(
                     Trace,
                     "MCL_BEAMS",
-                    "submitted=0,used=0,residual_rejected={residual_rejected},geometry_rejected={geometry_rejected}"
+                    "submitted=0,used=0,residual_rejected=0,geometry_rejected={geometry_rejected}"
                 );
             }
             let mut no_surface = 0;
@@ -217,11 +212,12 @@ impl PoseEstimator for Mcl {
             return None;
         }
         self.candidate.clone_from(&self.filter);
-        let estimate = self.candidate.observe_position_with_quality(
+        let estimate = self.candidate.observe_frame(
             &beams[..count],
-            &qualities[..count],
             map,
             predicted.heading,
+            Some(&qualities[..count]),
+            observations.fixes,
         );
         let rank = if const { channel_enabled("MCL") } {
             let used = self.candidate.last_used_beams();
@@ -237,6 +233,7 @@ impl PoseEstimator for Mcl {
                     }
                 }
             }
+            let residual_rejected = submitted_mask & !used_mask;
             log_row!(
                 Trace,
                 "MCL_BEAMS",

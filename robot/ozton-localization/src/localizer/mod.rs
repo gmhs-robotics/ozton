@@ -107,7 +107,10 @@ use reset::{ResetResult, ResetTick, ResetWindow};
 use velocity::VelocityEstimator;
 pub use velocity::{MotionObservations, VelocityConfig};
 
+#[cfg(test)]
+mod tests;
 mod update;
+
 /// Composes independent sensors without observing the same packet twice.
 pub struct Localizer<'a, E = Filter> {
     config: Config,

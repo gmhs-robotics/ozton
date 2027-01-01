@@ -11,7 +11,7 @@ mod absolute {
 
     use core::time::Duration;
 
-    use glam::DVec2;
+    use glam::{DVec2, DVec3};
 
     use crate::uom::si::f64::Angle;
 
@@ -21,6 +21,8 @@ mod absolute {
         pub time: Duration,
         pub position: DVec2,
         pub heading: Option<Angle>,
+        /// Per-fix measurement uncertainty (metres, metres, radians).
+        pub standard_deviation: DVec3,
     }
 }
 mod capabilities {
@@ -75,14 +77,9 @@ mod capabilities {
         fn angular_velocity(&self) -> f64;
     }
 
-    /// A tracking system that tracks a robot's signed forward wheel travel.
-    ///
-    /// # Units
-    ///
-    /// Units are expected to be returned in *wheel units* — the same units that were used to measure the
-    /// robot's wheel diameter.
+    /// Signed forward chassis travel estimated by localization.
     pub trait TracksForwardTravel {
-        /// Returns the signed forward wheel travel of the robot in wheel units.
+        /// Returns signed forward chassis travel in metres.
         ///
         /// Positive values indicate forward movement from the origin of tracking, while negative
         /// values indicate backwards movement from the origin.

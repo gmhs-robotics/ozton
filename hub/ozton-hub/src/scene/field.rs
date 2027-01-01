@@ -96,13 +96,13 @@ pub(crate) fn draw_judgments(findings: &[ozton_simulator::field::judging::Findin
             draw_box(sizing.measured, sizing.measured.span_m, tint, 2.0);
             continue;
         }
-        let base = ground(x, y, 0.012);
+        let base = floor(x, y);
         let faint = Color { a: 0.45, ..tint };
         if point.y > base.y {
             draw_line_styled(base, point, 1.6, faint, tint);
         }
         for segment in mark.boundary.windows(2) {
-            let [a, b] = [segment[0], segment[1]].map(|[x, y]| ground(x as f32, y as f32, 0.014));
+            let [a, b] = [segment[0], segment[1]].map(|[x, y]| floor(x as f32, y as f32));
             draw_line_styled(a, b, 2.2, tint, tint);
             if mark.boundary.len() == 2 && point.y > base.y {
                 let top = |p: Vec3| vec3(p.x, point.y, p.z);
@@ -119,12 +119,12 @@ pub(crate) fn draw_judgments(findings: &[ozton_simulator::field::judging::Findin
             tint,
             None,
         );
-        let edge = |[x, y]: [f64; 2]| ground(x as f32, y as f32, 0.006);
+        let edge = |[x, y]: [f64; 2]| floor(x as f32, y as f32);
         let outline = &mark.outline;
         let center = if outline.len() >= 3 {
             outline.iter().copied().map(edge).sum::<Vec3>() / outline.len() as f32
         } else {
-            ground(x, y, 0.006)
+            floor(x, y)
         };
         // A contact has no area. Give it a small target ring at floor level.
         let ring = |i: usize| {

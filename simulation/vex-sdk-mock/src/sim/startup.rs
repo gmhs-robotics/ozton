@@ -159,6 +159,15 @@ impl SimWorld {
                     std::process::exit(1)
                 });
 
+        let physics_workers = settings()
+            .configure_physics(&mut physics)
+            .unwrap_or_else(|error| {
+                let message = format!("Cannot configure physics workers: {error}");
+                settings().report_start_failure(&message);
+                eprintln!("[ozton-sim] {message}");
+                std::process::exit(1)
+            });
+
         if !physics.robot.physics.fidelity.battery_simulation {
             physics.recharge_battery();
         }
@@ -220,6 +229,7 @@ impl SimWorld {
             next_step_ns: started_ns + super::STEP_NS,
             idle: false,
             physics,
+            _physics_workers: physics_workers,
             start_pose,
             motor_units: [V5MotorEncoderUnits::kMotorEncoderCounts; 21],
             controllers: [ControllerInput::idle(0), ControllerInput::idle(1)],

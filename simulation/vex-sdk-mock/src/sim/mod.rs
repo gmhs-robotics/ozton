@@ -272,6 +272,7 @@ pub struct SimWorld {
     pub(crate) next_step_ns: u64,
     pub(crate) idle: bool,
     pub physics: PhysicsWorld,
+    _physics_workers: Vec<std::fs::File>,
     pub start_pose: (f64, f64, f64),
     pub motor_units: [V5MotorEncoderUnits; 21],
     behavior: Option<behavior::Session>,
