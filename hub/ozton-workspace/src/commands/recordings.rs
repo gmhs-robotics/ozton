@@ -17,7 +17,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "workspace-state",
-        tool: tool!("Inspect the currently running Ozton Hub instance: open project, Field sessions, source capabilities, recording, operator layout, physics estimates, devices, calibration and playback cursor.", false, true;),
+        tool: tool!("Inspect the currently running Ozton Hub instance: open project, Field sessions, source capabilities, recording, operator layout, devices, calibration and playback cursor.", false, true;),
     },
     Command {
         name: "inspect",

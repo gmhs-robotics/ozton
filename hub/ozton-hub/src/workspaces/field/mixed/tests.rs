@@ -41,8 +41,8 @@ fn reopening_mixed_history_keeps_focus_and_restores_entity_and_clock() {
     assert_eq!(second.clock.unwrap().first.session_us, 50_000);
 
     field.begin_live();
+    field.set_draft_layout(crate::scene::FieldLayout::Empty);
     field.choosing_sources = true;
-    field.draft_layout = crate::scene::FieldLayout::Empty;
     let view = field.add(Source::Replay {
         run: run.clone(),
         index: 0,
@@ -113,17 +113,7 @@ fn one_operator_field_and_no_mixed_worlds() {
     let first = field.attach(Source::Usb(Default::default())).unwrap();
     let session = field.session_id(first).unwrap();
     field.set_session_layout(session, FieldLayout::Skills);
-    field.set_estimate(session, true);
     let second = field.add_phone("observer".into()).unwrap();
-    assert!(
-        field
-            .tab_mut(second)
-            .unwrap()
-            .replay
-            .estimate
-            .borrow()
-            .enabled
-    );
     assert_eq!(
         field.tab_mut(second).unwrap().replay.field_layout(),
         FieldLayout::Skills
@@ -146,8 +136,41 @@ fn one_operator_field_and_no_mixed_worlds() {
     assert_ne!(field.session_id(simulation), Some(session));
     assert_eq!(
         field.tab_mut(simulation).unwrap().replay.field_layout(),
-        FieldLayout::Empty
+        FieldLayout::Match
     );
+}
+
+#[test]
+fn gizmo_choices_follow_existing_and_new_sessions() {
+    let mut field = Workspace::default();
+    let first = field.attach(Source::Usb(Default::default())).unwrap();
+    let first_session = field.session_id(first);
+    field.begin_live();
+    let second = field
+        .attach(Source::Simulation(Default::default()))
+        .unwrap();
+    assert_ne!(field.session_id(second), first_session);
+
+    let shared = &field.tab_mut(first).unwrap().replay.gizmo_settings;
+    let mut settings = shared.get();
+    settings.visible = false;
+    settings.choices.outline = false;
+    shared.set(settings);
+    assert!(!field.tab_mut(second).unwrap().replay.show_gizmos());
+
+    field.tab_mut(second).unwrap().replay.reset();
+    field.begin_live();
+    let third = field.attach(Source::Usb(Default::default())).unwrap();
+    let shared = &field.tab_mut(third).unwrap().replay.gizmo_settings;
+    assert!(!shared.get().visible);
+    settings.visible = true;
+    shared.set(settings);
+    for view in [first, second, third] {
+        assert_eq!(
+            field.tab_mut(view).unwrap().replay.gizmos(),
+            settings.choices
+        );
+    }
 }
 
 fn publish_pose(field: &Workspace, publisher: &str, sequence: u64) {
@@ -501,7 +524,8 @@ fn simulation_shortcut_asks_for_field_before_opening_the_private_source() {
     let live = field.add_phone("observer".into()).unwrap();
     field.configure(Source::Simulation(Default::default()));
     assert!(field.choosing_field());
-    field.draft_layout = FieldLayout::Skills;
+    assert_eq!(field.draft_layout(), FieldLayout::Match);
+    field.set_draft_layout(FieldLayout::Skills);
     field.choosing_sources = true;
     assert!(!field.choosing_field());
     field.commit_draft().unwrap();
@@ -514,7 +538,7 @@ fn simulation_shortcut_asks_for_field_before_opening_the_private_source() {
 }
 
 #[test]
-fn setup_locks_both_choices_and_late_phone_joins_without_interrupting_recording() {
+fn setup_locks_field_and_late_phone_joins_without_interrupting_recording() {
     use crate::scene::FieldLayout;
     let root = tempfile::tempdir().unwrap();
     let mut field = Workspace {
@@ -524,8 +548,6 @@ fn setup_locks_both_choices_and_late_phone_joins_without_interrupting_recording(
     };
     field.start_companion_listener().unwrap();
     field.begin_live();
-    field.draft_layout = FieldLayout::Match;
-    field.draft_estimate = true;
     field.choosing_sources = true;
     let view = field.add_phone("first".into()).unwrap();
     let session = field.session_id(view).unwrap();
@@ -539,14 +561,12 @@ fn setup_locks_both_choices_and_late_phone_joins_without_interrupting_recording(
     poll(&mut field);
     let path = field.capture_path(view).unwrap().to_owned();
     field.set_session_layout(session, FieldLayout::Empty);
-    field.set_estimate(session, false);
     let second = field.add_phone("second".into()).unwrap();
     publish_pose(&field, "first", 2);
     publish_pose(&field, "second", 1);
     poll(&mut field);
     let tab = field.tab_mut(second).unwrap();
     assert_eq!(tab.replay.field_layout(), FieldLayout::Match);
-    assert!(tab.replay.estimate.borrow().enabled);
     publish_pose(&field, "first", 3);
     publish_pose(&field, "second", 2);
     field.toggle_recording(view, Some(root.path())).unwrap();

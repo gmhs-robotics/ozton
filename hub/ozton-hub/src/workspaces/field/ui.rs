@@ -203,6 +203,7 @@ impl App {
             let blocked = self.terminal.busy() || self.deployment.busy() || self.sim_building();
             let mut commit = false;
             let mut cancel = false;
+            let layout = self.field.draft_layout();
             ui.stack(|ui| {
                 match self.field.draft.as_mut() {
                     Some(Source::Usb(live)) => {
@@ -211,7 +212,7 @@ impl App {
                     }
                     Some(Source::Simulation(sim)) => {
                         ui.heading("Add simulation");
-                        sim.set_field_layout(self.field.draft_layout);
+                        sim.set_field_layout(layout);
                         sim.configure_source(ui, root.as_deref(), blocked);
                         commit = ui.enabled(!sim.locked(), |ui| ui.primary("Add simulation"));
                     }

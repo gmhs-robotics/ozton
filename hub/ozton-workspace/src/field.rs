@@ -69,7 +69,6 @@ pub enum Action {
     Field {
         session: u64,
         layout: FieldLayout,
-        estimate_physics: bool,
     },
     Record {
         session: u64,

@@ -19,7 +19,6 @@ pub(crate) struct FieldPreview {
 struct Revision {
     tab: u64,
     time: f64,
-    estimate_revision: u64,
     layout: scene::FieldLayout,
     geometry: (String, bool),
     policy: ozton_scene::resolution::Policy,
@@ -114,7 +113,6 @@ impl FieldPreview {
         let revision = Revision {
             tab: tab.id,
             time,
-            estimate_revision: tab.replay.estimate.borrow().revision,
             layout,
             geometry: (key.into(), ready),
             policy: tab.replay.policy,
@@ -135,9 +133,7 @@ impl FieldPreview {
             ..Default::default()
         }
         .resolve();
-        let estimate = tab.replay.estimate.borrow();
-        let field =
-            scene::FieldState::new(&resolved, layout).with_estimate(estimate.frame.as_deref());
+        let field = scene::FieldState::new(&resolved, layout);
         let robot = geometry.robot();
         let trail = scene::Trail::new(time, true, false);
         let gizmos = scene::Gizmos {

@@ -321,7 +321,7 @@ impl Snapshot {
                     }
                 }
             }
-            for piece in state.pieces {
+            for piece in state.pieces(field) {
                 let index = frame.pose(piece.transform());
                 for mesh in field.piece_meshes(piece) {
                     frame.instance(mesh.data(), index, Mat4::IDENTITY);

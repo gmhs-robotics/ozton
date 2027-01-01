@@ -113,9 +113,7 @@ fn viewer_pose_cannot_override_recorded_evidence_or_resurrect_stale_data() {
             desktop.primary.as_ref().unwrap().evidence,
             display.scene.primary.as_ref().unwrap().evidence
         );
-        assert!(scene::FieldState::new(&display.scene, display.layout)
-            .pieces
-            .is_empty());
+        assert!(!display.scene.supplies_pieces);
         let stale = view(policy, 1.);
         assert!(
             Display::resolve(None, None, Some(&s), Some(stale), stale.pose)
