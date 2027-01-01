@@ -2,6 +2,7 @@
 mod error;
 pub use error::WorkspaceError;
 
+pub mod calibration;
 pub mod capture;
 pub mod field;
 pub mod instance;
