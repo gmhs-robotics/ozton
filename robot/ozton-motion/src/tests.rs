@@ -13,6 +13,14 @@ use ozton_math::{
 };
 
 use crate::*;
+#[derive(Clone, Copy)]
+struct Scale(f64);
+impl<D> MotionAssist<D> for Scale {
+    fn constrain(&mut self, _: &D, limits: &mut Limits) {
+        limits.scale *= self.0;
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Fake {
     outputs: Vec<(f64, f64)>,

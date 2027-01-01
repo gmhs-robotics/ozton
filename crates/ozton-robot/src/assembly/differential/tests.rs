@@ -1,8 +1,7 @@
 use super::*;
 fn example() -> FirmwareModel {
     let mut doc = FirmwareModel::read(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad/bundle.json"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton"),
     )
     .unwrap();
     // Exercise legacy Auto and Manual surfaces independently of example migration.
@@ -85,9 +84,10 @@ fn detached_motor_is_left_available_to_the_application() {
 
 #[test]
 fn a_mounted_pod_uses_its_own_wheel_and_skips_mechanism_encoders() {
-    let mut data: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../examples/drivetrain-28002a/cad/robot.ozcad/bundle.json"
-    ))
+    let mut data: serde_json::Value = crate::document::read(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/drivetrain-28002a/robot.ozton"),
+    )
     .unwrap();
     data["constraints"]["joints"]
         .as_array_mut()
@@ -107,7 +107,7 @@ fn a_mounted_pod_uses_its_own_wheel_and_skips_mechanism_encoders() {
     for (port, joint) in [(7, Some("pod")), (8, None)] {
         doc.hardware.components.insert(
             format!("pod-{port}"),
-            crate::ozcad::HardwareComponent {
+            crate::assembly::HardwareComponent {
                 attachment: Attachment::Surveyed {
                     body: "chassis".into(),
                     joint: joint.map(str::to_string),
@@ -129,7 +129,7 @@ fn a_mounted_pod_uses_its_own_wheel_and_skips_mechanism_encoders() {
 
 #[test]
 fn automatic_detection_and_manual_wiring_are_selected_in_the_bundle() {
-    use crate::ozcad::{DriveMode, FirmwareHardware};
+    use crate::assembly::{DriveMode, FirmwareHardware};
     let resolve = |doc| FirmwareHardware::resolve(doc, Calibration::default());
     assert!(matches!(
         resolve(example()),

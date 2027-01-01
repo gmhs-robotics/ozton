@@ -18,7 +18,7 @@ impl Session {
         let draft = settings.get(Library::LAUNCH_SETTING);
         let doc = match draft {
             Some(json) => serde_json::from_str(json).expect("invalid Hub behavior draft"),
-            None => Library::load(root).expect("invalid behaviors.json"),
+            None => Library::load(root).expect("invalid behavior graph"),
         };
         if draft.is_none() && doc.assigned(route).is_empty() {
             return None;

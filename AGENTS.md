@@ -44,11 +44,11 @@
 ### One format, one code path
 * `OZLOG v5` (`crates/ozton-log/schema/ozlog.fbs`) is the single format for live telemetry, SD/USB `.log` recordings, simulator captures, and iPhone pose streams. Files and live streams are transports wrapping `OZLOG`, not separate formats.
 * When replacing or unifying an implementation, retire the old path in the same change. Do not keep parallel streaming stacks, duplicate physics/playback worker threads, or compatibility branches alive side by side.
-* Route shared commands, settings, and event models through one backend (`ozton-workspace`) across desktop Hub, headless `ozton --mcp`, USB, Replay, and Simulation. Field sessions own one robot and one operator-selected field. Source capabilities govern admission and controls. Choose field and physics before sources and lock them during live use. In an open project, recording starts automatically with the first ready source, interleaves native OZLOG frames into one file per session and honors manual pause. Preview stays in memory. Keep one project-wide save action.
+* Route shared commands, settings, and event models through one backend (`ozton-workspace`) across desktop Hub, its embedded HTTP MCP listener, USB, Replay, and Simulation. Agent access requires an open Hub and a revocable per-client key. Use `recent_activity` before launching new simulations. Field sessions own one robot and one operator-selected field. Source capabilities govern admission and controls. Choose field and physics before sources and lock them during live use. In an open project, recording starts automatically with the first ready source, interleaves native OZLOG frames into one file per session and honors manual pause. Preview stays in memory. Keep one project-wide save action.
 
 ### Define hardware and physical data once
 * Keep robot-specific ports, dimensions, tuned gains, and match routines in robot application repos, never in Ozton library defaults.
-* Hub projects use CAD (`cad/robot.ozcad/`) for hardware. Configure drivetrains in Hub and load via `#[ozton::main("cad/robot.ozcad")]`. Projects without CAD wire hardware in Rust with `#[ozton::main]` and run outside Hub. Never duplicate CAD-derived geometry or sensor mounts into generated Rust config files or `ozton.json`.
+* Hub opens the Cargo package. Store game and optional relative robot/runs paths in `package.metadata.ozton`, upload settings in `package.metadata.v5` and application features in Cargo. `robot.ozton` is the required physical assembly. Use `#[ozton::main]` with generated Hardware. Behavior graphs and simulation tests stay separate. Preserve recordings under `.ozton/runs/`.
 * Put static part, material, and contact data in build-time TOML catalogs (`crates/ozton-robot-model/catalog/`, `crates/ozton-rigid-body/catalog/`, `crates/ozton-game/catalog/`) keyed by stable string IDs rather than scattered constants or hardcoded enums.
 * Match real VEX catalog parts in CAD import; leave custom parts to user configuration instead of adding importer workarounds.
 
@@ -224,7 +224,7 @@ cargo check --manifest-path simulation/vex-sdk-mock/Cargo.toml --all-targets --l
 # V5 firmware workspace (include logging when touching telemetry)
 cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
 cargo clippy --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging -- -D warnings
-(cd robot && cargo check -p ozton --examples --locked --target thumbv7a-vex-v5)
+cargo run --locked -p ozton-hub --bin ozton -- build examples/drivetrain-28002a
 
 # Generated bindings / palettes / vision map drift checks
 cargo xtask bindings --check

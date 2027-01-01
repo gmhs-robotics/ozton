@@ -1,6 +1,6 @@
 //! Onshape CAD snapshot converter for Ozton.
 //!
-//! Converts an Onshape assembly revision and GLB into the canonical `cad/robot.ozcad/`
+//! Converts an Onshape assembly revision and GLB into the canonical `robot.ozton`
 //! bundle storing meshes, explicit Onshape mates and
 //! gear relations, Onshape origin vs. separate drivetrain origin, direct motor-to-revolute
 //! auto-detection, and preserved Hub manual overrides.

@@ -29,7 +29,7 @@ The desktop packages include source dependencies. Building robot firmware or hos
 
 Choose **New project…** and keep the drivetrain option checked to create a project with a working simulator model. Hub copies the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing copies in place. Use **Firmware → Settings → Project SDK** to apply a compatible upgrade when ready. Hub keeps the old SDK, refreshes an existing Cargo lockfile and updates the unmodified starter toolchain if needed. Review the changes and rebuild before uploading.
 
-Each release also includes a static documentation archive and a V5 example ELF built from `first_robot.rs`. Build your own robot application for deployment. The iOS simulator build is a CI check. The companion has a separate signing and distribution process.
+Each release also includes a static documentation archive and a V5 example ELF built from `examples/drivetrain-28002a/src/main.rs`. Build your own robot application for deployment. The iOS simulator build is a CI check. The companion has a separate signing and distribution process.
 
 ## Rust in Flatpak
 

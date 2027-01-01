@@ -45,7 +45,7 @@ pub fn load(doc: &gltf::Gltf, path: &Path) -> Result<Assembly, crate::SceneError
 }
 
 /// Resolve CAD finishes with optional per-occurrence component material assignments
-/// (e.g. user-configured polycarbonate parts in `bundle.json`). Explicit `materials.json`
+/// (e.g. user-configured polycarbonate parts in the robot document). Explicit `materials.json`
 /// entries take priority over component assignments, which take priority over catalog rules.
 pub fn load_with_materials(
     doc: &gltf::Gltf,

@@ -1,6 +1,4 @@
-use std::path::Path;
-
-use super::{BUNDLE_DIR, DrivetrainOrigin, RobotCadBundle};
+use super::{DrivetrainOrigin, RobotCadBundle};
 use crate::spec::{CadModelSpec, FootprintSpec, OnshapeAssemblyId, quat_mul};
 
 impl RobotCadBundle {
@@ -31,7 +29,7 @@ impl RobotCadBundle {
                     .map(|s| (s.id.clone(), s.occurrence.clone())),
             )
             .collect();
-        let glb_path = Path::new(BUNDLE_DIR).join(&self.manifest.meshes_file);
+        let glb_path = self.meshes_path();
         let connectors = self
             .constraints
             .connectors

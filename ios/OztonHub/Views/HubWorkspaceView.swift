@@ -123,7 +123,7 @@ struct HubWorkspaceView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("REMOTE ACCESS").font(.caption.weight(.semibold)).foregroundStyle(palette.muted)
                 VStack(spacing: 0) {
-                    infoRow(title: "MCP approvals", value: store.approvalsEnabled ? "Enabled" : "Off")
+                    infoRow(title: "Local connection approvals", value: store.approvalsEnabled ? "Enabled" : "Off")
                     infoRow(title: "Playback and jobs", value: store.controls ? "Control" : "View only")
                     ForEach(store.agents) { agent in
                         Divider()

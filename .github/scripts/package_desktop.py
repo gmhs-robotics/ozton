@@ -59,13 +59,13 @@ def bundle_demo(package, build_dir, target):
             "cargo", "build", "--release", "--locked", "--target", target,
             "--manifest-path", example / "Cargo.toml",
             "--target-dir", demo_target,
-            "--features", "logging",
+            "--features", "logging,ozton/override",
             "--config",
             "patch.crates-io.vex-sdk-mock.path="
             + json.dumps((sdk / "simulation/vex-sdk-mock").as_posix(), ensure_ascii=False),
         ],
         cwd=sdk,
-        env={**os.environ, "CARGO_RESOLVER_LOCKFILE_PATH": str(example / ".cargo/sim/Cargo.lock")},
+        env={**os.environ, "OZTON_APP_BUILD_TARGET": target, "CARGO_RESOLVER_LOCKFILE_PATH": str(example / ".cargo/sim/Cargo.lock")},
         check=True,
     )
     shutil.copy2(

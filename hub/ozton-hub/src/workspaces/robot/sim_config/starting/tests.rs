@@ -6,8 +6,8 @@ use super::SimConfigPanel;
 
 fn panel() -> SimConfigPanel {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let bundle = RobotCadBundle::load_from_dir(&path, None).unwrap();
+        .join("../../examples/drivetrain-28002a/robot.ozton");
+    let bundle = RobotCadBundle::load_file(&path, None).unwrap();
     let spec = bundle.compile().unwrap();
     let mut panel = SimConfigPanel::default();
     panel.pose.selection = Some(spec.joints[0].id.clone());

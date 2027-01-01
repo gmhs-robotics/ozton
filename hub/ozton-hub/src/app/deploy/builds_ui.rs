@@ -116,7 +116,47 @@ impl Hub {
         };
 
         let mut list = div().flex().flex_col().gap_1p5();
-        if dep.artifacts.is_empty() {
+        if dep.show_history {
+            list=list.child(div().text_size(ui_px(12.)).text_color(p.muted).child("Build a trusted commit with its saved robot and Cargo.lock. Your working tree stays unchanged."));
+            for (index, (hash, title)) in
+                dep.history.iter().enumerate().filter(|(_, (hash, title))| {
+                    hash.starts_with(&query) || title.to_lowercase().contains(&query)
+                })
+            {
+                let revision = hash.clone();
+                list = list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .p_2()
+                        .child(
+                            div()
+                                .font_family(mono_font())
+                                .text_color(p.accent)
+                                .child(hash.chars().take(10).collect::<String>()),
+                        )
+                        .child(div().flex_1().truncate().child(title.clone()))
+                        .child(
+                            Button::Secondary
+                                .component(("stage-revision", index), !dep.busy(), p)
+                                .child("Build commit")
+                                .on_click(cx.listener(move |hub, _, _, cx| {
+                                    if !hub.model.deployment.busy() {
+                                        hub.model.terminal.reveal_build();
+                                        hub.model.deployment.show_history = false;
+                                        hub.model.deployment.launch_revision(
+                                            super::super::Operation::Build,
+                                            None,
+                                            Some(revision.clone()),
+                                        );
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                );
+            }
+        } else if dep.artifacts.is_empty() {
             list = list.child(
                 div()
                     .p_6()
@@ -338,7 +378,11 @@ impl Hub {
                                     .text_size(ui_px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child("Staged builds"),
+                                    .child(if dep.show_history {
+                                        "Git history"
+                                    } else {
+                                        "Staged builds"
+                                    }),
                             )
                             .child(
                                 div()
@@ -351,7 +395,14 @@ impl Hub {
                                     .font_family(mono_font())
                                     .text_size(ui_px(11.))
                                     .text_color(p.dim)
-                                    .child(dep.artifacts.len().to_string()),
+                                    .child(
+                                        if dep.show_history {
+                                            dep.history.len()
+                                        } else {
+                                            dep.artifacts.len()
+                                        }
+                                        .to_string(),
+                                    ),
                             ),
                     )
                     .child(
@@ -371,10 +422,26 @@ impl Hub {
                                     hub.model.notify("Staged builds refreshed");
                                 },
                             ))
-                            .child(clean_btn),
+                            .when(!dep.history.is_empty(), |el| {
+                                el.child(
+                                    Button::Secondary
+                                        .component("toggle-build-history", true, p)
+                                        .child(if dep.show_history {
+                                            "Staged builds"
+                                        } else {
+                                            "Git history"
+                                        })
+                                        .on_click(cx.listener(|hub, _, _, cx| {
+                                            hub.model.deployment.show_history =
+                                                !hub.model.deployment.show_history;
+                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .when(!dep.show_history, |el| el.child(clean_btn)),
                     ),
             )
-            .when(!dep.artifacts.is_empty(), |el| {
+            .when(dep.show_history || !dep.artifacts.is_empty(), |el| {
                 el.child(
                     div()
                         .flex()
@@ -384,6 +451,7 @@ impl Hub {
                         .gap_2()
                         .child(
                             controls::segments(p)
+                                .when(dep.show_history, |el| el.invisible())
                                 .child(filter_option("bf-all", "All", BuildFilter::All))
                                 .child(filter_option("bf-log", "Logging", BuildFilter::Logging))
                                 .child(filter_option(

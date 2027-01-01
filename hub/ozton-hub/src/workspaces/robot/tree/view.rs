@@ -11,29 +11,23 @@ use crate::{
 };
 
 impl State {
-    pub(super) fn reveal(&mut self, item: &Item, model: Option<&Hierarchy>) {
-        match item {
-            Item::Part(id) | Item::Branch(Branch::Cad(id)) => {
-                let Some(model) = model else { return };
-                let mut next = model.nodes[*id].parent;
-                while let Some(index) = next {
-                    self.open.insert(Branch::Cad(index));
-                    next = model.nodes[index].parent;
-                }
-            }
-            Item::Feature(group, _) => {
-                self.open.insert(*group);
-            }
-            _ => {
-                self.open.insert(Branch::Components);
-                self.open.insert(match item {
-                    Item::String(_) => Branch::Strings,
-                    Item::Band(..) => Branch::Bands,
-                    Item::Slide(_) => Branch::Slides,
-                    Item::Tag(_) => Branch::Tags,
-                    _ => Branch::Materials,
-                });
-            }
+    pub(super) fn reveal(
+        &mut self,
+        item: &Item,
+        model: Option<&Hierarchy>,
+        bundle: &ozton_robot_model::RobotCadBundle,
+    ) {
+        let Some(model) = model else { return };
+        let mut next = item.owner(model, bundle).or_else(|| {
+            model
+                .roots
+                .first()
+                .copied()
+                .filter(|_| model.roots.len() == 1)
+        });
+        while let Some(index) = next {
+            self.open.insert(Branch::Cad(index));
+            next = model.nodes[index].parent;
         }
     }
 }
@@ -48,10 +42,9 @@ impl Hub {
         let tree = app.preview_geometry.robot().map(|r| r.hierarchy());
         let state = &mut app.robot_ui.tree;
         if let Some(m) = tree {
-            if state.source.as_ref() != Some(&bundle.bundle_dir) {
-                state.source = Some(bundle.bundle_dir.clone());
+            if state.source.as_ref() != Some(&bundle.document_path) {
+                state.source = Some(bundle.document_path.clone());
                 state.open.clear();
-                state.open.insert(Branch::Components);
                 state.open.extend(m.roots.iter().copied().map(Branch::Cad));
                 state.last_selection.clear();
             }
@@ -59,7 +52,7 @@ impl Hub {
         let changed = selection != state.last_selection;
         if changed {
             for item in &selection {
-                state.reveal(item, tree);
+                state.reveal(item, tree, bundle);
             }
             state.last_selection.clone_from(&selection);
         }

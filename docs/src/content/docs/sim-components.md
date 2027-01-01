@@ -15,13 +15,13 @@ The [starter](/docs/simulator/) already has an imported bundle. For a new import
 2. Go to **Robot → Model → Onshape assembly**. Paste the URL of the assembly tab into **Onshape URL**. Choose **Fetch from Onshape**.
 3. Read **Last import report**. Compare the part, body, revolute, gear relation, wheel, sensor and motor counts with the assembly. Check for a missing Brain or battery before trusting mass estimates.
 4. Select components in the tree. Inspect the highlighted geometry and the properties for that selection. Resolve custom parts and uncertain assignments before continuing.
-5. Save the project. Keep `cad/robot.ozcad/bundle.json` and `meshes.glb` together. **Reload model** reads the local model. Fetch again to import a newer assembly.
+5. Save the project. Commit `robot.ozton`. **Reload model** reads the local document. Fetch again to import a newer assembly.
 
 ## Connect the drivetrain
 
 In **Wiring**, assign the actual Smart Ports and Rust names. In **Drivetrain**, check the detected differential drive. Follow one side from motor to shaft to wheel, then check the other. Review the effective gear ratio and wheel contact positions. Save before compiling.
 
-Use `#[ozton::main("cad/robot.ozcad")]` on the Rust entry point. In the grouped starter, `hw.drivetrain` owns the drive model and tracking sources. Initialize them as shown in [Tracking and localization](/docs/localization/). Keep mechanism motors outside that drive group.
+Use `#[ozton::main]` on the Rust entry point. In the grouped starter, `hw.drivetrain` owns the drive model and tracking sources. Initialize them as shown in [Tracking and localization](/docs/localization/). Keep mechanism motors outside that drive group.
 
 ## Test components in isolation
 

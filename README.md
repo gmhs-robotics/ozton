@@ -17,7 +17,7 @@
   Open-source Rust framework for VEX V5, native 3D desktop Hub, CAD-driven simulator, and iPhone companion.
 </p>
 
-In **Robot → Wiring**, assign the Smart Ports. **Robot → Drivetrain** detects a differential drive from the CAD assembly. Save the project and use `#[ozton::main("cad/robot.ozcad")]`. The [28002A example](examples/drivetrain-28002a/src/main.rs) starts its drive with these values.
+In **Robot → Wiring**, assign the Smart Ports. **Robot → Drivetrain** detects a differential drive from the CAD assembly. Save the project and use `#[ozton::main]`. The [28002A example](examples/drivetrain-28002a/src/main.rs) starts its drive with these values.
 
 ```rust
 let drive = hw.drivetrain;
@@ -28,65 +28,7 @@ let localization = LocalizationBuilder::new()
 let drivetrain = Drivetrain::new(drive.model, tracking, localization);
 ```
 
-For Rust-only firmware outside Hub, start with [first_robot.rs](examples/first_robot.rs).
-
-```rust
-use std::time::Duration;
-
-use ozton::{prelude::*, vexide::prelude::*};
-
-const ARCADE: Arcade = Arcade::new();
-
-struct Robot {
-    drivetrain: Drivetrain<Differential>,
-    controller: Controller,
-}
-
-impl Robot {
-    async fn forward(&mut self, _ctx: RunContext) -> ControlResult {
-        let input = ArcadeInput {
-            forward: 0.25,
-            turn: 0.0,
-        };
-        ARCADE
-            .hold(input, Duration::from_millis(500))
-            .run(&mut self.drivetrain)
-            .await?;
-        Ok(())
-    }
-
-    async fn driver(&mut self, _ctx: RunContext) -> ControlResult {
-        ARCADE
-            .drive(|| {
-                self.controller.state().map(|input| ArcadeInput {
-                    forward: input.left_stick.y(),
-                    turn: input.right_stick.x(),
-                })
-            })
-            .run(&mut self.drivetrain)
-            .await?;
-        Ok(())
-    }
-}
-
-#[ozton::main]
-async fn main(p: Peripherals) -> InitResult<Runtime<Robot>> {
-    let model = Differential::new(
-        [Motor::new(p.port_1, Gearset::Green, Direction::Reverse)],
-        [Motor::new(p.port_2, Gearset::Green, Direction::Forward)],
-    );
-    let robot = Robot {
-        drivetrain: Drivetrain::new(model, (), ()),
-        controller: p.primary_controller,
-    };
-    let ui = Ui::builder(p.display).build();
-    Ok(Runtime::new(robot)
-        .with_ui(ui)
-        .with_drivetrain(|r| &mut r.drivetrain)
-        .driver(Robot::driver)
-        .routes([Route::new("Forward", Robot::forward)]))
-}
-```
+Open `Cargo.toml` in Ozton Hub. The repository owns one physical document, `robot.ozton`. Edit component properties in Robot, then use **Save Project**. Build in Hub or run `ozton build` from the trusted project folder. See the [project layout](docs/src/content/docs/architecture.md).
 
 ## What is Ozton?
 
@@ -120,7 +62,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 1. Install the [desktop build prerequisites](CONTRIBUTING.md#development-setup), then run `cargo run --locked -p ozton-hub` from this checkout. On NixOS, enter `nix develop` first.
 2. Follow the [driving quickstart](examples/drivetrain-28002a/README.md) to run the six-motor starter in simulation and review the recording.
-3. For a two-motor robot, choose **New project…**, clear **Include the 28002A drivetrain** and choose an empty folder. Use [first_robot.rs](examples/first_robot.rs) as `src/main.rs` and stage a build in **Firmware**.
+3. Choose **New project…** and an empty folder. Import your assembly, verify wiring and save before building.
 
 Read the [guides](https://ozton.eli.best/docs/) or [Markdown index](https://ozton.eli.best/llms.txt). To build the docs locally, run `cd docs && bun install --frozen-lockfile && bun run dev`.
 

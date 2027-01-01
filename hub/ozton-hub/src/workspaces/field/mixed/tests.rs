@@ -343,7 +343,7 @@ fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
         .iter()
         .all(|tab| matches!(&tab.data, Some(Data::Camera(camera))
         if camera.pose.is_some() && camera.recording_enabled() && tab.history().is_some())));
-    assert!(root.path().join("runs").exists());
+    assert!(root.path().join(".ozton/runs").exists());
 
     let first = field.tabs[0].id;
     assert!(field.layout_locked(session));
@@ -408,7 +408,10 @@ fn preview_and_record_session_follow_live_phones_through_the_last_batch() {
     wait_for_save(&mut field);
     assert_eq!(field.tabs.len(), 1);
     let saved = ozton_analysis::log::read(&path).unwrap();
-    assert_eq!(root.path().join("runs").read_dir().unwrap().count(), 1);
+    assert_eq!(
+        root.path().join(".ozton/runs").read_dir().unwrap().count(),
+        1
+    );
     assert_eq!(saved.len(), 4);
     let synchronized = ozton_analysis::synchronized::SynchronizedSession::open(&path).unwrap();
     let name = &saved[0].input.as_ref().unwrap().id;
@@ -614,7 +617,7 @@ fn closing_the_only_camera_publishes_the_final_batch_and_save_notice() {
     let notices = field.poll(Some(root.path()), 0., &Default::default());
     assert!(notices
         .iter()
-        .any(|notice| matches!(notice, Ok("Recording saved to runs/"))));
+        .any(|notice| matches!(notice, Ok("Recording saved to project recordings"))));
     let saved = crate::log::read(&path).unwrap();
     let times = saved[0]
         .rows
@@ -633,7 +636,8 @@ fn closing_the_only_camera_publishes_the_final_batch_and_save_notice() {
 #[test]
 fn failed_start_is_visible_and_can_be_retried_without_repeated_auto_attempts() {
     let (root, mut field, view) = camera_session();
-    let blocked = root.path().join("runs");
+    let blocked = root.path().join(".ozton/runs");
+    std::fs::create_dir_all(root.path().join(".ozton")).unwrap();
     std::fs::write(&blocked, b"").unwrap();
     let first = field.poll(Some(root.path()), 0., &Default::default());
     assert!(first.iter().any(Result::is_err));

@@ -60,7 +60,7 @@ export const SIDEBAR: SidebarGroup[] = [
       { label: "Drive the simulator", slug: "simulator", href: "/docs/simulator/" },
       { label: "Onshape and components", slug: "sim-components", href: "/docs/sim-components/" },
       { label: "Ozton for iPhone", slug: "ios", href: "/docs/ios/" },
-      { label: "Rust-only firmware", slug: "rust-only", href: "/docs/rust-only/" },
+
       { label: "Building and uploading", slug: "deploy", href: "/docs/deploy/" },
     ],
   },

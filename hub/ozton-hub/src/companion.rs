@@ -203,7 +203,7 @@ struct Data {
     agents: Vec<ozton_workspace::instance::Agent>,
     cameras: BTreeMap<String, cameras::CameraSlot>,
     sessions: Vec<SessionStatus>,
-    runs_dir: Option<PathBuf>,
+    project_root: Option<PathBuf>,
     robot_tag: Option<ozton_analysis::project::RobotTag>,
     robot: Option<RobotView>,
     robot_tags: Vec<ozton_analysis::project::RobotTag>,
@@ -227,10 +227,10 @@ impl Listener {
     }
 
     pub fn start_recording(address: SocketAddr, project: &Path) -> Result<Self, crate::HubError> {
-        Self::bind(address, Some(project.canonicalize()?.join("runs")))
+        Self::bind(address, Some(project.canonicalize()?))
     }
 
-    fn bind(address: SocketAddr, runs_dir: Option<PathBuf>) -> Result<Self, crate::HubError> {
+    fn bind(address: SocketAddr, project_root: Option<PathBuf>) -> Result<Self, crate::HubError> {
         let direct = !address.ip().is_loopback();
         if !matches!(address.ip(), std::net::IpAddr::V4(ip) if ip.is_private()) {
             check_address(address)?;
@@ -258,7 +258,7 @@ impl Listener {
             controls: direct && pairing.controls,
             motion: direct && !pairing.images_only,
             approvals: (direct && pairing.mcp_approvals).then(Default::default),
-            runs_dir,
+            project_root,
             ..Data::default()
         }));
         let save = direct && (fresh || pairing.paused);

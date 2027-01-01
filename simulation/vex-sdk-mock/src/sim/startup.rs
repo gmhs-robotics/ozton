@@ -1,7 +1,4 @@
-use std::{
-    collections::{BTreeMap, VecDeque},
-    path::PathBuf,
-};
+use std::collections::{BTreeMap, VecDeque};
 
 use ozton_simulator::{
     PhysicsWorld, RobotCadBundle,
@@ -70,12 +67,7 @@ impl SimWorld {
         clock::set_speed_mode(clock::configured_speed());
 
         let cwd = std::env::current_dir().unwrap_or_default();
-        let bundle = settings()
-            .get("OZTON_SIM_ROBOT_BUNDLE")
-            .map(PathBuf::from)
-            .filter(|path| path.is_dir())
-            .unwrap_or_else(|| RobotCadBundle::bundle_dir_for_project(&cwd));
-        let mut robot = RobotCadBundle::load_from_dir(&bundle, Some(&cwd))
+        let mut robot = RobotCadBundle::load_from_project(&cwd)
             .and_then(|bundle| bundle.compile_for_project(&cwd))
             .unwrap_or_else(|e| panic!("[ozton-sim] failed to load CAD robot spec: {e}"));
 

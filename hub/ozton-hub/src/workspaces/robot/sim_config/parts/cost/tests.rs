@@ -78,8 +78,8 @@ fn missing_prices_stay_visible_until_explicitly_covered() {
 #[test]
 fn drivetrain_includes_configured_extras_and_uses_global_catalog() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let bundle = ozton_robot_model::RobotCadBundle::load_from_dir(&dir, None).unwrap();
+        .join("../../examples/drivetrain-28002a/robot.ozton");
+    let bundle = ozton_robot_model::RobotCadBundle::load_file(&dir, None).unwrap();
     let model = crate::models::RobotModel::load_sim(
         &bundle.compile().unwrap(),
         &bundle.meshes_path(),

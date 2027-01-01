@@ -21,8 +21,8 @@ fn redraw_keeps_the_cut_length_but_replaces_the_route() {
 fn replacing_and_cancelling_do_not_duplicate_or_mutate_saved_strings() {
     use ozton_robot_model::{CadConnector, RobotCadBundle};
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let mut bundle = RobotCadBundle::load_from_dir(&path, None).unwrap();
+        .join("../../examples/drivetrain-28002a/robot.ozton");
+    let mut bundle = RobotCadBundle::load_file(&path, None).unwrap();
     for (name, x) in [("A", 0.), ("B", 0.2), ("C", 0.3)] {
         bundle.constraints.connectors.push(CadConnector {
             id: name.into(),

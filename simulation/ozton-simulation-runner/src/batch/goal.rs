@@ -53,13 +53,29 @@ impl Score {
 
 impl Goal {
     pub(super) fn read(root: &Path) -> Result<BTreeMap<String, Self>, RunError> {
-        let path = root.join("sim-goals.json");
-        if !path.try_exists()? {
-            return Ok(BTreeMap::new());
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Test {
+            routine: String,
+            expect: Goal,
         }
-        let entries: BTreeMap<String, Self> = serde_json::from_slice(&std::fs::read(path)?)
-            .map_err(|e| RunError::Sim(format!("sim-goals.json: {e}")))?;
-        Ok(entries)
+        let directory = root.join("tests/simulation");
+        let mut goals = BTreeMap::new();
+        if directory.try_exists()? {
+            for entry in std::fs::read_dir(directory)? {
+                let path = entry?.path();
+                if path.extension().is_none_or(|ext| ext != "toml") {
+                    continue;
+                }
+                let test: Test = toml::from_str(&std::fs::read_to_string(&path)?)
+                    .map_err(|error| RunError::Sim(format!("{}: {error}", path.display())))?;
+                test.expect.validate(&test.routine)?;
+                if goals.insert(test.routine, test.expect).is_some() {
+                    return Err(RunError::Sim("Duplicate route goal".into()));
+                }
+            }
+        }
+        Ok(goals)
     }
 
     pub(super) fn validate(&self, route: &str) -> Result<(), RunError> {

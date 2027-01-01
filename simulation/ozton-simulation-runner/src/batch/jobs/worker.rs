@@ -91,10 +91,13 @@ impl Context<'_> {
         }
         let log = plan.single_log.clone().or_else(|| {
             save.then(|| {
-                job.root
-                    .join("runs")
-                    .join(format!("batch-{}", job.id))
-                    .join(format!("{index}-{seed}.log"))
+                ozton_analysis::project::simulation_directory(
+                    &job.root,
+                    &self.binary.revision,
+                    &route.label,
+                )
+                .join(format!("batch-{}", job.id))
+                .join(format!("{index:04}-{seed}.log"))
             })
         });
         let req = SingleRolloutRequest {

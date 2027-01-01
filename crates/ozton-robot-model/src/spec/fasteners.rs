@@ -152,8 +152,8 @@ mod tests {
     #[test]
     fn cad_motor_boxes_follow_their_housing_mesh() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-        let mut bundle = crate::RobotCadBundle::load_from_dir(&root, None).unwrap();
+            .join("../../examples/drivetrain-28002a/robot.ozton");
+        let mut bundle = crate::RobotCadBundle::load_file(&root, None).unwrap();
         // Legacy fixtures predate per-occurrence proxies. Supply one of
         // the chassis motor boxes as it would appear in a current import.
         let path = bundle

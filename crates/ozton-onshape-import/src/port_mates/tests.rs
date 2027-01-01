@@ -84,7 +84,7 @@ fn imports_scoped_motor_and_sensor_ports_and_preserves_saved_wiring() {
             .iter()
             .any(|w| w.contains("OZTON_PORT_22"))
     );
-    let mut bundle = RobotCadBundle::load_from_dir(&result.bundle.bundle_dir, None).unwrap();
+    let mut bundle = RobotCadBundle::load_file(&result.bundle.document_path, None).unwrap();
     let motor = bundle.constraints.motors[0].id.clone();
     let sensor = bundle.constraints.sensors[0].id.clone();
     assert_eq!(bundle.description().devices[&motor].port, 1);

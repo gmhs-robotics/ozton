@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn unapplied_band_changes_require_a_decision_before_leaving() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let mut bundle = RobotCadBundle::load_from_dir(&dir, None).unwrap();
+        .join("../../examples/drivetrain-28002a/robot.ozton");
+    let mut bundle = RobotCadBundle::load_file(&dir, None).unwrap();
     let spec = RubberBandSpec::new(RubberBandModel::OfficeDepot64Crepe, 1, 1);
     let band = RubberBand::from_spec(["A".into(), "B".into()], spec);
     bundle

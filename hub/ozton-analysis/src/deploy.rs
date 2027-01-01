@@ -20,7 +20,9 @@ use process::run;
 pub use process::{cargo_progress, query_cargo, run as run_streaming, CARGO_MISSING};
 mod build;
 mod toolchain;
-pub use build::{build, build_cancellable, build_with_features, BuildRevisions};
+pub use build::{
+    build, build_cancellable, build_commit, build_with_features, history, BuildRevisions,
+};
 pub(crate) use toolchain::firmware_command;
 mod artifacts;
 pub use artifacts::{artifacts, clean_artifacts, delete_artifact, verify, Artifact};
@@ -41,7 +43,7 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&o.stdout).trim().to_owned())
 }
 
-fn revision(root: &Path) -> (Option<String>, Option<bool>) {
+pub(crate) fn revision(root: &Path) -> (Option<String>, Option<bool>) {
     (
         git(root, &["rev-parse", "HEAD"]),
         git(root, &["status", "--porcelain", "--untracked-files=normal"]).map(|v| !v.is_empty()),

@@ -1,7 +1,7 @@
 //! Explicit CAD-backed robot specification (`SimRobotSpec`) and coordinate frames.
 //!
 //! Coordinates inside a compiled [`SimRobotSpec`] live in the robot's **drivetrain origin** frame
-//! (`[right, forward, up]`), while the canonical Onshape bundle (`cad/robot.ozcad/`) preserves
+//! (`[right, forward, up]`), while the canonical Onshape bundle (`robot.ozton`) preserves
 //! all imported CAD positions strictly relative to the **Onshape assembly origin `(0, 0, 0)`**.
 
 mod bundle;
@@ -20,12 +20,11 @@ mod validation;
 use std::collections::BTreeMap;
 
 pub use bundle::{
-    Attachment, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE, BUNDLE_SCHEMA_VERSION,
-    BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec, CadCompiler, CadConstraints,
-    CadGearMeta, CadGearRelation, CadGroup, CadHardware, CadMotorSpec, CadRevoluteJoint,
-    CadSensorKind, CadSensorSpec, CadWheelSpec, GearSeries, GroupMember, HardwareComponent,
-    OnshapeSource, RobotCadBundle, RotationalDofChain, RotationalDofMember,
-    load_project_description, project_description_path,
+    Attachment, BUNDLE_SCHEMA_VERSION, BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec,
+    CadCompiler, CadConstraints, CadGearMeta, CadGearRelation, CadGroup, CadHardware, CadMotorSpec,
+    CadRevoluteJoint, CadSensorKind, CadSensorSpec, CadWheelSpec, GearSeries, GroupMember,
+    HardwareComponent, OnshapeSource, ROBOT_FILE, RobotCadBundle, RotationalDofChain,
+    RotationalDofMember, SETUP_FILE, load_project_description, project_description_path,
 };
 pub use collider_fit::fit_custom_mesh_colliders;
 pub use connector_tags::{AutoConnectReport, OztonConnectorKind, OztonConnectorTag};
@@ -120,7 +119,7 @@ pub struct CadModelSpec {
     /// Recovered from the GLB when compiling the bundle.
     #[serde(skip)]
     pub chain_runs: Vec<crate::components::mechanical::chain::Run>,
-    /// Path relative to project root (canonically `cad/robot.ozcad/meshes.glb`).
+    /// Path relative to project root (canonically `robot.ozton`).
     pub glb_path: std::path::PathBuf,
     #[serde(default = "default_one")]
     pub metres_per_unit: f64,
@@ -163,7 +162,7 @@ pub struct PreloadSpec {
     pub quat_xyzw: [f64; 4],
 }
 
-/// Complete runnable simulation robot specification compiled from a canonical `cad/robot.ozcad/` bundle.
+/// Complete runnable simulation robot specification compiled from a canonical `robot.ozton` bundle.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct SimRobotSpec {
     #[serde(

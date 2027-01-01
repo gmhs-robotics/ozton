@@ -156,7 +156,7 @@ impl RobotModel {
             .collect();
         let bound = bindings.iter().flatten().count();
         if bound == 0 && !cad.body_occurrences.is_empty() {
-            return Err("GLB occurrence IDs do not match this Onshape CAD bundle (cad/robot.ozcad/). Re-import the Onshape assembly URL.".into());
+            return Err("GLB occurrence IDs do not match this Onshape CAD bundle (robot.ozton). Re-import the Onshape assembly URL.".into());
         }
         crate::app::journal::event(
             if bound == bindings.len() {

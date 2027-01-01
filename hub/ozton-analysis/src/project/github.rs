@@ -79,98 +79,18 @@ fn clone_into(
     if !deploy::run_streaming(cmd, Some(cancel), |_, _| {})? {
         return Err("Clone failed. Check the repository name and network. Private repositories require GitHub access through your Git credential helper.".into());
     }
-    let mut notes = prepare(&checkout)?;
-    let sibling = prepare_sibling(&checkout, &mut notes)?;
-    if cancel.is_cancelled() {
-        return Err("Clone cancelled".into());
-    }
-    // Reserve the project directory with create_dir, which never reuses an existing checkout.
-    fs::create_dir(&folder)?;
-    let root = folder.join(repo.name);
-    let result = (|| {
-        if let Some(sdk) = sibling {
-            fs::rename(sdk, folder.join("ozton"))?;
-        }
-        fs::rename(&checkout, &root)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_dir(&folder);
-    }
-    result?;
-    Ok(Import { root, notes })
-}
-
-fn prepare(root: &Path) -> Result<Vec<String>, AnalysisError> {
-    // Never follow a repository link to write the scaffold outside the checkout.
-    for name in ["Cargo.toml", "cad", "ozton.json", "vendor", "runs"] {
-        if root.join(name).is_symlink() {
+    for name in ["Cargo.toml", "robot.ozton", ".ozton"] {
+        if checkout.join(name).is_symlink() {
             return Err(format!("Expected a regular project entry at {name}").into());
         }
     }
-    if !root.join("Cargo.toml").is_file() {
-        return Err("Choose a robot repository with Cargo.toml at its root.".into());
+    super::load(&checkout)?;
+    if cancel.is_cancelled() {
+        return Err("Clone cancelled".into());
     }
-    deploy::read_firmware(root)?;
-    super::load_cad(root)?;
-    let mut notes = Vec::new();
-    if let Some(package) = super::sdk::package(root) {
-        let dest = package.directory(root);
-        if !dest.exists() && package.version.to_string() == super::sdk::VERSION {
-            if let Some(source) = super::installed_sdk() {
-                fs::create_dir_all(root.join("vendor"))?;
-                super::sdk::copy_bundle(&source, &dest)?;
-            }
-        }
-        if !dest.join("robot/ozton/Cargo.toml").is_file() {
-            notes.push(format!(
-                "This project needs the Ozton {} SDK.",
-                package.version
-            ));
-        }
-    }
-    Ok(notes)
-}
-
-// Keep sibling SDK dependencies isolated per project. Never rewrite the robot manifest.
-fn prepare_sibling(root: &Path, notes: &mut Vec<String>) -> Result<Option<PathBuf>, AnalysisError> {
-    let manifest: toml::Value = toml::from_str(&fs::read_to_string(root.join("Cargo.toml"))?)?;
-    let paths: Vec<_> = ["dependencies", "build-dependencies", "dev-dependencies"]
-        .into_iter()
-        .filter_map(|section| manifest.get(section)?.as_table())
-        .flat_map(|table| table.values())
-        .filter_map(|dep| dep.get("path")?.as_str()?.strip_prefix("../ozton/"))
-        .collect();
-    if paths.is_empty() {
-        return Ok(None);
-    }
-    let sdk = super::installed_sdk();
-    let missing: Vec<_> = paths
-        .into_iter()
-        .filter(|path| {
-            let relative = Path::new(path);
-            !relative
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-                || !sdk
-                    .as_ref()
-                    .is_some_and(|sdk| sdk.join(relative).join("Cargo.toml").is_file())
-        })
-        .collect();
-    let sibling = root.with_file_name("ozton");
-    if !missing.is_empty() || sibling.exists() {
-        notes.push(format!(
-            "Supply a compatible SDK at ../ozton for {}.",
-            if missing.is_empty() {
-                "this project".into()
-            } else {
-                missing.join(", ")
-            }
-        ));
-        return Ok(None);
-    }
-    if let Some(sdk) = sdk {
-        super::sdk::copy_bundle(&sdk, &sibling)?;
-        return Ok(Some(sibling));
-    }
-    Ok(None)
+    fs::rename(checkout, &folder)?;
+    Ok(Import {
+        root: folder,
+        notes: Vec::new(),
+    })
 }

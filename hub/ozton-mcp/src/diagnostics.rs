@@ -1,64 +1,24 @@
 //! Process-local journals for MCP invocations.
 use std::{path::Path, sync::OnceLock, time::Instant};
 
-use ozton_workspace::journal::{Event, Journal};
-
-enum Diagnostics {
-    Headless(Journal),
-    Desktop {
-        path: Option<&'static Path>,
-        record: fn(&str, &str),
-    },
+struct Diagnostics {
+    path: Option<&'static Path>,
+    record: fn(&str, &str),
 }
 
 static DIAGNOSTICS: OnceLock<Diagnostics> = OnceLock::new();
 
-/// Route embedded tool events to the desktop's journal and live console.
 pub fn attach(path: Option<&'static Path>, record: fn(&str, &str)) {
-    let _ = DIAGNOSTICS.set(Diagnostics::Desktop { path, record });
-}
-
-pub fn initialize() {
-    let journal = match Journal::open("mcp") {
-        Ok(journal) => journal,
-        Err(error) => {
-            eprintln!("Ozton diagnostic log unavailable: {error}");
-            return;
-        }
-    };
-    if DIAGNOSTICS.set(Diagnostics::Headless(journal)).is_ok() {
-        event("INFO", "started");
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            if let Some(Diagnostics::Headless(journal)) = DIAGNOSTICS.get() {
-                // Panic payloads can contain arbitrary command arguments.
-                journal.try_record_crash("Ozton command panicked");
-            }
-            previous(info);
-        }));
-    }
+    DIAGNOSTICS.get_or_init(|| Diagnostics { path, record });
 }
 
 pub fn path() -> Option<&'static Path> {
-    match DIAGNOSTICS.get()? {
-        Diagnostics::Desktop { path, .. } => *path,
-        Diagnostics::Headless(journal) => Some(journal.path()),
-    }
+    DIAGNOSTICS.get()?.path
 }
 
-fn event(level: &str, message: &str) {
-    match DIAGNOSTICS.get() {
-        Some(Diagnostics::Desktop { record, .. }) => record(level, message),
-        Some(Diagnostics::Headless(journal)) => {
-            if let Err(error) = journal.record(Event {
-                level,
-                source: "mcp",
-                message,
-            }) {
-                eprintln!("Ozton log write failed: {error}");
-            }
-        }
-        None => {}
+pub(crate) fn event(level: &str, message: &str) {
+    if let Some(diagnostics) = DIAGNOSTICS.get() {
+        (diagnostics.record)(level, message);
     }
 }
 

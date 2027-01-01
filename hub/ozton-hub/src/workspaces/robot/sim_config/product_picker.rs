@@ -123,8 +123,8 @@ impl Picker {
 #[test]
 fn assignment_round_trips_by_occurrence_without_changing_physics() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let mut bundle = RobotCadBundle::load_from_dir(&dir, None).unwrap();
+        .join("../../examples/drivetrain-28002a/robot.ozton");
+    let mut bundle = RobotCadBundle::load_file(&dir, None).unwrap();
     let original = bundle.compile().unwrap();
     let path = vec!["part/1".to_owned(), "A".to_owned()];
     let sibling = vec!["part".to_owned(), "1/A".to_owned()];

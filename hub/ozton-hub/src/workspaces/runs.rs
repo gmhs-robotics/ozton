@@ -301,7 +301,7 @@ impl Hub {
 
         let mut storage_rows: Vec<AnyElement> = Vec::new();
         if let Some(root) = self.model.root().map(Path::to_path_buf) {
-            let runs_dir = root.join("runs");
+            let runs_dir = crate::project::runs_dir(root.as_ref());
             let dir_str = runs_dir.display().to_string();
             let dir_copy = dir_str.clone();
             storage_rows.push(
@@ -348,7 +348,7 @@ impl Hub {
             storage_rows.push(
                 setting_row(
                     "Project recordings folder",
-                    "Open a robot project to manage its `runs/` folder, or open any standalone `.log` file.",
+                    "Open a robot project to manage its recordings, or open any standalone `.log` file.",
                     hi,
                     div()
                         .text_size(ui_px(12.))

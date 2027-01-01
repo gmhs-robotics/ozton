@@ -52,7 +52,7 @@ impl Drivetrain28002A {
     }
 }
 
-#[ozton::main("cad/robot.ozcad")]
+#[ozton::main]
 async fn main(hw: Hardware) -> InitResult<Runtime<Drivetrain28002A>> {
     let drive = hw.drivetrain;
     let tracking = Tracking::new(drive.tracking).await?;

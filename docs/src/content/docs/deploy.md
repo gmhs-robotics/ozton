@@ -7,13 +7,15 @@ description: "Compile a program without touching the Brain, then choose the exac
 
 Open a trusted robot project. Save changes in your editor and Hub. In **Firmware**, inspect the active build settings and logging choice. Select **Build** and wait for **Firmware staged**. You can do this with the USB cable disconnected.
 
-From a Hub-created project directory the equivalent Cargo compilation is
+In a trusted project directory, `ozton build` runs the same Hub build without a window. Use `ozton build --logging true` for the diagnostic preset. Both commands stage firmware without uploading it.
 
-```sh
-cargo build --release --target thumbv7a-vex-v5
-```
+## Rebuild a Git commit
 
-Add `--features logging` for the project’s diagnostic preset. Cargo produces a target artifact. Use Hub’s **Build** when you want an entry in **Staged builds**. The project’s `.cargo/config.toml` supplies V5 linker and standard library settings, so use the project directory when running Cargo.
+Commit Cargo.toml, Cargo.lock, robot.ozton and your Rust sources together. Open **Firmware → Staged builds → Git history** and choose **Build commit** for a trusted revision. The list shows the last 50 commits affecting the project. Use `ozton build --commit <hash>` for another local commit.
+
+Hub builds an isolated copy, uses that commit's locked dependencies and recorded project settings, and verifies the staged binary. Your working files stay in place. All revisions reuse the project target directory. The staged binaries live in `.ozton/builds/` and survive clearing the compiler cache.
+
+Hub retains five recent clean builds per profile and leaves modified or unversioned builds alone. Review those manually before deleting them. To roll back, check the commit and checksum, then explicitly select the staged binary. A build never starts a transfer.
 
 ## Choose what reaches the Brain
 

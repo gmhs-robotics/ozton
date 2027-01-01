@@ -1,8 +1,8 @@
 //! Wiring uses stable IDs for editing and the firmware resolver for the preview.
 mod preview;
 use ozton_robot::{
+    assembly::FirmwareHardware,
     calibration::Calibration,
-    ozcad::FirmwareHardware,
     wiring::{Field, Wiring},
 };
 use ozton_robot_model::RobotCadBundle;

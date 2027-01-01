@@ -21,27 +21,6 @@ pub fn metadata_ui(ui: &mut Form, p: &mut Project, can_change_game: bool) -> boo
     if changed {
         p.scene.set_game(p.game);
     }
-    ui.separator();
-    ui.strong("Field display");
-    ui.row(|ui| {
-        ui.label("Range ray lifetime");
-        changed |= ui.number(&mut p.scene.range_max_age_s, Some(0.01..=10.0), "s");
-    });
-    changed
-}
-
-pub fn cad_ui(ui: &mut Form, p: &mut Project) -> bool {
-    let mut changed = false;
-    if p.cad.is_some() {
-        ui.colored_label(
-            ui.p.yellow,
-            "Legacy standalone GLB setting ignored. Robot CAD is imported from Onshape URLs.",
-        );
-        if ui.button("Clear legacy GLB metadata") {
-            p.cad = None;
-            changed = true;
-        }
-    }
     changed
 }
 

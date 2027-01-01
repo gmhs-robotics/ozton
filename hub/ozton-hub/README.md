@@ -22,7 +22,7 @@ Hub creates a persistent `sd/` folder in the project on simulation launch. Eject
 
 ## Agent access
 
-Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by default. Use `ozton --mcp` for headless hosting. Configure access, standalone mode, and read-only permissions under **Settings → Agent & MCP**.
+Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by default. Keep Hub open. [Pair each MCP client](../ozton-mcp/README.md) once under **Settings → Agent & MCP**. Reconnecting preserves the client’s scope and running simulations.
 
 ## Robot projects
 
@@ -99,9 +99,9 @@ Use **Settings → Graphics** for antialiasing, shadows, reflections, full CAD, 
 
 Choose **Export → Render MP4 in Blender…** on a Field recording and save a new `.blend` file. Hub opens Blender and starts a 1080p60 H.264 movie beside the scene. It uses the full run and automatically cuts between whole-field, follow and scoring cameras. Install Blender 4.5 or later on the system path or set `OZTON_BLENDER` to the executable. The Cycles setup uses Persistent Data, Khronos PBR Neutral, adaptive sampling, denoising and the selected viewport light rig. Gym is the default. Enable your GPU in Blender’s **Preferences → System → Cycles Render Devices**. Hub benchmarks CPU and configured GPU rendering on reduced frames, selects the fastest tested combination of rendering and denoising devices, and caches the timings locally.
 
-In the **Robot** workspace, import an Onshape assembly URL into `cad/robot.ozcad/`, assign Smart Ports directly to recognized CAD components, and configure drivetrains, wiring, bands, strings, and manual AprilTag mounts in the contextual properties panel. Hub saves CAD wiring, geometry, and simulation settings in `cad/robot.ozcad/bundle.json`.
+In the **Robot** workspace, import an Onshape assembly URL into `robot.ozton`, assign Smart Ports directly to recognized CAD components, and configure drivetrains, wiring, bands, strings, and manual AprilTag mounts in the contextual properties panel. Hub saves wiring, geometry and physical properties in `robot.ozton`.
 
-Use **AprilTag** to survey an optional flat tag36h11 on the robot. Enter the ID (200–255), black-square side, height above the field floor, center offset from the tracking origin, and orientation of the tag top. **Save project settings** records the tag and model configuration in `ozton.json`.
+Use **AprilTag** to survey an optional flat tag36h11 on the robot. Enter the ID (200–255), black-square side, height above the field floor, center offset from the tracking origin, and orientation of the tag top. **Save project settings** records the tag and model configuration in `robot.ozton`.
 
 The CAD field includes the four VEX GPS code strips and tagCircle21h7 targets on the Override goals. Reference data comes from the [VEX Override field drawings and assembly guide](https://manuals.vex.com/v5/override/v2.2/appendix-a/), [VEX GPS strip installation guide](https://kb.vex.com/hc/en-us/articles/4402678201620-Mounting-the-GPS-Field-Code-Strips), and [Override Fusion part library](https://github.com/VEX-CAD/VEX-CAD-Fusion-360-Library/tree/main/Field%20Elements/Override). The targets are rendered for field reference. The desktop app does not simulate GPS or camera measurements.
 
@@ -125,9 +125,9 @@ GPUI renders the native app and `wgpu` draws the 3D views. Field places sessions
 
 ## Rust project IDE and deployment
 
-Open a CAD project with `Cargo.toml` and `cad/robot.ozcad/`, or create a project with an empty CAD scene to start an import. `ozton.json` stores Hub metadata, CAD references, and the tag survey. Projects without CAD wire hardware in Rust and run outside Hub. `Cargo.toml` owns the firmware package, binary, and V5 deployment metadata. Robot behavior stays in application Rust.
+Open `Cargo.toml` in Hub. New projects start with a working CAD assembly. Import Onshape to replace it. Cargo owns the game, build features and V5 settings. `robot.ozton` contains physical components, wiring, measurements and meshes.
 
-Open **Behaviors** to create simulated teammate profiles for autonomous and driver runs. Press **Shift+A** on the canvas to add nodes, drag between sockets to connect them, and right-click an input to disconnect it. Assign a profile to a route and save it to the project’s `behaviors.json`. **Field → Simulation** shows assignments, stress tests, and run events.
+Open **Behaviors** to create simulated teammate profiles for autonomous and driver runs. Press **Shift+A** on the canvas to add nodes, drag between sockets to connect them, and right-click an input to disconnect it. Assign a profile to a route and save it to the project’s `behaviors/`. **Field → Simulation** shows assignments, stress tests, and run events.
 
 Use the top-right **Build**, **Upload**, and **Run** buttons from any workspace. **Build** stages a checksum-verified firmware binary and its provenance in `.ozton/builds/<id>/`. **Upload** builds and uploads to the selected Brain slot without starting it. **Run** builds, uploads, and starts the selected Brain slot. In **Firmware**, choose the logging profile, manage staged builds, or click **Upload to slot N** to transfer a previously staged artifact. USB capture must be stopped before the Hub can upload.
 
@@ -140,7 +140,7 @@ The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code 
 
 Use **+** beside **Sessions** to start a session. Choose the field and optional physics estimates, then use **Choose sources → Add source** to configure a simulation, select a USB port, choose a paired iPhone or load an immutable recording. The Overview tab combines compatible sources. A Controller connection or running simulator provides field control throughout the session.
 
-The first ready live source starts recording automatically in the open project’s **runs** directory. Later sources join the same OZLOG. Field and physics controls lock during live use. Without a project, Hub previews only. Stopping and restarting recording appends later observations to the same file. Each producer retains its own clock and stream identities. No preview samples are copied into the file.
+The first ready live source starts recording automatically in the open project’s `.ozton/runs` directory. Later sources join the same OZLOG. Field and physics controls lock during live use. Without a project, Hub previews only. Stopping and restarting recording appends later observations to the same file. Each producer retains its own clock and stream identities. No preview samples are copied into the file.
 
 MCP exposes sessions and source capabilities in **workspace_state**. Use **hub_field** with an approved desktop connection to select sessions, configure sources and field physics, record, manage simulations and review calibration. Remote field control is limited to simulation. **calibrate_sessions** accepts a project and a list of saved session paths and returns a read-only report.
 

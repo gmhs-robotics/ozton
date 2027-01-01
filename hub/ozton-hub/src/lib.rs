@@ -27,14 +27,6 @@ use ozton_scene::field_map;
 use ozton_workspace::project;
 pub(crate) use ui::Form;
 
-pub fn mcp_settings() -> std::io::Result<ozton_mcp::mcp::Settings> {
-    match std::fs::File::open(prefs_path()) {
-        Ok(file) => Ok(serde_json::from_reader::<_, app::preferences::Preferences>(file)?.mcp),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
-        Err(e) => Err(e),
-    }
-}
-
 pub fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<std::path::PathBuf>) {
     app::journal::initialize();
     ozton_mcp::diagnostics::attach(app::journal::path(), |level, message| {

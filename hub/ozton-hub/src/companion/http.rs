@@ -214,9 +214,9 @@ pub(super) fn snapshot(state: &Connection) -> serde_json::Value {
     if !data.robot_tags.is_empty() {
         payload["robot_tags"] = serde_json::json!(data.robot_tags);
     }
-    let runs = data.runs_dir.clone();
+    let runs = data.project_root.clone();
     drop(data);
-    let root = runs.as_deref().and_then(std::path::Path::parent);
+    let root = runs.as_deref();
     payload["jobs"] = root
         .map(|dir| jobs::list(Some(dir), false))
         .unwrap_or_default()
@@ -226,10 +226,9 @@ pub(super) fn snapshot(state: &Connection) -> serde_json::Value {
 }
 
 async fn job_list(State(state): State<Connection>) -> Json<Vec<serde_json::Value>> {
-    let dir = state.data.lock().unwrap().runs_dir.clone();
+    let dir = state.data.lock().unwrap().project_root.clone();
     Json(
         dir.as_deref()
-            .and_then(std::path::Path::parent)
             .map(|root| jobs::list(Some(root), true))
             .unwrap_or_default(),
     )
@@ -239,9 +238,8 @@ async fn job(
     State(state): State<Connection>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let dir = state.data.lock().unwrap().runs_dir.clone();
+    let dir = state.data.lock().unwrap().project_root.clone();
     dir.as_deref()
-        .and_then(std::path::Path::parent)
         .and_then(|root| jobs::status(&id, Some(root)))
         .map(Json)
         .ok_or(StatusCode::NOT_FOUND)
@@ -268,10 +266,9 @@ async fn batch(
         .data
         .lock()
         .expect("companion data lock poisoned")
-        .runs_dir
+        .project_root
         .clone();
     runs.as_deref()
-        .and_then(std::path::Path::parent)
         .and_then(|project| progress::results(project, &id, offset))
         .map(Json)
         .ok_or(StatusCode::NOT_FOUND)

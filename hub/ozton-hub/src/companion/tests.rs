@@ -92,9 +92,9 @@ fn published_robot_follows_the_loaded_assembly() {
     };
 
     use ozton_simulator::RobotCadBundle;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let bundle = RobotCadBundle::load_from_dir(&root, None).unwrap();
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton");
+    let bundle = RobotCadBundle::load_file(&root, None).unwrap();
     let mut model = crate::models::RobotModel::load_sim(
         &bundle.compile().unwrap(),
         &bundle.meshes_path(),

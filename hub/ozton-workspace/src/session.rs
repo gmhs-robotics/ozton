@@ -22,15 +22,15 @@ where
     Ok(json!({"offset":offset,"count":data.len(),"next_offset":next,"items":data}))
 }
 fn window(input: &Value) -> Result<(f64, f64), crate::WorkspaceError> {
-    let lo: f64 = input.arg("start_s")?;
-    let hi: f64 = input.arg("end_s")?;
+    let lo = input.arg::<Option<f64>>("start_s")?.unwrap_or(0.);
+    let hi = input.arg::<Option<f64>>("end_s")?.unwrap_or(f64::MAX);
     if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || hi < lo {
         return Err("Invalid interval".into());
     }
     Ok((lo, hi))
 }
 /// Execute a session-scoped analysis command directly on an already-decoded session.
-/// Used by both the standalone MCP and the running Hub's local IPC server.
+/// Used by the desktop, its HTTP MCP listener and local IPC.
 pub(crate) fn dispatch(
     cmd: &str,
     input: &Value,
@@ -38,6 +38,8 @@ pub(crate) fn dispatch(
     path: &str,
     session_index: usize,
 ) -> Result<Value, crate::WorkspaceError> {
+    let offset = input.arg::<Option<usize>>("offset")?.unwrap_or_default();
+    let limit = input.arg::<Option<usize>>("limit")?.unwrap_or(50);
     let result = match cmd {
         "inspect" => json!({
             "path": path,
@@ -46,11 +48,36 @@ pub(crate) fn dispatch(
             "sessions": [analysis::summary(s)]
         }),
         "channels" => channels::describe(s),
-        "events" => page(
-            s.event_indices.iter().map(|&i| analysis::row(&s.rows[i])),
-            input.arg("offset")?,
-            input.arg("limit")?,
-        )?,
+        "telemetry-window" => {
+            let mut data = channels::window(s, input, offset)?;
+            data["path"] = json!(path);
+            data["session_index"] = json!(session_index);
+            data
+        }
+        "events" => {
+            let (start, end) = window(input)?;
+            let bounded = input["start_s"].is_number() || input["end_s"].is_number();
+            let contains = input["contains"].as_str().map(str::to_lowercase);
+            let level = input["level"].as_str();
+            let events = s
+                .event_indices
+                .iter()
+                .filter_map(|&index| s.rows.get(index))
+                .filter(|row| {
+                    (!bounded || row.time.is_some_and(|time| (start..=end).contains(&time)))
+                        && level.is_none_or(|level| row.text("level").eq_ignore_ascii_case(level))
+                        && contains.as_ref().is_none_or(|needle| {
+                            row.kind.to_lowercase().contains(needle)
+                                || analysis::event_title(row).to_lowercase().contains(needle)
+                        })
+                })
+                .map(analysis::row);
+            if input["newest_first"] == true {
+                page(events.rev(), offset, limit)?
+            } else {
+                page(events, offset, limit)?
+            }
+        }
         "query" => {
             let kind: &str = input.arg("kind")?;
             let (lo, hi) = window(input)?;
@@ -62,8 +89,8 @@ pub(crate) fn dispatch(
                             && r.time.is_some_and(|t| t >= lo && t <= hi)
                     })
                     .map(analysis::row),
-                input.arg("offset")?,
-                input.arg("limit")?,
+                offset,
+                limit,
             )?
         }
         "series" => {
@@ -74,8 +101,8 @@ pub(crate) fn dispatch(
             let (lo, hi) = window(input)?;
             page(
                 data.iter().filter(|p| p[0] >= lo && p[0] <= hi),
-                input.arg("offset")?,
-                input.arg("limit")?,
+                offset,
+                limit,
             )?
         }
         "tracking-error" => tuning::error(

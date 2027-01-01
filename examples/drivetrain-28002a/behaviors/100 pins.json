@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "name": "100 pins",
+  "nodes": [
+    {
+      "id": "Start",
+      "op": {
+        "type": "elapsed",
+        "seconds": 0.1
+      },
+      "inputs": []
+    },
+    {
+      "id": "Pins",
+      "op": {
+        "type": "sequence",
+        "items": [
+          {
+            "pin": "red"
+          }
+        ]
+      },
+      "inputs": []
+    },
+    {
+      "id": "Feed",
+      "op": {
+        "type": "action",
+        "count": 100,
+        "interval_s": 0.5,
+        "timeout_s": 2
+      },
+      "inputs": [
+        "Start",
+        "Pins"
+      ]
+    },
+    {
+      "id": "Total",
+      "op": {
+        "type": "count",
+        "target": 100
+      },
+      "inputs": [
+        "Feed"
+      ]
+    },
+    {
+      "id": "Check",
+      "op": {
+        "type": "assert",
+        "timeout_s": 60,
+        "message": "Fewer than 100 releases"
+      },
+      "inputs": [
+        "Total"
+      ]
+    }
+  ],
+  "layout": {
+    "Start": [
+      0.04,
+      0.04
+    ],
+    "Pins": [
+      0.04,
+      0.23
+    ],
+    "Feed": [
+      0.315,
+      0.085
+    ],
+    "Total": [
+      0.315,
+      0.375
+    ],
+    "Check": [
+      0.59,
+      0.33
+    ]
+  }
+}

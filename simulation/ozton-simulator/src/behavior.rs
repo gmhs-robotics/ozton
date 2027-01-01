@@ -4,6 +4,9 @@ mod program;
 mod runtime;
 mod schedule;
 mod storage;
+fn zero_position(xy: &[f32; 2]) -> bool {
+    *xy == [0.; 2]
+}
 mod trace;
 use std::collections::BTreeMap;
 
@@ -40,7 +43,7 @@ pub struct Node {
     pub id: String,
     #[serde(default)]
     pub inputs: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "zero_position")]
     pub xy: [f32; 2],
     pub op: Op,
 }

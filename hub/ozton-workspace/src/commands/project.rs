@@ -9,7 +9,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "project-info",
-        tool: tool!("Inspect a CAD project, its firmware package, and optional Ozton metadata.", false, true;
+        tool: tool!("Inspect a CAD project, its firmware package, and Cargo metadata.", false, true;
             directory: Option<String>,
         ),
     },
@@ -34,7 +34,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "behaviors-save",
-        tool: tool!("Validate and save the complete behaviors.json document including route assignments. Read before editing.", false, false;
+        tool: tool!("Validate and save the behavior graphs including route assignments. Read before editing.", false, false;
             directory: Option<String>,
             document_json: String,
         ),
@@ -49,7 +49,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "robot-import-onshape",
-        tool: tool!("Import an Onshape assembly URL into a project's canonical cad/robot.ozcad/ bundle (meshes + explicit mates & gear relations).", false, false;
+        tool: tool!("Import an Onshape assembly URL into a project's canonical robot.ozton document.", false, false;
             url: String,
             directory: Option<String>,
         ),
@@ -60,16 +60,15 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "init",
-        tool: tool!("Scaffold a CAD project in an empty folder or add metadata to an existing CAD project. Set template to drivetrain for a working sample robot, or omit to start with an empty CAD scene.", false, false;
+        tool: tool!("Create a project with the 28002A CAD assembly.", false, false;
             directory: String,
             name: String,
-            template: Option<String>,
         ),
     },
     Command {
         name: "validate",
         tool: tool!("Validate a robot project manifest.", false, true;
-            robot_json: Option<String>,
+            manifest: Option<String>,
         ),
     },
     Command {
@@ -81,14 +80,14 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "output-history",
-        tool: tool!("Read saved Ozton Output diagnostics, newest journal first, including failed uploads and USB retries. Process defaults to hub, or request mcp. Exact source (e.g. build+upload or usb) and level, message substring, Unix ms lower bound. Follow next_cursor even on empty pages. Limit 1..200.", false, true;
+        tool: tool!("Read saved Ozton Output diagnostics, newest journal first, including failed uploads and USB retries. Use source mcp for client activity in Hub. Exact source (e.g. build+upload or usb) and level, message substring, Unix ms lower bound. Follow next_cursor even on empty pages. Limit 1..200.", false, true;
             process: Option<String>, source: Option<String>, level: Option<String>, contains: Option<String>, since_ms: Option<u64>, cursor: Option<String>, limit: Option<usize>,
         ),
     },
     Command {
         name: "runs",
-        tool: tool!("List saved recordings newest first with filename hints. Set include_batches for simulation jobs. Follow next_offset and use inspect for recorded sources. Limit 1..1000.", false, true;
-            directory: Option<String>, include_batches: Option<bool>, offset: Option<usize>, limit: Option<usize>,
+        tool: tool!("Find recent recordings by source (simulation, usb, camera, mixed, sd, archive), commit prefix, route, job or seed without reading telemetry. Set include_batches for all sweeps. Job or seed implies batches. Defaults to 25 newest, max 1000. Follow next_offset. Use inspect on the returned path.", false, true;
+            directory: Option<String>, include_batches: Option<bool>, source: Option<String>, commit: Option<String>, route: Option<String>, job: Option<String>, seed: Option<u64>, offset: Option<usize>, limit: Option<usize>,
         ),
     },
 ];

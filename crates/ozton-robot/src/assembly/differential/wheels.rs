@@ -4,7 +4,7 @@ use super::{
     DescriptionError, invalid,
     transmission::{Shaft, Transmission},
 };
-use crate::ozcad::geometry::{Bounds, Configuration};
+use crate::assembly::geometry::{Bounds, Configuration};
 
 pub(super) struct Wheels {
     pub occurrences: BTreeSet<Vec<String>>,
