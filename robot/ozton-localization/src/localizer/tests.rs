@@ -353,6 +353,33 @@ fn delayed_packets_during_spin_and_return_to_traction() {
 }
 
 #[test]
+fn cumulative_encoder_noise_does_not_accumulate_with_poll_rate() {
+    use crate::localization::wheel_odometry::{DriveWheels, WheelOdometry};
+
+    let wheels = WheelOdometry::new([]);
+    let config = VelocityConfig::default();
+    let before = Snapshot {
+        drive: [Some(qty!(0 m)); 2],
+        imu: Some(qty!(0 deg)),
+        ..Default::default()
+    };
+    for mode in [DriveWheels::Forward, DriveWheels::ForwardAndHeading] {
+        let variance = |distance: f64| {
+            let after = Snapshot {
+                drive: [Some(qty!((distance) m)); 2],
+                ..before
+            };
+            wheels
+                .delta(before, after, Some(mode), Some(qty!(0.3 m)), true, config)
+                .1
+        };
+        assert_eq!(variance(0.0), 0.0);
+        assert!((variance(1.0) - config.drive_variance_per_meter).abs() < 1e-12);
+        assert!((variance(1.0) - 100.0 * variance(0.01)).abs() < 1e-12);
+    }
+}
+
+#[test]
 fn independent_sources_contribute_in_proportion_to_precision() {
     use glam::DVec3;
 
