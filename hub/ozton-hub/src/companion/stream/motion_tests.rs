@@ -30,7 +30,7 @@ fn watch_format(
             .header("Authorization", format!("Bearer {}", phone.token))
             .header("Content-Type", "application/json");
         if native {
-            builder.header("Ozton-Subscription", "render/5")
+            builder.header("Ozton-Subscription", "render/6")
         } else {
             builder
         }
@@ -38,7 +38,7 @@ fn watch_format(
     if !native {
         assert!(matches!(
             request()
-                .header("Ozton-Subscription", "telemetry/5")
+                .header("Ozton-Subscription", "telemetry/6")
                 .send(view.to_string()),
             Err(ureq::Error::StatusCode(406))
         ));
@@ -53,14 +53,14 @@ fn watch_format(
             .headers()
             .get("Ozton-Subscription")
             .map(|h| h.to_str().unwrap()),
-        native.then_some("render/5")
+        native.then_some("render/6")
     );
     let mut reader = flate2::read::GzDecoder::new(Meter::new(response.body_mut().as_reader()));
     let (meta, geometry) = read_packet(&mut reader);
     assert_eq!(meta["geometry"], true);
     assert!(phone.has_motion_sessions());
     let (count, batches) = if native {
-        assert_eq!(meta["ozlog"], 5);
+        assert_eq!(meta["ozlog"], ozton_log::SCHEMA);
         let offset = meta["geometryBytes"].as_u64().unwrap() as usize;
         assert!(offset > 0);
         (

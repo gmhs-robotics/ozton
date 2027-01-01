@@ -2,7 +2,7 @@
 
 use std::{io, time::Duration};
 
-use super::{StreamId, Value, encode::field_vector, encode_record, flat, invalid};
+use super::{StreamId, Value, encode_in, invalid};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PoseMethod {
@@ -19,25 +19,6 @@ impl PoseMethod {
             Self::Truth => "truth",
             Self::Observed => "observed",
             Self::Fused => "fused",
-        }
-    }
-
-    pub(super) fn from_flat(method: flat::PoseMethod) -> Option<Self> {
-        Some(match method {
-            flat::PoseMethod::Estimated => Self::Estimated,
-            flat::PoseMethod::Truth => Self::Truth,
-            flat::PoseMethod::Observed => Self::Observed,
-            flat::PoseMethod::Fused => Self::Fused,
-            _ => return None,
-        })
-    }
-
-    fn as_flat(self) -> flat::PoseMethod {
-        match self {
-            Self::Estimated => flat::PoseMethod::Estimated,
-            Self::Truth => flat::PoseMethod::Truth,
-            Self::Observed => flat::PoseMethod::Observed,
-            Self::Fused => flat::PoseMethod::Fused,
         }
     }
 
@@ -101,22 +82,6 @@ impl RobotPose {
         })
     }
 
-    pub(super) fn from_flat(pose: flat::RobotPose<'_>) -> Option<Self> {
-        let position = pose.position();
-        let pose = Self {
-            method: PoseMethod::from_flat(pose.method())?,
-            x_m: position.x_m(),
-            y_m: position.y_m(),
-            heading_rad: position.heading_rad(),
-            uncertainty: PoseUncertainty {
-                x_std_m: pose.x_std_m(),
-                y_std_m: pose.y_std_m(),
-                heading_std_rad: pose.heading_std_rad(),
-            },
-        };
-        pose.is_valid().then_some(pose)
-    }
-
     fn is_valid(self) -> bool {
         let uncertainty = self.uncertainty;
         [self.x_m, self.y_m, self.heading_rad]
@@ -154,43 +119,59 @@ impl RobotPose {
             out.clear();
             return Err(invalid("invalid robot pose or standard deviation"));
         }
-        encode_record(out, stream, Some(time), |builder| {
-            let position = flat::PlanarPose::new(self.x_m, self.y_m, self.heading_rad);
-            let fields = field_vector(builder, context, |name| check_context_name(name, false))?;
-            let pose = flat::RobotPose::create(
-                builder,
-                &flat::RobotPoseArgs {
-                    method: self.method.as_flat(),
-                    position: Some(&position),
-                    x_std_m: uncertainty.x_std_m,
-                    y_std_m: uncertainty.y_std_m,
-                    heading_std_rad: uncertainty.heading_std_rad,
-                    observation: None,
-                    fields,
-                },
-            );
-            Ok((flat::Payload::RobotPose, pose.as_union_value()))
-        })
+        let fields = [
+            Some(("method", Value::Text(self.method.label()))),
+            Some(("x_m", Value::Number(self.x_m))),
+            Some(("y_m", Value::Number(self.y_m))),
+            Some(("heading_rad", Value::Number(self.heading_rad))),
+            uncertainty
+                .x_std_m
+                .map(|value| ("x_std_m", Value::Number(value))),
+            uncertainty
+                .y_std_m
+                .map(|value| ("y_std_m", Value::Number(value))),
+            uncertainty
+                .heading_std_rad
+                .map(|value| ("heading_std_rad", Value::Number(value))),
+        ];
+        encode_in(
+            out,
+            stream,
+            "ROBOT_POSE",
+            Some(time),
+            fields
+                .into_iter()
+                .flatten()
+                .map(PoseField::Core)
+                .chain(context.into_iter().map(PoseField::Context)),
+        )
     }
 }
 
-pub(super) fn check_context_name(name: &str, has_observation: bool) -> io::Result<()> {
-    if matches!(
-        name,
-        "method" | "x_m" | "y_m" | "heading_rad" | "x_std_m" | "y_std_m" | "heading_std_rad"
-    ) || has_observation
-        && matches!(
-            name,
-            "sequence"
-                | "field_map_id"
-                | "field_map_revision"
-                | "lock_id"
-                | "tag_id"
-                | "confidence"
-                | "reprojection_rmse_px"
-        )
-    {
-        return Err(invalid("pose context duplicates a schema-defined field"));
+enum PoseField<'a> {
+    Core((&'a str, Value<'a>)),
+    Context((&'a str, Value<'a>)),
+}
+
+impl super::Field for PoseField<'_> {
+    fn with_value<R>(self, visit: impl FnOnce(&str, Value<'_>) -> io::Result<R>) -> io::Result<R> {
+        match self {
+            Self::Core((name, value)) => visit(name, value),
+            Self::Context((name, value)) => {
+                if matches!(
+                    name,
+                    "method"
+                        | "x_m"
+                        | "y_m"
+                        | "heading_rad"
+                        | "x_std_m"
+                        | "y_std_m"
+                        | "heading_std_rad"
+                ) {
+                    return Err(invalid("pose context duplicates a pose field"));
+                }
+                visit(name, value)
+            }
+        }
     }
-    Ok(())
 }

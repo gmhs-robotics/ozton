@@ -30,10 +30,10 @@
 
 | Workspace / area | Owns |
 | --- | --- |
-| Root (`Cargo.toml`) — `crates/` | Shared host/firmware libraries: `ozton-math` (SI units, control math), `ozton-log` (`OZLOG v5` schema + bindings), `ozton-game` (portable perimeter, season traits, CAD-measured game pieces, GPS vision map), `ozton-rigid-body` (materials, contacts, colliders), `ozton-robot` (physical wiring and explicit device resolution), `ozton-robot-model` (CAD bundle, hardware TOML catalog, compiled robot spec), `onshape-api` & `ozton-onshape-import`. |
+| Root (`Cargo.toml`) — `crates/` | Shared host/firmware libraries: `ozton-math` (SI units, control math), `ozton-log` (`OZLOG v6` codec), `ozton-game` (portable perimeter, season traits, CAD-measured game pieces, GPS vision map), `ozton-rigid-body` (materials, contacts, colliders), `ozton-robot` (physical wiring and explicit device resolution), `ozton-robot-model` (CAD bundle, hardware TOML catalog, compiled robot spec), `onshape-api` & `ozton-onshape-import`. |
 | Root (`Cargo.toml`) — `simulation/` | `ozton-simulator` (Rapier 3D physics, component simulation, behavior profiles, live session protocol) and `ozton-simulation-runner` (host firmware builds, headless runner, shared batch/job pool). |
 | Root (`Cargo.toml`) — `hub/` | `ozton-analysis` (`OZLOG` decode, recording, telemetry queries, firmware staging/verification), `ozton-v5` (V5 binary/transport), `ozton-workspace` (shared project/sim/capture/recording backend + IPC), `ozton-mcp` (Streamable HTTP MCP frontend), `ozton-scene` (headless field/CAD scene, finishes, replay), `ozton-graphics` (pacing/upscaling), `ozton-hub` (GPUI + `wgpu` desktop app, companion listener). |
-| Root (`Cargo.toml`) — `tools/xtask/` | Codegen and packaging (`bindings`, `themes`, `stage-sdk`). |
+| Root (`Cargo.toml`) — `tools/xtask/` | Codegen and packaging (`themes`, `stage-sdk`). |
 | `robot/Cargo.toml` | VEX V5 (`vexide`) firmware crates pulled together by `ozton`: `ozton-drivetrain`, `ozton-tracking`, `ozton-localization`, `ozton-motion`, `ozton-runtime`, `ozton-ui`, `ozton-diagnostics`, `ozton-macros`. |
 | `simulation/vex-sdk-mock/` | Standalone Cargo patch translating V5 SDK calls into host simulator actions and sensors. |
 | `ios/Ozton Hub.xcodeproj` | SwiftUI + Metal iPhone companion (GPS/AprilTag vision, 60 Hz Metal live rendering, remote monitoring/approvals). |
@@ -42,7 +42,7 @@
 ## Core invariants
 
 ### One format, one code path
-* `OZLOG v5` (`crates/ozton-log/schema/ozlog.fbs`) is the single format for live telemetry, SD/USB `.log` recordings, simulator captures, and iPhone pose streams. Files and live streams are transports wrapping `OZLOG`, not separate formats.
+* `OZLOG v6` (`crates/ozton-log/FORMAT.md`) is the single format for live telemetry, SD/USB `.log` recordings, simulator captures, and iPhone pose streams. Files and live streams are transports wrapping `OZLOG`, not separate formats.
 * When replacing or unifying an implementation, retire the old path in the same change. Do not keep parallel streaming stacks, duplicate physics/playback worker threads, or compatibility branches alive side by side.
 * Route shared commands, settings, and event models through one backend (`ozton-workspace`) across desktop Hub, its embedded HTTP MCP listener, USB, Replay, and Simulation. Agent access requires an open Hub and a revocable per-client key. Use `recent_activity` before launching new simulations. Field sessions own one robot and one operator-selected field. Source capabilities govern admission and controls. Choose field and physics before sources and lock them during live use. In an open project, recording starts automatically with the first ready source, interleaves native OZLOG frames into one file per session and honors manual pause. Preview stays in memory. Keep one project-wide save action.
 
@@ -83,7 +83,7 @@ When you modify a source on the left, update or regenerate everything on the rig
 
 | If you change… | Also update / run… |
 | --- | --- |
-| `crates/ozton-log/schema/ozlog.fbs` | Run `cargo xtask bindings` (CI checks `--check`); verify decode in `ozton-analysis` and `ios/`. |
+| `crates/ozton-log/FORMAT.md` | Keep the Rust codec and Swift implementation in sync and verify decoding in `ozton-analysis` and `ios/`. |
 | `hub/ozton-hub/themes/` | Run `cargo xtask themes` (CI checks `--check`) to regenerate SwiftUI palettes. |
 | `crates/ozton-game/catalog/game.toml` `[vision]` | Bump `revision` for geometry changes; run `cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --write` (CI checks `--check`). |
 | Workspace crate membership | Set `<crate>.opt-level = 0` under `[profile.dev.package]` in every workspace that builds it (`Cargo.toml`, `robot/Cargo.toml`); update `tools/xtask/sdk.toml` if shipped with the desktop SDK. |
@@ -97,7 +97,7 @@ When you modify a source on the left, update or regenerate everything on the rig
 
 Read these only when working in their domain:
 
-* **OZLOG wire schema:** `crates/ozton-log/schema/ozlog.fbs`
+* **OZLOG wire schema:** `crates/ozton-log/FORMAT.md`
 * **Hardware, material, and field CAD catalogs:** `crates/ozton-robot-model/catalog/README.md`
 * **VEX GPS field vision map:** `crates/ozton-game/catalog/vision.md`
 * **Companion HTTP/Metal streaming protocol v1:** `hub/ozton-hub/companion/v1/README.md`
@@ -226,8 +226,7 @@ cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked 
 cargo clippy --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging -- -D warnings
 cargo run --locked -p ozton-hub --bin ozton -- build examples/drivetrain-28002a
 
-# Generated bindings / palettes / vision map drift checks
-cargo xtask bindings --check
+# Generated palettes / vision map drift checks
 cargo xtask themes --check
 cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --check
 ```

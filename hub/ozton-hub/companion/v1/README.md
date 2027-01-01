@@ -44,7 +44,7 @@ Endpoints are read-only with respect to robot hardware.
 | `GET /v1/jobs/{id}` | Empty | 200 with one job report |
 | `GET /v1/sessions/{id}` | Empty | 200 with the current Field snapshot |
 | `GET /v1/batches/{id}/{offset}` | Empty | 200 with up to 32 run results |
-| `POST /v1/cameras/{id}/poses` | Raw OZLOG v5, 1–16 observations, up to 32 KiB | 204 |
+| `POST /v1/cameras/{id}/poses` | Raw OZLOG v6, 1–16 observations, up to 32 KiB | 204 |
 | `POST /v1/cameras/{id}/frame` | Optional upright JPEG with `X-Ozton-Sequence` | 204 |
 | `POST /v1/cameras/{id}/diagnostics` | JSON diagnostic batch up to 8 KiB | 204 |
 
@@ -85,9 +85,9 @@ Use the robot camera parameters below with either a numeric `session` or a `job`
 
 | `motion` | `Ozton-Subscription` | Binary payload |
 | --- | --- | --- |
-| `true` | `render/5` | Optional mesh batches followed by OZLOG v5 display poses. The iPhone requests this by default when motion is available. |
+| `true` | `render/6` | Optional mesh batches followed by OZLOG v6 display poses. The iPhone requests this by default when motion is available. |
 | `true` | Omitted | Original count-prefixed Metal poses followed by optional mesh batches for older clients. |
-| `true` | `telemetry/5` | Original live simulator records for telemetry consumers. |
+| `true` | `telemetry/6` | Original live simulator records for telemetry consumers. |
 | `false` or omitted | Omitted | JPEG when motion is disabled or a mesh cannot be installed. |
 
 For JPEG, metadata includes `projection`, `frame` (session snapshot), `stream` (opaque ID) and `sequence`. Consume only the newest complete frame. Acknowledge it with `{"stream":"…","sequence":1,"view":{"session":3,"yaw":0.65,"pitch":0.65,"zoom":1}}`. Use the same source and current camera. Acknowledgments are cumulative. Three outstanding images suspend rendering until feedback arrives. The stream closes on sustained backpressure or loss of the source. The JPEG mode has a 40 ms render interval. Network, GPU and simulator throughput determine actual delivery.
@@ -108,10 +108,10 @@ Hub waits up to 60 seconds for that acknowledgment. The binary payload is capped
 
 ### Negotiated OZLOG streams
 
-To negotiate OZLOG, send one `Ozton-Subscription` header with `motion: true`. Hub echoes the selected value and returns 406 for unsupported versions. Duplicate headers or a subscription on an image request return 400. If an older Hub omits the echo, the iPhone decodes the original Metal layout above. It rejects any unexpected selection. A telemetry consumer must require the `telemetry/5` echo before interpreting the body as simulator records. The same authorization, source selection, gzip, frame limits and cumulative feedback apply throughout a stream.
+To negotiate OZLOG, send one `Ozton-Subscription` header with `motion: true`. Hub echoes the selected value and returns 406 for unsupported versions. Duplicate headers or a subscription on an image request return 400. If an older Hub omits the echo, the iPhone decodes the original Metal layout above. It rejects any unexpected selection. A telemetry consumer must require the `telemetry/6` echo before interpreting the body as simulator records. The same authorization, source selection, gzip, frame limits and cumulative feedback apply throughout a stream.
 
-- `render/5` carries a resolved display snapshot. JSON includes `ozlog: 5`, `mesh` and `geometryBytes`. The first `geometryBytes` bytes are the optional batch section above, starting at the batch count. The rest are complete OZLOG v5 records without a file header. The hash still includes the original four-byte pose count. A reconnect can reuse the same cached geometry across versions.
-- `telemetry/5` carries a live simulation viewport sample from a session or job worker. Its entire binary payload consists of the original OZLOG v5 truth, object and body records for that sample. It does not include the periodic archive, firmware output or mesh assets. JSON carries `stream`, `sequence` and `ozlog: 5`. A replay without a live viewport returns 406.
+- `render/6` carries a resolved display snapshot. JSON includes `ozlog: 6`, `mesh` and `geometryBytes`. The first `geometryBytes` bytes are the optional batch section above, starting at the batch count. The rest are complete OZLOG v6 records without a file header. The hash still includes the original four-byte pose count. A reconnect can reuse the same cached geometry across versions.
+- `telemetry/6` carries a live simulation viewport sample from a session or job worker. Its entire binary payload consists of the original OZLOG v6 truth, object and body records for that sample. It does not include the periodic archive, firmware output or mesh assets. JSON carries `stream`, `sequence` and `ozlog: 6`. A replay without a live viewport returns 406.
 
 Each `RENDER_POSES` event uses the requested robot revision as its stream ID and the displayed time in microseconds. Fields identify `scene_revision` (mesh hash), `provenance` (`derived_preview`), `source`, `first_entity` (zero-based pose slot), `entities` (total slots), `compact` and `xyz_xyzw` (whole poses in the format above). Require consecutive slots from zero through the full count at a single time and revision. Reject incomplete or corrupt snapshots. Never ingest these display events as measurements.
 
@@ -196,11 +196,15 @@ configuration. Poll it at most once a second.
 ## Pose recording
 
 Use `Content-Type: application/vnd.ozton.ozlog`. Each request starts with
-the FlatBuffers OZLOG v5 file header and an untimed `StreamSource` record with
-category `ExternalObservation` for stream 0. Write each optics observation as
-`CameraPose` with its exposure timestamp in Unix microseconds, sequence, field map
-identity, planar pose, and any available projection or viewpoint. Rust and Swift
-use bindings generated from [the shared FlatBuffers schema](../../../../crates/ozton-log/schema/ozlog.fbs). Send
+the OZLOG v6 file header and an untimed `STREAM_SOURCE` record with
+category `external_observation` for stream 0. Write each optics observation as
+`CAMERA_POSE` with its exposure timestamp in Unix microseconds, sequence, field map
+identity, planar pose, and any available projection or viewpoint.
+Camera identity uses `field_map_id` and `field_map_revision`. Projection and
+viewpoint use the prefixes `projection.` and `viewpoint.` on `height_m`,
+`forward_x/y/z`, `up_x/y/z`, `fx`, `fy`, `cx`, and `cy`. Each may also
+carry `sequence`, `aspect`, and its own pair of field map fields.
+See [the wire format](../../../../crates/ozton-log/FORMAT.md). Send
 observations in increasing sequence and exposure order. Hub validates the whole
 batch before appending it. A resend with the same observation values as the
 most recently accepted batch returns 204 without appending rows or refreshing
@@ -212,7 +216,7 @@ center with +x right and +y forward. Positive heading turns left from forward.
 The recording retains each accepted exposure timestamp. The live camera pose
 shows the latest accepted observation and uses arrival time for freshness.
 
-An optional `RobotPose` with method `Observed` describes a chassis observed in
+An optional `ROBOT_POSE` with method `observed` describes a chassis observed in
 the same exposure. Its frame carries the same timestamp and sequence.
 Use an independent `tag36h11` chassis tag ID in 200–255. The `lock_id` field
 carries a lowercase UUID for the current set of tag mounts. The selected tag

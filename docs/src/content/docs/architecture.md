@@ -50,7 +50,7 @@ Use the MCP `runs` tool to filter by source, commit prefix, route, job or seed. 
 
 ![V5, simulator and phone records flow through OZLOG into live and recorded Field views.](/diagrams/architecture.svg)
 
-OZLOG v5 gives records a common schema across USB, SD files, simulation and companion streams. Keep each source’s identity and clock in mind. A firmware estimate, a simulated body pose and an observed AprilTag pose can describe the same robot at different times.
+OZLOG v6 gives records a common schema across USB, SD files, simulation and companion streams. Keep each source’s identity and clock in mind. A firmware estimate, a simulated body pose and an observed AprilTag pose can describe the same robot at different times.
 
 To investigate a turn, [open the recording](/docs/recording/), find the first steering command and compare each source over the same interval. If a source has a gap, use the next interval with observations from both sources.
 

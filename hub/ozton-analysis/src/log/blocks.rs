@@ -77,7 +77,7 @@ impl<R: Read> RecordingReader<R> {
         if &header != ozton_log::FILE_HEADER || reader.discarded != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "Expected an OZLOG 5 recording",
+                format!("Expected an OZLOG {} recording", ozton_log::SCHEMA),
             ));
         }
         Ok(reader)
