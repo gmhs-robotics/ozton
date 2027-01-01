@@ -147,8 +147,8 @@ impl ParticleFilter {
                 );
             }
             let mut modeled_weight = 0.0;
-            let mut evidence = 0.0;
             let mut hit_evidence = 0.0;
+            let mut outlier_evidence = 0.0;
             for (index, particle) in self.particles.iter().enumerate() {
                 let distance = if let Some((offset, direction)) = fixed_ray {
                     directed_ray_distance(
@@ -169,39 +169,28 @@ impl ParticleFilter {
                 };
                 likelihoods[index] = f64::NAN;
                 if let Some(distance) = distance.filter(|d| *d >= minimum) {
-                    let (mut hit, mut likelihood) = model.likelihood(distance);
-                    // Gate the hit component at each hypothesis. A reading far
-                    // from the mean can still be a good fit for other particles.
-                    if self
-                        .config
-                        .max_range_residual
-                        .is_some_and(|limit| (distance - beam.distance.value).abs() > limit.value)
-                    {
-                        likelihood -= hit;
-                        hit = 0.0;
-                    }
-                    if hit.is_finite() && likelihood.is_finite() {
+                    let (hit, outlier) = model.likelihood(distance);
+                    if hit.is_finite() && outlier.is_finite() {
                         modeled_weight += particle.weight;
                         hit_evidence += particle.weight * hit;
-                        evidence += particle.weight * likelihood;
-                        likelihoods[index] = likelihood;
+                        outlier_evidence += particle.weight * outlier;
+                        likelihoods[index] = hit;
                     }
                 }
             }
-            if modeled_weight <= 0.0
-                || evidence <= 0.0
-                || !evidence.is_finite()
-                || hit_evidence < evidence * self.config.beam_model.minimum_hit_probability
-            {
+            let evidence = hit_evidence + outlier_evidence;
+            if modeled_weight <= 0.0 || !evidence.is_finite() || evidence == outlier_evidence {
                 continue;
             }
-            // Test every beam against the same prior. Missing geometry receives
-            // the prior conditional mean and contributes a factor of one.
-            let mean = evidence / modeled_weight;
+            // Marginalize short and random returns over the prior. An unmapped
+            // obstacle should dilute a wall observation without pulling the
+            // robot toward it. Particles without a prediction stay neutral.
+            let background = outlier_evidence / modeled_weight;
+            let inverse_mean = modeled_weight / evidence;
             let mut total = 0.0;
             for (&weight, likelihood) in posterior.iter().zip(&mut likelihoods) {
                 *likelihood = if likelihood.is_finite() {
-                    weight * (*likelihood / mean)
+                    weight * ((*likelihood + background) * inverse_mean)
                 } else {
                     weight
                 };
@@ -276,5 +265,46 @@ impl ParticleFilter {
     /// The mask reports up to 128 beams from the most recent observation.
     pub fn last_used_beams(&self) -> u128 {
         self.last_used_beams
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{localization::mcl::ParticleConfig, qty};
+
+    fn correction(distance: f64, sigma: f64) -> f64 {
+        let config = ParticleConfig::new()
+            .with_particles(8)
+            .with_outlier_weight(0.25);
+        let mut filter = ParticleFilter::new(Pose::default(), config).unwrap();
+        for (index, particle) in filter.particles.iter_mut().enumerate() {
+            particle.pose.position = DVec2::Y * if index % 2 == 0 { 0.005 } else { -0.005 };
+        }
+        let wall = Surface::new(DVec2::new(-1., 1.), DVec2::ONE, qty!(1 m));
+        let beam = Beam {
+            mount: Pose::default(),
+            distance: qty!((distance) m),
+            max_range: qty!(2 m),
+            surface_mask: 1,
+        };
+        let quality = BeamQuality {
+            min_range: qty!(0.05 m),
+            sigma: qty!((sigma) m),
+        };
+        filter
+            .observe_position_with_quality(&[beam], &[quality], &[wall], qty!(0 deg))
+            .map_or(0., |estimate| estimate.pose.position.y)
+    }
+
+    #[test]
+    fn weak_wall_matches_taper_into_the_outlier_background() {
+        // Both predictions are over 90 mm away. At 3.5 sigma most of the
+        // evidence is clutter, but the closer prediction still gains weight.
+        let weak = correction(0.86, 0.04);
+        assert!(weak > 0. && weak < correction(0.90, 0.04));
+        assert!(correction(0.86, 0.07) > weak);
+        assert!(correction(0.2, 0.04).abs() < 1e-12);
+        assert!(correction(1.14, 0.04) < 0.);
     }
 }

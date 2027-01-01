@@ -9,7 +9,6 @@ fn estimators() -> [Estimator; 2] {
             .with_initial_position_spread(qty!(0.02 m), qty!(1 deg))
             .with_range_sigma(qty!(0.035 m))
             .with_outlier_weight(0.2)
-            .with_max_range_residual(qty!(0.035 m))
             .with_max_correction_yaw_rate(qty!(0.8 rad/s))
             .into(),
         EkfConfig {
@@ -90,6 +89,58 @@ fn tick(
             },
         )
         .unwrap()
+}
+
+#[test]
+fn corner_range_contributes_even_when_the_center_ray_is_ambiguous() {
+    use ozton_math::localization::range::Rejection;
+
+    let mut localizer = setup(estimators()[0], false);
+    assert!(localizer.set_pose(Pose::new(DVec2::ZERO, qty!(45 deg))));
+    assert!(matches!(
+        localizer.update(
+            Snapshot::default(),
+            &[],
+            MotionObservations::default(),
+            |_, _| BodyDelta::default()
+        ),
+        Err(Fault::Initializing)
+    ));
+    // The right sensor points directly between the north and east walls.
+    let update = tick(&mut localizer, 1, 0., [None, Some(1.36), None, None]);
+    assert!(matches!(
+        update.ranges[1].unwrap().constraint,
+        Err(Rejection::NearEdge)
+    ));
+    assert!(matches!(update.correction, Correction::Accepted));
+    assert!(update.pose.position.x + update.pose.position.y > 0.005);
+    #[cfg(feature = "logging")]
+    assert_eq!(localizer.mcl_used_sensors(), 0b0010);
+
+    let duplicate = RangeObservation {
+        timestamp: update.raw.time,
+        distance: qty!(1.36 m),
+        confidence: 1.,
+        occluded: false,
+    };
+    let next = localizer
+        .update(
+            Snapshot {
+                time: Duration::from_millis(40),
+                ..Default::default()
+            },
+            &[None, Some(duplicate)],
+            MotionObservations::default(),
+            |_, _| BodyDelta::default(),
+        )
+        .unwrap();
+    assert!(matches!(
+        next.ranges[1].unwrap().constraint,
+        Err(Rejection::Duplicate)
+    ));
+    assert!(matches!(next.correction, Correction::None));
+    #[cfg(feature = "logging")]
+    assert_eq!(localizer.mcl_used_sensors(), 0);
 }
 
 #[test]

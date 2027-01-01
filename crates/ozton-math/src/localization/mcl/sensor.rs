@@ -7,8 +7,6 @@ pub struct BeamModel {
     pub short_fraction: f64,
     /// Exponential decay length, as a fraction of the usable sensor range.
     pub short_scale: f64,
-    /// Minimum posterior hit probability for accepting an observation.
-    pub minimum_hit_probability: f64,
 }
 
 impl Default for BeamModel {
@@ -21,7 +19,6 @@ impl BeamModel {
     pub const DEFAULT: Self = Self {
         short_fraction: 0.5,
         short_scale: 1.0,
-        minimum_hit_probability: 0.5,
     };
 
     pub const fn new() -> Self {
@@ -35,17 +32,10 @@ impl BeamModel {
         self
     }
 
-    #[must_use]
-    pub const fn with_minimum_hit_probability(mut self, probability: f64) -> Self {
-        self.minimum_hit_probability = probability;
-        self
-    }
-
     pub(super) fn is_valid(self) -> bool {
         (0.0..=1.0).contains(&self.short_fraction)
             && self.short_scale.is_finite()
             && self.short_scale > 0.0
-            && (0.0..=1.0).contains(&self.minimum_hit_probability)
     }
 
     /// Hoist particle-independent terms out of the observation loop.
@@ -90,7 +80,7 @@ pub(super) struct PreparedBeam {
 }
 
 impl PreparedBeam {
-    /// Returns the weighted hit density and total mixture density.
+    /// Weighted densities for a mapped hit and an unrelated return.
     pub(super) fn likelihood(&self, predicted: f64) -> (f64, f64) {
         let normalizer = 0.5
             * (saturated_erf((self.maximum - predicted) / self.root_two_sigma)
@@ -104,7 +94,7 @@ impl PreparedBeam {
         } else {
             0.0
         };
-        (hit, hit + self.random + short)
+        (hit, self.random + short)
     }
 }
 
