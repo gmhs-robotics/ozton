@@ -283,7 +283,7 @@ impl Hub {
             "open and edit projects, control replay and run simulations"
         };
         row = row.child(div().flex_1().min_w_0().child(format!(
-            "Allow MCP client “{}” to {access} for this connection?",
+            "Allow local IPC client “{}” to {access} for this connection?",
             agent.name
         )));
         for (allow, label) in [(false, "Deny"), (true, "Allow")] {

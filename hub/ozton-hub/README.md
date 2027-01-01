@@ -22,7 +22,7 @@ Hub creates a persistent `sd/` folder in the project on simulation launch. Eject
 
 ## Agent access
 
-Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by default. Use `ozton --mcp` for headless hosting. Configure access, standalone mode, and read-only permissions under **Settings → Agent & MCP**.
+Hub automatically serves Streamable HTTP at `http://127.0.0.1:8721/mcp` by default. Keep Hub open. [Pair each MCP client](../ozton-mcp/README.md) once under **Settings → Agent & MCP**. Reconnecting preserves the client’s scope and running simulations.
 
 ## Robot projects
 

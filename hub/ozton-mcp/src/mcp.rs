@@ -1,11 +1,13 @@
 //! Streamable HTTP sessions share the Ozton workspace backend.
 use std::sync::Arc;
 
-use ozton_workspace::{commands::tools, Request};
+use ozton_workspace::{
+    commands::tools,
+    instance::{Desktop, DesktopSession},
+    Request, WorkspaceError,
+};
 mod http;
-pub use http::{serve, Host};
-mod backend;
-use backend::Backend;
+pub use http::Host;
 use rmcp::{
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -22,7 +24,6 @@ use crate::diagnostics;
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct Settings {
-    pub standalone: bool,
     pub host: std::net::IpAddr,
     pub port: u16,
     pub read_only: bool,
@@ -31,7 +32,6 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            standalone: false,
             read_only: false,
             host: std::net::Ipv4Addr::LOCALHOST.into(),
             port: 8721,
@@ -41,7 +41,10 @@ impl Default for Settings {
 
 struct Server {
     settings: Settings,
-    calls: Arc<tokio::sync::Mutex<Backend>>,
+    id: String,
+    desktop: Desktop,
+    stop: tokio_util::sync::CancellationToken,
+    calls: Arc<tokio::sync::Mutex<Option<DesktopSession>>>,
 }
 
 impl ServerHandler for Server {
@@ -62,20 +65,33 @@ impl ServerHandler for Server {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        context: RequestContext<RoleServer>,
+        _: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         // A project mutation must finish even if the client cancels its request.
         let settings = self.settings;
-        let client = context
-            .peer
-            .peer_info()
-            .map(|info| format!("{} {}", info.client_info.name, info.client_info.version))
-            .unwrap_or_else(|| "Unknown client".into());
+        let id = self.id.clone();
+        let desktop = self.desktop.clone();
+        let stop = self.stop.clone();
         let mut guard = Arc::clone(&self.calls).lock_owned().await;
-        let result =
-            tokio::task::spawn_blocking(move || invoke(request, settings, &client, &mut guard))
-                .await
-                .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+        let result = tokio::task::spawn_blocking(move || {
+            if stop.is_cancelled() {
+                return CallToolResult::error(vec![ContentBlock::text("MCP access revoked")]);
+            }
+            if guard.is_none() {
+                match desktop.connect(format!("MCP {id}"), settings.read_only) {
+                    Ok(session) => *guard = Some(session),
+                    Err(error) => {
+                        return CallToolResult::error(vec![ContentBlock::text(error.to_string())])
+                    }
+                }
+            }
+            let Some(session) = guard.as_mut() else {
+                return CallToolResult::error(vec![ContentBlock::text("Hub disconnected")]);
+            };
+            invoke(request, settings, &id, session)
+        })
+        .await
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
         Ok(result.into())
     }
 }
@@ -83,7 +99,7 @@ impl ServerHandler for Server {
 fn definitions(settings: Settings) -> Vec<Tool> {
     let diagnostics = Tool::new(
         "diagnostics_path",
-        "Locate the diagnostics directory and this MCP process's journal.",
+        "Locate the diagnostics directory and this Hub's journal.",
         serde_json::Map::from_iter([
             ("type".into(), json!("object")),
             ("properties".into(), json!({})),
@@ -92,10 +108,7 @@ fn definitions(settings: Settings) -> Vec<Tool> {
     )
     .with_annotations(ToolAnnotations::new().read_only(true).destructive(false));
     tools()
-        .filter(|(name, tool)| {
-            (!settings.read_only || tool.read_only)
-                && (!settings.standalone || !name.starts_with("hub_"))
-        })
+        .filter(|(_, tool)| !settings.read_only || tool.read_only)
         .map(|(name, tool)| {
             Tool::new(name, tool.description, (tool.schema)()).with_annotations(
                 ToolAnnotations::new()
@@ -111,7 +124,7 @@ fn invoke(
     request: CallToolRequestParams,
     settings: Settings,
     client: &str,
-    backend: &mut Backend,
+    backend: &mut DesktopSession,
 ) -> CallToolResult {
     let name = ozton_workspace::commands::canonical_name(&request.name);
     let tool = tools().find_map(|(candidate, tool)| (candidate == name).then_some(tool));
@@ -120,56 +133,67 @@ fn invoke(
     } else {
         "unknown-tool"
     };
-    match diagnostics::operation(label, || {
-        if name == "diagnostics_path" {
-            backend.authorize(settings, client)?;
-            if request.arguments.as_ref().is_some_and(|a| !a.is_empty()) {
-                return Err("diagnostics_path takes no arguments".into());
+    match diagnostics::operation(
+        &format!("client={client} {label}"),
+        || -> Result<_, WorkspaceError> {
+            if name == "diagnostics_path" {
+                if request.arguments.as_ref().is_some_and(|a| !a.is_empty()) {
+                    return Err("diagnostics_path takes no arguments".into());
+                }
+                return Ok(
+                    json!({"schema_version":1,"command":"diagnostics-path","result":{
+                        "directory":ozton_workspace::journal::directory(),"journal": diagnostics::path()
+                    }}),
+                );
             }
-            return Ok(
-                json!({"schema_version":1,"command":"diagnostics-path","result":{
-                    "directory":ozton_workspace::journal::directory(),"journal": diagnostics::path()
-                }}),
-            );
-        }
-        let tool = tool.ok_or("Unknown tool")?;
-        if settings.read_only && !tool.read_only {
-            return Err("This MCP session is read-only".into());
-        }
-        let mut arguments = request.arguments.unwrap_or_default();
-        for key in [
-            "log",
-            "directory",
-            "manifest",
-            "left_log",
-            "right_log",
-            "out_log",
-            "output_log",
-        ] {
-            if let Some(serde_json::Value::String(path)) = arguments.get_mut(key) {
-                *path = std::path::absolute(&*path)?.to_string_lossy().into_owned();
+            let tool = tool.ok_or("Unknown tool")?;
+            if settings.read_only && !tool.read_only {
+                return Err("This MCP session is read-only".into());
             }
-        }
-        let sessions = match name {
-            "calibrate_sessions" => arguments.get_mut("sessions"),
-            "hub_field" => arguments
-                .get_mut("action")
-                .and_then(|action| action.get_mut("sessions")),
-            _ => None,
-        };
-        if let Some(serde_json::Value::Array(paths)) = sessions {
-            for value in paths {
-                if let serde_json::Value::String(path) = value {
+            let mut arguments = request.arguments.unwrap_or_default();
+            for key in [
+                "log",
+                "directory",
+                "manifest",
+                "left_log",
+                "right_log",
+                "out_log",
+                "output_log",
+            ] {
+                if let Some(serde_json::Value::String(path)) = arguments.get_mut(key) {
                     *path = std::path::absolute(&*path)?.to_string_lossy().into_owned();
                 }
             }
-        }
-        let request = Request {
-            name: name.to_owned(),
-            arguments,
-        };
-        backend.execute(request, settings, client)
-    }) {
+            let sessions = match name {
+                "calibrate_sessions" => arguments.get_mut("sessions"),
+                "hub_field" => arguments
+                    .get_mut("action")
+                    .and_then(|action| action.get_mut("sessions")),
+                _ => None,
+            };
+            if let Some(serde_json::Value::Array(paths)) = sessions {
+                for value in paths {
+                    if let serde_json::Value::String(path) = value {
+                        *path = std::path::absolute(&*path)?.to_string_lossy().into_owned();
+                    }
+                }
+            }
+            let request = Request {
+                name: name.to_owned(),
+                arguments,
+            };
+            let result = backend.execute(request)?;
+            if name == "sim_job_submit" {
+                if let Some(id) = result["result"]["job_id"].as_str() {
+                    diagnostics::event(
+                        "INFO",
+                        &format!("client={client} queued simulation job {id}"),
+                    );
+                }
+            }
+            Ok(result)
+        },
+    ) {
         Ok(result) => CallToolResult::structured(result),
         Err(error) => CallToolResult::error(vec![ContentBlock::text(error.to_string())]),
     }
@@ -178,30 +202,6 @@ fn invoke(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn activity_has_machine_readable_results_and_rejects_bad_arguments() {
-        let settings = Settings {
-            standalone: true,
-            read_only: true,
-            ..Settings::default()
-        };
-        let mut backend = Backend::new(false);
-        let request = CallToolRequestParams::new("recent_activity");
-        let response = invoke(request.clone(), settings, "test", &mut backend);
-        let value = response.structured_content.unwrap();
-        assert_eq!(value["command"], "recent-activity");
-        assert_eq!(value["result"]["hub_connected"], false);
-        assert!(value["result"]["output"]["hub_errors"].is_object());
-        let invalid = request.with_arguments(serde_json::Map::from_iter([(
-            "lookback_s".into(),
-            json!(0),
-        )]));
-        assert_eq!(
-            invoke(invalid, settings, "test", &mut backend).is_error,
-            Some(true)
-        );
-    }
 
     #[test]
     fn tool_definitions_expose_shared_sim_tools_and_enforce_read_only() {

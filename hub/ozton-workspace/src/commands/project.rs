@@ -80,7 +80,7 @@ pub(super) const COMMANDS: &[Command] = &[
     },
     Command {
         name: "output-history",
-        tool: tool!("Read saved Ozton Output diagnostics, newest journal first, including failed uploads and USB retries. Process defaults to hub, or request mcp. Exact source (e.g. build+upload or usb) and level, message substring, Unix ms lower bound. Follow next_cursor even on empty pages. Limit 1..200.", false, true;
+        tool: tool!("Read saved Ozton Output diagnostics, newest journal first, including failed uploads and USB retries. Use source mcp for client activity in Hub. Exact source (e.g. build+upload or usb) and level, message substring, Unix ms lower bound. Follow next_cursor even on empty pages. Limit 1..200.", false, true;
             process: Option<String>, source: Option<String>, level: Option<String>, contains: Option<String>, since_ms: Option<u64>, cursor: Option<String>, limit: Option<usize>,
         ),
     },

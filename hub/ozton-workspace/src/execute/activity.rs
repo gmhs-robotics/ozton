@@ -6,8 +6,9 @@ use serde_json::{json, Value};
 use super::{Arguments, HubSnapshot, WorkspaceError};
 use crate::{analysis, journal};
 
-fn output(process: &str, level: Option<&str>, since_ms: u64, limit: usize) -> Value {
-    let query = json!({"process":process,"level":level,"since_ms":since_ms,"limit":limit});
+fn output(source: Option<&str>, level: Option<&str>, since_ms: u64, limit: usize) -> Value {
+    let query =
+        json!({"process":"hub","source":source,"level":level,"since_ms":since_ms,"limit":limit});
     let page = serde_json::from_value::<journal::history::Query>(query)
         .map_err(WorkspaceError::from)
         .and_then(|q| Ok(q.read()?));
@@ -17,10 +18,7 @@ fn output(process: &str, level: Option<&str>, since_ms: u64, limit: usize) -> Va
     }
 }
 
-pub(super) fn recent(
-    snapshot: Option<&HubSnapshot>,
-    input: &Value,
-) -> Result<Value, WorkspaceError> {
+pub(super) fn recent(snapshot: &HubSnapshot, input: &Value) -> Result<Value, WorkspaceError> {
     let lookback = input.arg::<Option<u64>>("lookback_s")?.unwrap_or(300);
     let limit = input.arg::<Option<usize>>("limit")?.unwrap_or(10);
     if !(1..=86400).contains(&lookback) || !(1..=30).contains(&limit) {
@@ -31,21 +29,21 @@ pub(super) fn recent(
         .map_err(|e| e.to_string())?
         .as_millis() as u64;
     let since = now.saturating_sub(lookback * 1000);
-    let summary = snapshot.map(|hub| &hub.summary);
-    let root = summary.and_then(|s| s.project_dir.as_deref());
+    let summary = &snapshot.summary;
+    let root = summary.project_dir.as_deref();
     let jobs = jobs::list(root, false)
         .into_iter()
         .take(limit)
         .collect::<Vec<_>>();
-    let context=summary.map(|s|json!({
-        "project":s.project_name,"directory":s.project_dir,"page":s.active_page,
-        "active_session":s.field["active_session"],"active_source":s.field["active_source"],
-        "log":s.open_log,"capture":s.live_capture,"live_connected":s.live_connected,
-        "session":s.session_index,"cursor_s":s.cursor_s,"duration_s":s.duration_s,
-        "field_session":s.field["sessions"].as_array().and_then(|sessions|sessions.iter().find(|session|session["id"]==s.field["active_session"])),
-        "calibration_issues":s.field["calibration"]["issues"]
-    }));
-    let events=snapshot.and_then(|hub|hub.active_session.as_deref()).map(|session|{
+    let context = json!({
+        "project":summary.project_name,"directory":summary.project_dir,"page":summary.active_page,
+        "active_session":summary.field["active_session"],"active_source":summary.field["active_source"],
+        "log":summary.open_log,"capture":summary.live_capture,"live_connected":summary.live_connected,
+        "session":summary.session_index,"cursor_s":summary.cursor_s,"duration_s":summary.duration_s,
+        "field_session":summary.field["sessions"].as_array().and_then(|sessions|sessions.iter().find(|session|session["id"]==summary.field["active_session"])),
+        "calibration_issues":summary.field["calibration"]["issues"]
+    });
+    let events=snapshot.active_session.as_deref().map(|session|{
         session.event_indices.iter().rev().filter_map(|&index|session.rows.get(index))
             .take(limit).map(|row|json!({"time_s":row.time,"line":row.line,"kind":row.kind,
                 "level":row.text("level"),"title":analysis::event_title(row).chars().take(500).collect::<String>()}))
@@ -53,16 +51,16 @@ pub(super) fn recent(
     });
     // Keep the two clocks separate. A replay's last event may be hours older than Hub Output.
     Ok(json!({
-        "now_unix_ms":now,"output_since_ms":since,"hub_connected":snapshot.is_some(),
+        "now_unix_ms":now,"output_since_ms":since,"hub_connected":true,
         "hub":context,"session_events_newest_first":events,
         "jobs":jobs,"jobs_scope":if root.is_some(){"open_project"}else{"scheduler"},
         "output":{
-            "hub":output("hub",None,since,limit),
-            "hub_errors":output("hub",Some("ERROR"),since,limit),
-            "hub_warnings":output("hub",Some("WARN"),since,limit),
-            "mcp":output("mcp",None,since,limit)
+            "hub":output(None,None,since,limit),
+            "hub_errors":output(None,Some("ERROR"),since,limit),
+            "hub_warnings":output(None,Some("WARN"),since,limit),
+            "mcp":output(Some("mcp"),None,since,limit)
         },
-        "follow_up":"Output is process-wide. For older entries call output_history with the section's process, level, since_ms and next_cursor. For a job use sim_job_results with job_id and optional verdict=failed. For an active session use events or telemetry_window. For saved recordings filter runs by source, commit, route, job or seed."
+        "follow_up":"Output is process-wide. For older entries call output_history with the section's source, level, since_ms and next_cursor. For a job use sim_job_results with job_id and optional verdict=failed. For an active session use events or telemetry_window. For saved recordings filter runs by source, commit, route, job or seed."
     }))
 }
 

@@ -133,13 +133,13 @@ pub(crate) fn run(ipc: ozton_workspace::instance::HubServer, paths: Vec<PathBuf>
                 wayland_touch::start(window, cx);
                 let hub = cx.new(|cx| {
                     let mut model = Model::new(prefs);
-                    model.ipc = Some(ipc);
-                    model.mcp_host = Some(ozton_mcp::mcp::Host::start(model.prefs.mcp).map_err(
-                        |error| {
+                    model.mcp_host = Some(
+                        ozton_mcp::mcp::Host::start(model.prefs.mcp, &ipc).map_err(|error| {
                             crate::app::journal::event("ERROR", "mcp", error.to_string());
                             error.to_string()
-                        },
-                    ));
+                        }),
+                    );
+                    model.ipc = Some(ipc);
                     model.field.pending_recordings.extend(paths);
                     let focus = cx.focus_handle();
                     focus.focus(window, cx);
