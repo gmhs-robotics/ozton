@@ -51,7 +51,7 @@ impl RobotCadBundle {
 mod tests {
     use std::{fs, path::Path};
 
-    use ozton_robot::assembly::{DriveMode, FirmwareHardware, ROBOT_FILE};
+    use ozton_robot::assembly::{FirmwareHardware, ROBOT_FILE};
 
     use super::*;
 
@@ -60,7 +60,7 @@ mod tests {
         let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/drivetrain-28002a/robot.ozton");
         let mut bundle = RobotCadBundle::load_file(&sample, None).unwrap();
-        assert_eq!(bundle.hardware.drivetrain.mode, DriveMode::Auto);
+
         let default = bundle.differential_hardware(Default::default()).unwrap();
         assert_eq!(default.sensors[0].port(), 10);
         assert!(default.motor_balance);
@@ -72,10 +72,9 @@ mod tests {
             .unwrap()
             .0
             .clone();
-        let setup = &mut bundle.hardware.drivetrain;
-        setup.mode = DriveMode::Differential;
+        let setup = bundle.hardware.drivetrain.as_mut().unwrap();
         setup.motor_balance = false;
-        setup.excluded_sensors.insert(imu.clone());
+        setup.tracking.clear();
         let preview = bundle.differential_hardware(Default::default()).unwrap();
         assert!(preview.sensors.is_empty());
 

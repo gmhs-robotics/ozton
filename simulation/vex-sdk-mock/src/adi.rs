@@ -5,56 +5,49 @@ use core::ffi::c_double;
 use vex_sdk::V5_DeviceT;
 pub use vex_sdk::{V5_AdiPortConfiguration, V5_DeviceBumperState};
 
-use crate::sim::world;
+use crate::sim::{INTERNAL_ADI_PORT, world};
+
+fn with_port<T>(
+    device: V5_DeviceT,
+    port: u32,
+    apply: impl FnOnce(&mut ozton_simulator::physics::AdiPortState) -> T,
+) -> Option<T> {
+    let mut world = world().lock().ok()?;
+    let bank = match device as usize {
+        INTERNAL_ADI_PORT => &mut world.physics.adi,
+        number => world.adi_expanders.get_mut(&number)?,
+    };
+    bank.get_mut(port as usize).map(apply)
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceAdiPortConfigSet(
-    _device: V5_DeviceT,
+    device: V5_DeviceT,
     port: u32,
     config: V5_AdiPortConfiguration,
 ) {
-    let idx = port as usize;
-    if idx < 8
-        && let Ok(mut w) = world().lock()
-    {
-        w.physics.adi[idx].config = u32::from(config.0);
-    }
+    with_port(device, port, |state| state.config = u32::from(config.0));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceAdiPortConfigGet(
-    _device: V5_DeviceT,
+    device: V5_DeviceT,
     port: u32,
 ) -> V5_AdiPortConfiguration {
-    let idx = port as usize;
-    if idx >= 8 {
-        return V5_AdiPortConfiguration::kAdiPortTypeUndefined;
-    }
-    world()
-        .lock()
-        .map(|w| V5_AdiPortConfiguration(w.physics.adi[idx].config as u8))
-        .unwrap_or(V5_AdiPortConfiguration::kAdiPortTypeUndefined)
+    with_port(device, port, |state| {
+        V5_AdiPortConfiguration(state.config as u8)
+    })
+    .unwrap_or(V5_AdiPortConfiguration::kAdiPortTypeUndefined)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceAdiValueSet(_device: V5_DeviceT, port: u32, value: i32) {
-    if port < 8
-        && let Ok(mut w) = world().lock()
-    {
-        w.physics.set_adi_value((port + 1) as u8, value);
-    }
+pub extern "C" fn vexDeviceAdiValueSet(device: V5_DeviceT, port: u32, value: i32) {
+    with_port(device, port, |state| state.value = value);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceAdiValueGet(_device: V5_DeviceT, port: u32) -> i32 {
-    let idx = port as usize;
-    if idx >= 8 {
-        return 0;
-    }
-    world()
-        .lock()
-        .map(|w| w.physics.adi[idx].value)
-        .unwrap_or(0)
+pub extern "C" fn vexDeviceAdiValueGet(device: V5_DeviceT, port: u32) -> i32 {
+    with_port(device, port, |state| state.value).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]

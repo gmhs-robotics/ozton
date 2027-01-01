@@ -61,7 +61,6 @@ pub(super) fn show(
             .collect()
     });
     ui.panel(|ui| {
-        let manual = bundle.overrides.drive_wheels.is_some();
         let count = selected.len();
         let left = bundle
             .constraints
@@ -71,15 +70,7 @@ pub(super) fn show(
             .filter(|w| active.point_to_drivetrain(w.center_onshape_m)[0] < 0.)
             .count();
         ui.strong(format!("Drive wheels · {count}"));
-        ui.weak(format!(
-            "{} · {left} left · {} right",
-            if manual { "Manual" } else { "Auto" },
-            count - left
-        ));
-        if manual && ui.button("Auto-detect wheels") {
-            bundle.overrides.drive_wheels = None;
-            edited = true;
-        }
+        ui.weak(format!("{left} left · {} right", count - left));
         ui.menu("Choose drive wheels", |ui| {
             for (i, w) in bundle.constraints.wheels.iter().enumerate() {
                 let chosen = selected.contains(&w.occurrence);
@@ -91,7 +82,7 @@ pub(super) fn show(
                     x / 0.0254,
                     y / 0.0254
                 );
-                if ui.action(!chosen || selected.len() > 1, chosen, label) {
+                if ui.action(true, chosen, label) {
                     if chosen {
                         selected.remove(&w.occurrence);
                     } else {

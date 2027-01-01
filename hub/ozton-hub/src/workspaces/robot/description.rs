@@ -113,6 +113,7 @@ impl DescriptionEditor {
             config.bundle(),
         ) {
             r.devices = bundle.description().devices;
+            r.wiring.clone_from(&bundle.hardware.wiring);
             self.wiring_revision = Some(config.revision);
             self.reserved_component_ids = cad_ids(bundle);
         }

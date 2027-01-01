@@ -30,7 +30,7 @@
 
 | Workspace / area | Owns |
 | --- | --- |
-| Root (`Cargo.toml`) — `crates/` | Shared host/firmware libraries: `ozton-math` (SI units, control math), `ozton-log` (`OZLOG v5` schema + bindings), `ozton-game` (portable perimeter, season traits, CAD-measured game pieces, GPS vision map), `ozton-rigid-body` (materials, contacts, colliders), `ozton-robot` (CAD hardware and drivetrain extraction), `ozton-robot-model` (CAD bundle, hardware TOML catalog, compiled robot spec), `onshape-api` & `ozton-onshape-import`. |
+| Root (`Cargo.toml`) — `crates/` | Shared host/firmware libraries: `ozton-math` (SI units, control math), `ozton-log` (`OZLOG v5` schema + bindings), `ozton-game` (portable perimeter, season traits, CAD-measured game pieces, GPS vision map), `ozton-rigid-body` (materials, contacts, colliders), `ozton-robot` (physical wiring and explicit device resolution), `ozton-robot-model` (CAD bundle, hardware TOML catalog, compiled robot spec), `onshape-api` & `ozton-onshape-import`. |
 | Root (`Cargo.toml`) — `simulation/` | `ozton-simulator` (Rapier 3D physics, component simulation, behavior profiles, live session protocol) and `ozton-simulation-runner` (host firmware builds, headless runner, shared batch/job pool). |
 | Root (`Cargo.toml`) — `hub/` | `ozton-analysis` (`OZLOG` decode, recording, telemetry queries, firmware staging/verification), `ozton-v5` (V5 binary/transport), `ozton-workspace` (shared project/sim/capture/recording backend + IPC), `ozton-mcp` (Streamable HTTP MCP frontend), `ozton-scene` (headless field/CAD scene, finishes, replay), `ozton-graphics` (pacing/upscaling), `ozton-hub` (GPUI + `wgpu` desktop app, companion listener). |
 | Root (`Cargo.toml`) — `tools/xtask/` | Codegen and packaging (`bindings`, `themes`, `stage-sdk`). |
@@ -60,7 +60,7 @@
 
 ### Firmware, motion, and coordinates
 * Use SI units (`uom` / `qty!`). Field and robot coordinates are right / forward / up (`+X` right, `+Y` forward, `+Z` up); zero heading faces `+Y`, positive yaw turns left (CCW); `position_xyzh!`. glTF viewport coordinates map to `(right, up, -forward)`.
-* Preserve `vexide`'s single-owner device/port model (grouped named `hw.*`, initialized before `.compete().await`).
+* Preserve `vexide`'s single-owner model. Only devices and groups explicitly created in Hub become `hw.*` fields, initialized before `.compete().await`. A named drivetrain owns its selected left/right motors and tracking sources. Never infer membership from CAD or expose raw ports.
 * Motion API: passive `Drivetrain { model, tracking, localization }`, `const`-constructible controllers, assists independent of the controller, executed via `controller.action.run(&mut drivetrain).await?`.
 * Routes live only in compiled Rust (`Route::new`). Direct motion commands never search or replan; put motion exclusions in `MotionMap`, never optical localization.
 * Default firmware compiles out logging; additive `log-*` / `logging` / `logging-all` features enable recording. Preserve safety invariants, mode-change cancellation, field containment, and hardware fault propagation. Calibration uses production actuation, localization, motion, and safety code.

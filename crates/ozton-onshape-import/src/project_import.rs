@@ -221,7 +221,7 @@ fn preserve_configuration(
                 .any(|path| !constraints.wheels.iter().any(|w| w.occurrence == *path)))
     {
         ov.drive_wheels = None;
-        warnings.push("Drive wheel selection changed. Check the detected drivetrain.".into());
+        warnings.push("Drive wheel selection changed. Select drive wheels in Hub.".into());
     }
     ov.part_assignments.retain(|assignment| {
         let keep = same_assembly

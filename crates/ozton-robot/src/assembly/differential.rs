@@ -37,6 +37,7 @@ impl TrackingSensor {
 }
 
 pub struct DifferentialHardware {
+    pub name: String,
     pub robot: Robot,
     pub motor_balance: bool,
     pub calibration: Calibration,
@@ -53,11 +54,6 @@ impl DifferentialHardware {
     pub fn read(project: &Path, bundle: &Path) -> Result<Self, DescriptionError> {
         let path = project.join(bundle);
         let doc = FirmwareModel::read(&path)?;
-        if doc.hardware.drivetrain.mode == super::DriveMode::Manual {
-            return Err(invalid(
-                "enable differential drive in Hub before building paths",
-            ));
-        }
         Self::resolve(&doc, Calibration::from_document(&path)?.unwrap_or_default())
     }
 
@@ -75,46 +71,56 @@ impl DifferentialHardware {
     ) -> Result<Self, DescriptionError> {
         let robot = doc.robot()?;
         calibration.check_hardware(&robot)?;
-        let drive = Self::detect(doc, robot, calibration)?;
-        drive.robot.hardware(Some(&drive))?;
-        Ok(drive)
-    }
-
-    pub(super) fn detect(
-        doc: &FirmwareModel,
-        robot: Robot,
-        calibration: Calibration,
-    ) -> Result<Self, DescriptionError> {
-        let setup = &doc.hardware.drivetrain;
+        let setup = doc
+            .hardware
+            .drivetrain
+            .as_ref()
+            .ok_or_else(|| invalid("create a drivetrain in Hub"))?;
+        let mut members = BTreeSet::new();
+        for id in setup.members() {
+            if !members.insert(id) {
+                return Err(invalid(format!("duplicate assignment '{id}'")));
+            }
+            if !robot.devices.contains_key(id) {
+                return Err(invalid(format!("missing or unwired component '{id}'")));
+            }
+        }
         let cad = doc
             .constraints
             .as_ref()
             .ok_or_else(|| invalid("CAD constraints required"))?;
         let transmission = Transmission::new(&cad.mechanism, &doc.configuration.assignments)?;
-        let mut motors = Vec::new();
-        for (id, part) in &doc.hardware.components {
-            if part.kind == DeviceKind::Motor
-                && let Some(port) = part.smart_port
-                && let Some(shaft) = transmission.part(id, true, &part.attachment)?
-            {
-                motors.push((port, shaft));
-            }
-        }
-        let powered = motors.iter().map(|(_, shaft)| shaft.group).collect();
-        let wheels = wheels::Wheels::resolve(cad, &doc.configuration, &transmission, &powered)?;
+        let wheels = wheels::Wheels::resolve(cad, &doc.configuration, &transmission)?;
         let mut sides = [vec![], vec![]];
-        for (port, shaft) in motors {
-            let Some(&(side, turns)) = wheels.drive.get(&shaft.group) else {
-                continue;
-            };
-            let ratio = (turns / shaft.ratio).abs();
-            if !ratio.is_finite() || ratio <= 0. {
-                return Err(invalid(format!("invalid motor ratio on port {port}")));
+        for (side, ids) in [&setup.left, &setup.right].into_iter().enumerate() {
+            for id in ids {
+                let part = &doc.hardware.components[id];
+                if part.kind != DeviceKind::Motor {
+                    return Err(invalid(format!("'{id}' is not a motor")));
+                }
+                let port = robot.devices[id].port;
+                let shaft = transmission
+                    .part(id, true, &part.attachment)?
+                    .ok_or_else(|| invalid(format!("motor on port {port} needs a joint")))?;
+                let Some(&(actual, turns)) = wheels.drive.get(&shaft.group) else {
+                    return Err(invalid(format!(
+                        "motor on port {port} is not connected to a selected wheel"
+                    )));
+                };
+                if actual != side {
+                    return Err(invalid(format!(
+                        "motor on port {port} is on the opposite side"
+                    )));
+                }
+                let ratio = (turns / shaft.ratio).abs();
+                if !ratio.is_finite() || ratio <= 0. {
+                    return Err(invalid(format!("invalid motor ratio on port {port}")));
+                }
+                sides[side].push(DriveMotor {
+                    port,
+                    wheel_turns_per_motor_turn: ratio,
+                });
             }
-            sides[side].push(DriveMotor {
-                port,
-                wheel_turns_per_motor_turn: ratio,
-            });
         }
         for side in &mut sides {
             if side.is_empty() {
@@ -137,12 +143,13 @@ impl DifferentialHardware {
             &doc.hardware,
             cad,
             &transmission,
-            &powered,
+            &setup.tracking,
             &wheels,
             &calibration,
         )?;
         let [left, right] = sides;
-        Ok(Self {
+        let drive = Self {
+            name: setup.name.clone(),
             robot,
             motor_balance: setup.motor_balance,
             track_width_m: calibration.track_width_m.unwrap_or(wheels.width),
@@ -152,7 +159,9 @@ impl DifferentialHardware {
             sensors,
             drive_wheels: wheels.occurrences,
             calibration,
-        })
+        };
+        drive.robot.hardware(Some(&drive))?;
+        Ok(drive)
     }
 }
 

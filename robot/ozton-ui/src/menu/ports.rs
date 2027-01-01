@@ -8,6 +8,13 @@ pub enum PortDevice {
     Inertial,
     Distance,
     Radio,
+    Optical,
+    Vision,
+    AiVision,
+    Electromagnet,
+    Gps,
+    Serial,
+    AdiExpander,
 }
 
 #[cfg_attr(not(target_os = "vexos"), allow(dead_code))]
@@ -19,6 +26,13 @@ impl PortDevice {
             Self::Inertial => 6,
             Self::Distance => 7,
             Self::Radio => 8,
+            Self::Vision => 11,
+            Self::AdiExpander => 12,
+            Self::Optical => 16,
+            Self::Electromagnet => 17,
+            Self::Gps => 20,
+            Self::AiVision => 29,
+            Self::Serial => 129,
         }
     }
 

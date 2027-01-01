@@ -255,16 +255,10 @@ impl RobotCadBundle {
 
     pub fn drive_wheels(&self) -> impl Iterator<Item = &CadWheelSpec> {
         self.constraints.wheels.iter().filter(|w| {
-            self.overrides.drive_wheels.as_ref().map_or_else(
-                || {
-                    ozton_robot::assembly::ground_wheel(
-                        w.center_onshape_m[2],
-                        w.radius_m,
-                        self.constraints.wheel_contact_z_onshape_m,
-                    )
-                },
-                |paths| paths.contains(&w.occurrence),
-            )
+            self.overrides
+                .drive_wheels
+                .as_ref()
+                .is_some_and(|paths| paths.contains(&w.occurrence))
         })
     }
 
