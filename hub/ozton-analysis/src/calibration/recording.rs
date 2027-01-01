@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{phone::Reference, CalibrationMethod, Dataset, Report, Run, DEFAULT_METHODS};
+use super::{CalibrationMethod, DEFAULT_METHODS, Dataset, Report, Run, phone::Reference};
 use crate::log::{self, Session};
 
 impl Run {
@@ -50,6 +50,7 @@ impl Run {
 #[derive(Default)]
 pub struct SessionFit {
     pub report: Option<Report>,
+    pub baseline: Option<PathBuf>,
     pub issues: Vec<String>,
     pub sessions: Vec<PathBuf>,
     pub routes: std::collections::BTreeMap<PathBuf, String>,
@@ -68,6 +69,32 @@ pub fn fit_sessions_with_methods(
     root: &Path,
     current: &ozton_robot::calibration::Calibration,
     methods: &[CalibrationMethod],
+) -> SessionFit {
+    fit(
+        paths,
+        root,
+        current,
+        methods,
+        None::<fn(&[Run]) -> Result<PathBuf, String>>,
+    )
+}
+
+/// Parse physical and camera recordings, then fit against a generated full-run baseline.
+pub fn fit_recordings(
+    paths: &[PathBuf],
+    root: &Path,
+    current: &ozton_robot::calibration::Calibration,
+    simulate: impl FnOnce(&[Run]) -> Result<PathBuf, String>,
+) -> SessionFit {
+    fit(paths, root, current, DEFAULT_METHODS, Some(simulate))
+}
+
+fn fit(
+    paths: &[PathBuf],
+    root: &Path,
+    current: &ozton_robot::calibration::Calibration,
+    methods: &[CalibrationMethod],
+    simulate: Option<impl FnOnce(&[Run]) -> Result<PathBuf, String>>,
 ) -> SessionFit {
     let mut result = SessionFit::default();
     let mut dataset = Dataset::with_methods(methods);
@@ -103,7 +130,12 @@ pub fn fit_sessions_with_methods(
             {
                 continue;
             }
-            match Run::from_session(path, source.clone(), digest).and_then(|run| dataset.add(run)) {
+            match Run::from_session(path, source.clone(), digest).and_then(|run| {
+                if simulate.is_some() && run.simulation {
+                    return Err("Select physical robot and camera recordings. Hub generates the simulation baseline.".into());
+                }
+                dataset.add(run)
+            }) {
                 Ok(()) => robot = Some((dataset.runs.len() - 1, index)),
                 Err(error) => result.issues.push(format!("{} · {error}", path.display())),
             }
@@ -148,6 +180,26 @@ pub fn fit_sessions_with_methods(
                     "{} · Ambiguous motion across sessions. Excluded from fit.",
                     path.display()
                 )),
+            }
+        }
+    }
+    if let Some(simulate) = simulate {
+        if dataset.runs.is_empty() {
+            result
+                .issues
+                .push("Include a completed physical robot recording.".into());
+        } else {
+            let baseline = simulate(&dataset.runs).and_then(|path| {
+                let run = Run::read(&path)?;
+                if !run.simulation {
+                    return Err("Generated baseline has no simulation provenance.".into());
+                }
+                dataset.add(run)?;
+                Ok(path)
+            });
+            match baseline {
+                Ok(path) => result.baseline = Some(path),
+                Err(error) => result.issues.push(format!("Simulation baseline · {error}")),
             }
         }
     }

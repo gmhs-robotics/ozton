@@ -13,6 +13,9 @@ pub struct Run {
     pub(super) fingerprint: [u8; 32],
     pub simulation: bool,
     pub route: String,
+    pub label: String,
+    pub alliance: Option<String>,
+    pub side: Option<String>,
     pub field_id: Option<&'static str>,
     pub build: [String; 3],
     pub start: RobotPose,
@@ -53,6 +56,12 @@ impl Run {
         };
         let field_id = recorded_field(&session)?;
         let route = run.description(&session.rows);
+        let legacy_placement = route
+            .rsplit_once(", alliance=")
+            .and_then(|(_, placement)| placement.split_once(", side="));
+        let placement = |key, fallback| event.label(key).or(fallback).map(str::to_ascii_lowercase);
+        let alliance = placement("alliance", legacy_placement.map(|(alliance, _)| alliance));
+        let side = placement("side", legacy_placement.map(|(_, side)| side));
         if run.label.trim().is_empty() {
             return Err("Missing route name.".into());
         }
@@ -108,6 +117,9 @@ impl Run {
             fingerprint,
             simulation,
             route,
+            label: run.label.clone(),
+            alliance,
+            side,
             field_id,
             build,
             start,
@@ -127,7 +139,9 @@ impl Run {
                 ));
             }
         }
-        if self.route != other.route {
+        if (self.label.as_str(), &self.alliance, &self.side)
+            != (other.label.as_str(), &other.alliance, &other.side)
+        {
             return Err("Choose the same route, alliance and side.".into());
         }
         for (a, b) in self.build.iter().zip(&other.build) {

@@ -96,7 +96,7 @@ fn acquires_writer_lock(name: &str, read_only: bool) -> bool {
     !read_only
         && !matches!(
             name,
-            "sim_job_submit" | "sim_job_cancel" | "sim_batch" | "sim_routes"
+            "sim_job_submit" | "sim_job_cancel" | "sim_batch" | "sim_routes" | "calibrate_sessions"
         )
 }
 
@@ -252,7 +252,7 @@ mod tests {
             .find(|(name, _)| name == "calibrate_sessions")
             .unwrap()
             .1;
-        assert!(fit.read_only);
+        assert!(!fit.read_only);
         assert!((fit.decode)(
             request("calibrate_sessions", json!({"sessions":["a.log","b.log"]})).arguments
         )
