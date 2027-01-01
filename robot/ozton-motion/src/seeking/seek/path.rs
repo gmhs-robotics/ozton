@@ -113,7 +113,9 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
             // A preceding stroke can still be rolling the other way. Slew out
             // of that reversal before advancing a timed reference into its bend.
             let travel_speed = if reverse { -feedback.forward_velocity } else { feedback.forward_velocity };
-            starting &= travel_speed < -config.settling.velocity_tolerance;
+            let behind_start = matches!(config.path.guidance, crate::PathGuidance::Lqr { .. })
+                && path.start().pose.to_local(path_pose.position).y < -config.path.initial_position_tolerance.value;
+            starting &= behind_start || travel_speed < -config.settling.velocity_tolerance;
             let reference_dt = if starting { Duration::ZERO } else { dt };
             let mut requested = follower.command(path_pose, reverse, reference_dt, scale);
             if transform.flips_chirality() {

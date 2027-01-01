@@ -125,10 +125,12 @@ impl<D: MotionDrive> MotionContext<'_, D> {
     }
 
     pub(crate) fn brake(&mut self, mode: BrakeMode) -> Result<(), MotionError<D::Fault>> {
-        self.last_wheels = None;
         self.drive
             .brake_drive(mode)
             .map_err(MotionError::StopFailed)?;
+        // The next slew starts at the stopped command. Residual wheel motion
+        // after a reversal must not become a fresh powered reverse command.
+        self.last_wheels = Some([0.; 2]);
         self.stopped = Some(mode);
         Ok(())
     }

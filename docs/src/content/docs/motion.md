@@ -45,7 +45,7 @@ Use `LtvLqr::new().with_terminal_pose_correction(true).follow(path)` when there 
 
 For a tool that must land on a target, `with_arrival_reference(point)` checks the endpoint tolerance at the same robot-local point on both the measured and planned poses. Express the point in metres to the right and forward of the drive origin. Heading and settling checks still apply.
 
-When a reversal delays a timed start, `LtvLqr::with_maximum_reference_lead` limits how far the reference can advance along the path ahead of measured progress. The reference and feedback gains slow together. The stage timeout still uses elapsed time.
+After a reversal, LTV-LQR tracks the first pose while the robot is behind the starting line by more than the initial position tolerance. Once the robot enters the path, the timed trajectory advances normally.
 
 ## Tune one stage
 
