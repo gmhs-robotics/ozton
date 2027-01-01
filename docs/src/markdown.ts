@@ -7,8 +7,7 @@ import remarkParse from "remark-parse";
 import remarkStringify from "remark-stringify";
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
-import { flatSidebar, markdownPath, SIDEBAR, SITE } from "./config";
-import { introCards } from "./intro-cards";
+import { flatSidebar, introCards, markdownPath, SIDEBAR, SITE } from "./config";
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
 const mdx = markdown().use(remarkMdx);

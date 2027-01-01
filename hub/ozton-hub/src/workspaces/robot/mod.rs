@@ -3,11 +3,138 @@ use std::path::Path;
 
 use crate::{project, App, Form};
 
-mod component_edit;
+mod component_edit {
+    //! Component previews become part of the model only after Apply.
+    use super::{RobotSection, RobotSelection};
+    use crate::{shell::Page, App};
+
+    impl App {
+        /// Restore a pending editor before an action that would overwrite or bypass its draft.
+        pub(crate) fn require_finished_component(&mut self) -> bool {
+            if let Some(id) = self.sim_config.modified_band() {
+                self.robot_ui.selection = Some(RobotSelection::RubberBand(id.into()));
+                self.robot_ui.set_section(RobotSection::Part);
+            } else if self.sim_config.route_modified() {
+                self.robot_ui.set_section(RobotSection::Parts);
+            } else {
+                return false;
+            }
+            self.page = Page::Robot;
+            self.field.inspector_open = Some(true);
+            self.fail("Apply or cancel the component edit first.");
+            true
+        }
+    }
+}
 pub(crate) mod description;
-pub(crate) mod editor;
+pub(crate) mod editor {
+    //! Project metadata independent of imported hardware.
+    use ozton_analysis::project::Project;
+
+    use crate::Form;
+
+    /// Field layout metadata.
+    pub fn metadata_ui(ui: &mut Form, p: &mut Project, can_change_game: bool) -> bool {
+        let mut changed = false;
+        ui.label("Game");
+        if ozton_simulator::games::GAMES.len() == 1 {
+            ui.weak(p.game.title());
+        } else {
+            ui.enabled(can_change_game, |ui| {
+                ui.row(|ui| {
+                    for &game in ozton_simulator::games::GAMES {
+                        changed |= ui.choice(&mut p.game, game, game.title());
+                    }
+                })
+            });
+        }
+        if changed {
+            p.scene.set_game(p.game);
+        }
+        changed
+    }
+
+    pub(super) fn bounds(ui: &mut Form, bundle: &ozton_robot_model::RobotCadBundle) {
+        let geometry = bundle.cad_geometry();
+        let [width, depth] = geometry.size();
+        ui.strong("Footprint · from CAD");
+        let mm = |n: f64| format!("{:.1} mm", n * 1000.);
+        ui.readout("Width", mm(width));
+        ui.readout("Depth", mm(depth));
+        if let Some(h) = geometry.height {
+            ui.readout("Height", mm(h.metres()));
+        }
+        ui.collapsing("Extents from drivetrain origin", |ui| {
+            for (label, v) in [
+                ("Left", geometry.left),
+                ("Right", geometry.right),
+                ("Front", geometry.front),
+                ("Rear", geometry.rear),
+            ] {
+                ui.readout(label, mm(v.metres()));
+            }
+        });
+        if let Some(saved) = bundle.hardware.geometry {
+            if saved != geometry {
+                ui.collapsing("Previous measurements · inactive", |ui| {
+                    ui.weak("CAD sets the footprint. Tracking retains its surveyed offset.");
+                    for (label, v) in [
+                        ("Left", saved.left),
+                        ("Right", saved.right),
+                        ("Front", saved.front),
+                        ("Rear", saved.rear),
+                    ] {
+                        ui.readout(label, mm(v.metres()));
+                    }
+                    if let Some(h) = saved.height {
+                        ui.readout("Height", mm(h.metres()));
+                    }
+                });
+            }
+        }
+    }
+}
 pub(crate) mod focus;
-mod inspection;
+mod inspection {
+    use gpui::{div, Styled};
+    use ozton_simulator::field::judging::{Decision, Finding};
+
+    use crate::Form;
+
+    pub(super) fn ui(ui: &mut Form, findings: Option<&[Finding]>, game: &str) {
+        ui.section("Robot inspection", true, |ui| {
+            let Some(findings) = findings else {
+                ui.weak("Add a robot physics model to check starting size and motor power.");
+                return;
+            };
+            if findings
+                .iter()
+                .any(|f| f.mark.as_ref().is_some_and(|m| m.sizing.is_some()))
+            {
+                ui.weak("Cyan shows the size limit. The finding color shows the measured robot.");
+            }
+            for (index, finding) in findings.iter().enumerate() {
+                ui.container(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .gap_0p5()
+                        .w_full()
+                        .flex_none(),
+                    |ui| {
+                        if matches!(finding.decision, Decision::Pass | Decision::Info) {
+                            ui.finding_header(finding);
+                        } else {
+                            ui.inspection_link(game, finding, index);
+                        }
+                        ui.label(finding.message.as_str());
+                    },
+                );
+            }
+        });
+    }
+}
 pub(crate) mod markers;
 pub(crate) mod object;
 mod overlays;

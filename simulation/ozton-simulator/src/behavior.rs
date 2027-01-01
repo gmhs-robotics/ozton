@@ -1,18 +1,179 @@
 //! Host-side behavior graphs. Game payloads belong to the field implementation.
-mod groups;
+mod groups {
+    //! A group imports just the inputs of one named condition. Each use gets its own timers.
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    impl Library {
+        pub(super) fn expand(&self, source: &Profile) -> Result<Profile, crate::SimulationError> {
+            let mut nodes = Vec::new();
+            for n in &source.nodes {
+                if n.id.contains('/') || n.inputs.iter().any(|v| v.contains('/')) {
+                    return Err("The / separator is reserved for groups".into());
+                }
+                let Op::Group { profile, output } = &n.op else {
+                    nodes.push(n.clone());
+                    continue;
+                };
+                if !n.inputs.is_empty() {
+                    return Err(
+                        format!("{}: group inputs come from the source profile", n.id).into(),
+                    );
+                }
+                let p = self
+                    .profiles
+                    .get(profile)
+                    .ok_or_else(|| format!("Missing group profile {profile}"))?;
+                let mut visited = BTreeSet::new();
+                let mut queue = vec![output];
+                let scoped = |id: &String| {
+                    if id == output {
+                        n.id.clone()
+                    } else {
+                        format!("{}/{id}", n.id)
+                    }
+                };
+                while let Some(id) = queue.pop() {
+                    if !visited.insert(id) {
+                        continue;
+                    }
+                    let original = p
+                        .nodes
+                        .iter()
+                        .find(|v| v.id == *id)
+                        .ok_or_else(|| format!("Unknown condition {profile}/{id}"))?;
+                    if !original.op.group_condition() {
+                        return Err(format!(
+                            "{profile}/{id}: groups can only include conditions and logic"
+                        )
+                        .into());
+                    }
+                    queue.extend(&original.inputs);
+                    nodes.push(Node {
+                        id: scoped(id),
+                        inputs: original.inputs.iter().map(scoped).collect(),
+                        xy: n.xy,
+                        op: original.op.clone(),
+                    });
+                    if nodes.len() > 256 {
+                        return Err("Expanded profile exceeds 256 nodes".into());
+                    }
+                }
+            }
+            Ok(Profile { nodes })
+        }
+    }
+    impl Op {
+        pub fn group_condition(&self) -> bool {
+            use Op::*;
+            matches!(
+                self,
+                During { .. }
+                    | Elapsed { .. }
+                    | Region { .. }
+                    | Rect { .. }
+                    | Near { .. }
+                    | Approaching { .. }
+                    | Heading { .. }
+                    | Stationary { .. }
+                    | All
+                    | Any
+                    | Not
+                    | Branch
+                    | Edge
+                    | Stable { .. }
+                    | Cooldown { .. }
+                    | Count { .. }
+            )
+        }
+    }
+}
 mod program;
 mod runtime;
-mod schedule;
+mod schedule {
+    //! The compiler and editor must agree about the order of independent actions.
+    use std::collections::BTreeMap;
+
+    use super::Profile;
+
+    pub(super) struct Step {
+        /// Position in the original document.
+        pub node: usize,
+        /// Positions in the schedule, in socket order.
+        pub args: Vec<usize>,
+    }
+
+    impl Profile {
+        /// Keep document order within each pass. A newly ready node earlier in the
+        /// document waits until the next pass, preserving replay and action ordering.
+        /// Empty sockets are drafts. Missing links and cycles remain unscheduled.
+        pub(super) fn schedule(&self) -> Vec<Step> {
+            let mut ready = BTreeMap::new();
+            let mut steps = Vec::with_capacity(self.nodes.len());
+            loop {
+                let before = steps.len();
+                for (node, n) in self.nodes.iter().enumerate() {
+                    if ready.contains_key(&n.id) {
+                        continue;
+                    }
+                    let Some(args) = n
+                        .inputs
+                        .iter()
+                        .filter(|id| !id.is_empty())
+                        .map(|id| ready.get(id).copied())
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        continue;
+                    };
+                    ready.insert(&n.id, steps.len());
+                    steps.push(Step { node, args });
+                }
+                if steps.len() == before || steps.len() == self.nodes.len() {
+                    return steps;
+                }
+            }
+        }
+
+        /// Columns in document order. Keep short branches next to their first
+        /// consumer so their wires don't disappear behind longer branches.
+        pub fn layout_columns(&self) -> Vec<usize> {
+            let steps = self.schedule();
+            let mut depth = vec![0; steps.len()];
+            for (i, step) in steps.iter().enumerate() {
+                depth[i] = step
+                    .args
+                    .iter()
+                    .map(|&arg| depth[arg] + 1)
+                    .max()
+                    .unwrap_or(0);
+            }
+            let mut next = vec![None; steps.len()];
+            let mut columns = vec![0; self.nodes.len()];
+            for (i, step) in steps.iter().enumerate().rev() {
+                let column = next[i].unwrap_or(depth[i]);
+                columns[step.node] = column;
+                for &arg in &step.args {
+                    next[arg] = Some(next[arg].unwrap_or(column - 1).min(column - 1));
+                }
+            }
+            columns
+        }
+    }
+}
 mod storage;
 fn zero_position(xy: &[f32; 2]) -> bool {
     *xy == [0.; 2]
 }
-mod trace;
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+};
 
 pub use runtime::Runner;
 use serde::{Deserialize, Serialize};
-pub use trace::{Event, Report, Trace};
 
 use crate::field::judging::Phase;
 
@@ -201,4 +362,86 @@ pub fn trajectory(v: [f64; 3], t: f64) -> [f64; 3] {
         v[1] * t,
         v[2] * t + crate::physics::GRAVITY * t * t / 2.,
     ]
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Event {
+    pub time_s: f64,
+    pub profile: String,
+    pub node: String,
+    pub kind: String,
+    pub detail: String,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Report {
+    pub events: Vec<Event>,
+    pub releases: u32,
+    pub contacts: u32,
+    #[serde(default)]
+    pub captures: u32,
+    pub failures: Vec<String>,
+    pub active: BTreeMap<String, Vec<String>>,
+    pub pending: Vec<String>,
+}
+impl Report {
+    pub fn push(&mut self, e: Event) {
+        let key = format!("{}/{}", e.profile, e.node);
+        match e.kind.as_str() {
+            "release" => self.releases += 1,
+            "contact" => self.contacts += 1,
+            "capture" => self.captures += 1,
+            "failure" => {
+                self.pending
+                    .retain(|k| !k.starts_with(&format!("{}/", e.profile)));
+                self.failures
+                    .push(format!("{key} at {:.3}s: {}", e.time_s, e.detail));
+            }
+            "waiting" => self.pending.push(key),
+            "passed" => self.pending.retain(|k| k != &key),
+            "on" => {
+                self.active
+                    .entry(e.profile.clone())
+                    .or_default()
+                    .push(e.node.clone());
+                return;
+            }
+            "off" => {
+                self.active
+                    .entry(e.profile)
+                    .or_default()
+                    .retain(|n| *n != e.node);
+                return;
+            }
+            "reset" => {
+                self.active.clear();
+                self.pending.clear();
+            }
+            _ => {}
+        }
+        self.events.push(e)
+    }
+    pub fn read(path: &Path) -> Result<Self, crate::SimulationError> {
+        let mut report = Self::default();
+        let reader = BufReader::new(File::open(path)?);
+        for line in reader.lines() {
+            let line = line?;
+            report.push(serde_json::from_str(&line)?);
+        }
+        Ok(report)
+    }
+}
+pub struct Trace(File);
+impl Trace {
+    pub const ENV: &'static str = "OZTON_SIM_BEHAVIOR_TRACE";
+    pub fn path(log: &Path) -> PathBuf {
+        log.with_extension("behavior.jsonl")
+    }
+    pub fn create(path: &Path) -> std::io::Result<Self> {
+        File::create_new(path).map(Self)
+    }
+    pub fn record(&mut self, event: &Event) -> std::io::Result<()> {
+        let mut bytes = serde_json::to_vec(event)?;
+        bytes.push(b'\n');
+        self.0.write_all(&bytes)
+    }
 }

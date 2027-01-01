@@ -132,7 +132,7 @@ fn wheel_ids(spec: &ozton_simulator::SimRobotSpec) -> impl Iterator<Item = Strin
 
 #[test]
 fn smart_port_receipts_fit_independent_delays_and_source_loss() {
-    use ozton_log::{Packet, Value, encode};
+    use ozton_log::{encode, Packet, Value};
     use ozton_robot::DeviceKind;
 
     use crate::log::Row;

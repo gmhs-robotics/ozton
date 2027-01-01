@@ -1,6 +1,5 @@
 ---
 import "../styles/docs.css";
-import "../styles/prose.css";
 import BaseLayout from "./BaseLayout.astro";
 import Navigation from "../components/Navigation.astro";
 import Footer from "../components/Footer.astro";
@@ -30,7 +29,7 @@ const group = SIDEBAR.find((g) => g.items.some((i) => i.href === currentHref));
 const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 ---
 
-<BaseLayout title={title} description={description} markdown={markdownPath(slug)}>
+<BaseLayout title={title} description={description} markdown={markdownPath(slug)} chrome={false}>
   <Navigation showSidebarToggle={true} />
   <div class="docs-shell">
     <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">

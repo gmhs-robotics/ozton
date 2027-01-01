@@ -13,10 +13,199 @@ use crate::{
 
 mod geometry;
 mod goals;
-pub mod pieces;
-mod referee;
-pub mod rules;
-pub mod scoring;
+pub mod pieces {
+    //! Initial Override pieces in field right, forward, up coordinates.
+
+    use crate::catalog::{initial, stack};
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct PinPlacement {
+        pub center_m: [f64; 2],
+        pub yaw_rad: f64,
+        pub lying: bool,
+        pub variant: u8,
+        pub goal: bool,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct CupPlacement {
+        pub center_m: [f64; 2],
+        pub yaw_rad: f64,
+        pub gray_up: bool,
+        pub nested_pin_variant: Option<u8>,
+    }
+
+    const fn pins() -> [PinPlacement; initial::PINS.len()] {
+        let mut placements = [PinPlacement {
+            center_m: [0.0; 2],
+            yaw_rad: 0.0,
+            lying: false,
+            variant: 0,
+            goal: false,
+        }; initial::PINS.len()];
+        let mut index = 0;
+        while index < placements.len() {
+            let (x, y, yaw, lying, variant, goal) = initial::PINS[index];
+            assert!(variant >= 0 && variant < stack::PIN_VARIANTS as i64);
+            placements[index] = PinPlacement {
+                center_m: [x, y],
+                yaw_rad: yaw.to_radians(),
+                lying,
+                variant: variant as u8,
+                goal,
+            };
+            index += 1;
+        }
+        placements
+    }
+
+    const fn cups() -> [CupPlacement; initial::CUPS.len()] {
+        let mut placements = [CupPlacement {
+            center_m: [0.0; 2],
+            yaw_rad: 0.0,
+            gray_up: false,
+            nested_pin_variant: None,
+        }; initial::CUPS.len()];
+        let mut index = 0;
+        while index < placements.len() {
+            let (x, y, yaw, gray_up, variant) = initial::CUPS[index];
+            assert!(variant >= -1 && variant < stack::PIN_VARIANTS as i64);
+            placements[index] = CupPlacement {
+                center_m: [x, y],
+                yaw_rad: yaw.to_radians(),
+                gray_up,
+                nested_pin_variant: if variant == -1 {
+                    None
+                } else {
+                    Some(variant as u8)
+                },
+            };
+            index += 1;
+        }
+        placements
+    }
+
+    pub const PINS: [PinPlacement; initial::PINS.len()] = pins();
+    pub const CUPS: [CupPlacement; initial::CUPS.len()] = cups();
+}
+mod referee {
+    //! Referee geometry independent of contact sensing and the physics engine.
+
+    use crate::{Alliance, catalog::referee};
+
+    pub(super) fn autonomous_side(alliance: Alliance, [x, y]: [f64; 2]) -> f64 {
+        (x + y)
+            * if alliance == Alliance::Blue {
+                1.0
+            } else {
+                -1.0
+            }
+    }
+
+    pub(super) fn overlaps_shared_area([x, y]: [f64; 2], radius_m: f64) -> bool {
+        let margin = core::f64::consts::SQRT_2 * radius_m;
+        (x + y).abs() <= referee::AUTON_LINE_M + margin
+            || x.abs() + y.abs() <= referee::MIDFIELD_LINE_M + margin
+    }
+}
+pub mod rules {
+    //! Published Override robot size limits and autonomous field boundaries.
+
+    use crate::{
+        Alliance,
+        catalog::{match_timing, referee},
+        games::{GameRules, MatchFormat, PhaseDurations, RobotLimits},
+    };
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct Rules;
+
+    impl Rules {
+        pub const STARTING_SPAN_M: f64 = referee::STARTING_SPAN_M;
+        pub const TOTAL_MOTOR_LIMIT_W: f64 = referee::TOTAL_MOTOR_LIMIT_W;
+        pub const DRIVETRAIN_MOTOR_LIMIT_W: f64 = referee::DRIVETRAIN_MOTOR_LIMIT_W;
+    }
+
+    impl GameRules for Rules {
+        fn robot_limits(&self) -> RobotLimits {
+            RobotLimits {
+                starting_span_m: Self::STARTING_SPAN_M,
+                horizontal_span_m: referee::HORIZONTAL_SPAN_M,
+                height_m: referee::HEIGHT_M,
+            }
+        }
+
+        fn phase_durations(&self, format: MatchFormat) -> PhaseDurations {
+            let (autonomous_s, driver_s) = match format {
+                MatchFormat::HeadToHead => (match_timing::AUTONOMOUS_S, match_timing::DRIVER_S),
+                MatchFormat::AutonomousSkills => (match_timing::SKILLS_S, 0),
+                MatchFormat::DriverSkills => (0, match_timing::SKILLS_S),
+            };
+            PhaseDurations {
+                autonomous_s: autonomous_s as u32,
+                driver_s: driver_s as u32,
+            }
+        }
+
+        fn autonomous_side(&self, alliance: Alliance, point_m: [f64; 2]) -> f64 {
+            super::referee::autonomous_side(alliance, point_m)
+        }
+
+        fn overlaps_shared_area(&self, point_m: [f64; 2], radius_m: f64) -> bool {
+            super::referee::overlaps_shared_area(point_m, radius_m)
+        }
+    }
+}
+pub mod scoring {
+    //! Override scoring for already observed pieces, robots and contacts.
+
+    use crate::catalog::scoring;
+
+    pub fn half_points(yellow: bool) -> u32 {
+        if yellow {
+            scoring::YELLOW_HALF_POINTS as u32
+        } else {
+            scoring::ALLIANCE_HALF_POINTS as u32
+        }
+    }
+
+    pub fn midfield_points(robots: u32) -> u32 {
+        robots * scoring::MIDFIELD_POINTS as u32
+    }
+
+    pub fn match_score(halves: u32, yellow_halves: u32, midfield_robots: u32) -> i32 {
+        let colored_halves = halves - yellow_halves;
+        (colored_halves * half_points(false)
+            + yellow_halves * half_points(true)
+            + midfield_points(midfield_robots)) as i32
+    }
+
+    pub fn autonomous_bonus(red: i32, blue: i32) -> (i32, i32) {
+        let winner = scoring::AUTON_BONUS_POINTS as i32;
+        let tied = scoring::AUTON_TIE_POINTS as i32;
+        match red.cmp(&blue) {
+            core::cmp::Ordering::Greater => (winner, 0),
+            core::cmp::Ordering::Less => (0, winner),
+            core::cmp::Ordering::Equal => (tied, tied),
+        }
+    }
+
+    pub fn counts_for_autonomous_win_point(halves_at_goal: u32) -> bool {
+        halves_at_goal >= scoring::AWP_HALVES_PER_GOAL as u32
+    }
+
+    pub fn autonomous_win_point(
+        halves: u32,
+        goals: u32,
+        has_robot: bool,
+        touches_wall: bool,
+    ) -> bool {
+        halves >= scoring::AWP_HALVES as u32
+            && goals >= scoring::AWP_GOALS as u32
+            && has_robot
+            && !touches_wall
+    }
+}
 #[cfg(feature = "simulation")]
 pub mod simulation;
 

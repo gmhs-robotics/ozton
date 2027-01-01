@@ -1,5 +1,7 @@
 ---
 import "../styles/global.css";
+import Footer from "../components/Footer.astro";
+import Navigation from "../components/Navigation.astro";
 import SearchModal from "../components/SearchModal.astro";
 import { SITE } from "../config";
 
@@ -7,9 +9,10 @@ interface Props {
   title: string;
   description?: string;
   markdown?: string;
+  chrome?: boolean;
 }
 
-const { title, description = SITE.tagline, markdown } = Astro.props;
+const { title, description = SITE.tagline, markdown, chrome = true } = Astro.props;
 const fullTitle = title === SITE.name ? `${SITE.name} — ${SITE.tagline}` : `${title} | ${SITE.name}`;
 ---
 
@@ -41,7 +44,17 @@ const fullTitle = title === SITE.name ? `${SITE.name} — ${SITE.tagline}` : `${
   </head>
   <body>
     <a class="skip-link" href="#content">Skip to content</a>
-    <slot />
+    {chrome ? (
+      <>
+        <Navigation />
+        <main id="content">
+          <slot />
+        </main>
+        <Footer />
+      </>
+    ) : (
+      <slot />
+    )}
     <SearchModal />
     <script is:inline>
       (() => {

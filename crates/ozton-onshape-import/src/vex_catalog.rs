@@ -25,9 +25,81 @@ pub enum Component {
     Unknown,
 }
 
-mod collars;
+mod collars {
+    //! A feature name is only useful in its assembly. The mesh index identifies
+    //! other instances of the same part, even in unrelated subassemblies.
+    use std::collections::HashSet;
+
+    pub fn is_collar_feature(name: &str) -> bool {
+        name.split_whitespace()
+            .next()
+            .is_some_and(|s| s.eq_ignore_ascii_case("Cut-Extrude2"))
+    }
+
+    pub fn collar_meshes(doc: &gltf::Gltf) -> HashSet<usize> {
+        let mut meshes = HashSet::new();
+        for parent in doc.nodes().filter(|n| n.mesh().is_none()) {
+            let Some(name) = parent.name() else { continue };
+            for part in parent
+                .children()
+                .filter(|n| n.name().is_some_and(is_collar_feature))
+            {
+                if super::passive_kind(&format!("{name} / Cut-Extrude2")) == Some("Shaft collar") {
+                    for node in std::iter::once(part.clone()).chain(part.children()) {
+                        if let Some(mesh) = node.mesh() {
+                            meshes.insert(mesh.index());
+                        }
+                    }
+                }
+            }
+        }
+        meshes
+    }
+}
 pub use collars::{collar_meshes, is_collar_feature};
-mod devices;
+mod devices {
+    use super::{CadSensorKind, Component, MotorGearset, exp_motor};
+
+    // Libraries sometimes identify the 5.5 W unit using a cartridge SKU. Ratios
+    // and colors must start at a word boundary (36:1 contains 6:1, geared contains red).
+    pub(super) fn gearset(name: &str) -> MotorGearset {
+        use ozton_robot_model::engineering::{blue, red};
+        let marked = |keys: &[&str]| {
+            keys.iter().any(|key| {
+                name.match_indices(key).any(|(i, _)| {
+                    !name[..i].ends_with(|c: char| c.is_ascii_alphanumeric())
+                        && !name[i + key.len()..].starts_with(|c: char| {
+                            c.is_ascii_digit()
+                                || (key.ends_with(|last: char| last.is_ascii_alphabetic())
+                                    && c.is_ascii_alphabetic())
+                        })
+                })
+            })
+        };
+        if marked(&exp_motor::ALIASES) {
+            MotorGearset::Exp
+        } else if marked(&blue::ALIASES) {
+            MotorGearset::Blue
+        } else if marked(&red::ALIASES) {
+            MotorGearset::Red
+        } else {
+            MotorGearset::Green
+        }
+    }
+
+    pub(super) fn device(id: &str) -> Option<Component> {
+        use Component::{Battery, Brain, Sensor};
+        Some(match id {
+            "imu" => Sensor(CadSensorKind::Imu),
+            "distance" => Sensor(CadSensorKind::Distance),
+            "rotation" => Sensor(CadSensorKind::Rotation),
+            "radio" => Sensor(CadSensorKind::Radio),
+            "brain" => Brain,
+            "battery" => Battery,
+            _ => return None,
+        })
+    }
+}
 mod mechanical;
 mod passive;
 pub mod products;
