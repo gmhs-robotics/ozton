@@ -88,7 +88,7 @@ impl Extras {
         if count == 0 {
             return;
         }
-        ui.card_section(format!("Outside CAD · {count}"), false, |ui| {
+        ui.section(format!("Outside CAD · {count}"), false, |ui| {
             for (&name, &(qty, product)) in &self.items {
                 ui.scope(name, |ui| {
                     ui.label(format!("{qty} × {name}"));

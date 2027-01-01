@@ -17,7 +17,7 @@ use crate::{
 };
 
 impl Hub {
-    pub(super) fn render_builds_card(
+    pub(super) fn render_builds(
         &self,
         search_input: &Entity<InputState>,
         p: Palette,
@@ -159,12 +159,7 @@ impl Hub {
         } else if dep.artifacts.is_empty() {
             list = list.child(
                 div()
-                    .p_6()
-                    .rounded_lg()
-                    .bg(p.bg)
-                    .border_1()
-                    .border_dashed()
-                    .border_color(p.border)
+                    .py_4()
                     .flex()
                     .flex_col()
                     .items_center()
@@ -183,9 +178,7 @@ impl Hub {
         } else if visible.is_empty() {
             list = list.child(
                 div()
-                    .p_4()
-                    .rounded_lg()
-                    .bg(p.bg)
+                    .py_2()
                     .text_size(ui_px(12.))
                     .text_color(p.dim)
                     .child("No staged builds match the current filter."),
@@ -229,13 +222,8 @@ impl Hub {
                         .items_center()
                         .justify_between()
                         .gap_3()
-                        .pl_3()
-                        .pr_2p5()
-                        .py_2p5()
-                        .rounded_lg()
-                        .bg(if selected { p.raised } else { p.bg })
-                        .border_1()
-                        .border_color(if selected { p.outline } else { p.border })
+                        .py_2()
+                        .when(selected, |el| el.bg(p.raised))
                         .map(|el| controls::interactive(el, p))
                         .role(Role::Button)
                         .aria_selected(selected)
@@ -352,11 +340,6 @@ impl Hub {
         }
 
         div()
-            .p_4()
-            .rounded_xl()
-            .bg(p.panel)
-            .border_1()
-            .border_color(p.border)
             .flex()
             .flex_col()
             .gap_3()
@@ -386,12 +369,6 @@ impl Hub {
                             )
                             .child(
                                 div()
-                                    .px_1p5()
-                                    .py(ui_px(1.))
-                                    .rounded_md()
-                                    .bg(p.bg)
-                                    .border_1()
-                                    .border_color(p.border)
                                     .font_family(mono_font())
                                     .text_size(ui_px(11.))
                                     .text_color(p.dim)

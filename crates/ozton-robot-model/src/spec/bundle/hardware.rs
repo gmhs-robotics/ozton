@@ -1,30 +1,7 @@
-use std::collections::BTreeSet;
-
 pub use ozton_robot::assembly::{Attachment, CadHardware, HardwareComponent};
 use ozton_robot::{DeviceKind, Robot};
-use serde::{Deserialize, Serialize};
 
 use super::{CadConstraints, CadSensorKind, RobotCadBundle, SpecError};
-
-/// Organizational groups reference the same mechanical graph used by the simulator.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct CadGroup {
-    pub label: String,
-    pub members: BTreeSet<GroupMember>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Ord, PartialOrd)]
-#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
-pub enum GroupMember {
-    Component(String),
-    Body(String),
-    Connector(String),
-    Joint(String),
-    GearRelation(String),
-    RubberBand(String),
-    Polycarbonate(String),
-}
 
 impl CadSensorKind {
     pub fn device_kind(self) -> DeviceKind {
@@ -146,14 +123,6 @@ impl RobotCadBundle {
         let components = &candidate.hardware.components;
         if let Some(wiring) = &mut candidate.hardware.wiring {
             wiring.devices.retain(|id, _| components.contains_key(id));
-        }
-        for group in candidate.groups.values_mut() {
-            group.members.retain(|member| match member {
-                GroupMember::Component(id) if self.hardware.components.contains_key(id) => {
-                    components.contains_key(id)
-                }
-                _ => true,
-            });
         }
         candidate.validate_hardware()?;
         *self = candidate;

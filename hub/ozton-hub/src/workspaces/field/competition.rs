@@ -279,7 +279,7 @@ impl Workspace {
                     }
                 };
                 if sidebar {
-                    ui.card_section(format!("Field control · {title}"), true, controls);
+                    ui.section(format!("Field control · {title}"), true, controls);
                 } else {
                     ui.row(controls);
                 }

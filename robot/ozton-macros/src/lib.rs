@@ -84,11 +84,10 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
     function.sig.ident = Ident::new("__ozton_initialize", function.sig.ident.span());
 
     let devices::Generated {
-        groups,
         struct_fields,
         field_inits,
         owned,
-    } = build_device_tokens(&hw_ident, robot, &layout);
+    } = build_device_tokens(robot, &layout);
     let port_entries = build_port_entries(&layout);
 
     let g = &robot.geometry;
@@ -110,7 +109,6 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
         #[allow(dead_code)]
         const __OZTON_ROBOT_MODEL: &[u8] = include_bytes!(#abs_str);
 
-        #groups
         #aliases
         #[allow(clippy::approx_constant)]
         impl #hw_ident {

@@ -206,7 +206,7 @@ impl App {
             return;
         };
         if self.deployment.busy() {
-            ui.panel(|ui| {
+            ui.stack(|ui| {
                 ui.weak("Finish the active build or transfer before editing robot configuration.");
             });
             return;
@@ -232,6 +232,7 @@ impl App {
             }
             RobotSection::Drivetrain => {
                 self.sim_config.drivetrain_ui(
+                    &mut self.robot_ui,
                     ui,
                     &root,
                     self.project.as_ref().and_then(|p| p.calibration.as_ref()),
@@ -244,8 +245,11 @@ impl App {
                     &mut self.robot_ui,
                     self.project.as_ref().and_then(|p| p.calibration.as_ref()),
                 );
+                if self.sim_config.editing_device() {
+                    return;
+                }
                 if self.description.active() {
-                    ui.card_section(
+                    ui.section(
                         "Additional physical components",
                         self.description.editing_device(),
                         |ui| {
@@ -330,7 +334,7 @@ impl App {
 
     fn no_description_banner(&mut self, ui: &mut Form, root: &Path) {
         if !self.description.message().is_empty() {
-            ui.panel(|ui| {
+            ui.stack(|ui| {
                 ui.colored_label(ui.p.red, self.description.message());
                 if ui.button("Reload robot model") {
                     self.description.open(root);

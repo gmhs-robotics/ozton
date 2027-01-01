@@ -119,27 +119,18 @@ impl Hub {
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .p_2()
                         .gap_2()
-                        .rounded_xl()
-                        .bg(p.panel)
-                        .border(px(if selected { 2. } else { 1. }))
-                        .border_color(if selected { p.accent } else { p.border })
+                        .py_2()
+                        .px_2()
+                        .border_b_2()
+                        .border_color(if selected { p.accent } else { rgba(0) })
+                        .when(selected, |el| el.bg(p.raised))
                         .cursor_pointer()
-                        .hover(move |s| {
-                            if selected {
-                                s
-                            } else {
-                                s.border_color(p.outline)
-                            }
-                        })
+                        .hover(move |s| s.bg(p.raised))
                         .child(
                             div()
                                 .h(ui_px(116.))
                                 .w_full()
-                                .rounded_lg()
-                                .border_1()
-                                .border_color(p.border)
                                 .overflow_hidden()
                                 .child(preview),
                         )
@@ -339,10 +330,10 @@ impl Hub {
                 ));
             }
 
-            theme_grid = theme_grid.child(theme_card(idx, def, selected, orbs, actions, p, cx));
+            theme_grid = theme_grid.child(theme_option(idx, def, selected, orbs, actions, p, cx));
         }
 
-        let accent_card =
+        let accent_options =
             active_theme
                 .as_ref()
                 .filter(|def| !def.accents.light.is_empty() || !def.accents.dark.is_empty())
@@ -353,11 +344,6 @@ impl Hub {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .p_3()
-                        .rounded_xl()
-                        .bg(p.panel)
-                        .border_1()
-                        .border_color(p.border)
                         .child(
                             div()
                                 .flex()
@@ -462,7 +448,7 @@ impl Hub {
                     .child(themes_header)
                     .child(theme_grid),
             )
-            .children(accent_card)
+            .children(accent_options)
             .child(self.world_settings(p, cx))
             .child(themes_folder_section)
     }
@@ -494,7 +480,7 @@ fn export_theme_toml(hub: &mut Hub, theme: &ThemeDef, cx: &gpui::App) {
     }
 }
 
-fn theme_card(
+fn theme_option(
     idx: usize,
     def: &ThemeDef,
     selected: bool,
@@ -513,20 +499,14 @@ fn theme_card(
         .w(ui_px(310.))
         .max_w_full()
         .min_h(ui_px(126.))
-        .p_4()
-        .gap_3()
-        .rounded_xl()
-        .bg(p.panel)
-        .border(px(if selected { 2. } else { 1. }))
-        .border_color(if selected { p.accent } else { p.border })
+        .gap_2()
+        .py_2()
+        .px_2()
+        .border_b_2()
+        .border_color(if selected { p.accent } else { rgba(0) })
+        .when(selected, |el| el.bg(p.raised))
         .cursor_pointer()
-        .hover(move |s| {
-            if selected {
-                s
-            } else {
-                s.border_color(p.outline)
-            }
-        })
+        .hover(move |s| s.bg(p.raised))
         .child(
             div()
                 .flex()

@@ -14,7 +14,7 @@ pub(super) fn show(
     selected_wheel: &mut String,
 ) -> bool {
     let mut edited = false;
-    ui.card_section("Assembly mass", true, |ui| {
+    ui.section("Assembly mass", true, |ui| {
         if let Some(p) = compiled {
             ui.readout("Simulation mass", format!("{:.3} kg", p.physics.mass_kg));
         }
@@ -70,11 +70,11 @@ pub(super) fn show(
             ));
         }
     });
-    ui.card_section("Device properties", false, |ui| {
+    ui.section("Device properties", false, |ui| {
         edited |= device_timing(ui, bundle, selected);
     });
     if let Some(spec) = compiled {
-        ui.card_section("Wheel contacts", false, |ui| {
+        ui.section("Wheel contacts", false, |ui| {
             let wheels: Vec<_> = spec
                 .bodies
                 .iter()

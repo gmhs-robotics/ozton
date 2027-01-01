@@ -21,10 +21,10 @@ use std::collections::BTreeMap;
 
 pub use bundle::{
     Attachment, BUNDLE_SCHEMA_VERSION, BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec,
-    CadCompiler, CadConstraints, CadGearMeta, CadGearRelation, CadGroup, CadHardware, CadMotorSpec,
-    CadRevoluteJoint, CadSensorKind, CadSensorSpec, CadWheelSpec, GearSeries, GroupMember,
-    HardwareComponent, OnshapeSource, ROBOT_FILE, RobotCadBundle, RotationalDofChain,
-    RotationalDofMember, SETUP_FILE, load_project_description, project_description_path,
+    CadCompiler, CadConstraints, CadGearMeta, CadGearRelation, CadHardware, CadMotorSpec,
+    CadRevoluteJoint, CadSensorKind, CadSensorSpec, CadWheelSpec, GearSeries, HardwareComponent,
+    OnshapeSource, ROBOT_FILE, RobotCadBundle, RotationalDofChain, RotationalDofMember, SETUP_FILE,
+    load_project_description, project_description_path,
 };
 pub use collider_fit::fit_custom_mesh_colliders;
 pub use connector_tags::{AutoConnectReport, OztonConnectorKind, OztonConnectorTag};

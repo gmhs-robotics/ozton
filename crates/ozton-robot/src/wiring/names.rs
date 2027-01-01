@@ -70,8 +70,8 @@ fn reserved(name: &str) -> bool {
     )
 }
 
-pub(super) fn check(name: &str, path: &str, root: bool) -> Result<(), DescriptionError> {
-    if !valid(name) || (root && reserved(name)) {
+pub(super) fn check(name: &str, path: &str) -> Result<(), DescriptionError> {
+    if !valid(name) || reserved(name) {
         return Err(DescriptionError::Validation(format!(
             "'{path}' must be a valid Rust identifier and not a reserved Hardware field"
         )));
@@ -92,13 +92,4 @@ pub(super) fn suggestion(label: &str) -> String {
         name.insert_str(0, "device_");
     }
     name
-}
-
-pub(super) fn type_suffix(path: &str) -> String {
-    let mut suffix = String::new();
-    for word in path.split(['.', '_']).filter(|s| !s.is_empty()) {
-        suffix.push(word.as_bytes()[0].to_ascii_uppercase() as char);
-        suffix.push_str(&word[1..]);
-    }
-    suffix
 }

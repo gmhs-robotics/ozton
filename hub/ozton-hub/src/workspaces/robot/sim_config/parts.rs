@@ -61,7 +61,7 @@ fn stat(ui: &mut Form, label: &str, value: impl ToString) {
 
 fn mass(ui: &mut Form, bundle: &RobotCadBundle, simulation: Option<f64>) {
     let mass = bundle.constraints.mass_breakdown;
-    ui.card_section("Weight breakdown", false, |ui| {
+    ui.section("Weight breakdown", false, |ui| {
         if mass.calculated_total_kg > 0. {
             for (label, kg) in [
                 ("VEX components", mass.vex_components_kg),
@@ -118,7 +118,7 @@ impl SimConfigPanel {
             parts.cache = Some((self.revision, Inventory::build(model, bundle)));
         }
         let (_, inventory) = parts.cache.as_ref().unwrap();
-        ui.panel(|ui| {
+        ui.stack(|ui| {
             ui.heading(format!(
                 "{} parts · {:.3} kg",
                 inventory.total, bundle.constraints.total_mass_kg

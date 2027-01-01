@@ -20,13 +20,13 @@ mod assignments;
 mod band_pattern;
 mod cables;
 mod device_bindings;
-mod drivetrain;
+pub(super) mod drivetrain;
 mod imports;
 mod starting;
 pub(crate) use imports::ImportCommand;
 mod materials;
 mod object_ui;
-mod origins;
+pub(super) mod origins;
 pub(crate) mod parts;
 mod physics_ui;
 mod polycarbonate;
@@ -41,7 +41,7 @@ pub struct SimConfigPanel {
     pub(super) revision: u64,
     geometry_revision: u64,
     drivetrain: Option<drivetrain::Preview>,
-    wiring: Option<super::wiring::Preview>,
+    wiring: super::wiring::Editor,
     compiler: ozton_robot_model::spec::CadCompiler,
     bundle: Option<RobotCadBundle>,
     spec: Option<SimRobotSpec>,
@@ -153,6 +153,7 @@ impl SimConfigPanel {
         self.inspection = None;
         self.dirty = false;
         self.pose = Default::default();
+        self.wiring = Default::default();
         self.band_editor = rubber_bands::Editor::default();
         self.band_pattern_editor = band_pattern::Editor::default();
         self.cable_editor = cables::Editor::default();
@@ -290,6 +291,7 @@ impl SimConfigPanel {
                 self.revision += 1;
                 self.dirty = false;
                 self.pose = Default::default();
+                self.wiring = Default::default();
                 self.band_editor = rubber_bands::Editor::default();
                 self.band_pattern_editor = band_pattern::Editor::default();
                 self.cable_editor = cables::Editor::default();
@@ -328,20 +330,35 @@ impl SimConfigPanel {
 
     pub fn drivetrain_ui(
         &mut self,
+        interaction: &mut RobotInteraction,
         ui: &mut Form,
         root: &Path,
         profile: Option<&ozton_robot::calibration::Calibration>,
     ) {
         self.ensure_loaded(root);
-        let p = ui.p;
         if let Some(bundle) = &mut self.bundle {
-            let mut changed =
+            let button = if self.wiring.open() {
+                "Continue configuring devices"
+            } else if bundle.hardware.drivetrain.is_some() {
+                "Edit drivetrain"
+            } else {
+                "Add drivetrain"
+            };
+            if ui.primary(button) {
+                self.wiring.open_drive(bundle, self.revision);
+                interaction.set_section(super::RobotSection::Devices);
+                return;
+            }
+            if bundle.hardware.drivetrain.is_some() {
                 drivetrain::Preview::show(&mut self.drivetrain, ui, bundle, self.revision, profile);
+            } else {
+                ui.weak("Assign Smart Ports in Devices before choosing drive motors.");
+            }
             let wheels = self
                 .drivetrain
                 .as_ref()
                 .and_then(|d| d.wheels(self.revision));
-            changed |= origins::show(ui, bundle, p, wheels);
+            let changed = origins::show(ui, bundle, ui.p, wheels);
             if changed {
                 self.dirty = true;
                 self.revision += 1;
@@ -364,6 +381,14 @@ impl SimConfigPanel {
         self.recompile(&snapshot);
         Ok(())
     }
+    pub(crate) fn device_page(&self) -> usize {
+        self.wiring.page_index()
+    }
+
+    pub(crate) fn editing_device(&self) -> bool {
+        self.wiring.open()
+    }
+
     pub fn devices_ui(
         &mut self,
         ui: &mut Form,
@@ -377,12 +402,20 @@ impl SimConfigPanel {
             return;
         };
 
-        if super::wiring::cad_ui(ui, bundle, &mut self.wiring, self.revision, profile) {
+        if self.wiring.show(ui, bundle, self.revision, profile) {
             self.dirty = true;
             self.revision += 1;
+            let snapshot = bundle.clone();
+            self.recompile(&snapshot);
+            return;
+        }
+        if self.wiring.open() {
+            return;
         }
         let previous = interaction.selection.clone();
-        device_bindings::select_device(ui, bundle, interaction);
+        ui.collapsing("Physical wiring", |ui| {
+            device_bindings::select_device(ui, bundle, interaction)
+        });
         let mut edited = false;
         edited |= device_bindings::brain_and_battery_ui(ui, bundle, p);
 

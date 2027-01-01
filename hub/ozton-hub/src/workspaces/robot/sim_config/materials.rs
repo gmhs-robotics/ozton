@@ -21,7 +21,7 @@ pub(super) fn show_saved(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) -
     } else {
         &sheet.label
     });
-    ui.card_section("Polycarbonate sheet", true, |ui| {
+    ui.section("Polycarbonate sheet", true, |ui| {
         edit_sheet(ui, bundle, id, &occurrence)
     })
     .unwrap_or(false)
@@ -32,7 +32,7 @@ pub(super) fn show_contact(
     bundle: &mut RobotCadBundle,
     occurrence: &[String],
 ) -> bool {
-    ui.card_section("Material", true, |ui| {
+    ui.section("Material", true, |ui| {
         let Some(collider) = bundle
             .constraints
             .bodies

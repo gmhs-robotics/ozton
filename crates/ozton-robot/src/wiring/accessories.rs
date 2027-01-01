@@ -8,8 +8,6 @@ use crate::{DescriptionError, DescriptionError::Validation};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Accessory {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
     #[serde(flatten)]
     pub kind: AccessoryKind,
 }
@@ -17,9 +15,9 @@ pub struct Accessory {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AccessoryKind {
-    Display,
-    PrimaryController,
-    PartnerController,
+    Display {},
+    PrimaryController {},
+    PartnerController {},
     Optical {
         port: u8,
     },
@@ -83,7 +81,7 @@ impl AdiDevice {
 impl AccessoryKind {
     pub fn smart_port(&self) -> Option<u8> {
         match self {
-            Self::Display | Self::PrimaryController | Self::PartnerController => None,
+            Self::Display {} | Self::PrimaryController {} | Self::PartnerController {} => None,
             Self::Adi { expander, .. } => *expander,
             Self::Optical { port }
             | Self::Vision { port }
@@ -106,8 +104,9 @@ impl Hardware<'_> {
         let mut onboard = std::collections::HashSet::new();
         let mut adi = BTreeSet::new();
         let mut expanders = BTreeSet::new();
-        for (name, accessory) in &self.accessories {
-            names::check(&accessory.name, name, accessory.group.is_none())?;
+        for accessory in &self.accessories {
+            let name = &accessory.name;
+            names::check(name, name)?;
             if !fields.insert(name.clone()) {
                 return Err(Validation(format!("duplicate field '{name}'")));
             }
@@ -120,7 +119,7 @@ impl Hardware<'_> {
                 }
             }
             match kind {
-                Display | PrimaryController | PartnerController => {
+                Display {} | PrimaryController {} | PartnerController {} => {
                     if !onboard.insert(std::mem::discriminant(kind)) {
                         return Err(error("peripheral already assigned"));
                     }

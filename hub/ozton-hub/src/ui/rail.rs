@@ -44,9 +44,7 @@ pub(crate) fn vertical_rail<V: 'static>(
         .w(ui_px(38.))
         .py_1p5()
         .gap_1()
-        .bg(p.bg)
-        .border_r_1()
-        .border_color(p.border);
+        .bg(p.bg);
 
     for (idx, item) in items.iter().copied().enumerate() {
         let active = idx == selected;

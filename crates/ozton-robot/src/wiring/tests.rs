@@ -5,7 +5,7 @@ fn valid() -> Robot {
     serde_json::from_str::<Robot>(
         r#"
 {
-  "name": "Nested",
+  "name": "Flat",
   "geometry": {
     "left": "1 m",
     "right": "1 m",
@@ -30,24 +30,9 @@ fn valid() -> Robot {
     }
   },
   "wiring": {
-    "groups": {
-      "a": {
-        "name": "scoring"
-      },
-      "b": {
-        "name": "lift",
-        "group": "a"
-      }
-    },
     "devices": {
-      "left": {
-        "name": "motor",
-        "group": "b"
-      },
-      "right": {
-        "name": "motor",
-        "group": "a"
-      }
+      "left": {"name":"lift_motor"},
+      "right": {"name":"pivot_motor"}
     }
   }
 }
@@ -57,46 +42,37 @@ fn valid() -> Robot {
 }
 
 #[test]
-fn conflicting_paths_and_duplicate_ids_are_rejected() {
+fn conflicting_names_and_duplicate_ids_are_rejected() {
     let mut robot = valid();
     let wiring = robot.wiring.as_mut().unwrap();
-    wiring.devices.get_mut("left").unwrap().group = Some("a".into());
+    wiring.devices.get_mut("left").unwrap().name = "pivot_motor".into();
     let error = robot.validate().unwrap_err().to_string();
-    assert!(error.contains("scoring.motor") && error.contains("1 and 2"));
+    assert!(error.contains("pivot_motor") && error.contains("1 and 2"));
     let mut robot = valid();
     robot.devices.get_mut("right").unwrap().port = 1;
     let error = robot.validate().unwrap_err().to_string();
-    for part in ["port 1", "scoring.lift.motor", "scoring.motor"] {
+    for part in ["port 1", "lift_motor", "pivot_motor"] {
         assert!(error.contains(part), "{error}");
     }
-    let error = serde_json::from_str::<Wiring>(
-        r#"{"devices":{"m":{"name":"x","group":"a"},"m":{"name":"y","group":"b"}}}"#,
-    )
-    .unwrap_err();
+    let error =
+        serde_json::from_str::<Wiring>(r#"{"devices":{"m":{"name":"x"},"m":{"name":"y"}}}"#)
+            .unwrap_err();
     assert!(error.to_string().contains("duplicate hardware ID"));
 }
 
 #[test]
-fn identifiers_owners_and_type_names_are_validated() {
-    for (target, name, group) in [
-        ("a", "scoring", Some("b")),
-        ("a", "scoring", Some("gone")),
-        ("b", "motor", Some("a")),
-        ("c", "scoring_lift", None),
-        ("c", "drivetrain", None),
-        ("c", "gen", None),
-        ("c", "peripherals", None),
-        ("c", "_display", Some("missing")),
-    ] {
+fn identifiers_and_owners_are_validated() {
+    for name in ["lift.motor", "gen", "peripherals", "ports", ""] {
         let mut robot = valid();
-        robot.wiring.as_mut().unwrap().groups.insert(
-            target.into(),
-            Field {
-                name: name.into(),
-                group: group.map(str::to_owned),
-            },
-        );
-        assert!(robot.validate().is_err(), "{name} in {group:?}");
+        robot
+            .wiring
+            .as_mut()
+            .unwrap()
+            .devices
+            .get_mut("left")
+            .unwrap()
+            .name = name.into();
+        assert!(robot.validate().is_err(), "{name}");
     }
     let mut robot = valid();
     robot.devices.remove("left");
@@ -119,13 +95,12 @@ fn drive_conflict_does_not_trigger_auto_fallback() {
         .unwrap()
         .0
         .clone();
-    hardware["wiring"]["groups"] = serde_json::json!({"s":{"name":"scoring"}});
-    hardware["wiring"]["devices"][id] = serde_json::json!({"name":"left_rear","group":"s"});
+    hardware["wiring"]["devices"][id] = serde_json::json!({"name":"left_rear"});
     let Err(error) = FirmwareHardware::preview(doc, Default::default()) else {
         panic!("duplicate drive claim")
     };
     let message = error.to_string();
-    for part in ["port 1", "drivetrain.model", "scoring.left_rear"] {
+    for part in ["port 1", "drivetrain.model", "left_rear"] {
         assert!(message.contains(part), "{message}");
     }
 }
@@ -209,7 +184,6 @@ fn physical_ports_and_devices_are_independent() {
         "right".into(),
         Field {
             name: "base".into(),
-            group: None,
         },
     );
     assert!(
@@ -220,4 +194,15 @@ fn physical_ports_and_devices_are_independent() {
             .contains("duplicate field")
     );
     assert!(serde_json::from_value::<crate::assembly::DriveSetup>(json!({"mode":"auto"})).is_err());
+}
+
+#[test]
+fn rejects_grouped_wiring() {
+    for old in [
+        r#"{"groups":{}}"#,
+        r#"{"devices":{"a":{"name":"motor","group":"lift"}}}"#,
+        r#"{"accessories":{"b":{"kind":"display","name":"screen","group":"lift"}}}"#,
+    ] {
+        assert!(serde_json::from_str::<Wiring>(old).is_err(), "{old}");
+    }
 }

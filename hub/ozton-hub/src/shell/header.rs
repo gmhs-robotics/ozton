@@ -132,7 +132,11 @@ impl Hub {
                         el.absolute().right_0().top_0().bottom_0().occlude()
                     });
 
-                let tree = robot && !rule_open && self.model.sim_config.bundle().is_some();
+                let devices =
+                    robot && !rule_open && self.model.robot_ui.section == RobotSection::Devices;
+                let configuring = devices && self.model.sim_config.editing_device();
+                let tree =
+                    robot && !rule_open && !devices && self.model.sim_config.bundle().is_some();
                 let mut options = div().flex().flex_row().flex_1().min_h_0().min_w_0();
                 if tree {
                     inspector = inspector.flex_col().child(self.robot_tree(p, w, cx));
@@ -281,6 +285,8 @@ impl Hub {
                             .overflow_y_scrollbar()
                             .id(if rule_open {
                                 ElementId::Name(self.rules.scroll_key())
+                            } else if devices {
+                                ("device-page", self.model.sim_config.device_page()).into()
                             } else {
                                 ("page", page as usize).into()
                             })
@@ -289,7 +295,7 @@ impl Hub {
                             .p_3()
                             .child(page_body),
                     )
-                    .when(scene && robot && !rule_open, |el| {
+                    .when(scene && robot && !rule_open && !configuring, |el| {
                         el.child(self.robot_inspector_footer(p, cx))
                     });
 

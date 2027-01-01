@@ -5,7 +5,7 @@ description: "Coordinate an intake, lift or other subsystem with a drive command
 
 ## Give each device one owner
 
-Move the motor or pneumatic output into a mechanism struct during initialization. Store that struct alongside the drivetrain. With named wiring, a field such as `hw.intake.roller` moves once. A motor already claimed by the drivetrain cannot also serve as an independent mechanism handle.
+Move the motor or pneumatic output into a mechanism struct during initialization. Store that struct alongside the drivetrain. With named wiring, a field such as `hw.intake_roller` moves once. A motor already claimed by the drivetrain cannot also serve as an independent mechanism handle.
 
 Keep actuator writes in one place. A route and a driver callback can call the same mechanism methods in their respective modes. If a subsystem needs a continuous update loop, give the loop ownership of the device and send it requests. A second writer could immediately undo a stop.
 

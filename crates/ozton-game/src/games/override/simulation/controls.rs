@@ -7,7 +7,7 @@ use crate::simulation::games::GameUi;
 pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: impl Fn(DropPlan)) {
     let Some(c) = &s.controls else { return };
     sync_pin(p, c);
-    ui.panel(&mut |ui| {
+    ui.stack(&mut |ui| {
         ui.strong(if c.west {
             "Red match loaders"
         } else {
@@ -100,7 +100,7 @@ pub fn release_options(ui: &mut dyn GameUi, p: &mut DropPlan, c: &Controls) {
             ui.number(&mut p.interval_s, Some(0.05..=60.), "s");
         });
     }
-    ui.card_section("Release pose and curve", false, &mut |ui| pose(ui, p));
+    ui.section("Release pose and curve", false, &mut |ui| pose(ui, p));
 }
 
 pub(super) fn pose(ui: &mut dyn GameUi, p: &mut DropPlan) {

@@ -1,7 +1,7 @@
 //! Canonical Robot CAD bundle (`robot.ozton`) storing both meshes and explicit constraints
 //! in Onshape assembly coordinates `(0, 0, 0)`, plus persisted user overrides.
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::path::PathBuf;
 
 pub use ozton_robot::assembly::{ROBOT_FILE, ROBOT_VERSION as BUNDLE_SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,7 @@ mod surveyed;
 mod validation;
 mod wiring;
 
-pub use hardware::{Attachment, CadGroup, CadHardware, GroupMember, HardwareComponent};
+pub use hardware::{Attachment, CadHardware, HardwareComponent};
 pub use storage::{SETUP_FILE, load_project_description, project_description_path};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -242,7 +242,6 @@ pub struct RobotCadBundle {
     pub constraints: CadConstraints,
     pub overrides: CadOverrides,
     pub hardware: CadHardware,
-    pub groups: BTreeMap<String, CadGroup>,
     pub document_path: PathBuf,
     pub calibration: Option<ozton_robot::calibration::Calibration>,
     pub robot_tags: Vec<serde_json::Value>,

@@ -11,11 +11,6 @@ impl Hub {
             .flex()
             .flex_col()
             .gap_3()
-            .p_5()
-            .rounded_xl()
-            .border_1()
-            .border_color(p.border)
-            .bg(p.panel)
             .child(brand(p.is_light, 32.))
             .child(
                 div()

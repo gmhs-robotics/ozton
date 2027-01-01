@@ -49,11 +49,11 @@ impl GameUi for Form<'_, '_> {
     fn scope(&mut self, key: &str, body: &mut dyn FnMut(&mut dyn GameUi)) {
         Form::scope(self, key, |ui| body(ui));
     }
-    fn panel(&mut self, body: &mut dyn FnMut(&mut dyn GameUi)) {
-        Form::panel(self, |ui| body(ui));
+    fn stack(&mut self, body: &mut dyn FnMut(&mut dyn GameUi)) {
+        Form::stack(self, |ui| body(ui));
     }
-    fn card_section(&mut self, title: &str, open: bool, body: &mut dyn FnMut(&mut dyn GameUi)) {
-        Form::card_section(self, title, open, |ui| body(ui));
+    fn section(&mut self, title: &str, open: bool, body: &mut dyn FnMut(&mut dyn GameUi)) {
+        Form::section(self, title, open, |ui| body(ui));
     }
     fn label(&mut self, text: &str) {
         Form::label(self, text);

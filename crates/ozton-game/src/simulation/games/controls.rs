@@ -41,8 +41,8 @@ pub struct ItemNode {
 pub trait GameUi {
     fn row(&mut self, body: &mut dyn FnMut(&mut dyn GameUi));
     fn scope(&mut self, key: &str, body: &mut dyn FnMut(&mut dyn GameUi));
-    fn panel(&mut self, body: &mut dyn FnMut(&mut dyn GameUi));
-    fn card_section(&mut self, title: &str, open: bool, body: &mut dyn FnMut(&mut dyn GameUi));
+    fn stack(&mut self, body: &mut dyn FnMut(&mut dyn GameUi));
+    fn section(&mut self, title: &str, open: bool, body: &mut dyn FnMut(&mut dyn GameUi));
     fn label(&mut self, text: &str);
     fn weak(&mut self, text: &str);
     fn strong(&mut self, text: &str);

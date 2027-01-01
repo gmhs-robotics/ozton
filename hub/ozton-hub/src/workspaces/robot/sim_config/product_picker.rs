@@ -51,7 +51,7 @@ impl Picker {
         let kind = part.kind(Some(bundle));
         let assigned = object::assigned(bundle, path).is_some();
         if let Some(product) = object::product(bundle, path, &part.label, kind) {
-            let cleared = ui.panel(|ui| {
+            let cleared = ui.stack(|ui| {
                 ui.strong(format!("VEX · {}", product.name));
                 if !product.skus.is_empty() {
                     ui.weak(product.skus.join(" · "));

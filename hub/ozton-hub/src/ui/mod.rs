@@ -1,24 +1,24 @@
 //! Shared Ozton controls and adapters for GPUI Kit.
 
 pub(crate) mod button;
-pub(crate) mod card;
 pub(crate) mod context_menu;
 pub(crate) mod form;
 pub(crate) mod gamepad;
 pub(crate) mod icons;
 pub(crate) mod kbd;
 pub(crate) mod rail;
+pub(crate) mod sections;
 pub(crate) mod segment;
 pub(crate) mod switch;
 pub(crate) mod tooltip;
 
 pub(crate) use button::{Button, ButtonSize};
-pub(crate) use card::{section_block, setting_row, Card, SectionBlock};
 pub(crate) use context_menu::ContextMenu;
 pub(crate) use form::Form;
 use gpui::{prelude::*, *};
 pub(crate) use icons::icon_sized;
 pub(crate) use kbd::{kbd_cap, parse_shortcut, KbdGroup};
+pub(crate) use sections::{section_block, setting_row, SectionBlock};
 pub(crate) use segment::{segment, segmented_choices, segments};
 pub(crate) use switch::toggle_switch;
 pub(crate) use tooltip::{shortcut_hint, tooltip};

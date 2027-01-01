@@ -4,7 +4,7 @@ use ozton_robot::calibration::Calibration;
 
 use crate::{
     shell::Hub,
-    theme::Palette,
+    theme::{ui_px, Palette},
     ui::{icons::icon, Button},
 };
 
@@ -31,7 +31,6 @@ impl Hub {
             .flex_col()
             .min_w_0()
             .gap_3()
-            .p_4()
             .child(div().text_color(p.muted).child(instruction))
             .child(div().text_color(p.dim).child("Command replay needs two real runs with clean starts from rest. Log motor requests and shaft feedback for each takeoff, coast and turn."))
             .child(
@@ -148,11 +147,13 @@ impl Hub {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .border_b_1()
-                    .border_color(p.border)
-                    .px_4()
-                    .py_2()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Calibration"))
+                    .pb_3()
+                    .child(
+                        div()
+                            .text_size(ui_px(22.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Calibration"),
+                    )
                     .child(
                         Button::Secondary
                             .component("add-calibration", !busy, p)

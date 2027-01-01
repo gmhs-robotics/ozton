@@ -67,6 +67,7 @@ impl Hub {
                                 .child(
                                     div()
                                         .max_h(height)
+                                        .px_4()
                                         .child(hub.firmware_controls(p, cx))
                                         .overflow_y_scrollbar(),
                                 )

@@ -79,8 +79,7 @@ impl Hub {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .px_4()
-                    .pt_3()
+                    .pt_2()
                     .pb_2()
                     .child(row("Brain slot").child(slots))
                     .child(row("Logging").child(logging))
@@ -114,7 +113,7 @@ impl Hub {
                     }),
             )
             .child(
-                div().flex().px_2().pb_2().child(
+                div().flex().pb_2().child(
                     Button::Quiet
                         .component_sized("firmware-details", ButtonSize::Sm, !busy, p)
                         .child(ui::icons::icon(

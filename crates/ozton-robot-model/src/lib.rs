@@ -21,16 +21,16 @@ pub use rng::SimRng;
 pub use spec::{
     Attachment, AutoConnectReport, BUNDLE_SCHEMA_VERSION, BatteryDeviceSpec, BodySpec,
     BrainDeviceSpec, BrainScreenSpec, BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec,
-    CadConnector, CadConstraints, CadGearMeta, CadGearRelation, CadGroup, CadHardware,
-    CadModelSpec, CadMotorSpec, CadOverrides, CadRevoluteJoint, CadSensorKind, CadSensorSpec,
-    CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface, DrivetrainOrigin, FootprintSpec,
-    GearRelationOverride, GearSeries, GroupMember, HardwareComponent, JointKind, JointSpec,
-    MotorOverride, MotorSpec, OnshapeAssemblyId, OnshapeSource, OztonConnectorKind,
-    OztonConnectorTag, PhysicsParams, ROBOT_FILE, RobotCadBundle, RotationalDofChain,
-    RotationalDofMember, SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorOverride, SensorSpec,
-    ShaftCoupling, SimFidelity, SimRobotSpec, SpecError, SpecSource, StartPoseSpec,
-    WheelFrictionOverride, WheelSurfaceKind, add_wheel_assembly, fit_custom_mesh_colliders,
-    load_project_description, project_description_path, quat_from_z_to, quat_mul,
+    CadConnector, CadConstraints, CadGearMeta, CadGearRelation, CadHardware, CadModelSpec,
+    CadMotorSpec, CadOverrides, CadRevoluteJoint, CadSensorKind, CadSensorSpec, CadWheelSpec,
+    ColliderShape, ColliderSpec, ColliderSurface, DrivetrainOrigin, FootprintSpec,
+    GearRelationOverride, GearSeries, HardwareComponent, JointKind, JointSpec, MotorOverride,
+    MotorSpec, OnshapeAssemblyId, OnshapeSource, OztonConnectorKind, OztonConnectorTag,
+    PhysicsParams, ROBOT_FILE, RobotCadBundle, RotationalDofChain, RotationalDofMember,
+    SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorOverride, SensorSpec, ShaftCoupling, SimFidelity,
+    SimRobotSpec, SpecError, SpecSource, StartPoseSpec, WheelFrictionOverride, WheelSurfaceKind,
+    add_wheel_assembly, fit_custom_mesh_colliders, load_project_description,
+    project_description_path, quat_from_z_to, quat_mul,
 };
 pub use vex_specs::{MassBreakdown, MassMode, MaterialKind};
 

@@ -69,8 +69,7 @@ impl Hub {
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .px_4()
-                .py_3()
+                .py_2()
                 .child(
                     div()
                         .flex()
@@ -114,8 +113,7 @@ impl Hub {
         if v5.paused_for_io {
             rows.push(
                 div()
-                    .px_4()
-                    .py_2p5()
+                    .py_2()
                     .bg(p.bg)
                     .text_size(ui_px(12.))
                     .text_color(p.yellow)
@@ -128,7 +126,6 @@ impl Hub {
             if let Err(error) = v5.deployment_port() {
                 rows.push(
                     div()
-                        .px_4()
                         .py_2()
                         .text_color(p.yellow)
                         .child(error.0)
@@ -215,8 +212,7 @@ impl Hub {
         } else if v5.devices.is_empty() {
             rows.push(
                 div()
-                    .px_4()
-                    .py_3()
+                    .py_2()
                     .text_size(ui_px(13.))
                     .text_color(p.muted)
                     .child("Connect a V5 Brain by USB, or connect a V5 Controller by USB and link it to the Brain.")
@@ -261,8 +257,7 @@ impl Hub {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .px_4()
-                    .py_3()
+                    .py_2()
                     .child(
                         div()
                             .text_size(ui_px(11.5))
@@ -278,7 +273,6 @@ impl Hub {
         if let Some(err) = &v5.last_error {
             rows.push(
                 div()
-                    .px_4()
                     .py_2()
                     .text_size(ui_px(12.))
                     .text_color(p.yellow)

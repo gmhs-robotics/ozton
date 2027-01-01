@@ -43,7 +43,7 @@ pub(super) fn shaft_ui(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) -> 
         .and_then(|o| o.reversed)
         .unwrap_or_default();
     let mut changed = false;
-    ui.panel(|ui| {
+    ui.stack(|ui| {
         ui.strong(if motor.is_some() {
             "Motor output"
         } else {

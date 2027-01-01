@@ -19,9 +19,13 @@ The [starter](/docs/simulator/) already has an imported bundle. For a new import
 
 ## Create named devices
 
-1. In **Robot → Wiring**, select a physical component and assign its Smart Port. Set the motor cartridge and **Reverse in firmware** as needed. Use **Additional physical components** for parts absent from CAD. An explicit Onshape port tag can supply wiring. Wiring alone creates no Rust field.
-2. Under **Named devices → Add device**, select the wired motor and enter `intake` as its Rust name. Choose a parent group if needed. Review **Generated fields** and save the project.
+1. Open **Robot → Devices** with the port icon on the top bar. Select **Add a device → Motor**, choose a physical component, then select its Smart Port. Occupied ports are dimmed.
+2. Name the motor `intake`, then set the cartridge and direction. Select **Done**, review **Generated fields** and save the project.
 3. Rebuild. Inside `#[ozton::main]`, move the initialized motor into your robot with `let intake: ozton::vexide::smart::motor::Motor = hw.intake;`. Moving it twice is a compile error. Rewiring the component preserves its name. Renaming or deleting a field requires updating any Rust references.
+
+Select a device row to edit it. Select its port badge to rewire it. **Cancel** discards the draft. **Delete** removes the Rust field and leaves the physical component in place.
+
+Use **Physical wiring** to assign ports without creating fields, for example before adding a drivetrain. An explicit Onshape port tag can supply wiring. Use **Additional physical components** for parts absent from CAD.
 
 Add the Brain display and either controller explicitly, even on a robot with no other devices. The starter names its display `display` and primary controller `controller`. Use `Hardware::ports()` for expected Smart Port diagnostics and `Hardware::footprint()?`, `Hardware::tracking_origin()` and `Hardware::calibration()` for metadata. Unused ports and the underlying peripherals stay private.
 
@@ -29,7 +33,7 @@ Add the Brain display and either controller explicitly, even on a robot with no 
 
 | Selection | Firmware behavior |
 | --- | --- |
-| Motor, rotation, inertial, distance | V5 or EXP motor and typed sensors. A surveyed sensor with a mount uses `Mounted<Sensor>`. Nested groups can expose paths such as `hw.scoring.lift.motor`. |
+| Motor, rotation, inertial, distance | V5 or EXP motor and typed sensors. A surveyed sensor with a mount uses `Mounted<Sensor>`. Each device has a unique field such as `hw.lift_motor`. |
 | Optical, Vision, AI Vision, GPS, electromagnet | Native vexide devices. Configure GPS offsets and starting position in meters and initial heading in vexide degrees. Configure vision signatures in Rust. |
 | Serial and radio link | Select a free port and baud rate or a link ID and manager/worker role. A competition radio reserves its port for diagnostics only. |
 | Three-wire | Choose Brain or an expander Smart Port, then A–H. Digital input covers switches. Digital output covers solenoids and LEDs. Other choices include analog input, PWM, servo, motor, accelerometer, addressable LEDs, gyroscope, light sensor, line tracker and potentiometer. |
@@ -39,9 +43,9 @@ This covers the device constructors in vexide 0.9.0-beta.1. Battery telemetry is
 
 ## Connect the drivetrain
 
-1. In **Robot → Drivetrain**, select **Add drivetrain** and enter a Rust name. Assign each wired motor to **Left** or **Right**. A component already assigned to a standalone field must first be released with **Remove device** in Wiring.
-2. Use **Choose drive wheels** to select the actual wheel occurrences on both sides. Check shaft connections, wheel diameter, track width and gearing. Hub validates the selected sides against CAD. An incomplete assignment blocks the build.
-3. The drive always includes its motor encoders. Select up to eleven mounted tracking sources, including at most one IMU. A rotation source needs a passive tracking wheel. Save and rebuild.
+1. Select **Devices → Add a device → Drivetrain**. Choose the wired motor ports for **Left** and **Right**. To release a motor owned by a standalone field, first select that device and select **Delete**.
+2. In **Tracking**, select up to eleven mounted sources, including at most one IMU. A rotation source needs a passive tracking wheel. The drive always includes its motor encoders.
+3. In **Settings**, enter a Rust name and expand **Wheels and origin**. Use **Choose drive wheels** to select the actual wheels on both sides. Check shaft connections, wheel diameter, track width and gearing. Hub validates the selected sides against CAD. Select **Done**, save and rebuild.
 
 The starter names this compound device `drivetrain`. Its `hw.drivetrain` owns the model, tracking sources and velocity configuration. Initialize it as shown in [Tracking and localization](/docs/localization/). Removing the drive releases its components without creating any standalone fields. For a project with no drive, skip these steps.
 

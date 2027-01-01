@@ -52,12 +52,12 @@ impl Hub {
                         .child(KbdGroup::from_shortcut(keys, p))
                 }));
         let guide = div()
-            .p_4()
+            .py_2()
             .flex()
             .flex_col()
             .gap_3()
             .when(highlighted == Some("viewport-mouse"), |el| {
-                el.border_l_2().border_color(p.accent)
+                el.border_l_2().border_color(p.accent).pl_2()
             })
             .child(choices)
             .child(bindings);

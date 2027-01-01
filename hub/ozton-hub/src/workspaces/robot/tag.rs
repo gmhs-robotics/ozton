@@ -22,7 +22,7 @@ pub(super) fn ui(
 
     // Companion sync status banner
     let (listener_on, phone_connected) = companion_status;
-    ui.panel(|ui| {
+    ui.stack(|ui| {
         ui.row(|ui| {
             let (status_label, status_col) = if phone_connected {
                 ("iPhone synced", p.green)
@@ -94,7 +94,7 @@ pub(super) fn ui(
     }
 
     let active = interaction.adding == Some(super::Addition::Tags);
-    ui.panel(|ui| {
+    ui.stack(|ui| {
         ui.strong("Add AprilTag");
         ui.quantity_unit(
             "Black square side",
@@ -143,7 +143,7 @@ pub(super) fn ui(
     let idx = interaction.active_tag_index;
     let mut remove_active = false;
     ui.scope(("apriltag", idx), |ui| {
-        ui.panel(|ui| {
+        ui.stack(|ui| {
             let tag = &mut tags[idx];
             ui.row(|ui| {
                 ui.strong(format!("tag36h11 #{}", tag.id));

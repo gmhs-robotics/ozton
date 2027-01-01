@@ -26,7 +26,7 @@ impl SimConfigPanel {
             }
         });
         if self.pose.picking {
-            ui.panel(|ui| {
+            ui.stack(|ui| {
                 ui.text(&mut self.pose.query, "Find a joint…");
                 let query = self.pose.query.trim().to_lowercase();
                 let mut found = false;

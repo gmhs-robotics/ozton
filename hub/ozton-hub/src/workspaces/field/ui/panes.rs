@@ -37,12 +37,6 @@ impl Tab {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .py_1p5()
-                    .px_1()
-                    .rounded_md()
-                    .bg(p.bg)
-                    .border_1()
-                    .border_color(p.border)
                     .child(div().text_size(ui_px(10.)).text_color(p.dim).child(label))
                     .child(
                         div()
@@ -98,7 +92,7 @@ impl Tab {
         match &self.data {
             Some(Data::Telemetry(data)) => {
                 let default_view = self.default_view();
-                ui.panel(|ui| {
+                ui.stack(|ui| {
                     self.replay.display_inspector_rows(ui, default_view);
                     if data.simulator
                         && self.replay.field_layout() != crate::scene::FieldLayout::Empty
@@ -108,10 +102,10 @@ impl Tab {
                 });
             }
             Some(Data::Camera(_)) => {
-                ui.panel(|ui| self.replay.display_inspector_rows(ui, None));
+                ui.stack(|ui| self.replay.display_inspector_rows(ui, None));
             }
             None => {
-                ui.panel(|ui| ui.weak("No active telemetry view."));
+                ui.stack(|ui| ui.weak("No active telemetry view."));
             }
         }
     }
@@ -130,7 +124,7 @@ impl Tab {
                 return;
             }
         }
-        ui.panel(|ui| ui.weak("Start a simulation or open a recording to inspect telemetry."));
+        ui.stack(|ui| ui.weak("Start a simulation or open a recording to inspect telemetry."));
     }
 
     pub(super) fn logs_section(&mut self, ui: &mut Form) {
@@ -141,7 +135,7 @@ impl Tab {
         } = &self.source
         {
             if let Some(streams) = run.stream_timing.get(*index) {
-                ui.card_section("Stream timing", false, |ui| {
+                ui.section("Stream timing", false, |ui| {
                     self.replay.recording_timing(ui, streams);
                 });
             }
@@ -156,6 +150,6 @@ impl Tab {
                 return;
             }
         }
-        ui.panel(|ui| ui.weak("No active telemetry session."));
+        ui.stack(|ui| ui.weak("No active telemetry session."));
     }
 }

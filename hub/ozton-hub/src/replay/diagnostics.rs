@@ -17,7 +17,7 @@ impl App {
         };
         let loading = loader.is_some();
         let (run, selected) = (Arc::clone(run), *index);
-        ui.card_section("Recording diagnostics", false, |ui| {
+        ui.section("Recording diagnostics", false, |ui| {
             ui.command_button(
                 true,
                 false,

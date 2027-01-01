@@ -10,7 +10,7 @@ impl SimConfigPanel {
         let mut keep = false;
         let mut tie = false;
         let mut discard = false;
-        ui.panel(|ui| {
+        ui.stack(|ui| {
             let arrived = motion.at_target();
             ui.row(|ui| {
                 if arrived {

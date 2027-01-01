@@ -25,7 +25,7 @@ pub(super) fn show(ui: &mut Form, sidebar: &mut Sidebar) -> bool {
     };
     let mut plan = DropPlan::deserialize(&*sidebar.draft).unwrap_or_default();
     let original = plan;
-    ui.card_section("Override", true, |ui| {
+    ui.section("Override", true, |ui| {
         ui.row(|ui| {
             ui.weak("Placed");
             ui.label("Pins");

@@ -26,7 +26,7 @@ impl Session {
         capture: Option<&Path>,
         editable: bool,
     ) {
-        ui.card_section("Behavior profiles", true, |ui| {
+        ui.section("Behavior profiles", true, |ui| {
             editor.assignment(ui, route, editable);
             self.monitor(ui, capture);
             if ui.button("Open behavior editor") {

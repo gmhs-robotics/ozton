@@ -79,8 +79,7 @@ pub(super) fn detail_row(
         .items_center()
         .justify_between()
         .gap_4()
-        .px_4()
-        .py_2p5()
+        .py_2()
         .text_size(ui_px(12.5))
         .child(div().text_color(p.dim).child(label.into()))
         .child(

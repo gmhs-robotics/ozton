@@ -13,14 +13,10 @@ pub(super) fn show(ui: &mut Form, result: Result<Hardware<'_>, DescriptionError>
             return;
         }
     };
-    ui.section("Generated fields", true, |ui| {
-        for (path, accessory) in hardware.accessories {
-            ui.monospace(format!("hw.{path}"));
+    ui.section("Generated fields", false, |ui| {
+        for accessory in hardware.accessories {
+            ui.monospace(format!("hw.{}", accessory.name));
             ui.weak(super::accessories::title(&accessory.kind));
-        }
-        for (path, suffix) in &hardware.groups {
-            ui.monospace(format!("hw.{path}"));
-            ui.weak(format!("Hardware{suffix}"));
         }
         if let Some(prefix) = hardware.drive {
             for (owner, name, ty) in [

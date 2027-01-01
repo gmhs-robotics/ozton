@@ -93,7 +93,6 @@ impl PreparedImport {
             constraints,
             overrides: Default::default(),
             hardware: Default::default(),
-            groups: Default::default(),
             document_path,
             calibration: None,
             robot_tags: Vec::new(),
@@ -170,7 +169,6 @@ fn preserve_configuration(
     bundle.manifest.name.clone_from(&previous.manifest.name);
     bundle.overrides = previous.overrides.clone();
     bundle.hardware = previous.hardware.clone();
-    bundle.groups = previous.groups.clone();
     if !same_assembly {
         warnings
             .push("Imported a different assembly; review all CAD-dependent configuration".into());
@@ -388,18 +386,6 @@ fn preserve_configuration(
     ov.components.imus.retain(|id, _| keep_profile(id));
     ov.components.rotations.retain(|id, _| keep_profile(id));
     ov.components.distances.retain(|id, _| keep_profile(id));
-    let mut groups = std::mem::take(&mut bundle.groups);
-    for (id, group) in &mut groups {
-        group.members.retain(|member| {
-            let keep = bundle.has_member(member) && (same_assembly || matches!(member,
-                ozton_robot_model::GroupMember::Component(id) if bundle.hardware.components.contains_key(id)));
-            if !keep {
-                warnings.push(format!("Group '{id}' lost member {member:?} during import"));
-            }
-            keep
-        });
-    }
-    bundle.groups = groups;
 }
 
 #[test]

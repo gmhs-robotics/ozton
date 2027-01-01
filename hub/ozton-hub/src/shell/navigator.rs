@@ -8,6 +8,7 @@ use crate::{
     app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
     ui::{self as controls, shortcut_hint},
+    workspaces::robot::RobotSection,
 };
 
 pub(crate) fn button(
@@ -240,6 +241,20 @@ impl Hub {
                                 .keybindings
                                 .display_for(ShortcutAction::ToggleTerminal),
                         )),
+                )
+            })
+            .when(self.model.project.is_some() && !self.settings.open, |el| {
+                el.child(
+                    button(
+                        "robot-devices",
+                        "smart-port",
+                        "",
+                        p,
+                        cx,
+                        Command::OpenRobotSection(RobotSection::Devices),
+                    )
+                    .accessibility_label("Configure robot devices")
+                    .tooltip("Configure robot devices"),
                 )
             })
             .when(matches!(self.model.page, Page::Field | Page::Robot), |el| {

@@ -75,7 +75,7 @@ impl Sim {
         if !assigned && !sweep.running() && sweep.report.is_none() {
             return;
         }
-        ui.card_section("Behavior tests", false, |ui| {
+        ui.section("Behavior tests", false, |ui| {
             if sweep.running() {
                 ui.weak("Running headless simulations…");
                 crate::app::feedback::progress(ui, 0., None);
