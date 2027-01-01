@@ -104,9 +104,6 @@ impl Live {
         let subscription = self.subscription;
         loop {
             self.timer.tick().await;
-            if subscription.motion() && !self.state.data.lock().ok()?.motion {
-                return None;
-            }
             let view = {
                 let active = self.viewer.lock().ok()?;
                 if let Some(timeout) = active.blocked() {
@@ -162,9 +159,6 @@ impl Live {
             })
             .await
             .ok()??;
-            if subscription.motion() && !self.state.data.lock().ok()?.motion {
-                return None;
-            }
             let mut active = self.viewer.lock().ok()?;
             active.sent = sequence;
             if install {

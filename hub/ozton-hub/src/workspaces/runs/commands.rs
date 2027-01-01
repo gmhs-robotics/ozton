@@ -13,6 +13,9 @@ pub(crate) enum LibraryCommand {
 
 impl LibraryCommand {
     pub(crate) fn enabled(&self, hub: &Hub) -> bool {
+        if hub.model.project.is_none() {
+            return false;
+        }
         if hub.model.recordings.busy() {
             return matches!(
                 self,
@@ -38,10 +41,10 @@ impl Hub {
     pub(crate) fn dispatch_recording_library(&mut self, action: LibraryCommand) {
         match action {
             LibraryCommand::ConfirmCleanUp(confirm) => {
-                self.settings.runs_confirm_cleanup.clear();
+                self.runs_confirm_cleanup.clear();
                 if confirm {
                     // A recording that finishes while the prompt is open was never confirmed.
-                    self.settings.runs_confirm_cleanup.extend(
+                    self.runs_confirm_cleanup.extend(
                         self.model
                             .runs
                             .iter()
@@ -53,7 +56,7 @@ impl Hub {
             LibraryCommand::ConfirmDelete(path) => self.runs_confirm_delete = path,
             LibraryCommand::Refresh => self.model.refresh_runs(),
             LibraryCommand::CleanUp => {
-                let targets = std::mem::take(&mut self.settings.runs_confirm_cleanup);
+                let targets = std::mem::take(&mut self.runs_confirm_cleanup);
                 if targets.is_empty() {
                     return;
                 }

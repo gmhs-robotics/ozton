@@ -23,7 +23,7 @@ If you see **No fix**, bring more wall geometry into view, reduce glare and chec
 
 ## Pair with a desktop
 
-1. Open the robot project in Hub. In **Devices → iPhone**, choose a reachable Wi-Fi, USB tether or Tailscale interface and select **Start listener**.
+1. Open the robot project in Hub. In **Devices → Tracking**, choose a reachable Wi-Fi, USB tether or Tailscale interface and select **Start listener**.
 2. Select **Pair iPhone → QR code**. On the phone, open **Hub → Connect to Hub → Scan pairing QR**.
 3. For manual pairing, copy the displayed URL, token and certificate fingerprint. Use the desktop address shown for the chosen interface. A loopback address refers to the phone itself.
 4. Open **Hub → Watch sessions** to confirm the connection. **Simulation jobs** shows workers and completed seeds.
@@ -56,6 +56,6 @@ In Hub choose the field and physics in a new Field session, then choose **Choose
 
 Adding the same phone again selects its source in the current session. You can also use it in a separate session. If you revoke a phone or pause the listener, affected sessions save the last accepted observations. Recording resumes automatically in the same file when a source is available, unless you stopped recording manually.
 
-For remote viewing, **iPhone 60 FPS mode** is on by default for HTTPS pairings. The phone caches the display mesh and uses Metal to draw pose updates at up to 60 Hz. This display rate is independent of camera measurement frequency. Turn the mode off to keep meshes on the desktop and stream JPEG images instead. The phone also switches to JPEG if a mesh is too large. Robot inspection and surface picking use separate requests in either mode.
+For remote viewing, HTTPS pairings use Metal live rendering. The phone caches the display mesh and uses Metal to draw pose updates at up to 60 Hz. This display rate is independent of camera measurement frequency. The phone uses JPEG for local HTTP connections and when a mesh is too large. Robot inspection and surface picking use separate requests.
 
-Under **Settings → Agent & MCP**, replay controls and job cancellation require **iPhone playback and jobs**. Enable it only for a pairing that should have those controls.
+Under **Devices → Tracking**, replay controls and job cancellation require **iPhone playback and jobs**. Enable it only if every paired phone should have those controls.

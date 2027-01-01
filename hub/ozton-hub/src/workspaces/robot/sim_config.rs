@@ -40,7 +40,6 @@ pub struct SimConfigPanel {
     tuning_wheel: String,
     pub(super) revision: u64,
     geometry_revision: u64,
-    drivetrain: Option<drivetrain::Preview>,
     wiring: super::wiring::Editor,
     compiler: ozton_robot_model::spec::CadCompiler,
     bundle: Option<RobotCadBundle>,
@@ -324,50 +323,12 @@ impl SimConfigPanel {
         }
     }
 
-    pub(super) fn selected_wheels(&self) -> Option<&std::collections::BTreeSet<Vec<String>>> {
-        self.drivetrain.as_ref()?.wheels(self.revision)
+    pub(crate) fn editing_drivetrain(&self) -> bool {
+        self.wiring.editing_drivetrain()
     }
 
-    pub fn drivetrain_ui(
-        &mut self,
-        interaction: &mut RobotInteraction,
-        ui: &mut Form,
-        root: &Path,
-        profile: Option<&ozton_robot::calibration::Calibration>,
-    ) {
-        self.ensure_loaded(root);
-        if let Some(bundle) = &mut self.bundle {
-            let button = if self.wiring.open() {
-                "Continue configuring devices"
-            } else if bundle.hardware.drivetrain.is_some() {
-                "Edit drivetrain"
-            } else {
-                "Add drivetrain"
-            };
-            if ui.primary(button) {
-                self.wiring.open_drive(bundle, self.revision);
-                interaction.set_section(super::RobotSection::Devices);
-                return;
-            }
-            if bundle.hardware.drivetrain.is_some() {
-                drivetrain::Preview::show(&mut self.drivetrain, ui, bundle, self.revision, profile);
-            } else {
-                ui.weak("Assign Smart Ports in Devices before choosing drive motors.");
-            }
-            let wheels = self
-                .drivetrain
-                .as_ref()
-                .and_then(|d| d.wheels(self.revision));
-            let changed = origins::show(ui, bundle, ui.p, wheels);
-            if changed {
-                self.dirty = true;
-                self.revision += 1;
-                let snapshot = bundle.clone();
-                self.recompile(&snapshot);
-            }
-        } else {
-            ui.weak("Import a CAD assembly in Model to configure a differential drive.");
-        }
+    pub(super) fn drivetrain_wheels(&self) -> Option<&std::collections::BTreeSet<Vec<String>>> {
+        self.wiring.drivetrain_wheels()
     }
 
     pub(super) fn update_devices(&mut self, draft: &Robot) -> Result<(), crate::HubError> {

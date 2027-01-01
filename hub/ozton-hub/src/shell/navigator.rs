@@ -102,22 +102,14 @@ impl Hub {
         let has_left = left_controls.is_some();
         let has_right = right_controls.is_some();
         let radii = gpui_component::window_corner_radii(w, cx);
-        div()
+        let middle = div()
             .flex()
-            .h(ui_px(48.))
-            .flex_none()
-            .when(left_inset > px(0.), |el| el.pl(left_inset))
-            .when(left_inset == px(0.) && !has_left, |el| el.pl_3())
-            .when(!has_right, |el| el.pr_3())
-            .gap_1()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
             .items_center()
-            .rounded_tl(radii.top_left)
-            .rounded_tr(radii.top_right)
-            .border_b_1()
-            .border_color(p.border)
-            .when_some(left_controls, |el, group| {
-                el.child(group).child(div().w_1())
-            })
+            .gap_1()
+            .h_full()
             .when(compact, |el| {
                 el.child(popup_button(
                     Button::new("menu")
@@ -144,7 +136,11 @@ impl Hub {
             })
             .child(popup_button(
                 Button::new("project")
-                    .tooltip(name.to_owned())
+                    .tooltip(
+                        self.model
+                            .root()
+                            .map_or_else(|| name.to_owned(), |root| root.display().to_string()),
+                    )
                     .child(icon("folder", p.muted))
                     .when(!minimal, |el| {
                         el.child(
@@ -254,7 +250,7 @@ impl Hub {
                     .tooltip("Configure robot devices"),
                 )
             })
-            .when(matches!(self.model.page, Page::Field | Page::Robot), |el| {
+            .when(self.model.page == Page::Field, |el| {
                 el.child(
                     button("toggle", "side", "", p, cx, Command::ToggleInspector)
                         .accessibility_label("Toggle inspector")
@@ -263,7 +259,24 @@ impl Hub {
             })
             .when(!minimal, |el| {
                 el.child(self.deploy_bar(p, available < 1050., cx))
+            });
+        div()
+            .flex()
+            .h(ui_px(48.))
+            .flex_none()
+            .when(left_inset > px(0.), |el| el.pl(left_inset))
+            .when(left_inset == px(0.) && !has_left, |el| el.pl_3())
+            .when(!has_right, |el| el.pr_3())
+            .gap_1()
+            .items_center()
+            .rounded_tl(radii.top_left)
+            .rounded_tr(radii.top_right)
+            .border_b_1()
+            .border_color(p.border)
+            .when_some(left_controls, |el, group| {
+                el.child(group).child(div().w_1())
             })
+            .child(middle)
             .when_some(right_controls, |el, group| {
                 el.child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
                     .child(group)
@@ -287,8 +300,11 @@ impl Hub {
             );
         for (page, glyph) in Page::ALL
             .into_iter()
-            .zip(["robot", "field", "nodes", "pulse", "usb", "chip"])
+            .zip(["robot", "field", "nodes", "pulse", "record", "usb", "chip"])
         {
+            if page == Page::Recordings && !Command::Navigate(page).enabled(self) {
+                continue;
+            }
             let selected = page == self.model.page;
             body = body.child(
                 div()

@@ -256,7 +256,7 @@ impl Listener {
         let (stop, stopped) = oneshot::channel();
         let data = Arc::new(Mutex::new(Data {
             controls: direct && pairing.controls,
-            motion: direct && !pairing.images_only,
+            motion: direct,
             approvals: (direct && pairing.mcp_approvals).then(Default::default),
             project_root,
             ..Data::default()
