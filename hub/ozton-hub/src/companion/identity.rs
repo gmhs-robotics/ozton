@@ -28,10 +28,6 @@ pub(super) struct Pairing {
     pub mcp_approvals: bool,
     #[serde(default)]
     pub controls: bool,
-    #[serde(default)]
-    // Old pairings wrote motion=false even when the switch was never touched.
-    // Persist only the new explicit opt-out so existing devices get the default.
-    pub images_only: bool,
     certificate: Vec<u8>,
     private_key: Vec<u8>,
 }
@@ -137,7 +133,6 @@ impl Pairing {
             paused: false,
             mcp_approvals: false,
             controls: false,
-            images_only: false,
             certificate,
             private_key,
         })
@@ -174,14 +169,13 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     let address = "192.168.2.1:8710".parse().unwrap();
     let mut first = Pairing::generate(address).unwrap();
     assert!(!first.mcp_approvals);
-    assert!(!first.controls && !first.images_only);
+    assert!(!first.controls);
     first.paused = true;
     first.phones = serde_json::from_value(serde_json::json!({
         "one": {"token":"a".repeat(48), "legacy":false},
         "two": {"token":"b".repeat(48), "legacy":false}
     }))
     .unwrap();
-    first.images_only = true;
     first.controls = true;
     first.mcp_approvals = true;
     first.save_at(&path).unwrap();
@@ -196,7 +190,7 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
     assert_eq!(saved.phones.len(), 2);
     let other = "192.168.2.2:8710".parse().unwrap();
     assert!(Pairing::open_at(other, &path).is_err());
-    assert!(saved.mcp_approvals && saved.controls && saved.images_only);
+    assert!(saved.mcp_approvals && saved.controls);
     assert_eq!(saved.address, address);
     assert!(first.token == saved.token);
     assert_eq!(
@@ -209,22 +203,23 @@ fn reopening_preserves_the_exact_leaf_and_bearer() {
 }
 
 #[test]
-fn default_motion_upgrades_old_pairings_without_granting_controls() {
+fn old_pairings_load_without_granting_controls() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("companion.json");
     let address = "192.168.2.1:8710".parse().unwrap();
     let first = Pairing::generate(address).unwrap();
     let mut legacy = serde_json::to_value(first).unwrap();
-    for key in ["images_only", "phones", "paused"] {
+    for key in ["phones", "paused"] {
         legacy.as_object_mut().unwrap().remove(key);
     }
+    legacy["images_only"] = true.into();
     for old in [None, Some(false), Some(true)] {
         if let Some(value) = old {
             legacy["motion"] = value.into();
         }
         fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
         let (loaded, fresh) = Pairing::open_at(address, &path).unwrap();
-        assert!(!fresh && !loaded.images_only);
+        assert!(!fresh);
         assert!(!loaded.controls && !loaded.mcp_approvals);
         assert!(!loaded.paused && loaded.phones.is_empty());
     }

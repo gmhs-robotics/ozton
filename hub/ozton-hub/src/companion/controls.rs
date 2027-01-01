@@ -26,19 +26,6 @@ pub(crate) struct Pending {
 }
 
 impl Listener {
-    pub fn motion_enabled(&self) -> bool {
-        self.data.lock().unwrap().motion
-    }
-
-    pub fn set_motion(&self, enabled: bool) -> Result<(), crate::HubError> {
-        if self.certificate_fingerprint.is_none() {
-            return Err("Pair over private HTTPS first".into());
-        }
-        Pairing::update(&self.token, |p| p.images_only = !enabled)?;
-        self.data.lock().unwrap().motion = enabled;
-        Ok(())
-    }
-
     pub fn controls_enabled(&self) -> bool {
         self.data.lock().unwrap().controls
     }

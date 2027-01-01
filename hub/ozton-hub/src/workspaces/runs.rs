@@ -1,5 +1,4 @@
-//! Reusable Recordings storage & library UI rendered inside Settings → Recordings,
-//! plus readable display naming shared across Field session tabs.
+//! Project recording library and display names shared with Field sessions.
 use std::{io::Read, path::Path};
 
 use gpui_component::scroll::ScrollableElement as _;
@@ -242,7 +241,6 @@ fn humanize_slug(raw: &str) -> String {
 }
 
 impl Hub {
-    /// Renders the Recordings storage & library manager inside Settings → Recordings.
     pub(crate) fn runs_view(
         &mut self,
         p: Palette,
@@ -265,8 +263,7 @@ impl Hub {
             .filter(|r| self.model.field.capture_state(&r.path).is_none())
             .count();
         let sort = self.runs_sort;
-        let hi = self.settings.highlighted_id == Some("recordings-library");
-        let confirmed_count = self.settings.runs_confirm_cleanup.len();
+        let confirmed_count = self.runs_confirm_cleanup.len();
 
         let mut rows: Vec<_> = self
             .model
@@ -312,7 +309,7 @@ impl Hub {
                 setting_row(
                     "Project recordings folder",
                     dir_str,
-                    hi,
+                    false,
                     div()
                         .flex()
                         .items_center()
@@ -353,7 +350,7 @@ impl Hub {
                 setting_row(
                     "Project recordings folder",
                     "Open a robot project to manage its recordings, or open any standalone `.log` file.",
-                    hi,
+                    false,
                     div()
                         .text_size(ui_px(12.))
                         .text_color(p.dim)
@@ -489,10 +486,6 @@ impl Hub {
                         cx,
                         |hub, w, cx| {
                             hub.dispatch(Command::CompareRecordings, w, cx);
-                            if hub.model.recordings.busy() {
-                                hub.model.page = Page::Field;
-                                hub.close_settings(w, cx);
-                            }
                         },
                     ))
                     .child(toolbar_btn(
@@ -728,7 +721,6 @@ impl Hub {
                                 cx.notify();
                             } else if hub.dispatch(Command::LoadRecording(path_open.clone()), w, cx) {
                                 hub.model.page = Page::Field;
-                                hub.close_settings(w, cx);
                                 cx.notify();
                             }
                         })),

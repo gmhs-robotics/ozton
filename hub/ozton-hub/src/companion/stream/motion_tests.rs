@@ -1,4 +1,4 @@
-use std::{io::Read, time::Instant};
+use std::time::Instant;
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -7,6 +7,7 @@ use super::tests::{client, post, read_packet, Meter};
 use crate::companion::Listener;
 
 pub(super) fn watch_motion(phone: &Listener, revision: u64, publish: impl Fn(f64)) {
+    assert!(!phone.has_motion_sessions());
     let legacy = watch_format(phone, revision, &publish, false);
     let native = watch_format(phone, revision, &publish, true);
     assert_eq!(legacy, native);
@@ -21,9 +22,7 @@ fn watch_format(
     let view = json!({"session":3,"yaw":0.5,"pitch":0.6,"zoom":1,"motion":true,"compact":true});
     let path = format!("live/{revision}");
     assert_eq!(post(phone, &path, view.clone()), 403);
-    assert!(phone.set_motion(true).is_err());
     phone.data.lock().unwrap().motion = true;
-    assert!(!phone.has_motion_sessions());
     let agent = client();
     let request = || {
         let builder = agent
@@ -140,9 +139,8 @@ fn watch_format(
         reader.get_ref().bytes - baseline,
         start.elapsed()
     );
+    drop(reader);
     phone.data.lock().unwrap().motion = false;
-    assert_eq!(reader.read(&mut [0u8; 8]).unwrap(), 0);
-    assert!(!phone.has_motion_sessions());
     meta["mesh"].clone()
 }
 

@@ -1,4 +1,4 @@
-//! Firmware & Deploy and Companion & Phone settings panels.
+//! Firmware defaults.
 use gpui::{prelude::*, *};
 
 use super::primitives::{outline_btn, section_block, setting_row, stepper_control, toggle_switch};
@@ -113,57 +113,5 @@ impl Hub {
             .child(defaults_section)
             .child(project_section)
             .child(self.toolchain_row(p, cx))
-    }
-
-    pub(super) fn render_companion_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
-        let hi = self.settings.highlighted_id;
-        let has_project = self.model.project.is_some();
-        let active_url = self.model.field.companion_url();
-        let publisher_count = self.model.field.companion_publisher_count();
-
-        let status_desc = if let Some(url) = &active_url {
-            if publisher_count > 0 {
-                format!("Listening on {url} · {publisher_count} active camera stream(s).")
-            } else {
-                format!("Listening on {url} · waiting for an iPhone companion connection.")
-            }
-        } else if has_project {
-            "Stopped. Start the opt-in pinned HTTPS listener to pair Ozton on iOS over Wi-Fi, USB tether, or Tailscale.".to_owned()
-        } else {
-            "Open a robot project to record and pair iPhone companion sessions.".to_owned()
-        };
-
-        let section = section_block(
-            "iPhone Companion",
-            Some("Pinned HTTPS listener for private local Wi-Fi, USB tether, and Tailscale connections."),
-            vec![
-                setting_row(
-                    "Private companion listener",
-                    status_desc,
-                    hi == Some("companion-listener"),
-                    outline_btn(
-                        "comp-configure",
-                        Some("phone"),
-                        if active_url.is_some() {
-                            "Manage pairing…"
-                        } else {
-                            "Configure listener…"
-                        },
-                        has_project,
-                        p,
-                        cx,
-                        |hub, w, cx| {
-                            hub.close_settings(w, cx);
-                            hub.show_iphone_devices();
-                        },
-                    ),
-                    p,
-                )
-                .into_any_element(),
-            ],
-            p,
-        );
-
-        div().flex().flex_col().w_full().gap_7().child(section)
     }
 }

@@ -204,7 +204,7 @@ impl Runs {
                 Ok(Message::Done(result)) => break result,
                 Err(mpsc::TryRecvError::Empty) => return None,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    break Err("Recording worker stopped".into())
+                    break Err("Recording worker stopped".into());
                 }
             }
         };
@@ -430,15 +430,15 @@ impl App {
         }
     }
 
-    pub(crate) fn import_recordings(&mut self, paths: Vec<PathBuf>) {
+    pub(crate) fn import_recordings(&mut self, paths: Vec<PathBuf>) -> bool {
         if self.recordings.busy() {
-            return;
+            return false;
         }
-        if let Some(root) = self.root().map(Path::to_path_buf) {
-            self.recordings.start(Job::Import(root, paths));
-            self.open_settings_requested =
-                Some(crate::workspaces::settings::SettingsSection::Recordings);
-        }
+        let Some(root) = self.root().map(Path::to_path_buf) else {
+            return false;
+        };
+        self.recordings.start(Job::Import(root, paths));
+        true
     }
 
     pub(crate) fn export_report(&mut self) {
