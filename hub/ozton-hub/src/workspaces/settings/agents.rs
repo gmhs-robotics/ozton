@@ -152,19 +152,6 @@ impl Hub {
                 }
             },
         );
-        let motion = toggle_switch(
-            "phone-motion",
-            listener.is_some_and(|l| l.motion_enabled()),
-            listener.is_some(),
-            cx,
-            |hub, _, _| {
-                if let Some(listener) = hub.model.field.listener() {
-                    if let Err(error) = listener.set_motion(!listener.motion_enabled()) {
-                        hub.model.fail(error);
-                    }
-                }
-            },
-        );
         let mut rows = vec![
             setting_row(
                 "Local MCP server",
@@ -212,14 +199,6 @@ impl Hub {
                 "Allow all paired phones to control replay and cancel simulation jobs in this project.",
                 false,
                 controls,
-                p,
-            )
-            .into_any_element(),
-            setting_row(
-                "iPhone 60 FPS mode",
-                "Share 3D display meshes with all paired phones for local rendering.",
-                false,
-                motion,
                 p,
             )
             .into_any_element(),
