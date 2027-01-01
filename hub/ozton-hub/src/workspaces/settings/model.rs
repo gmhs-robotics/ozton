@@ -14,7 +14,6 @@ pub(crate) enum SettingsSection {
     Firmware,
     Companion,
     Agent,
-    Recordings,
     About,
     Diagnostics,
 }
@@ -32,7 +31,6 @@ impl SettingsSection {
             Self::Firmware => "Firmware Defaults",
             Self::Companion => "Companion & Phone",
             Self::Agent => "Agent & MCP",
-            Self::Recordings => "Recordings",
             Self::About => "About",
             Self::Diagnostics => "Diagnostics",
         }
@@ -50,7 +48,6 @@ impl SettingsSection {
             Self::Firmware => "chip",
             Self::Companion => "phone",
             Self::Agent => "plug",
-            Self::Recordings => "record",
             Self::About => "info",
             Self::Diagnostics => "pulse",
         }
@@ -96,7 +93,6 @@ pub(crate) const NAV_GROUPS: &[NavGroup] = &[
             SettingsSection::Firmware,
             SettingsSection::Companion,
             SettingsSection::Agent,
-            SettingsSection::Recordings,
         ],
     },
     NavGroup {
@@ -325,13 +321,6 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         section: SettingsSection::Agent,
         title: "Workspace connections",
         keywords: "ipc workspace_state hub server socket",
-    },
-    // Recordings
-    SearchItem {
-        id: "recordings-library",
-        section: SettingsSection::Recordings,
-        title: "Recordings library & storage",
-        keywords: "runs log files import open delete cleanup folder storage path",
     },
     // About
     SearchItem {

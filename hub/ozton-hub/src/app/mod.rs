@@ -52,7 +52,6 @@ pub(crate) struct App {
     pub(crate) transition: Option<transition::Transition>,
     pub(crate) draining: bool,
     pub(crate) exit: bool,
-    pub(crate) open_settings_requested: Option<crate::workspaces::settings::SettingsSection>,
     pub(crate) palette_open: bool,
     pub(crate) recordings: tasks::Runs,
     pub(crate) runs: Vec<tasks::RunEntry>,

@@ -53,8 +53,8 @@ pub(super) fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             group: Group::Navigate,
             glyph: "record",
             title: "Manage Recordings".into(),
-            subtitle: Some("Browse, import, and clean up telemetry logs in Settings".into()),
-            command: Command::OpenSettings(SettingsSection::Recordings),
+            subtitle: Some("Browse, import, and clean up project telemetry logs".into()),
+            command: Command::Navigate(Page::Recordings),
         },
         PaletteItem {
             group: Group::Navigate,

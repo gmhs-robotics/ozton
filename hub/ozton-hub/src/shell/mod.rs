@@ -90,6 +90,7 @@ pub(crate) struct Hub {
     pub(crate) deploy_search: Option<Entity<gpui_component::input::InputState>>,
     pub(crate) runs_search: Option<Entity<gpui_component::input::InputState>>,
     pub(crate) runs_sort: RunSort,
+    pub(crate) runs_confirm_cleanup: Vec<PathBuf>,
     pub(crate) runs_confirm_delete: Option<PathBuf>,
     jobs: jobs::JobBar,
     titlebar: titlebar::TitlebarState,
@@ -219,6 +220,7 @@ impl Hub {
             deploy_search: None,
             runs_search: None,
             runs_sort: RunSort::Newest,
+            runs_confirm_cleanup: Vec::new(),
             runs_confirm_delete: None,
             driver: None,
             controller: Default::default(),
@@ -273,9 +275,6 @@ impl Render for Hub {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dt = self.last.elapsed().as_secs_f64();
         self.last = Instant::now();
-        if let Some(section) = self.model.open_settings_requested.take() {
-            self.open_settings(section, window, cx);
-        }
         self.poll_agents(window, cx);
         self.poll_phone(window, cx);
         if !self.iphone_devices_open() {
@@ -304,6 +303,10 @@ impl Render for Hub {
                 .map_or_else(Vec::new, |proj| proj.all_robot_tags()),
         );
         self.route_input(dt, window, cx);
+        if self.model.page != Page::Recordings {
+            self.runs_confirm_cleanup.clear();
+            self.runs_confirm_delete = None;
+        }
         let m = &mut self.model;
         if m.exit {
             cx.quit();

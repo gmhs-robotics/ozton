@@ -48,7 +48,7 @@ impl Hub {
         let launch = m.project.is_none()
             && matches!(
                 m.page,
-                Page::Robot | Page::Deploy | Page::Behaviors | Page::Calibration
+                Page::Robot | Page::Deploy | Page::Behaviors | Page::Calibration | Page::Recordings
             );
         let scene = !launch && matches!(m.page, Page::Field | Page::Robot);
         self.panels = resize::Panels::resolve(
@@ -103,6 +103,7 @@ impl Hub {
                 let page_body = match page {
                     _ if rule_open => self.rules.panel(p, cx).into_any_element(),
                     Page::Calibration => self.calibration_view(p, cx).into_any_element(),
+                    Page::Recordings => self.runs_view(p, w, cx).into_any_element(),
                     Page::Deploy => self.deploy_view(p, w, cx).into_any_element(),
                     Page::Devices => self.devices_view(p, w, cx).into_any_element(),
                     _ => {
