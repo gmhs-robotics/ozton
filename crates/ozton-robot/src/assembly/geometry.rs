@@ -81,8 +81,6 @@ pub(super) struct Bounds {
     cad_bounds_min_onshape_m: [f64; 3],
     cad_bounds_max_onshape_m: [f64; 3],
     pub wheels: Vec<Wheel>,
-    #[serde(default)]
-    pub wheel_contact_z_onshape_m: Option<f64>,
     #[serde(flatten)]
     pub mechanism: super::differential::Mechanism,
 }

@@ -1,12 +1,9 @@
 use super::*;
 fn example() -> FirmwareModel {
-    let mut doc = FirmwareModel::read(
+    FirmwareModel::read(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton"),
     )
-    .unwrap();
-    // Exercise legacy Auto and Manual surfaces independently of example migration.
-    doc.hardware.wiring = None;
-    doc
+    .unwrap()
 }
 
 #[test]
@@ -62,7 +59,7 @@ fn incomplete_or_inconsistent_drives_fail_at_build_time() {
 }
 
 #[test]
-fn detached_motor_is_left_available_to_the_application() {
+fn detached_motor_must_be_released_explicitly() {
     let mut doc = example();
     let (id, _) = doc
         .hardware
@@ -74,12 +71,19 @@ fn detached_motor_is_left_available_to_the_application() {
         "motor_assignments":{(id):{"joint_id": null}}
     }))
     .unwrap();
+    assert!(DifferentialHardware::resolve(&doc, Calibration::default()).is_err());
+    doc.hardware
+        .drivetrain
+        .as_mut()
+        .unwrap()
+        .left
+        .retain(|key| key != id);
     let drive = DifferentialHardware::resolve(&doc, Calibration::default()).unwrap();
     assert_eq!(
         drive.left.iter().map(|m| m.port).collect::<Vec<_>>(),
         [1, 3]
     );
-    assert!(drive.robot.devices.contains_key("port_2"));
+    assert!(drive.robot.devices.contains_key(id));
 }
 
 #[test]
@@ -97,7 +101,12 @@ fn a_mounted_pod_uses_its_own_wheel_and_skips_mechanism_encoders() {
         "body_id":"pod_wheel","occurrence":["pod"],"center_onshape_m":[0.,0.,0.0254],"radius_m":0.0254
     }));
     let mut doc: FirmwareModel = serde_json::from_value(data).unwrap();
-    doc.hardware.wiring = None;
+    doc.hardware
+        .drivetrain
+        .as_mut()
+        .unwrap()
+        .tracking
+        .push("pod-7".into());
     let mount = doc
         .hardware
         .components
@@ -128,30 +137,21 @@ fn a_mounted_pod_uses_its_own_wheel_and_skips_mechanism_encoders() {
 }
 
 #[test]
-fn automatic_detection_and_manual_wiring_are_selected_in_the_bundle() {
-    use crate::assembly::{DriveMode, FirmwareHardware};
+fn only_explicit_assignments_create_a_drive() {
+    use crate::assembly::FirmwareHardware;
     let resolve = |doc| FirmwareHardware::resolve(doc, Calibration::default());
-    assert!(matches!(
-        resolve(example()),
-        Ok(FirmwareHardware::Differential(_))
-    ));
-
     let mut doc = example();
-    doc.hardware.drivetrain.mode = DriveMode::Manual;
-    let FirmwareHardware::Ports(robot, _) = resolve(doc).unwrap() else {
-        panic!("manual mode must retain individual ports")
-    };
-    assert!(robot.devices.contains_key("port_1"));
-
-    let incomplete = |mode| {
-        let mut doc = example();
-        doc.configuration.drive_wheels = Some(Default::default());
-        doc.hardware.drivetrain.mode = mode;
-        resolve(doc)
-    };
-    assert!(matches!(
-        incomplete(DriveMode::Auto),
-        Ok(FirmwareHardware::Ports(..))
-    ));
-    assert!(incomplete(DriveMode::Differential).is_err());
+    doc.hardware.drivetrain = None;
+    assert!(matches!(resolve(doc), Ok(FirmwareHardware::Devices(..))));
+    let mut doc = example();
+    doc.configuration.drive_wheels = None;
+    assert!(resolve(doc).is_err());
+    let mut doc = example();
+    let setup = doc.hardware.drivetrain.as_mut().unwrap();
+    std::mem::swap(&mut setup.left, &mut setup.right);
+    assert!(resolve(doc).is_err());
+    let mut doc = example();
+    let setup = doc.hardware.drivetrain.as_mut().unwrap();
+    setup.left.push(setup.left[0].clone());
+    assert!(resolve(doc).is_err());
 }

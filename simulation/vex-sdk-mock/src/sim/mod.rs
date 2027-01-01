@@ -84,6 +84,8 @@ pub struct SimWorld {
     pub controllers: [ControllerInput; 2],
     pub controller_lines: [[String; 3]; 2],
     pub optical_cfg: BTreeMap<u8, OpticalConfig>,
+    pub serial_ports: [bool; 21],
+    pub adi_expanders: BTreeMap<usize, [ozton_simulator::physics::AdiPortState; 8]>,
     pub gps_cfg: BTreeMap<u8, GpsConfig>,
     pub pneumatic_pwm: u8,
     pub pneumatic_compressor: bool,

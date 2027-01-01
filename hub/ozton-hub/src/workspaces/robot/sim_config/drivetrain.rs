@@ -1,6 +1,6 @@
 //! Resolve the current editor revision, including unsaved wheel and wiring edits.
 use ozton_robot::{
-    assembly::{DifferentialHardware, DriveMode, DriveMotor, TrackingSensor},
+    assembly::{DifferentialHardware, DriveMotor, DriveSetup, TrackingSensor},
     calibration::Calibration,
     DeviceKind,
 };
@@ -75,48 +75,73 @@ impl Preview {
     }
 
     fn edit(&self, ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
-        let setup = &mut bundle.hardware.drivetrain;
-        let mut changed = false;
-        ui.panel(|ui| {
-            ui.segmented(|ui| {
-                changed |= ui.seg(&mut setup.mode, DriveMode::Auto, "Auto");
-                changed |= ui.seg(&mut setup.mode, DriveMode::Differential, "Differential");
-                changed |= ui.seg(&mut setup.mode, DriveMode::Manual, "Manual");
-            });
-            if setup.mode == DriveMode::Manual {
-                ui.weak("Use individual Smart Ports in Rust. CAD still supplies the mounts and footprint.");
-                return;
+        let Some(setup) = &mut bundle.hardware.drivetrain else {
+            if ui.primary("Add drivetrain") {
+                bundle.hardware.drivetrain = Some(DriveSetup {
+                    name: "drivetrain".into(),
+                    left: Vec::new(),
+                    right: Vec::new(),
+                    tracking: Vec::new(),
+                    motor_balance: true,
+                });
+                return true;
             }
-            match &self.drive {
-                Ok(drive) => {
-                    if setup.mode == DriveMode::Auto {
-                        ui.colored_label(ui.p.green, "Differential detected");
-                    } else {
-                        ui.weak("Firmware builds require a complete differential drive.");
-                    }
-                    self.details(ui, drive);
-                    changed |= ui.toggle(&mut setup.motor_balance, "Balance motor output");
+            ui.weak(
+                "Assign ports in Wiring, then add a differential drivetrain and select its wheels.",
+            );
+            return false;
+        };
+        let mut changed = ui.text(&mut setup.name, "Rust identifier");
+        changed |= ui.toggle(&mut setup.motor_balance, "Balance motor output");
+        if ui.destructive("Remove drivetrain") {
+            bundle.hardware.drivetrain = None;
+            return true;
+        }
+        ui.card_section("Drive motors", true, |ui| {
+            ui.weak("Remove standalone devices in Wiring before assigning them here.");
+            for (id, part) in &bundle.hardware.components {
+                let Some(port) = part.smart_port else {
+                    continue;
+                };
+                if part.kind != DeviceKind::Motor
+                    || bundle
+                        .hardware
+                        .wiring
+                        .as_ref()
+                        .is_some_and(|w| w.devices.contains_key(id))
+                {
+                    continue;
                 }
-                Err(reason) => {
-                    let status = if setup.mode == DriveMode::Auto {
-                        "No differential drive detected"
+                ui.scope(id, |ui| {
+                    ui.label(format!("P{port} · {}", part.label.as_deref().unwrap_or(id)));
+                    let previous = if setup.left.contains(id) {
+                        Some("Left")
+                    } else if setup.right.contains(id) {
+                        Some("Right")
                     } else {
-                        "Incomplete differential drive"
+                        None
                     };
-                    ui.colored_label(ui.p.yellow, status);
-                    ui.weak(reason);
-                }
+                    let mut side = previous;
+                    ui.segmented(|ui| {
+                        ui.seg(&mut side, None, "Unused");
+                        ui.seg(&mut side, Some("Left"), "Left");
+                        ui.seg(&mut side, Some("Right"), "Right");
+                    });
+                    if side != previous {
+                        setup.left.retain(|key| key != id);
+                        setup.right.retain(|key| key != id);
+                        match side {
+                            Some("Left") => setup.left.push(id.clone()),
+                            Some("Right") => setup.right.push(id.clone()),
+                            _ => {}
+                        }
+                        changed = true;
+                    }
+                });
             }
         });
-        if setup.mode == DriveMode::Manual {
-            return changed;
-        }
         ui.card_section("Tracking sources", true, |ui| {
-            if self.drive.is_ok() {
-                ui.weak(
-                    "Drive encoders are included. Uncheck a sensor to use its port separately.",
-                );
-            }
+            ui.weak("Drive encoders are included. Select mounted sensors for tracking.");
             for (id, part) in &bundle.hardware.components {
                 let Some(port) = part.smart_port else {
                     continue;
@@ -126,32 +151,30 @@ impl Preview {
                         part.kind,
                         DeviceKind::Distance | DeviceKind::Rotation | DeviceKind::Inertial
                     )
+                    || bundle
+                        .hardware
+                        .wiring
+                        .as_ref()
+                        .is_some_and(|w| w.devices.contains_key(id))
                 {
                     continue;
                 }
-                let mut selected = !setup.excluded_sensors.contains(id);
-                let source = self
-                    .drive
-                    .as_ref()
-                    .ok()
-                    .and_then(|d| d.sensors.iter().find(|s| s.port() == port));
-                if source.is_none() && selected && self.drive.is_ok() {
-                    continue;
-                }
-                let name = part.label.as_deref().unwrap_or(match part.kind {
-                    DeviceKind::Distance => "Distance",
-                    DeviceKind::Inertial => "IMU",
-                    _ => "Tracking wheel",
-                });
-                if ui.toggle(&mut selected, format!("{name} · {port}")) {
+                let mut selected = setup.tracking.contains(id);
+                let label = part.label.as_deref().unwrap_or(id);
+                if ui.toggle(&mut selected, format!("P{port} · {label}")) {
                     if selected {
-                        setup.excluded_sensors.remove(id);
+                        setup.tracking.push(id.clone());
                     } else {
-                        setup.excluded_sensors.insert(id.clone());
+                        setup.tracking.retain(|key| key != id);
                     }
                     changed = true;
                 }
-                if let Some(TrackingSensor::Wheel { diameter_m, .. }) = source {
+                if let Some(TrackingSensor::Wheel { diameter_m, .. }) = self
+                    .drive
+                    .as_ref()
+                    .ok()
+                    .and_then(|d| d.sensors.iter().find(|s| s.port() == port))
+                {
                     ui.readout(
                         "Effective diameter",
                         format!("{:.2} in", diameter_m / 0.0254),
@@ -159,6 +182,28 @@ impl Preview {
                 }
             }
         });
+        let unavailable: Vec<_> = setup
+            .members()
+            .filter(|id| {
+                !bundle.hardware.components.get(*id).is_some_and(|part| {
+                    part.smart_port.is_some()
+                        && (part.kind == DeviceKind::Motor || part.mount.is_some())
+                })
+            })
+            .cloned()
+            .collect();
+        for id in unavailable {
+            if ui.button(format!("Unassign {id}")) {
+                setup.left.retain(|key| key != &id);
+                setup.right.retain(|key| key != &id);
+                setup.tracking.retain(|key| key != &id);
+                changed = true;
+            }
+        }
+        match &self.drive {
+            Ok(drive) => self.details(ui, drive),
+            Err(reason) => ui.colored_label(ui.p.yellow, reason),
+        }
         changed
     }
 }

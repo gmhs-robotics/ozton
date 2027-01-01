@@ -1,50 +1,42 @@
-//! Hub owns the wiring policy. A detected assembly never duplicates device data.
-use std::{collections::BTreeSet, path::Path};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use super::{DescriptionError, DifferentialHardware, FirmwareModel, Robot};
 use crate::calibration::Calibration;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DriveMode {
-    /// Use a complete differential assembly when detected. Keep raw ports otherwise.
-    #[default]
-    Auto,
-    /// Require a valid differential assembly, even after a CAD reimport.
-    Differential,
-    /// Let firmware own the individual devices.
-    Manual,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct DriveSetup {
-    pub mode: DriveMode,
+    pub name: String,
+    pub left: Vec<String>,
+    pub right: Vec<String>,
+    #[serde(default)]
+    pub tracking: Vec<String>,
     pub motor_balance: bool,
-    /// Stable component IDs stay with their sensors when rewired.
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub excluded_sensors: BTreeSet<String>,
 }
 
-impl Default for DriveSetup {
-    fn default() -> Self {
-        Self {
-            mode: DriveMode::Auto,
-            motor_balance: true,
-            excluded_sensors: BTreeSet::new(),
-        }
-    }
-}
 impl DriveSetup {
-    pub(super) fn is_default(&self) -> bool {
-        self == &Self::default()
+    pub fn members(&self) -> impl Iterator<Item = &String> {
+        self.left.iter().chain(&self.right).chain(&self.tracking)
+    }
+
+    pub fn remap(&mut self, old: &str, new: &str) {
+        for id in self
+            .left
+            .iter_mut()
+            .chain(&mut self.right)
+            .chain(&mut self.tracking)
+        {
+            if id == old {
+                *id = new.into();
+            }
+        }
     }
 }
 
 pub enum FirmwareHardware {
-    Ports(Robot, Calibration),
+    Devices(Robot, Calibration),
     Differential(DifferentialHardware),
 }
 
@@ -65,7 +57,7 @@ impl FirmwareHardware {
 
     pub fn hardware(&self) -> Result<crate::wiring::Hardware<'_>, DescriptionError> {
         match self {
-            Self::Ports(robot, _) => robot.hardware(None),
+            Self::Devices(robot, _) => robot.hardware(None),
             Self::Differential(drive) => drive.robot.hardware(Some(drive)),
         }
     }
@@ -74,20 +66,11 @@ impl FirmwareHardware {
         doc: FirmwareModel,
         profile: Calibration,
     ) -> Result<Self, DescriptionError> {
-        let mode = doc.hardware.drivetrain.mode;
-        if mode == DriveMode::Differential {
+        if doc.hardware.drivetrain.is_some() {
             return DifferentialHardware::resolve(&doc, profile).map(Self::Differential);
         }
         let robot = doc.robot()?;
         profile.check_hardware(&robot)?;
-        if mode == DriveMode::Auto
-            && let Ok(drive) = DifferentialHardware::detect(&doc, robot.clone(), profile.clone())
-        {
-            // Only an incomplete mechanical assembly can fall back to individual
-            // devices. An ownership error must fail in every mode.
-            drive.robot.hardware(Some(&drive))?;
-            return Ok(Self::Differential(drive));
-        }
-        Ok(Self::Ports(robot, profile))
+        Ok(Self::Devices(robot, profile))
     }
 }

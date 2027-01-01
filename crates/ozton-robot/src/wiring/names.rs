@@ -63,20 +63,15 @@ fn valid(name: &str) -> bool {
         )
 }
 
-fn reserved(name: &str, grouped: bool) -> bool {
+fn reserved(name: &str) -> bool {
     matches!(
         name,
-        "display" | "controller" | "partner_controller" | "footprint" | "tracking_origin" | "ports"
-    ) || grouped && matches!(name, "drivetrain" | "peripherals" | "calibration")
+        "peripherals" | "calibration" | "tracking_origin" | "ports" | "footprint"
+    )
 }
 
-pub(super) fn check(
-    name: &str,
-    path: &str,
-    root: bool,
-    grouped: bool,
-) -> Result<(), DescriptionError> {
-    if !valid(name) || (root && reserved(name, grouped)) {
+pub(super) fn check(name: &str, path: &str, root: bool) -> Result<(), DescriptionError> {
+    if !valid(name) || (root && reserved(name)) {
         return Err(DescriptionError::Validation(format!(
             "'{path}' must be a valid Rust identifier and not a reserved Hardware field"
         )));
@@ -93,7 +88,7 @@ pub(super) fn suggestion(label: &str) -> String {
         .to_ascii_lowercase();
     if name.is_empty() {
         name = "device".into();
-    } else if !valid(&name) || reserved(&name, true) {
+    } else if !valid(&name) || reserved(&name) {
         name.insert_str(0, "device_");
     }
     name

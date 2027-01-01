@@ -56,7 +56,7 @@ pub(super) fn devices_ui(
         *wizard = new;
         return changed;
     }
-    if ui.primary("Add device") {
+    if ui.primary("Add physical component") {
         *wizard = Some(Wizard::PickKind)
     }
     let mut devices: Vec<_> = r
@@ -118,7 +118,12 @@ fn wizard_ui(
                         let taken = r
                             .devices
                             .iter()
-                            .any(|(k, d)| Some(k) != editing_key.as_ref() && d.port == port);
+                            .any(|(k, d)| Some(k) != editing_key.as_ref() && d.port == port)
+                            || r.wiring.as_ref().is_some_and(|w| {
+                                w.accessories
+                                    .values()
+                                    .any(|d| d.kind.smart_port() == Some(port))
+                            });
                         if ui.enabled_action(!taken, format!("{port:02}")) {
                             let mut device = draft.clone().unwrap_or(Device {
                                 port,
@@ -257,9 +262,6 @@ fn wizard_ui(
                         number += 1;
                     }
                 });
-                if let Some(wiring) = &mut r.wiring {
-                    wiring.suggest(&key, &device);
-                }
                 r.devices.insert(key, device);
                 changed = true;
                 next = None;

@@ -1,4 +1,5 @@
 //! Wiring uses stable IDs for editing and the firmware resolver for the preview.
+mod accessories;
 mod preview;
 use ozton_robot::{
     assembly::FirmwareHardware,
@@ -21,12 +22,18 @@ pub(super) fn cad_ui(
     cache: &mut Option<Preview>,
     revision: u64,
     profile: Option<&Calibration>,
-    legacy: bool,
 ) -> bool {
     let mut changed = false;
-    ui.card_section("Rust hardware", true, |ui| {
+    ui.card_section("Named devices", true, |ui| {
         let devices = bundle.description().devices;
-        changed = edit(ui, &mut bundle.hardware.wiring, &devices, legacy);
+        let mut wiring = bundle.hardware.wiring.take().unwrap_or_default();
+        changed = edit(
+            ui,
+            &mut wiring,
+            &devices,
+            bundle.hardware.drivetrain.as_ref(),
+        );
+        bundle.hardware.wiring = (wiring != Wiring::default()).then_some(wiring);
         if changed
             || cache
                 .as_ref()
@@ -42,7 +49,7 @@ pub(super) fn cad_ui(
         }
         if let Some(p) = cache {
             match &p.firmware {
-                Ok(fw) => preview::show(ui, fw.hardware(), legacy),
+                Ok(fw) => preview::show(ui, fw.hardware()),
                 Err(error) => ui.colored_label(ui.p.red, error),
             }
         }
@@ -52,23 +59,42 @@ pub(super) fn cad_ui(
 
 fn edit(
     ui: &mut Form,
-    settings: &mut Option<Wiring>,
+    wiring: &mut Wiring,
     devices: &std::collections::BTreeMap<String, ozton_robot::Device>,
-    legacy: bool,
+    drive: Option<&ozton_robot::assembly::DriveSetup>,
 ) -> bool {
     let mut changed = false;
-    if settings.is_none() && ui.button("Use named groups") {
-        let wiring = settings.get_or_insert_default();
-        for (id, device) in devices {
-            wiring.suggest(id, device);
+    ui.weak("Only named devices appear in Hardware. Configure a compound drive under Drivetrain.");
+    let mut items: Vec<_> = devices.iter().collect();
+    items.sort_by_key(|(_, device)| device.port);
+    ui.collapsing("Add device", |ui| {
+        for (id, device) in &items {
+            if device.kind == ozton_robot::DeviceKind::Radio
+                || wiring.devices.contains_key(*id)
+                || drive.is_some_and(|drive| drive.members().any(|member| member == *id))
+            {
+                continue;
+            }
+            if ui.button(format!("P{} · {}", device.port, device.display_label(id))) {
+                wiring.add_device(id, device);
+                changed = true;
+            }
         }
-        changed = true;
+        changed |= accessories::add(ui, wiring);
+    });
+    for (id, device) in items {
+        if wiring.devices.contains_key(id) {
+            ui.scope(id, |ui| {
+                ui.label(format!("P{} · {}", device.port, device.display_label(id)));
+                changed |= edit_device(ui, wiring, id);
+                if ui.destructive("Remove device") {
+                    wiring.devices.remove(id);
+                    changed = true;
+                }
+            });
+        }
     }
-    let Some(wiring) = settings else { return false };
-    if legacy && ui.button("Cancel migration") {
-        *settings = None;
-        return true;
-    }
+    changed |= accessories::edit(ui, wiring, devices);
     if ui.button("Add group") {
         let mut n = 1;
         while wiring.groups.contains_key(&format!("group_{n}")) {
@@ -110,21 +136,13 @@ fn edit(
                 field.group.clone_from(&removed.group);
             }
         }
-        changed = true;
-    }
-    ui.collapsing("Device names and groups", |ui| {
-        ui.weak("Leave drive motors and selected tracking sensors at the root.");
-        let mut items: Vec<_> = devices.iter().collect();
-        items.sort_by_key(|(_, device)| device.port);
-        for (id, device) in items {
-            if wiring.devices.contains_key(id) {
-                ui.scope(id, |ui| {
-                    ui.label(format!("P{} · {}", device.port, device.display_label(id)));
-                    changed |= edit_device(ui, wiring, id);
-                });
+        for accessory in wiring.accessories.values_mut() {
+            if accessory.group.as_ref() == Some(&id) {
+                accessory.group.clone_from(&removed.group);
             }
         }
-    });
+        changed = true;
+    }
     changed
 }
 

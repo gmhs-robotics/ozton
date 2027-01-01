@@ -67,9 +67,19 @@ impl SimWorld {
         clock::set_speed_mode(clock::configured_speed());
 
         let cwd = std::env::current_dir().unwrap_or_default();
-        let mut robot = RobotCadBundle::load_from_project(&cwd)
-            .and_then(|bundle| bundle.compile_for_project(&cwd))
-            .unwrap_or_else(|e| panic!("[ozton-sim] failed to load CAD robot spec: {e}"));
+        let bundle = RobotCadBundle::load_from_project(&cwd)
+            .unwrap_or_else(|error| panic!("[ozton-sim] failed to load CAD robot spec: {error}"));
+        let adi_expanders = bundle
+            .hardware
+            .wiring
+            .iter()
+            .flat_map(|wiring| wiring.expander_ports())
+            .map(|port| (usize::from(port), Default::default()))
+            .collect();
+        let mut robot = bundle.compile_for_project(&cwd).unwrap_or_else(|error| {
+            panic!("[ozton-sim] failed to compile CAD robot spec: {error}")
+        });
+        drop(bundle);
 
         let route = settings().get("OZTON_SIM_ROUTE").unwrap_or("blue_right");
         // Direct launches supply the resolved pose. Only legacy launches use
@@ -223,6 +233,8 @@ impl SimWorld {
             controller_lines: Default::default(),
             optical_cfg: BTreeMap::new(),
             gps_cfg: BTreeMap::new(),
+            serial_ports: [false; 21],
+            adi_expanders,
             pneumatic_pwm: 100,
             pneumatic_compressor: true,
             ipc,

@@ -20,12 +20,19 @@ impl Wiring {
                     "empty group ID or ownership cycle at '{key}' in {path:?}"
                 )));
             }
-            names::check(&field.name, &field.name, field.group.is_none(), true)?;
+            names::check(&field.name, &field.name, field.group.is_none())?;
             path.push(field.name.as_str());
             current = field.group.as_deref();
         }
         path.reverse();
         Ok(path.join("."))
+    }
+
+    fn field_path(&self, name: &str, group: Option<&str>) -> Result<String, DescriptionError> {
+        match group {
+            Some(id) => Ok(format!("{}.{name}", self.group_path(id)?)),
+            None => Ok(name.to_owned()),
+        }
     }
 
     fn resolve_groups(&self) -> Result<BTreeMap<String, String>, DescriptionError> {
@@ -54,16 +61,23 @@ impl Wiring {
 }
 
 impl Robot {
-    /// Resolve physical ownership after drive detection. Invalid ownership must
-    /// never cause Auto to silently fall back to individual ports.
     pub fn hardware<'a>(
         &'a self,
         drive: Option<&DifferentialHardware>,
     ) -> Result<Hardware<'a>, DescriptionError> {
-        let grouped = self.wiring.is_some();
-        let mut groups = BTreeMap::new();
-        if let Some(wiring) = &self.wiring {
-            groups = wiring.resolve_groups()?;
+        let wiring = self.wiring.as_ref();
+        let groups = wiring
+            .map(Wiring::resolve_groups)
+            .transpose()?
+            .unwrap_or_default();
+        let mut fields: BTreeSet<_> = groups.keys().cloned().collect();
+        if let Some(drive) = drive {
+            names::check(&drive.name, &drive.name, true)?;
+            if !fields.insert(drive.name.clone()) {
+                return Err(Validation(format!("duplicate field '{}'", drive.name)));
+            }
+        }
+        if let Some(wiring) = wiring {
             for (id, field) in &wiring.devices {
                 if !self.devices.contains_key(id) {
                     return Err(Validation(format!(
@@ -78,74 +92,47 @@ impl Robot {
         for (id, device) in &self.devices {
             let port = device.port;
             let field = self.wiring.as_ref().and_then(|w| w.devices.get(id));
-            if grouped && field.is_none() && device.kind != DeviceKind::Radio {
-                return Err(Validation(format!(
-                    "missing Rust name for component '{id}' on port {port}"
-                )));
-            }
             let name = field.map_or(id.as_str(), |f| f.name.as_str());
             let parent = field.and_then(|f| f.group.as_deref());
-            let mut path = match (&self.wiring, parent) {
-                (Some(wiring), Some(group)) => format!(
-                    "{}.{name}",
-                    wiring
-                        .group_path(group)
-                        .map_err(|e| Validation(format!("{e} for {name} on port {port}")))?
-                ),
-                _ => name.to_owned(),
+            let mut path = match wiring {
+                Some(wiring) => wiring
+                    .field_path(name, parent)
+                    .map_err(|error| Validation(format!("{error} for {name} on port {port}")))?,
+                None => name.to_owned(),
             };
-            if device.kind != DeviceKind::Radio || field.is_some() || !grouped {
-                names::check(
-                    name,
-                    &format!("{path} (port {port})"),
-                    parent.is_none(),
-                    grouped,
-                )?;
+            if field.is_some() {
+                names::check(name, &format!("{path} (port {port})"), parent.is_none())?;
             }
             let owner = if device.kind == DeviceKind::Radio {
                 Owner::Radio
-            } else if let Some(drive) = drive {
-                if drive
-                    .left
-                    .iter()
-                    .chain(&drive.right)
-                    .any(|m| m.port == port)
-                {
-                    Owner::Model
-                } else if drive.sensors.iter().any(|s| s.port() == port) {
-                    Owner::Tracking
-                } else {
-                    Owner::Field
-                }
-            } else {
+            } else if drive.is_some_and(|d| d.left.iter().chain(&d.right).any(|m| m.port == port)) {
+                Owner::Model
+            } else if drive.is_some_and(|d| d.sensors.iter().any(|s| s.port() == port)) {
+                Owner::Tracking
+            } else if field.is_some() {
                 Owner::Field
+            } else {
+                Owner::Unassigned
             };
             if owner == Owner::Field {
-                if groups.contains_key(&path) {
-                    return Err(Validation(format!(
-                        "'{path}' on port {port} collides with a group"
-                    )));
-                }
                 if let Some(other) = paths.insert(path.clone(), port) {
                     return Err(Validation(format!(
                         "duplicate field '{path}' on ports {other} and {port}"
                     )));
                 }
+                if !fields.insert(path.clone()) {
+                    return Err(Validation(format!(
+                        "'{path}' on port {port} collides with a group or drivetrain"
+                    )));
+                }
             } else {
-                let target = match owner {
-                    Owner::Radio => "ports".to_owned(),
-                    Owner::Model | Owner::Tracking => {
-                        let prefix = if grouped { "drivetrain." } else { "" };
-                        let member = if owner == Owner::Model {
-                            "model"
-                        } else {
-                            "tracking"
-                        };
-                        format!("{prefix}{member}")
-                    }
-                    Owner::Field => unreachable!(),
+                let target = match (owner, drive) {
+                    (Owner::Radio, _) => "radio diagnostics".to_owned(),
+                    (Owner::Model, Some(drive)) => format!("{}.model", drive.name),
+                    (Owner::Tracking, Some(drive)) => format!("{}.tracking", drive.name),
+                    _ => String::new(),
                 };
-                if parent.is_some() {
+                if field.is_some() {
                     return Err(Validation(format!(
                         "port {port} claimed by both '{path}' and '{target}'"
                     )));
@@ -170,10 +157,22 @@ impl Robot {
             );
         }
         self.validate_model()?;
-        Ok(Hardware {
+        let hardware = Hardware {
             groups,
             ports,
-            grouped,
-        })
+            drive: drive.map(|drive| drive.name.clone()),
+            accessories: wiring
+                .into_iter()
+                .flat_map(|wiring| {
+                    wiring.accessories.values().map(|accessory| {
+                        let path =
+                            wiring.field_path(&accessory.name, accessory.group.as_deref())?;
+                        Ok((path, accessory))
+                    })
+                })
+                .collect::<Result<_, DescriptionError>>()?,
+        };
+        hardware.validate_accessories(&mut fields)?;
+        Ok(hardware)
     }
 }
