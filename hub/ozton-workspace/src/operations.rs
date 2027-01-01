@@ -76,7 +76,10 @@ pub(crate) fn dispatch(cmd: &str, input: &Value) -> Result<Value, crate::Workspa
             crate::sim::jobs::query(cmd, input["job_id"].as_str())?
         }
         "sim-job-submit" => crate::sim::jobs::submit(directory()?, input)?,
-        "sim-routes" => json!(ozton_simulation_runner::batch::jobs::routes(directory()?)?),
+        "sim-routes" => json!(ozton_simulation_runner::batch::jobs::routes(
+            directory()?,
+            input.arg::<Option<bool>>("rebuild")?.unwrap_or(false)
+        )?),
         "sim-run" => crate::sim::jobs::run_sync(directory()?, input)?,
         "sim-batch" => crate::sim::jobs::batch_sync(directory()?, input)?,
         "robot-import-onshape" => crate::onshape::import_onshape(input.arg("url")?, directory()?)?,

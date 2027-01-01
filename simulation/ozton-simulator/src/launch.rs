@@ -164,47 +164,6 @@ impl Settings {
     }
 }
 
-/// Separate reader for the robot's stdout. The SDK reports its committed offset
-/// on the telemetry stream so firmware events stay ordered with physics frames.
-pub struct Output {
-    file: tempfile::NamedTempFile,
-    reader: std::fs::File,
-    offset: u64,
-}
-
-impl Output {
-    pub fn redirect(command: &mut Command) -> io::Result<Self> {
-        let file = tempfile::NamedTempFile::new()?;
-        let reader = file.reopen()?;
-        command.stdout(Stdio::from(file.reopen()?));
-        Ok(Self {
-            file,
-            reader,
-            offset: 0,
-        })
-    }
-
-    pub fn read_until(&mut self, marker: &[u8], mut consume: impl FnMut(&[u8])) -> io::Result<()> {
-        use io::Read;
-
-        let end = u64::from_le_bytes(marker.try_into().map_err(|_| io::ErrorKind::InvalidData)?);
-        if end < self.offset || end > self.file.as_file().metadata()?.len() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let mut buffer = [0; 8192];
-        while self.offset < end {
-            let len = (end - self.offset).min(buffer.len() as u64) as usize;
-            let n = self.reader.read(&mut buffer[..len])?;
-            if n == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            self.offset += n as u64;
-            consume(&buffer[..n]);
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

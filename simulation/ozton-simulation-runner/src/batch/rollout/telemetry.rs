@@ -60,7 +60,8 @@ pub(super) struct Capture {
 pub(super) fn receive(
     req: &SingleRolloutRequest<'_>,
     stream: &mut ozton_simulator::local_socket::UnixStream,
-    mut output: ozton_simulator::launch::Output,
+    startup: &[u8],
+    bound: bool,
     mut receiver: Decoder,
     rows: &mut Vec<log::Row>,
     log_writer: &mut Option<log::RecordingFile>,
@@ -72,11 +73,11 @@ pub(super) fn receive(
 ) -> std::io::Result<Capture> {
     let cancelled = || monitor.is_some_and(|m| m.cancel.is_cancelled());
     let mut frames = FrameDecoder::with_capacity(16_384);
+    let mut startup = Some(startup);
     let mut tmp = [0u8; 16_384];
     let mut truth = Vec::<TruthSnapshot>::with_capacity(2048);
     let mut latest_score: Option<ScoreRecord> = None;
     let mut history = History::default();
-    let bound = monitor.is_some_and(|m| m.binding.is_some());
     let mut stopped_event: Option<String> = None;
     let mut finish_us = None;
     use crate::recording::{SceneDecoder, SceneFrame};
@@ -89,7 +90,7 @@ pub(super) fn receive(
         latest_us: None,
         advanced: start,
     };
-    let horizon_us = duration.as_micros();
+    let horizon_us = duration.as_micros() + if bound { 12_000_000 } else { 0 };
 
     'capture: loop {
         if cancelled() {
@@ -104,23 +105,27 @@ pub(super) fn receive(
             });
             break;
         }
-        match stream.read(&mut tmp) {
-            Ok(0) => {
-                capture_result = capture_result.and(frames.finish());
-                break;
-            }
-            Ok(n) => frames.push(&tmp[..n]),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
-                ) =>
-            {
-                continue;
-            }
-            Err(e) => {
-                capture_result = capture_result.and(Err(e));
-                break;
+        if let Some(startup) = startup.take() {
+            frames.push(startup);
+        } else {
+            match stream.read(&mut tmp) {
+                Ok(0) => {
+                    capture_result = capture_result.and(frames.finish());
+                    break;
+                }
+                Ok(n) => frames.push(&tmp[..n]),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => {
+                    capture_result = capture_result.and(Err(e));
+                    break;
+                }
             }
         }
 
@@ -136,60 +141,51 @@ pub(super) fn receive(
                         (m.sample)(scene.truth, Some(std::sync::Arc::new(scene)));
                     }
                 }
-                MSG_OZLOG | ozton_simulator::protocol::MSG_STDOUT => {
-                    let mut consume = |bytes: &[u8]| {
-                        receiver.push(bytes);
-                        for packet in receiver.by_ref() {
-                            let bytes = packet.bytes();
-                            if let Some(w) = log_writer.as_mut()
-                                && capture_result.is_ok()
-                            {
-                                capture_result = w.append(bytes);
-                            }
-                            let row = log::Row::from_packet(&packet, rows.len() + 1);
-                            let terminal = history
-                                .observe(rows.len(), &row)
-                                .filter(|run| !bound || run.label == req.route)
-                                .and_then(|run| run.terminal);
-                            let stop = match terminal {
-                                Some(RouteEvent::Failed) => true,
-                                Some(RouteEvent::Aborted | RouteEvent::Unknown) => {
-                                    matches!(mode, RunMode::Autonomous)
-                                }
-                                _ => false,
-                            };
-                            let fault = (row.kind == "EVENT")
-                                .then(|| row.label("message").or_else(|| row.label("text")))
-                                .flatten()
-                                .filter(|text| {
-                                    text.starts_with("Fault ")
-                                        || text.starts_with("Control fault (")
-                                });
-                            if let Some(message) = fault {
-                                stopped_event.get_or_insert_with(|| message.to_owned());
-                            } else if stop {
-                                let message = row
-                                    .label("reason")
-                                    .or_else(|| RouteEvent::read(&row).map(|m| m.raw))
-                                    .unwrap_or("Unknown route outcome");
-                                stopped_event.get_or_insert_with(|| message.to_owned());
-                            }
-                            if (stop
-                                || fault.is_some()
-                                || (terminal == Some(RouteEvent::Completed)
-                                    && matches!(mode, RunMode::Autonomous)))
-                                && let Some(time_us) = row.timestamp_us
-                            {
-                                finish_us.get_or_insert(time_us.saturating_add(SETTLING_US));
-                            }
-                            rows.push(row);
+                MSG_SERIAL => {
+                    receiver.push(body);
+                    for packet in receiver.by_ref() {
+                        let bytes = packet.bytes();
+                        if let Some(w) = log_writer.as_mut()
+                            && capture_result.is_ok()
+                        {
+                            capture_result = w.append(bytes);
                         }
-                    };
-                    if kind == MSG_OZLOG {
-                        consume(body);
-                    } else if let Err(error) = output.read_until(body, consume) {
-                        capture_result = capture_result.and(Err(error));
-                        break 'capture;
+                        let row = log::Row::from_packet(&packet, rows.len() + 1);
+                        let terminal = history
+                            .observe(rows.len(), &row)
+                            .filter(|run| !bound || run.label == req.route)
+                            .and_then(|run| run.terminal);
+                        let stop = match terminal {
+                            Some(RouteEvent::Failed) => true,
+                            Some(RouteEvent::Aborted | RouteEvent::Unknown) => {
+                                matches!(mode, RunMode::Autonomous)
+                            }
+                            _ => false,
+                        };
+                        let fault = (row.kind == "EVENT")
+                            .then(|| row.label("message").or_else(|| row.label("text")))
+                            .flatten()
+                            .filter(|text| {
+                                text.starts_with("Fault ") || text.starts_with("Control fault (")
+                            });
+                        if let Some(message) = fault {
+                            stopped_event.get_or_insert_with(|| message.to_owned());
+                        } else if stop {
+                            let message = row
+                                .label("reason")
+                                .or_else(|| RouteEvent::read(&row).map(|m| m.raw))
+                                .unwrap_or("Unknown route outcome");
+                            stopped_event.get_or_insert_with(|| message.to_owned());
+                        }
+                        if (stop
+                            || fault.is_some()
+                            || (terminal == Some(RouteEvent::Completed)
+                                && matches!(mode, RunMode::Autonomous)))
+                            && let Some(time_us) = row.timestamp_us
+                        {
+                            finish_us.get_or_insert(time_us.saturating_add(SETTLING_US));
+                        }
+                        rows.push(row);
                     }
                 }
                 _ => {

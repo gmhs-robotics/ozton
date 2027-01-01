@@ -10,9 +10,11 @@ use std::{
 };
 
 use ozton_analysis::recording::SimulationClock;
+use ozton_simulation_runner::batch::jobs::Route;
 use ozton_simulator::{
+    competition::RunMode,
     local_socket::UnixListener,
-    protocol::{FrameDecoder, TruthSnapshot, MSG_LIVE_SCENE},
+    protocol::{FrameDecoder, SimSpeed, TruthSnapshot, MSG_LIVE_SCENE},
     SimHardwareStats,
 };
 
@@ -70,7 +72,7 @@ impl IpcBridge {
         robot: Option<String>,
         game: ozton_simulator::games::ProjectGame,
         field: &'static str,
-        output: ozton_simulator::launch::Output,
+        start: Option<(Route, RunMode, SimSpeed)>,
     ) -> Result<Self, crate::HubError> {
         let _ = std::fs::remove_file(&socket_path);
         let listener = UnixListener::bind(&socket_path)
@@ -99,7 +101,7 @@ impl IpcBridge {
                 cmd_rx,
                 SimulationClock::new(robot.as_deref())
                     .map(|clock| clock.with_game(game).with_field(field)),
-                output,
+                start,
             );
             let _ = std::fs::remove_file(&sock_cleanup);
             result
@@ -132,11 +134,14 @@ fn run_bridge(
     viewport: Arc<LiveViewport>,
     cmd_rx: mpsc::Receiver<SimCommand>,
     clock: std::io::Result<SimulationClock>,
-    mut output: ozton_simulator::launch::Output,
+    start: Option<(Route, RunMode, SimSpeed)>,
 ) -> Result<(), crate::HubError> {
     let mut connection = connection::Connection::accept(listener, cmd_rx)?;
     let mut capture = Ok(Capture::open(feed, view, &clock?)?);
     let mut frames = FrameDecoder::with_capacity(16_384);
+    let mut startup = start
+        .map(|(route, mode, speed)| connection.start_route(&route, mode, speed))
+        .transpose()?;
     let mut tmp = [0u8; 16_384];
     let mut last_scene = Instant::now();
     let mut telemetry = Telemetry::new();
@@ -148,39 +153,38 @@ fn run_bridge(
         if write_error.is_none() {
             write_error = connection.send_commands(&viewport).err();
         }
-        let idle = match connection.stream.read(&mut tmp) {
-            Ok(0) => break frames.finish(),
-            Ok(n) => {
-                frames.push(&tmp[..n]);
-                false
-            }
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                if let Some(error) = write_error {
-                    break Err(error);
+        let idle = if let Some(startup) = startup.take() {
+            frames.push(&startup);
+            false
+        } else {
+            match connection.stream.read(&mut tmp) {
+                Ok(0) => break frames.finish(),
+                Ok(n) => {
+                    frames.push(&tmp[..n]);
+                    false
                 }
-                true
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    if let Some(error) = write_error {
+                        break Err(error);
+                    }
+                    true
+                }
+                Err(error) => break Err(error),
             }
-            Err(error) => break Err(error),
         };
 
         while let Some((kind, body)) = match frames.next_telemetry() {
             Ok(value) => value,
             Err(error) => break 'transfer Err(error),
         } {
-            use ozton_simulator::protocol::{MSG_BEHAVIOR_DRAFT_READY, MSG_OZLOG, MSG_STDOUT};
+            use ozton_simulator::protocol::MSG_BEHAVIOR_DRAFT_READY;
             if kind == MSG_LIVE_SCENE {
                 viewport.receive(body);
                 connection.sample_pending = false;
             } else if kind == MSG_BEHAVIOR_DRAFT_READY && body.is_empty() {
                 if let Ok(mut state) = status.lock() {
                     state.behavior_draft_ready = true;
-                }
-            } else if kind == MSG_STDOUT {
-                if let Err(error) = output.read_until(body, |bytes| {
-                    telemetry.receive(MSG_OZLOG, bytes, &status, &mut capture);
-                }) {
-                    break 'transfer Err(error);
                 }
             } else {
                 telemetry.receive(kind, body, &status, &mut capture);

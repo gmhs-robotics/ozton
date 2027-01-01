@@ -75,7 +75,6 @@ impl Context<'_> {
             cancel: &job.cancel,
             trial,
             route,
-            binding: route.binding.as_ref(),
             parameters,
             sample: &sample,
         };

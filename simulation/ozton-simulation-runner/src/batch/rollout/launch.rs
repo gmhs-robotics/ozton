@@ -3,7 +3,6 @@ use super::*;
 
 pub(super) struct Launch {
     pub cmd: Command,
-    pub output: ozton_simulator::launch::Output,
     pub field: String,
     pub trace: Option<PathBuf>,
 }
@@ -95,6 +94,7 @@ fn build_settings(
     Ok((settings, assigned.then_some(trace)))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare(
     req: &SingleRolloutRequest<'_>,
     profiles: &Library,
@@ -102,6 +102,7 @@ pub(super) fn prepare(
     draft_start: Option<ozton_simulator::launch::Start>,
     project_card: Option<&Path>,
     monitor: Option<&jobs::live::Monitor<'_>>,
+    bound: bool,
     duration_s: f64,
 ) -> Result<Launch, RunError> {
     let (mut settings, trace) = build_settings(
@@ -116,7 +117,7 @@ pub(super) fn prepare(
     let mut cmd = Command::new(req.binary);
     if let Some(m) = monitor {
         jobs::check(m.cancel)?;
-        m.route.configure(&mut settings, &mut cmd);
+        m.route.configure(&mut settings);
         for (key, _) in std::env::vars_os() {
             if key.to_string_lossy().starts_with("OZTON_PARAM_") {
                 cmd.env_remove(key);
@@ -124,8 +125,11 @@ pub(super) fn prepare(
         }
         cmd.envs(m.parameters);
     }
+    if bound && monitor.is_none() {
+        jobs::hold_for_route(&mut settings);
+    }
     settings.configure_child(&mut cmd)?;
-    let output = ozton_simulator::launch::Output::redirect(&mut cmd)?;
+    cmd.stdout(Stdio::null());
     cmd.current_dir(req.project_root);
     // A recorded run needs the firmware's own diagnostics if it terminates
     // before the last telemetry frame. Keep parallel workers quiet.
@@ -135,7 +139,6 @@ pub(super) fn prepare(
 
     Ok(Launch {
         cmd,
-        output,
         field: settings
             .get("OZTON_SIM_FIELD")
             .unwrap_or(req.field_id)

@@ -3,7 +3,7 @@ use ozton_simulator::behavior::{Library, Report, Trace};
 
 use super::*;
 mod launch;
-mod process;
+pub(super) mod process;
 mod telemetry;
 
 /// Request options for `run_single_rollout`.
@@ -61,10 +61,50 @@ pub(super) fn run_rollout(
     use ozton_simulator::local_socket::{UnixListener, temp_root};
 
     let game = inputs.game;
-    game.layout(req.field_id)?;
+    let layout = game.layout(req.field_id)?;
     let duration = rollout_duration(req.duration_s)?;
     let duration_s = duration.as_secs_f64();
     let mode = inputs.mode;
+    let standalone_route = if monitor.is_none()
+        && match mode {
+            RunMode::Autonomous => true,
+            RunMode::Match(timing) => timing.autonomous_s > 0,
+            _ => false,
+        } {
+        let setup = match layout.mode {
+            ozton_simulator::MatchMode::CodingSkills | ozton_simulator::MatchMode::DriverSkills => {
+                "skills"
+            }
+            _ => "match",
+        };
+        let alliance = match req
+            .env_overrides
+            .get("OZTON_SIM_ALLIANCE")
+            .map(String::as_str)
+        {
+            Some("red") => "red",
+            Some("blue") => "blue",
+            _ if req.route.to_ascii_lowercase().contains("red") => "red",
+            _ => "blue",
+        };
+        Some(jobs::Route {
+            label: req.route.into(),
+            field: req.field_id.into(),
+            placement: None,
+            pose: None,
+            binding: Some(jobs::Choice {
+                setup: setup.into(),
+                alliance: alliance.into(),
+                side: "right".into(),
+            }),
+        })
+    } else {
+        None
+    };
+    let route = monitor
+        .map(|monitor| monitor.route)
+        .or(standalone_route.as_ref());
+    let bound = route.is_some_and(|route| route.binding.is_some());
     let goal = inputs.goals.get(req.route);
     let cancelled = || monitor.is_some_and(|m| m.cancel.is_cancelled());
 
@@ -79,7 +119,6 @@ pub(super) fn run_rollout(
 
     let launch::Launch {
         mut cmd,
-        output,
         field,
         trace,
     } = launch::prepare(
@@ -89,6 +128,7 @@ pub(super) fn run_rollout(
         draft_start,
         project_card,
         monitor,
+        bound,
         duration_s,
     )?;
     let clock =
@@ -114,11 +154,22 @@ pub(super) fn run_rollout(
 
     let (child, mut stream) =
         process::Robot::connect(&mut cmd, listener, socket_dir.path(), req.seed, cancelled)?;
+    let startup = match route {
+        Some(route) => jobs::select_and_start(
+            &mut stream,
+            route,
+            mode,
+            ozton_simulator::protocol::SimSpeed::Sprint,
+            cancelled,
+        )?,
+        None => Vec::new(),
+    };
     let start = Instant::now();
     let capture_result = telemetry::receive(
         req,
         &mut stream,
-        output,
+        &startup,
+        bound,
         receiver,
         &mut rows,
         &mut log_writer,
@@ -144,12 +195,12 @@ pub(super) fn run_rollout(
     sync_result?;
     if let Some(m) = monitor {
         jobs::check(m.cancel)?;
-        if m.binding.is_some() && !selected {
-            return Err(RunError::Sim(format!(
-                "No matching route start for {:?}. Check sim_routes, mode and SDK revision.",
-                req.route
-            )));
-        }
+    }
+    if bound && !selected {
+        return Err(RunError::Sim(format!(
+            "No matching route start for {:?}. Check sim_routes, mode and SDK revision.",
+            req.route
+        )));
     }
     if draft_start.is_some() && !draft_ready {
         return Err(RunError::Sim(

@@ -55,12 +55,8 @@ fn explicit_pose_launch_preserves_the_selected_callback_and_start() {
     };
     route.resolve(sim.game, &spec, &[entry]).unwrap();
     let mut settings = ozton_simulator::launch::Settings::default();
-    let mut command = Command::new("robot");
-    route.configure(&mut settings, &mut command);
-    assert_eq!(
-        command.get_args().collect::<Vec<_>>(),
-        ["--ozton-route", "Blue Tower", "match\tblue\tright"]
-    );
+    route.configure(&mut settings);
+    assert_eq!(settings.get("OZTON_SIM_WAIT_FOR_ROUTE"), Some("1"));
     assert_eq!(settings.get("OZTON_SIM_START_POSE"), Some("0.8,0.6,0"));
     assert_eq!(settings.get("OZTON_SIM_FIELD"), Some("empty"));
     assert_eq!(settings.get("OZTON_SIM_PLACEMENT"), Some("Renamed start"));
