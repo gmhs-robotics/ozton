@@ -12,7 +12,6 @@ pub(crate) enum SettingsSection {
     Keybindings,
     Controller,
     Firmware,
-    Companion,
     Agent,
     About,
     Diagnostics,
@@ -29,7 +28,6 @@ impl SettingsSection {
             Self::Keybindings => "Keyboard",
             Self::Controller => "Controller (UI)",
             Self::Firmware => "Firmware Defaults",
-            Self::Companion => "Companion & Phone",
             Self::Agent => "Agent & MCP",
             Self::About => "About",
             Self::Diagnostics => "Diagnostics",
@@ -46,7 +44,6 @@ impl SettingsSection {
             Self::Keybindings => "keyboard",
             Self::Controller => "controller",
             Self::Firmware => "chip",
-            Self::Companion => "phone",
             Self::Agent => "plug",
             Self::About => "info",
             Self::Diagnostics => "pulse",
@@ -89,11 +86,7 @@ pub(crate) const NAV_GROUPS: &[NavGroup] = &[
     },
     NavGroup {
         heading: Some("Robot & Tools"),
-        sections: &[
-            SettingsSection::Firmware,
-            SettingsSection::Companion,
-            SettingsSection::Agent,
-        ],
+        sections: &[SettingsSection::Firmware, SettingsSection::Agent],
     },
     NavGroup {
         heading: Some("System"),
@@ -215,12 +208,6 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         title: "Reset panel sizes",
         keywords: "restore default layout widths heights",
     },
-    SearchItem {
-        id: "storage-project",
-        section: SettingsSection::Workspace,
-        title: "Active project folder",
-        keywords: "project root directory path storage",
-    },
     // Viewport & 3D
     SearchItem {
         id: "graphics",
@@ -296,25 +283,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         title: "Refresh differential upload base",
         keywords: "cold upload full binary transfer",
     },
-    // Companion & Phone
-    SearchItem {
-        id: "companion-listener",
-        section: SettingsSection::Companion,
-        title: "iPhone companion listener",
-        keywords: "phone camera ios qr pairing https wifi tether tailscale",
-    },
     // Agent & MCP
     SearchItem {
         id: "agent-mcp",
         section: SettingsSection::Agent,
         title: "Local MCP server",
         keywords: "ozton mcp http port loopback server URL ai agent claude codex client pair key authorization read-only permissions revoke",
-    },
-    SearchItem {
-        id: "agent-phone-approvals",
-        section: SettingsSection::Agent,
-        title: "iPhone approvals",
-        keywords: "remote allow deny paired devices iOS MCP permissions",
     },
     SearchItem {
         id: "agent-ipc",

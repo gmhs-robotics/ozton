@@ -321,7 +321,6 @@ impl Hub {
             }
             SettingsSection::Keybindings => self.render_keybindings_settings(p, cx),
             SettingsSection::Firmware => self.render_firmware_settings(p, cx),
-            SettingsSection::Companion => self.render_companion_settings(p, cx),
             SettingsSection::Agent => self.render_agent_settings(p, w, cx),
             SettingsSection::About => self.render_about_settings(p, cx),
             SettingsSection::Diagnostics => self.render_diagnostics_settings(p, w, cx),
