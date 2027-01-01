@@ -109,7 +109,7 @@ impl Hub {
         listener: &crate::companion::Listener,
         p: Palette,
         cx: &Context<Self>,
-    ) -> [AnyElement; 3] {
+    ) -> [AnyElement; 2] {
         let remote = toggle_switch(
             "agent-phone-approvals",
             listener.approvals_enabled(),
@@ -136,19 +136,6 @@ impl Hub {
                 }
             },
         );
-        let motion = toggle_switch(
-            "phone-motion",
-            listener.motion_enabled(),
-            true,
-            cx,
-            |hub, _, _| {
-                if let Some(listener) = hub.model.field.listener() {
-                    if let Err(error) = listener.set_motion(!listener.motion_enabled()) {
-                        hub.model.fail(error);
-                    }
-                }
-            },
-        );
         [
             setting_row(
                 "iPhone approvals",
@@ -163,14 +150,6 @@ impl Hub {
                 "Allow all paired phones to control replay and cancel simulation jobs in this project.",
                 false,
                 controls,
-                p,
-            )
-            .into_any_element(),
-            setting_row(
-                "iPhone 60 FPS mode",
-                "Share 3D display meshes with all paired phones for local rendering.",
-                false,
-                motion,
                 p,
             )
             .into_any_element(),

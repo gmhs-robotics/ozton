@@ -69,7 +69,7 @@
 * Keep the Robot workspace contextual (feature tree above selection-specific properties; hide controls irrelevant to the selection) and separate project settings from robot settings. Reuse the main viewport/camera instead of spawning extra cameras or popups.
 * What is rendered must reflect physical/recorded truth: never fabricate poses across sample gaps. Optional field physics may visualize unobserved pieces and fixtures. Keep estimates separate from measured events, contact judgments, scoring and calibration.
 * Do not turn Ozton into a general CAD editor; only author what CAD cannot express (wiring, bands, strings, manual AprilTag placement, behaviors). AprilTag placement is manual only—do not add an automatic packing solver.
-* iOS live views default to 60 Hz Metal pose streaming over cached display meshes; JPEG rendering is for inspection/picking stills and oversized-mesh fallback.
+* iOS live views over HTTPS use 60 Hz Metal pose streaming over cached display meshes. JPEG rendering serves local HTTP live views, inspection/picking stills, and oversized-mesh fallback.
 
 ### MCP, simulation jobs, and hardware safety
 * MCP only inspects, executes, and tests compiled code—never edits/authors code or invents routes.
