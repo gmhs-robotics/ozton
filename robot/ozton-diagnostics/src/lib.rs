@@ -11,7 +11,7 @@ pub use channels::channel_enabled;
 pub use ozton_log as wire;
 
 pub mod profile;
-#[cfg(all(feature = "logging", target_os = "vexos"))]
+#[cfg(any(test, all(feature = "logging", target_os = "vexos")))]
 pub mod sd;
 pub mod serial;
 pub mod transport;

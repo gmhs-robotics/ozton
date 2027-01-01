@@ -158,3 +158,28 @@ fn native_frames_reach_a_readable_prefix_without_any_source_file() {
     owner.stop().unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn small_batches_reach_disk_while_idle_and_finish_drains_the_tail() {
+    use std::time::{Duration, Instant};
+    let root = project();
+    let mut owner = SessionOwner::new(&root).unwrap();
+    let info = InputInfo::new("camera-1", "robot", Some(ClockMap::identity()));
+    let handle = owner.attach(info, Arc::default()).unwrap();
+    let path = owner
+        .start(std::slice::from_ref(&handle), NonZeroUsize::new(8).unwrap())
+        .unwrap();
+    let session = sample();
+    owner.record(&handle, &session.rows[0]).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !log::read(&path).is_ok_and(|sessions| sessions[0].rows.len() == 1) {
+        assert!(Instant::now() < deadline, "first row still buffered");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    for row in &session.rows[1..] {
+        owner.record(&handle, row).unwrap();
+    }
+    owner.stop().unwrap();
+    assert_eq!(log::read(&path).unwrap()[0].rows.len(), session.rows.len());
+    std::fs::remove_dir_all(root).unwrap();
+}

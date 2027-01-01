@@ -192,3 +192,47 @@ fn autonomous_awards_survive_disabled_and_direct_driver_handoffs() {
         }
     }
 }
+
+#[test]
+fn released_toggle_slides_back_onto_the_nearby_face() {
+    use ozton_game::{catalog::toggle, simulation::ToggleState};
+    use rapier3d_f64::prelude::{Rotation, Vector};
+
+    let (_, mut field) = FieldRegistry::resolve("override_match").unwrap();
+    field.pieces.clear();
+    let mut scene = world::PhysicsScene::new(&field, None);
+    let robot = robot::RobotPhysics::default();
+    let faces = [ToggleState::Blue, ToggleState::Red].into_iter().cycle();
+    for ((spec, &handle), face) in field.toggles.iter().zip(&scene.toggles).zip(faces.clone()) {
+        let axis = Vector::from(spec.hinge_axis);
+        let slot = Vector::Z * toggle::RISE + Vector::Z.cross(axis) * toggle::RUN;
+        let bar = &mut scene.sim.bodies[handle];
+        // The stalled bar was 35° past a face with its axle 7.6 mm high.
+        // Start just clear of the seat so gravity must bring it into contact.
+        bar.set_translation(
+            Vector::from(spec.center_m) + slot * (0.0077 / toggle::RISE),
+            true,
+        );
+        let angle = face.angle();
+        bar.set_rotation(
+            Rotation::from_axis_angle(axis, angle + 35_f64.to_radians().copysign(angle)),
+            true,
+        );
+    }
+    for _ in 0..500 {
+        scene.step(0.001, &robot, None);
+    }
+    for ((spec, &handle), face) in field.toggles.iter().zip(&scene.toggles).zip(faces) {
+        let mut bar = spec.state();
+        bar.update(spec, &scene.sim.bodies[handle]);
+        assert!(
+            (bar.angle_rad - face.angle()).abs().to_degrees() < 1.,
+            "{bar:?}"
+        );
+        assert!(bar.angular_speed_radps.to_degrees().abs() < 1., "{bar:?}");
+        assert!(
+            Vector::from(bar.axle_offset_m).length() < CONTACT_TOLERANCE_M,
+            "{bar:?}"
+        );
+    }
+}

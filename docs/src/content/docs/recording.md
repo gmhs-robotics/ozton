@@ -26,6 +26,8 @@ In **Firmware → Settings → Logging**, choose **Preset** for the project feat
 
 Hub firmware builds and host simulations pass the application and Ozton revisions, working tree states, target and profile into the startup `BUILD` row. Compare it with the staged artifact before attributing a run to a change. A dirty tree can produce different binaries at the same revision. Unavailable revisions appear as `unknown`.
 
+Brain SD logs use the first seven characters of the robot application commit and the card’s run number, for example `d49b821-25.log`. Filter Recordings by that prefix to find runs from the same revision. Builds without a known commit keep numeric filenames. The counter continues across builds.
+
 If detailed recording overwhelms the Controller link, enable a USB preview during application initialization.
 
 ```rust
@@ -36,14 +38,16 @@ With SD recording active, this sends priority records and up to ten robot poses 
 
 ## Build a session
 
-Start a session with **+** beside **Sessions**. Choose **Add source** and configure the source before adding it. Use **Overview** for the combined view and a source tab to inspect its data.
+Start a session with **+** beside **Sessions**. Pick the field and physics, then select **Choose sources → Add source**. Use **Overview** for the combined view and a source tab to inspect its data.
 
 - **USB** lets you select the Brain or a paired Controller port.
 - **iPhone** accepts a [paired phone sharing poses](/docs/ios/). Add several phones and one USB robot in either order.
 - **Simulation** has its own robot and clock. Set up the simulation before launch.
-- **Recording** opens an immutable file in its own session. Brain SD recordings can also be opened here.
+- **Recording** opens an immutable file in its own session. Use **Open recordings…** or drag several Brain SD logs into Hub to open them together in separate sessions.
 
-Set **Empty**, **Override Skills** or **Override Match** in the session field menu. The operator chooses the layout for every source. **Estimate pieces and moving fixtures with physics** uses robot CAD and measured motion to estimate unobserved objects and lifts. This setting starts off. Estimates are for visualization only. A recorded field track takes precedence even when some samples are missing.
+Choose **Empty**, **Override Skills** or **Override Match** for the whole session. Choose **Estimate** on a populated field to use robot CAD and measured motion to estimate unobserved objects and lifts. Physics estimation starts off. Field and physics settings lock during live capture and simulation. Estimates are for visualization only. A recorded field track takes precedence even when some samples are missing.
+
+**Start pose missing** means Hub is receiving robot poses over USB, but the firmware has not registered its starting position. The recording keeps those samples. The live field needs a fresh, trusted position. **Waiting for controller radio reply** means Hub is retrying the link.
 
 ## Run field control from the PC
 
@@ -55,18 +59,22 @@ Connect a paired **V5 Controller** as a USB source. Find **Field control** under
 
 ### Supervised autonomous run
 
-1. With the project open, choose **Field → Sessions → +**. Add **USB**, then **iPhone** and pick the phone sharing poses. Overview shows the combined session. Either source can be added first.
+1. With the project open, choose **Field → Sessions → +**, select the field and physics, then choose **Choose sources**. Add **USB**, then **iPhone** and pick the phone sharing poses. Overview shows the combined session. Either source can be added first.
 2. In **Field control**, choose **Disabled** and verify the Controller shows Pause. Start your program on the Brain and select the route.
-3. Check both readings in **Sources**. **Connected** means the USB link is open. **Tag locked** means the phone has a fresh robot observation. Choose **Record session** once for both inputs.
-4. For an untimed run, choose **∞** and **Auton**. When finished, choose **Disabled**, verify the robot has stopped, then choose **Stop recording**. Open the saved file as a Recording to review it.
+3. Check both readings in **Sources**. **Connected** means the USB link is open. **Tag locked** means the phone has a fresh robot observation. Check that **Recording** appears above the scene.
+4. For an untimed run, choose **∞** and **Auton**. When finished, choose **Disabled**, verify the robot has stopped, then choose **Recording → Pause and Save**. When the menu shows **Paused · Saved**, choose **Open Recording** to review the run.
 
 The PC sends timed transitions over USB. A disconnected cable or a stopped PC can prevent the next command, including Disabled. Keep the field clear and the physical stop accessible. Verify the mode on the hardware if Hub reports a failed command.
 
 ## Record several inputs together
 
-Live data appears with recording off. Open a project and use the recording control above the scene. The first start creates one OZLOG file in the project’s runs directory. All sources write to that file in arrival order. Each source retains its timestamps and stream identities. You can start recording before launching a simulation.
+With a project open, Hub starts recording automatically when the first live source is ready. Additional sources join the same OZLOG file in the project’s **runs** directory as they connect. Each source retains its timestamps and stream identities. Simulation recording starts before launch. Without a project, Hub shows a live preview only. Opening a recording never starts a new capture.
 
-Stop recording to flush a readable file. Live viewing continues. Start again in the same session to append to that file with a gap. No samples from before recording or from the gap are saved. Closing the session finalizes the file.
+Select a source row in **Sources** to make it primary and manage its controls. Expand **Timing and overlay** beneath another source to compare clocks or toggle its overlay.
+
+Choose **Recording → Pause and Save** above the field. Live viewing continues. When the menu shows **Paused · Saved**, use **Open Recording**, **Show in Folder** or **Save Copy…**. **Resume Recording** appends to the same file with a gap. No samples from before recording or from the gap are saved. Closing the session finalizes the file.
+
+Find past runs in **Settings → Recordings**. Search by source name, UTC start time or filename. The library protects recordings from deletion while their Field session is open, including during a pause.
 
 ## Investigate a missed turn
 

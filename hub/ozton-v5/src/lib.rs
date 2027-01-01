@@ -3,6 +3,7 @@
 pub mod build;
 pub mod connection;
 pub mod control;
+pub mod controller;
 pub mod error;
 pub mod inspect;
 pub mod metadata;

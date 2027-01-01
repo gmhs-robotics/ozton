@@ -59,8 +59,8 @@ pub(crate) enum ShortcutAction {
     )]
     CommandPalette,
     #[strum(
-        message = "Open recording",
-        detailed_message = "Browse and open a binary telemetry log."
+        message = "Open recordings",
+        detailed_message = "Browse and open one or more binary telemetry logs."
     )]
     OpenRecording,
     #[strum(

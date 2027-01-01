@@ -175,6 +175,31 @@ final class CompanionStoreTripodTests: XCTestCase {
         )
     }
 
+    func testBufferedFixSurvivesFollowingMissAndKeepsItsOwnExposure() async throws {
+        let (frames, continuation) = CompanionStore.cameraFrameStream()
+        let reference = RobotReference(
+            lockID: UUID().uuidString.lowercased(), tagID: 201, captureUnixUs: 1_000_000,
+            xM: 0.1, yM: 0.2, headingRad: 0.3, confidence: 0.9, reprojectionRMSEPx: 0.4
+        )
+        continuation.yield(makeFrame(id: 1, exposureUnixUs: reference.captureUnixUs, robotReference: reference))
+        continuation.yield(makeFrame(id: 2, exposureUnixUs: 1_200_000))
+        continuation.finish()
+
+        var queue = PoseBatchQueue()
+        let now = Date(timeIntervalSince1970: 1.47)
+        for await frame in frames {
+            let pose = try XCTUnwrap(frame.analysis.pose).asPoseObservation(
+                sequence: frame.id, captureTimeUnixUs: frame.exposureUnixUs, robotReference: frame.robotReference
+            )
+            XCTAssertEqual(queue.append(pose, capturedAt: frame.capturedAt, now: now), 0)
+        }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(queue.readyAt), ContinuousClock.now)
+        let poses = queue.take(now: now).batch
+        XCTAssertEqual(poses.map(\.captureTimeUnixUs), [1_000_000, 1_200_000])
+        XCTAssertEqual(poses.map(\.robotReference), [reference, nil])
+        XCTAssertTrue(PoseBatch(poses: poses).isValid)
+    }
+
     func testSavedHubMigrationReplacementAndRemoval() throws {
         let pin = String(repeating: "a", count: 64)
         let legacy = Data("""

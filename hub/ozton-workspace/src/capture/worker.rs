@@ -7,6 +7,7 @@ use std::{
         Arc,
     },
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 use ozton_analysis::{
@@ -164,11 +165,30 @@ fn run(
     let mut epoch_start = None;
     let mut epoch_wall = None;
 
-    for batch in initial
-        .into_iter()
-        .map(|input| Batch::Include(Box::new(input)))
-        .chain(rx)
-    {
+    // Bound the unwritten tail even for a sparse producer that goes idle.
+    let mut initial = initial.into_iter();
+    let mut flush_at: Option<Instant> = None;
+    loop {
+        let batch = if let Some(input) = initial.next() {
+            Batch::Include(Box::new(input))
+        } else if let Some(deadline) = flush_at {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                file.flush()?;
+                flush_at = None;
+                continue;
+            }
+            match rx.recv_timeout(remaining) {
+                Ok(batch) => batch,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        } else if let Ok(batch) = rx.recv() {
+            batch
+        } else {
+            break;
+        };
+        flush_at.get_or_insert_with(|| Instant::now() + Duration::from_secs(1));
         match batch {
             Batch::Include(input) => {
                 let (index, mut info, session) = *input;
@@ -246,6 +266,7 @@ fn run(
             }
             Batch::Flush(ready) => {
                 file.sync()?;
+                flush_at = None;
                 if ready.send(()).is_err() {
                     continue;
                 }

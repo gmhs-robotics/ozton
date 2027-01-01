@@ -107,13 +107,12 @@ impl Hub {
                 {
                     return false;
                 }
-                if field.layout_locked(session)
-                    && !field
-                        .tabs
-                        .iter()
-                        .any(|t| t.id == id && t.replay.field_layout() == layout)
-                {
-                    return false;
+                if field.layout_locked(session) {
+                    return field.tabs.iter().any(|tab| {
+                        tab.id == id
+                            && tab.replay.field_layout() == layout
+                            && tab.replay.estimate.borrow().enabled == estimate_physics
+                    });
                 }
                 field.set_session_layout(session, layout);
                 field.set_estimate(session, estimate_physics);

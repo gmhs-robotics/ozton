@@ -169,7 +169,7 @@ pub fn read_firmware(root: &Path) -> Result<Firmware, crate::AnalysisError> {
             .and_then(|v| v.as_str())
             .unwrap_or("robot")
             .into(),
-        differential: get("upload-strategy").and_then(|v| v.as_str()) != Some("monolith"),
+        differential: get("upload-strategy").and_then(|v| v.as_str()) == Some("differential"),
         compress: get("compress").and_then(|v| v.as_bool()).unwrap_or(true),
         logging_available: features.iter().any(|feature| feature == "logging"),
         features,

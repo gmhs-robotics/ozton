@@ -29,6 +29,26 @@ enum Score {
     Red(i32),
     Blue(i32),
     Skills(i32),
+    // A neutral fixture can leave points unchanged after a valid placement.
+    // Counter names belong to the selected game's recorded score state.
+    State(BTreeMap<String, u64>),
+}
+
+impl Score {
+    fn met(&self, score: &ScoreRecord) -> bool {
+        match self {
+            Self::Red(n) => score.red_score >= *n,
+            Self::Blue(n) => score.blue_score >= *n,
+            Self::Skills(n) => score.skills_score >= *n,
+            Self::State(counts) => counts.iter().all(|(name, minimum)| {
+                score
+                    .state
+                    .get(name)
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|value| value >= *minimum)
+            }),
+        }
+    }
 }
 
 impl Goal {
@@ -55,6 +75,11 @@ impl Goal {
                 .is_some_and(|h| !(0.0..=180.).contains(&h.tolerance_deg))
             || g.max_collision_s.is_some_and(|x| x < 0.)
             || g.deadline_s.is_some_and(|x| x <= 0.)
+            || matches!(
+                &g.minimum_score,
+                Some(Score::State(counts)) if counts.is_empty()
+                    || counts.keys().any(|key| key.trim().is_empty())
+            )
         {
             return Err(RunError::Sim(format!(
                 "invalid acceptance criteria for {route}"
@@ -91,11 +116,7 @@ impl Goal {
             failures.push("collision");
         }
         if let Some(min) = &self.minimum_score
-            && o.score.as_ref().is_none_or(|s| match min {
-                Score::Red(n) => s.red_score < *n,
-                Score::Blue(n) => s.blue_score < *n,
-                Score::Skills(n) => s.skills_score < *n,
-            })
+            && o.score.as_ref().is_none_or(|s| !min.met(s))
         {
             failures.push("score");
         }
@@ -109,6 +130,27 @@ pub(super) fn success_rate(outcomes: &[RolloutOutcome]) -> Option<f64> {
     results.peek()?;
     let (wins, n) = results.fold((0, 0), |(w, n), s| (w + u32::from(s), n + 1));
     Some(f64::from(wins) / f64::from(n))
+}
+
+#[test]
+fn state_minimum_requires_every_counter_from_the_final_score() {
+    let goal: Goal = serde_json::from_str(r#"{"minimum_score":{"state":{"a":2,"b":1}}}"#).unwrap();
+    goal.validate("test").unwrap();
+    let minimum = goal.minimum_score.unwrap();
+    let mut score = ScoreRecord::default();
+    assert!(!minimum.met(&score));
+    for state in [
+        serde_json::json!({"a":2}),
+        serde_json::json!({"a":1,"b":2}),
+        serde_json::json!({"a":"2","b":1}),
+    ] {
+        score.state = state;
+        assert!(!minimum.met(&score));
+    }
+    score.state = serde_json::json!({"a":3,"b":1});
+    assert!(minimum.met(&score));
+    let empty: Goal = serde_json::from_str(r#"{"minimum_score":{"state":{}}}"#).unwrap();
+    assert!(empty.validate("test").is_err());
 }
 
 #[test]

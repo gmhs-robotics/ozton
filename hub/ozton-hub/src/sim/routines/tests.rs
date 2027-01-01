@@ -65,3 +65,22 @@ fn explicit_pose_launch_preserves_the_selected_callback_and_start() {
     assert_eq!(settings.get("OZTON_SIM_FIELD"), Some("empty"));
     assert_eq!(settings.get("OZTON_SIM_PLACEMENT"), Some("Renamed start"));
 }
+
+#[test]
+fn automatic_placement_tracks_the_routine_until_the_operator_selects_a_start() {
+    let mut sim = Sim::default();
+    sim.mode = SimMode::Autonomous;
+    sim.practice.starts.insert("default".into(), [0.; 3]);
+    sim.practice
+        .starts
+        .insert("Blue Tower".into(), [1., 0.1, 1.57]);
+    sim.select_route("Blue Tower");
+    assert_eq!(sim.selection().placement.as_deref(), Some("Blue Tower"));
+    assert_eq!(sim.start_pose(), [1., 0.1, 1.57]);
+    sim.select_route("Other");
+    assert_eq!(sim.selection().placement.as_deref(), Some("default"));
+    sim.practice.placement = Some("default".into());
+    sim.select_route("Blue Tower");
+    assert_eq!(sim.selection().placement.as_deref(), Some("default"));
+    assert_eq!(sim.start_pose(), [0.; 3]);
+}

@@ -2,21 +2,12 @@ use super::super::Source;
 use crate::{shell::commands::Command, App, Form};
 
 impl App {
-    pub(super) fn source_controls(&mut self, ui: &mut Form, id: u64) {
+    pub(in crate::workspaces::field) fn source_controls(&mut self, ui: &mut Form, id: u64) {
         let root = self.root().map(std::path::Path::to_path_buf);
         let blocked = self.deployment.busy() || self.terminal.busy();
         let sim_blocked = blocked || self.sim_building();
         let occupied = self.field.occupied_ports(id);
         let mut sim_error = None;
-        if matches!(
-            self.field.tab_mut(id).map(|tab| &tab.source),
-            Some(Source::Camera(_))
-        ) {
-            if let Some(Source::Camera(view)) = self.field.tab_mut(id).map(|tab| &mut tab.source) {
-                view.controls(ui);
-            }
-            return;
-        }
         if matches!(self.field.tab_mut(id).map(|t|&t.source),Some(Source::Usb(live)) if !live.active())
         {
             for owner in &self.field.tabs {

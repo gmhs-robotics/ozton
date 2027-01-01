@@ -17,7 +17,9 @@ struct PoseBatchQueue {
     var count: Int { entries.count }
     var readyAt: ContinuousClock.Instant? {
         guard let oldest = entries.first else { return nil }
-        return entries.count >= CompanionProtocol.maxPosesPerBatch
+        // Robot references expire sooner than camera poses. Don't spend part
+        // of that window waiting for another frame when the upload lane is free.
+        return oldest.pose.robotReference != nil || entries.count >= CompanionProtocol.maxPosesPerBatch
             ? .now : oldest.offeredAt + Self.coalescingWindow
     }
 

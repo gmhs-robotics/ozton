@@ -9,7 +9,7 @@ use axum::{
 use super::{
     cameras::store,
     http::{body, upload_revocation, validate_id, Connection},
-    AlignedFrame, Camera, Pose, RobotReference, Sample,
+    AlignedFrame, Camera, Pose, Sample,
 };
 use crate::field_map::Identity;
 
@@ -56,7 +56,7 @@ fn store_poses(
         return Ok(StatusCode::NO_CONTENT);
     }
     let map = &crate::field_map::field_map().identity;
-    validate(camera, &poses, camera.last_reference.as_ref(), map)?;
+    validate(camera, &poses, map)?;
 
     {
         let mut history = camera
@@ -109,13 +109,6 @@ fn store_poses(
             }));
         }
     }
-    if let Some(reference) = poses
-        .iter()
-        .rev()
-        .find_map(|pose| pose.robot_reference.as_ref())
-    {
-        camera.last_reference = Some(reference.clone());
-    }
     camera.pose = poses
         .last()
         .cloned()
@@ -124,12 +117,7 @@ fn store_poses(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn validate<'a>(
-    camera: &Camera,
-    poses: &'a [Pose],
-    mut previous_reference: Option<&'a RobotReference>,
-    map: &Identity,
-) -> Result<(), StatusCode> {
+fn validate(camera: &Camera, poses: &[Pose], map: &Identity) -> Result<(), StatusCode> {
     let last = camera.pose.as_ref().map(|pose| &pose.value);
     let mut sequence = last.map_or(0, |pose| pose.sequence);
     let mut exposure = last.and_then(|pose| pose.capture_time_unix_us);
@@ -165,21 +153,75 @@ fn validate<'a>(
         if pose.sequence <= sequence || exposure.is_some_and(|previous| previous >= capture) {
             return Err(StatusCode::CONFLICT);
         }
-        if let Some(reference) = &pose.robot_reference {
-            if capture != reference.capture_unix_us || !reference.valid() {
-                return Err(StatusCode::BAD_REQUEST);
-            }
-            if previous_reference.is_some_and(|last| {
-                last.lock_id == reference.lock_id
-                    && (last.tag_id != reference.tag_id
-                        || last.capture_unix_us >= reference.capture_unix_us)
-            }) {
-                return Err(StatusCode::CONFLICT);
-            }
-            previous_reference = Some(reference);
+        // A mount session covers all chassis tags. The matching camera exposure
+        // already enforces strict ordering even when the best visible tag changes.
+        if pose
+            .robot_reference
+            .as_ref()
+            .is_some_and(|reference| capture != reference.capture_unix_us || !reference.valid())
+        {
+            return Err(StatusCode::BAD_REQUEST);
         }
         sequence = pose.sequence;
         exposure = Some(capture);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::companion::RobotReference;
+
+    fn observation(sequence: u64, capture: u64, tag_id: u16) -> Pose {
+        Pose {
+            sequence,
+            x_m: 0.,
+            y_m: 0.,
+            heading_rad: 0.,
+            capture_time_unix_us: Some(capture),
+            field_map: Some(crate::field_map::field_map().identity.clone()),
+            projection: None,
+            viewpoint: None,
+            robot_reference: Some(RobotReference {
+                lock_id: "00000000-0000-4000-8000-000000000001".into(),
+                tag_id,
+                capture_unix_us: capture,
+                x_m: 0.,
+                y_m: 0.,
+                heading_rad: 0.,
+                confidence: 0.8,
+                reprojection_rmse_px: 0.5,
+                uncertainty: Default::default(),
+            }),
+        }
+    }
+
+    #[test]
+    fn mount_session_can_switch_tags_without_reusing_an_exposure() {
+        let map = &crate::field_map::field_map().identity;
+        let camera = Camera {
+            pose: Some(Sample {
+                received: Instant::now(),
+                value: observation(1, 100, 209),
+            }),
+            ..Camera::default()
+        };
+        let batch = [observation(2, 200, 211), observation(3, 300, 209)];
+        assert_eq!(validate(&camera, &batch, map), Ok(()));
+        assert_eq!(
+            validate(&camera, &[observation(2, 100, 211)], map),
+            Err(StatusCode::CONFLICT)
+        );
+        let mut mismatched = observation(2, 200, 211);
+        mismatched.capture_time_unix_us = Some(201);
+        assert_eq!(
+            validate(&camera, &[mismatched], map),
+            Err(StatusCode::BAD_REQUEST)
+        );
+        assert_eq!(
+            validate(&camera, &[observation(2, 200, 256)], map),
+            Err(StatusCode::BAD_REQUEST)
+        );
+    }
 }

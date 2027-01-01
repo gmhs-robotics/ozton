@@ -25,7 +25,6 @@ use ozton_simulator::{
     competition::RunMode,
     protocol::{CMD_QUIT, FrameDecoder, MSG_OZLOG, TruthSnapshot, encode_frame},
 };
-use rayon::prelude::*;
 use serde::Deserialize;
 
 use crate::{BatchReport, BatchRolloutConfig, RolloutEvent, RolloutOutcome, RunError};

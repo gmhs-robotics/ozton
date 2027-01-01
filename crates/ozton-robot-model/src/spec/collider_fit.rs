@@ -78,14 +78,18 @@ pub fn fit_custom_mesh_colliders(
 /// volume falls below the custom part classifier's threshold.
 pub(super) fn decompose(pts: &[Vector], triangles: &[[u32; 3]]) -> Option<Vec<ColliderShape>> {
     let (scale_vec, inv_scale_vec) = thin_axis_normalization(pts);
+    // A coarse hull can bridge several millimetres of a curved cutout even
+    // when its volume error is small. Only pay for finer voxels on sheets,
+    // not on long narrow stock with two short axes.
+    let sheet = scale_vec.to_array().iter().filter(|&&s| s > 1.).count() == 1;
     let scaled_pts: Vec<Vector> = pts
         .iter()
         .map(|p| Vector::new(p.x * scale_vec.x, p.y * scale_vec.y, p.z * scale_vec.z))
         .collect();
     let params = VHACDParameters {
-        concavity: 0.015,
-        resolution: 64,
-        max_convex_hulls: MAX_VHACD_HULLS,
+        concavity: if sheet { 0.002 } else { 0.015 },
+        resolution: if sheet { 128 } else { 64 },
+        max_convex_hulls: if sheet { 14 } else { MAX_VHACD_HULLS },
         fill_mode: rapier3d_f64::parry::transformation::voxelization::FillMode::FloodFill {
             detect_cavities: false,
         },
@@ -180,4 +184,48 @@ fn reduce_hull_vertices(verts: &[Vector], max_verts: usize) -> Vec<[f64; 3]> {
         cur = next_idx;
     }
     chosen.into_iter().map(|v| [v.x, v.y, v.z]).collect()
+}
+
+#[test]
+fn sheet_hulls_preserve_clearance_inside_a_round_opening() {
+    use std::f64::consts::TAU;
+
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    let sides = 24;
+    let radius = 0.03;
+    for i in 0..sides {
+        let (sin, cos) = (TAU * i as f64 / sides as f64).sin_cos();
+        for r in [radius, 0.06] {
+            for z in [0., 0.002] {
+                vertices.push([cos * r, sin * r, z]);
+            }
+        }
+        let a = 4 * i;
+        let b = 4 * ((i + 1) % sides);
+        for [u, v] in [[0, 2], [2, 3], [3, 1], [1, 0]] {
+            triangles.push([a + u, b + u, b + v]);
+            triangles.push([a + u, b + v, a + v]);
+        }
+    }
+
+    let hulls = fit_custom_mesh_colliders(
+        &vertices,
+        &triangles,
+        0.12 * 0.12 * 0.002,
+        std::f64::consts::PI * (0.06_f64.powi(2) - radius.powi(2)) * 0.002,
+    )
+    .expect("annulus");
+    for shape in hulls {
+        let ColliderShape::ConvexPoints { points_m } = shape else {
+            panic!("expected hull")
+        };
+        // A chord between any two vertices is solid in a convex collider.
+        for p in &points_m {
+            for q in &points_m {
+                let clearance = (p[0] + q[0]).hypot(p[1] + q[1]) / 2.;
+                assert!(clearance > radius - 0.003, "clearance {clearance}");
+            }
+        }
+    }
 }

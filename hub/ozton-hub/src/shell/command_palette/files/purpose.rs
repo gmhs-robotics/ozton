@@ -47,7 +47,7 @@ impl Purpose {
         match self {
             Self::Project => "Open project",
             Self::Create => "Choose project folder",
-            Self::Recording => "Open recording",
+            Self::Recording => "Open recordings",
 
             Self::Play => "Play recording",
             Self::Import => "Import recording",
@@ -96,6 +96,7 @@ impl Purpose {
                 .into_iter()
                 .collect(),
             _ => dialog
+                .set_title(self.title())
                 .add_filter("Ozton logs", &["log"])
                 .pick_files()
                 .await
@@ -123,7 +124,11 @@ impl Purpose {
                 }
             }
             Self::Recording if Action::OpenRecording.enabled(&hub.model) => {
-                hub.model.field.pending_recordings.extend(paths);
+                if hub.model.loading_project() || hub.model.transition.is_some() {
+                    hub.model.field.pending_recordings.extend(paths);
+                } else if hub.model.open_recordings(paths, Vec::new()) > 0 && hub.settings.open {
+                    hub.close_settings(w, cx);
+                }
             }
             Self::Play if Action::Run.enabled(&hub.model) => {
                 hub.model.start_streaming_run(path.clone(), true);
