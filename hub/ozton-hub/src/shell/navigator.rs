@@ -257,7 +257,7 @@ impl Hub {
                     .tooltip("Configure robot devices"),
                 )
             })
-            .when(matches!(self.model.page, Page::Field | Page::Robot), |el| {
+            .when(self.model.page == Page::Field, |el| {
                 el.child(
                     button("toggle", "side", "", p, cx, Command::ToggleInspector)
                         .accessibility_label("Toggle inspector")

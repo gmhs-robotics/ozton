@@ -132,7 +132,7 @@ impl Hub {
             vec![
                 setting_row(
                     "Inspector sidebar",
-                    "Show the right-hand inspector beside Robot and Field viewports.",
+                    "Show the right-hand inspector beside the Field viewport.",
                     hi == Some("toggle-inspector"),
                     toggle_switch(
                         "set-inspector-vis",

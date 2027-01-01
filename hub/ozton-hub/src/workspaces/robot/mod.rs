@@ -230,14 +230,6 @@ impl App {
                     self.no_description_banner(ui, &root);
                 }
             }
-            RobotSection::Drivetrain => {
-                self.sim_config.drivetrain_ui(
-                    &mut self.robot_ui,
-                    ui,
-                    &root,
-                    self.project.as_ref().and_then(|p| p.calibration.as_ref()),
-                );
-            }
             RobotSection::Devices => {
                 self.sim_config.devices_ui(
                     ui,

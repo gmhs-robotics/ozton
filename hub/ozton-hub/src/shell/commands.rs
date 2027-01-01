@@ -156,6 +156,7 @@ impl Command {
                 app.project.is_some() || (app.page == Page::Field && app.field.active.is_some())
             }
             Self::OpenRecentProject(_) => Action::Open.enabled(app),
+            Self::ToggleInspector => app.page != Page::Robot,
             Self::ToggleDriverView => hub.driver_target().is_some(),
             Self::Navigate(_) => app.project.is_some(),
             Self::Preference(command) => command.enabled(hub),

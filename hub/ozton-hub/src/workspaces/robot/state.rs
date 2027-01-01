@@ -5,7 +5,6 @@ use crate::{theme::Palette, ui::rail::RailItem};
 pub(crate) enum RobotSection {
     #[default]
     Chassis,
-    Drivetrain,
     Devices,
     AprilTags,
     Model,
@@ -18,9 +17,8 @@ pub(crate) enum RobotSection {
 }
 
 impl RobotSection {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Chassis,
-        Self::Drivetrain,
         Self::Devices,
         Self::AprilTags,
         Self::Model,
@@ -46,7 +44,6 @@ impl RobotSection {
         match self {
             Self::Chassis => "Model",
             Self::Project => "Project settings",
-            Self::Drivetrain => "Drivetrain",
             Self::Devices => "Devices",
             Self::AprilTags => "Tracking",
             Self::Model => "Physics",
@@ -57,12 +54,11 @@ impl RobotSection {
             Self::Part => "Properties",
         }
     }
-    pub(crate) fn rail_items(unwired: bool, tags: bool, p: Palette) -> [RailItem; 9] {
+    pub(crate) fn rail_items(unwired: bool, tags: bool, p: Palette) -> [RailItem; 8] {
         Self::ALL.map(|section| {
             let icon = match section {
                 Self::Chassis => "ruler",
                 Self::Project => "folder",
-                Self::Drivetrain => "drive",
                 Self::Devices => "smart-port",
                 Self::AprilTags => "tag",
                 Self::Model => "tune",

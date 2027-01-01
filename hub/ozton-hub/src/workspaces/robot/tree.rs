@@ -42,7 +42,6 @@ pub(crate) struct State {
     last_selection: Vec<Item>,
     scroll: UniformListScrollHandle,
     source: Option<std::path::PathBuf>,
-    pub(crate) collapsed: bool,
 }
 
 impl State {
