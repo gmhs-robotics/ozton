@@ -2,8 +2,11 @@ use glam::DVec2;
 use uom::si::f64::Angle;
 
 use super::{
-    super::range::{
-        Surface, directed_ray_distance, prepare_direction, prepare_faces, prepared_ray_distance,
+    super::{
+        observation::PoseObservation,
+        range::{
+            Surface, directed_ray_distance, prepare_direction, prepare_faces, prepared_ray_distance,
+        },
     },
     Beam, BeamQuality, Estimate, MAX_PARTICLES, ParticleFilter,
 };
@@ -19,12 +22,12 @@ impl ParticleFilter {
         map: &[Surface],
         heading: Angle,
     ) -> Option<Estimate> {
-        self.observe_at_heading(beams, map, heading, None)
+        self.observe_frame(beams, map, heading, None, &[])
     }
 
     /// Updates each beam once, returning the estimate before any resampling.
     pub fn observe(&mut self, beams: &[Beam], map: &[Surface]) -> Option<Estimate> {
-        self.observe_beams(beams, map, None, None)
+        self.observe_beams(beams, map, None, None, &[])
     }
 
     /// Position update using independently calibrated quality for each beam.
@@ -35,19 +38,24 @@ impl ParticleFilter {
         map: &[Surface],
         heading: Angle,
     ) -> Option<Estimate> {
-        self.observe_at_heading(beams, map, heading, Some(quality))
+        self.observe_frame(beams, map, heading, Some(quality), &[])
     }
 
-    fn observe_at_heading(
+    /// Apply the frame's independent fixes and ranges to one posterior.
+    pub fn observe_frame(
         &mut self,
         beams: &[Beam],
         map: &[Surface],
         heading: Angle,
         quality: Option<&[BeamQuality]>,
+        fixes: &[PoseObservation],
     ) -> Option<Estimate> {
         self.last_used_beams = 0;
         if !heading.value.is_finite() || quality.is_some_and(|q| beams.len() != q.len()) {
             return None;
+        }
+        if fixes.iter().any(|fix| fix.heading.is_some()) {
+            return self.observe_beams(beams, map, None, quality, fixes);
         }
         let heading = wrap_heading(heading);
         for particle in &mut self.particles {
@@ -56,7 +64,7 @@ impl ParticleFilter {
                 particle.pose = contact.project(particle.pose);
             }
         }
-        self.observe_beams(beams, map, Some(rotation(heading)), quality)
+        self.observe_beams(beams, map, Some(rotation(heading)), quality, fixes)
     }
 
     fn observe_beams(
@@ -65,9 +73,10 @@ impl ParticleFilter {
         map: &[Surface],
         fixed_rotation: Option<DVec2>,
         quality: Option<&[BeamQuality]>,
+        fixes: &[PoseObservation],
     ) -> Option<Estimate> {
         self.last_used_beams = 0;
-        if beams.is_empty() || map.is_empty() {
+        if fixes.is_empty() && (beams.is_empty() || map.is_empty()) {
             return None;
         }
         // The immutable field normally stays unchanged for the full run.
@@ -160,7 +169,17 @@ impl ParticleFilter {
                 };
                 likelihoods[index] = f64::NAN;
                 if let Some(distance) = distance.filter(|d| *d >= minimum) {
-                    let (hit, likelihood) = model.likelihood(distance);
+                    let (mut hit, mut likelihood) = model.likelihood(distance);
+                    // Gate the hit component at each hypothesis. A reading far
+                    // from the mean can still be a good fit for other particles.
+                    if self
+                        .config
+                        .max_range_residual
+                        .is_some_and(|limit| (distance - beam.distance.value).abs() > limit.value)
+                    {
+                        likelihood -= hit;
+                        hit = 0.0;
+                    }
                     if hit.is_finite() && likelihood.is_finite() {
                         modeled_weight += particle.weight;
                         hit_evidence += particle.weight * hit;
@@ -197,6 +216,29 @@ impl ParticleFilter {
             }
             self.last_used_beams |= 1u128.checked_shl(index as u32).unwrap_or(0);
             used = true;
+        }
+        for fix in fixes {
+            let mut total = 0.0;
+            for ((particle, weight), result) in self
+                .particles
+                .iter()
+                .zip(posterior.iter())
+                .zip(&mut likelihoods)
+            {
+                let angle = fix.heading.map_or(0.0, |heading| {
+                    wrap_heading(heading - particle.pose.heading).value
+                });
+                let error =
+                    (fix.position - particle.pose.position).extend(angle) / fix.standard_deviation;
+                *result = weight * libm::exp(-0.5 * error.length_squared());
+                total += *result;
+            }
+            if total.is_finite() && total > 0.0 {
+                for (weight, result) in posterior.iter_mut().zip(&likelihoods) {
+                    *weight = result / total;
+                }
+                used = true;
+            }
         }
         if !used {
             return None;
