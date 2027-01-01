@@ -94,9 +94,9 @@ impl App {
             (body(&source.id) * reference.inverse()).transform_point3(point)
         };
         match self.robot_ui.section {
-            RobotSection::Drivetrain => {
+            RobotSection::Devices if self.sim_config.editing_drivetrain() => {
                 for (i, w) in bundle.constraints.wheels.iter().enumerate() {
-                    if !self.sim_config.selected_wheels().map_or_else(
+                    if !self.sim_config.drivetrain_wheels().map_or_else(
                         || bundle.drive_wheels().any(|x| x.occurrence == w.occurrence),
                         |wheels| wheels.contains(&w.occurrence),
                     ) {

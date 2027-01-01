@@ -51,15 +51,25 @@ struct Draft {
 }
 
 impl Editor {
-    pub(super) fn open_drive(&mut self, bundle: &RobotCadBundle, revision: u64) {
-        if !self.open() {
-            self.page = Draft::open(
-                bundle,
-                revision,
-                Target::Drive,
-                bundle.hardware.drivetrain.is_none(),
-            );
+    fn drivetrain_draft(&self) -> Option<&Draft> {
+        match &self.page {
+            Page::Configure(draft) if matches!(draft.target, Target::Drive) => Some(draft),
+            _ => None,
         }
+    }
+
+    pub(super) fn editing_drivetrain(&self) -> bool {
+        self.drivetrain_draft().is_some()
+    }
+
+    pub(super) fn drivetrain_wheels(&self) -> Option<&std::collections::BTreeSet<Vec<String>>> {
+        let draft = self.drivetrain_draft()?;
+        draft
+            .bundle
+            .overrides
+            .drive_wheels
+            .as_ref()
+            .or_else(|| draft.drive.as_ref()?.wheels(draft.changes))
     }
 
     pub(super) fn page_index(&self) -> usize {
