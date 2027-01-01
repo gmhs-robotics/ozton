@@ -25,7 +25,7 @@ impl Hub {
         } else {
             "Alignment uses recorded motion and route start events."
         };
-        let instruction="Use the same field, route, build and starting pose. Include simulated and measured sessions to fit hardware. With multiple physical runs, the last one is held out for validation.";
+        let instruction = "Use the same field, route, build and starting pose. Include simulated and measured sessions to fit hardware. With multiple physical runs, the last one is held out for validation.";
         let mut body = div()
             .flex()
             .flex_col()
@@ -47,16 +47,17 @@ impl Hub {
         }
         body = self.calibration_recordings(body, p, cx);
         if let Some(report) = &state.fit.report {
-            let mut merged = current.cloned().unwrap_or_default();
-            merged.merge(&report.profile);
-            let available = report.profile != Calibration::default();
-            let staged = current == Some(&merged);
-            let status = if !available {
-                "No supported changes from these runs."
-            } else if staged {
-                "Project includes these values."
-            } else {
-                "Review proposed values before applying."
+            let proposal = report.proposal(current);
+            let available = proposal
+                .as_ref()
+                .is_ok_and(|proposal| !proposal.changes.is_empty());
+            let status = match &proposal {
+                Err(error) => format!("Could not preview calibration changes · {error}"),
+                Ok(_) if report.profile == Calibration::default() => {
+                    "No supported changes from these runs.".into()
+                }
+                Ok(_) if !available => "Project includes these values.".into(),
+                Ok(_) => "Review proposed values before applying.".into(),
             };
             body = body.child(
                 div()
@@ -66,7 +67,7 @@ impl Hub {
                     .gap_3()
                     .child(
                         Button::Primary
-                            .component("stage-calibration", available && !staged, p)
+                            .component("stage-calibration", available, p)
                             .child("Apply to project")
                             .on_click(cx.listener(|hub, _, _, cx| {
                                 hub.model.stage_calibration();
@@ -75,6 +76,34 @@ impl Hub {
                     )
                     .child(div().text_color(p.muted).child(status)),
             );
+            if let Ok(proposal) = proposal {
+                if available {
+                    body = body
+                        .child(heading("Proposed project calibration changes".into(), p))
+                        .child(
+                            div()
+                                .text_color(p.muted)
+                                .child("Current override → proposed override"),
+                        );
+                    for change in proposal.changes {
+                        let before = change
+                            .before
+                            .map_or("Unset".into(), |value| value.to_string());
+                        let after = change
+                            .after
+                            .map_or("Unset".into(), |value| value.to_string());
+                        body = body.child(
+                            div()
+                                .child(div().text_color(p.text).child(change.path))
+                                .child(
+                                    div()
+                                        .text_color(p.muted)
+                                        .child(format!("{before} → {after}")),
+                                ),
+                        );
+                    }
+                }
+            }
             for (name, lines) in &report.sections {
                 body = body
                     .child(heading(name.clone(), p))
