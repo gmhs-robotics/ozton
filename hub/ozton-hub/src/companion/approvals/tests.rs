@@ -71,7 +71,7 @@ fn desktop_and_phone_answer_the_same_request() {
     phone.data.lock().unwrap().approvals = Some(Default::default());
     let mut previous = String::new();
     for (desktop, allow) in [(false, true), (true, false), (false, false)] {
-        let client = thread::spawn(move || Connection::connect("Same client", allow, false));
+        let client = thread::spawn(move || Connection::connect("Same client", allow));
         let start = Instant::now();
         while !hub.agents.iter().any(|a| a.pending()) {
             assert!(start.elapsed() < Duration::from_secs(4));

@@ -1,4 +1,4 @@
-//! One scheduler for desktop drafts, approved workspace clients and standalone runs.
+//! One scheduler for desktop drafts and approved workspace clients.
 use std::sync::{Arc, Mutex};
 
 use ozton_analysis::deploy::CancellationToken;

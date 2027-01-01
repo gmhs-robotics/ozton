@@ -30,7 +30,7 @@ fn window(input: &Value) -> Result<(f64, f64), crate::WorkspaceError> {
     Ok((lo, hi))
 }
 /// Execute a session-scoped analysis command directly on an already-decoded session.
-/// Used by both the standalone MCP and the running Hub's local IPC server.
+/// Used by the desktop, its HTTP MCP listener and local IPC.
 pub(crate) fn dispatch(
     cmd: &str,
     input: &Value,

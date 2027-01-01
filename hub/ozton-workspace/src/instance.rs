@@ -1,5 +1,4 @@
-//! Single-instance local IPC bridge between a running Ozton Hub GUI and MCP agents.
-//! Uses a local filesystem socket (never a network port) plus an exclusive lock file.
+//! Single desktop instance, its HTTP MCP sessions and local socket connections.
 use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Write},
@@ -66,12 +65,14 @@ fn lock_path() -> PathBuf {
 mod connection;
 pub use connection::Connection;
 mod access;
-pub use access::Agent;
+pub use access::{Agent, Desktop, DesktopSession};
 
 pub struct HubServer {
     pub agents: Vec<Agent>,
     pub actions: Vec<PendingAction>,
     events: mpsc::Receiver<Event>,
+    desktop: Desktop,
+    _lifetime: Arc<()>,
     snapshot: Arc<RwLock<HubSnapshot>>,
     _lock: File,
     socket: PathBuf,
@@ -104,15 +105,22 @@ impl HubServer {
             fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
         }
         let snapshot = Arc::new(RwLock::new(HubSnapshot::default()));
-        let shared = Arc::clone(&snapshot);
         let (sender, events) = mpsc::channel();
+        let lifetime = Arc::new(());
+        let desktop = Desktop {
+            snapshot: Arc::downgrade(&snapshot),
+            lifetime: Arc::downgrade(&lifetime),
+            sender: sender.clone(),
+        };
+        let local = desktop.clone();
         thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { break };
-                let shared = Arc::clone(&shared);
-                let sender = sender.clone();
+                let desktop = local.clone();
                 thread::spawn(move || {
-                    let _ = access::handle(stream, &shared, sender);
+                    if let Err(error) = access::handle(stream, desktop) {
+                        eprintln!("Local IPC connection closed ({})", error.kind());
+                    }
                 });
             }
         });
@@ -123,7 +131,13 @@ impl HubServer {
             agents: Vec::new(),
             actions: Vec::new(),
             events,
+            desktop,
+            _lifetime: lifetime,
         }))
+    }
+
+    pub fn desktop(&self) -> Desktop {
+        self.desktop.clone()
     }
 
     pub fn poll(&mut self, mut open: impl FnMut(Vec<PathBuf>)) {

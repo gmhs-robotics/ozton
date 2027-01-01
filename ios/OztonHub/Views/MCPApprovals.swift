@@ -6,7 +6,7 @@ struct MCPApprovals: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("MCP CONNECTIONS")
+            Text("LOCAL CONNECTIONS")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(palette.muted)
                 .accessibilityAddTraits(.isHeader)

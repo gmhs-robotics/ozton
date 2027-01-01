@@ -62,7 +62,9 @@ open "ios/Ozton Hub.xcodeproj"
 
 In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the **Tools** tab. Use the simulator to inspect the interface. Live camera capture and intrinsics require a physical iPhone.
 
-## Approve a desktop MCP connection
+## Approve a one-time local IPC connection
+
+These prompts cover direct local IPC requests. HTTP MCP clients pair once in the desktop’s **Settings → Agent & MCP** and reuse a key. The phone cannot create or revoke keys.
 
 In desktop Hub, start a private HTTPS listener under **Devices → iPhone**.
 Enable **Settings → Agent & MCP → iPhone approvals** only if every device
