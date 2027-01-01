@@ -28,9 +28,9 @@ enum OZLOG {
             let identity = try identity(map)
             let sequence: [(String, Value)] = [("sequence", .unsigned(pose.sequence))]
             let camera = position(pose.xM, pose.yM, pose.headingRad) + sequence + identity
-            let projection = try projection(pose.projection, prefix: "projection.")
-            let viewpoint = try projection(pose.viewpoint, prefix: "viewpoint.")
-            try append("CAMERA_POSE", time: time, fields: camera + projection + viewpoint, to: &output)
+            let projectionFields = try projection(pose.projection, prefix: "projection.")
+            let viewpointFields = try projection(pose.viewpoint, prefix: "viewpoint.")
+            try append("CAMERA_POSE", time: time, fields: camera + projectionFields + viewpointFields, to: &output)
 
             if let reference = pose.robotReference {
                 guard reference.captureUnixUs == exposure else { throw CompanionError.invalidPoseBatch }
