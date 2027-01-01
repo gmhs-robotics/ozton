@@ -6,10 +6,8 @@ use gpui::{Context, Pixels, Point, Window};
 use super::{command, danger, Command, Hub, MenuItem, ShortcutAction};
 use crate::{
     app::commands::Action,
-    workspaces::{
-        field::{CaptureStatus, Source, SplitMode, Tab},
-        settings::SettingsSection,
-    },
+    shell::Page,
+    workspaces::field::{CaptureStatus, Source, SplitMode, Tab},
 };
 
 pub(crate) fn recording_actions(path: &Path) -> [(&'static str, &'static str, Command); 4] {
@@ -110,7 +108,7 @@ impl Hub {
             "Recordings Library",
             Some("folder"),
             None,
-            Command::OpenSettings(SettingsSection::Recordings),
+            Command::Navigate(Page::Recordings),
         ));
         items
     }
