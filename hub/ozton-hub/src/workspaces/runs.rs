@@ -272,12 +272,16 @@ impl Hub {
             .filter_map(|entry| {
                 let filename = entry.path.file_name()?.to_string_lossy().into_owned();
                 let (title, badge) = &entry.display;
+                let title = match entry.routes.as_deref() {
+                    Some(routes) if !routes.is_empty() => format!("{routes} · {title}"),
+                    _ => title.clone(),
+                };
                 if self.runs_confirm_delete.as_ref() != Some(&entry.path)
-                    && !matches_recording(&query, &filename, title, badge)
+                    && !matches_recording(&query, &filename, &title, badge)
                 {
                     return None;
                 }
-                Some((filename, title.clone(), badge, entry))
+                Some((filename, title, badge, entry))
             })
             .collect();
 
@@ -787,7 +791,7 @@ impl Hub {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(initial)
-                .placeholder("Search source, date or filename…")
+                .placeholder("Search route, source, date or filename…")
         });
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         self.runs_search = Some(input.clone());

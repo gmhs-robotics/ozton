@@ -88,11 +88,9 @@ fn paired_recordings_fit_and_reject_incompatible_evidence() {
         }
         let profile = report.unwrap().profile;
         if name == "worse" {
-            assert_eq!(profile.track_width_m, None);
+            assert_eq!(profile.battery_resistance_ohm, None);
             continue;
         }
-        assert!((profile.track_width_m.unwrap() - 0.32).abs() < 1e-8);
-        assert!((profile.wheel_lever_m[&0] + 0.032).abs() < 1e-8);
         assert!((profile.battery_resistance_ohm.unwrap() - 0.08).abs() < 1e-8);
         assert!((profile.motors[&4].electrical.unwrap().resistance_ohm - 4.).abs() < 1e-8);
         assert!(profile.ranges[&6].sigma_m > 0.001);
@@ -102,6 +100,70 @@ fn paired_recordings_fit_and_reject_incompatible_evidence() {
         assert!((ff.kv_v_s_rad - 0.4).abs() < 1e-8 && (ff.ka_v_s2_rad - 0.02).abs() < 1e-8);
         profile.check_hardware(&robot).unwrap();
     }
+}
+
+#[test]
+fn mixed_recordings_keep_the_operator_field_and_route() {
+    use crate::{
+        recording::{save_mixed, MixedInput},
+        synchronized::ClockMap,
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("robot.log");
+    fixture(&source, Source::PhysicalHardware, 0., 0.32, "Left");
+    let (session, _) = Run::recording(&source).unwrap();
+    let mut input = MixedInput::new("brain", "robot", ClockMap::identity(), &session);
+    input
+        .info
+        .references
+        .insert("operator_field".into(), "skills".into());
+    let path = directory.path().join("mixed.log");
+    save_mixed(&path, &[input]).unwrap();
+    let run = Run::read(&path).unwrap();
+    assert_eq!(run.field_id, Some("override_skills"));
+    assert_eq!(crate::log::recorded_routes(&path).unwrap(), "Left");
+    assert_eq!(Run::read(&source).unwrap().field_id, None);
+}
+
+#[test]
+fn registered_method_receives_route_channels_and_the_shared_holdout() {
+    fn measure(context: &FitContext<'_>, report: &mut Report) {
+        let data = context.data;
+        assert_eq!(
+            (data.sim.len(), data.train.len(), data.test.len()),
+            (1, 1, 1)
+        );
+        let held = data.test[0];
+        assert!(held.path.ends_with("held"));
+        let samples = held.samples("DRIVE", None).count();
+        report
+            .sections
+            .push(("Coverage".into(), vec![samples.to_string()]));
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut paths = Vec::new();
+    for (name, source, x) in [
+        ("sim", Source::Simulation, 0.),
+        ("real", Source::PhysicalHardware, 0.01),
+        ("held", Source::PhysicalHardware, 0.02),
+    ] {
+        let path = directory.path().join(name);
+        fixture(&path, source, x, 0.32, "Left");
+        paths.push(path);
+    }
+    let project =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
+    let result = fit_sessions_with_methods(&paths, &project, &Calibration::default(), &[measure]);
+    assert!(result.issues.is_empty(), "{:?}", result.issues);
+    assert_eq!(result.routes[&paths[1]], "Left");
+    assert_eq!(crate::log::recorded_routes(&paths[1]).unwrap(), "Left");
+    let report = result.report.unwrap();
+    assert_eq!(report.profile, Calibration::default());
+    assert!(report
+        .sections
+        .iter()
+        .any(|(title, lines)| title == "Coverage" && lines == &["100"]));
 }
 
 #[test]
@@ -133,7 +195,7 @@ fn phone_time_offset_and_turns_are_independent_of_imu() {
     let mut file = RecordingFile::compact(&phone, &frame).unwrap();
     for i in 0..160 {
         let angle = (i as f64 - 50.).max(0.) * 0.0396;
-        RobotPose::new(PoseMethod::Observed, [0., 0., angle])
+        RobotPose::new(PoseMethod::Observed, [0.01 * angle, 0., angle])
             .encode(
                 &mut frame,
                 Duration::from_millis(1700000000000 + i * 20),
@@ -158,14 +220,15 @@ fn phone_time_offset_and_turns_are_independent_of_imu() {
     let camera = run.references.first().unwrap();
     assert!(camera.summary.contains("1.010 s"), "{}", camera.summary);
     assert!(camera.disagreement(&data.runs()[0]).is_some());
-    let width = solve(&tracking::Tracking::collect(&[run], None).turns)
-        .unwrap()
-        .coefficients[0];
-    assert!((width - 0.32 / 0.99).abs() < 1e-6);
+    let [right, forward, turn] = run.observed_motion(0.5, 1.).unwrap();
+    let heading = 1.98_f64 * 0.51;
+    assert!((right - 0.0099 * heading.cos()).abs() < 1e-6);
+    assert!((forward + 0.0099 * heading.sin()).abs() < 1e-6);
+    assert!((turn - 0.99).abs() < 1e-6);
 }
 
 #[test]
-fn observed_forward_motion_identifies_absolute_diameter() {
+fn observed_forward_motion_preserves_independent_travel() {
     let tmp = tempfile::tempdir().unwrap();
     let mut dataset = Dataset::default();
     for (name, source) in [
@@ -192,13 +255,9 @@ fn observed_forward_motion_identifies_absolute_diameter() {
     let reference =
         phone::Reference::align(&dataset.runs()[1], &robot, &observations, &phone).unwrap();
     dataset.runs[1].references.push(reference);
-    let data = Data {
-        sim: vec![&dataset.runs()[0]],
-        train: vec![&dataset.runs()[1]],
-        test: vec![],
-    };
-    let diameter = data.fit_diameter(&mut vec![]).unwrap();
-    assert!((diameter - 0.0686).abs() < 1e-8);
+    let [right, forward, turn] = dataset.runs()[1].observed_motion(0., 0.5).unwrap();
+    assert!((forward - 0.3 * 0.98).abs() < 1e-8);
+    assert_eq!((right, turn), (0., 0.));
 }
 
 #[test]

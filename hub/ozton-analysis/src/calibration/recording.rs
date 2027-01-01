@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{phone::Reference, Dataset, Report, Run};
+use super::{phone::Reference, CalibrationMethod, Dataset, Report, Run, DEFAULT_METHODS};
 use crate::log::{self, Session};
 
 impl Run {
@@ -52,6 +52,7 @@ pub struct SessionFit {
     pub report: Option<Report>,
     pub issues: Vec<String>,
     pub sessions: Vec<PathBuf>,
+    pub routes: std::collections::BTreeMap<PathBuf, String>,
 }
 
 pub fn fit_sessions(
@@ -59,8 +60,17 @@ pub fn fit_sessions(
     root: &Path,
     current: &ozton_robot::calibration::Calibration,
 ) -> SessionFit {
+    fit_sessions_with_methods(paths, root, current, DEFAULT_METHODS)
+}
+
+pub fn fit_sessions_with_methods(
+    paths: &[PathBuf],
+    root: &Path,
+    current: &ozton_robot::calibration::Calibration,
+    methods: &[CalibrationMethod],
+) -> SessionFit {
     let mut result = SessionFit::default();
-    let mut dataset = Dataset::default();
+    let mut dataset = Dataset::with_methods(methods);
     let mut recordings = Vec::new();
     let mut digests = std::collections::BTreeSet::new();
     for path in paths {
@@ -76,6 +86,13 @@ pub fn fit_sessions(
                 .issues
                 .push(format!("{} · Duplicate session", path.display()));
             continue;
+        }
+        let mut names = Vec::new();
+        for row in inputs.iter().flat_map(|input| &input.rows) {
+            crate::route::collect_name(row, &mut names);
+        }
+        if !names.is_empty() {
+            result.routes.insert(path.clone(), names.join(", "));
         }
         let mut robot = None;
         for (index, source) in inputs.iter().enumerate() {

@@ -39,6 +39,27 @@ pub fn read(path: &Path) -> io::Result<Vec<Session>> {
     parse(io::BufReader::new(std::fs::File::open(path)?))
 }
 
+/// Scan only route events so the library can label large recordings without indexing telemetry.
+pub fn recorded_routes(path: &Path) -> io::Result<String> {
+    let mut original = wire::mixed::OriginalFrame::default();
+    let mut names = Vec::new();
+    scan(io::BufReader::new(std::fs::File::open(path)?), |packet| {
+        let packet = if packet.kind() == wire::mixed::ORIGINAL {
+            let Some(restored) = original.push(&packet)? else {
+                return Ok(());
+            };
+            restored
+        } else {
+            packet
+        };
+        if matches!(packet.kind(), "EVENT" | "ROUTE_START") {
+            crate::route::collect_name(&super::Row::from_packet(&packet, 0), &mut names);
+        }
+        Ok(())
+    })?;
+    Ok(names.join(", "))
+}
+
 pub fn read_streaming(
     path: &Path,
     cancel: &AtomicBool,

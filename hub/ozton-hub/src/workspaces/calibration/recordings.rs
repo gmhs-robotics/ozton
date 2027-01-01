@@ -50,6 +50,18 @@ impl Hub {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
+            let routes = state.fit.routes.get(&path).or_else(|| {
+                self.model
+                    .runs
+                    .iter()
+                    .find(|entry| entry.path == path)?
+                    .routes
+                    .as_ref()
+            });
+            let name = match routes {
+                Some(routes) if !routes.is_empty() => format!("{routes} · {name}"),
+                _ => name,
+            };
             body = body.child(
                 div()
                     .flex()

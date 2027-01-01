@@ -6,18 +6,14 @@ use crate::{
     localization::VelocityConfig,
     qty,
     tracking::range::DistanceTracker,
-    uom::si::f64::Length,
 };
 
 /// Reviewed model coefficients. The application chooses which loops use them.
 #[derive(Clone, Copy, Default)]
 pub struct Calibration {
-    pub drive_diameter_m: Option<f64>,
-    pub track_width_m: Option<f64>,
     pub motor_models: &'static [(u8, MotorModel)],
     pub range_sigma_m: &'static [(u8, f64)],
     pub gyro_sigma_rad_s: &'static [(u8, f64)],
-    pub wheel_lever_m: &'static [(u8, f64)],
 }
 
 #[derive(Clone, Copy)]
@@ -67,15 +63,6 @@ fn lookup<T: Copy>(values: &[(u8, T)], key: u8) -> Option<T> {
 }
 
 impl Calibration {
-    pub fn drive_diameter(self, fallback: Length) -> Length {
-        self.drive_diameter_m
-            .map_or(fallback, |diameter| qty!((diameter) m))
-    }
-
-    pub fn track_width(self, fallback: Length) -> Length {
-        self.track_width_m.map_or(fallback, |width| qty!((width) m))
-    }
-
     pub fn motor(self, port: u8) -> Option<MotorModel> {
         lookup(self.motor_models, port)
     }
@@ -91,18 +78,6 @@ impl Calibration {
         match lookup(self.gyro_sigma_rad_s, imu_port) {
             Some(sigma) => config.with_gyro_rate_sigma(sigma),
             None => config,
-        }
-    }
-
-    /// Tracking-wheel index in the order supplied to Tracking.
-    pub fn wheel<W: crate::tracking::sampling::WheelSource>(
-        self,
-        index: u8,
-        wheel: crate::tracking::odometric::wheel::MountedWheel<W>,
-    ) -> crate::tracking::odometric::wheel::MountedWheel<W> {
-        match lookup(self.wheel_lever_m, index) {
-            Some(lever) => wheel.with_rotation_lever(qty!((lever) m)),
-            None => wheel,
         }
     }
 }

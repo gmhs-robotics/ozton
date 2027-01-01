@@ -19,6 +19,7 @@ use crate::{shell::Page, workspaces::field::Source, write_json, App};
 pub(crate) struct RunEntry {
     pub path: PathBuf,
     pub bytes: u64,
+    pub routes: Option<String>,
     pub modified_unix_ms: Option<u64>,
     pub display: (String, &'static str),
 }
@@ -154,6 +155,7 @@ pub struct Runs {
     pub comparison: Option<Value>,
     pub show_comparison: bool,
     active: Option<Active>,
+    routes: Option<mpsc::Receiver<(PathBuf, String)>>,
 }
 
 impl Runs {
@@ -275,18 +277,20 @@ impl App {
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_millis() as u64);
-                let display = previous
+                let cached = previous
                     .binary_search_by(|entry| entry.path.cmp(&path))
                     .ok()
                     .and_then(|index| previous.get(index))
                     .filter(|entry| {
                         entry.modified_unix_ms == modified_unix_ms && entry.bytes == metadata.len()
-                    })
+                    });
+                let display = cached
                     .map(|entry| entry.display.clone())
                     .unwrap_or_else(|| {
                         crate::workspaces::runs::library_display_name(&path, modified_unix_ms)
                     });
                 Some(RunEntry {
+                    routes: cached.and_then(|entry| entry.routes.clone()),
                     display,
                     path,
                     bytes: metadata.len(),
@@ -295,6 +299,32 @@ impl App {
             })
             .collect();
         self.runs.sort_by(|a, b| a.path.cmp(&b.path));
+        let pending: Vec<_> = self
+            .runs
+            .iter()
+            .filter(|entry| entry.routes.is_none() && !self.field.capture_busy(&entry.path))
+            .map(|entry| entry.path.clone())
+            .collect();
+        self.recordings.routes = None;
+        if !pending.is_empty() {
+            let (sender, receiver) = mpsc::channel();
+            self.recordings.routes = Some(receiver);
+            std::thread::spawn(move || {
+                for path in pending {
+                    let names = log::recorded_routes(&path).unwrap_or_else(|error| {
+                        crate::app::journal::event(
+                            "WARN",
+                            "recordings",
+                            format!("{} · {error}", path.display()),
+                        );
+                        String::new()
+                    });
+                    if sender.send((path, names)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
     }
 
     pub(crate) fn load_run(&mut self, path: PathBuf) {
@@ -448,6 +478,13 @@ impl App {
         self.geometry_cache.poll(&mut self.feedback);
         self.poll_project_load();
         self.calibration.poll();
+        if let Some(routes) = &self.recordings.routes {
+            for (path, names) in routes.try_iter() {
+                if let Ok(index) = self.runs.binary_search_by(|entry| entry.path.cmp(&path)) {
+                    self.runs[index].routes = Some(names);
+                }
+            }
+        }
         let v5_paused =
             self.deployment.reserves_serial() || self.field.usb_active() || self.terminal.busy();
         self.v5.poll(v5_paused, self.page == Page::Deploy);
