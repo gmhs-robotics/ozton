@@ -62,7 +62,7 @@ impl crate::App {
             return;
         };
         if let Some(paths) = rfd::FileDialog::new()
-            .set_directory(root.join("runs"))
+            .set_directory(crate::project::runs_dir(root.as_ref()))
             .add_filter("OZLOG recordings", &["log", "ozlog"])
             .pick_files()
         {

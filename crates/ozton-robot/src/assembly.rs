@@ -1,6 +1,6 @@
 //! Hardware fields shared by the CAD model, host tools, and firmware generation.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 use serde::{Deserialize, Serialize};
 
@@ -13,8 +13,8 @@ pub use differential::{DifferentialHardware, DriveMotor, TrackingSensor};
 pub use geometry::{Frame, wheel_center};
 pub use setup::{DriveMode, DriveSetup, FirmwareHardware};
 
-pub const OZCAD_SCHEMA_VERSION: u32 = 2;
-pub const OZCAD_MODEL_FILE: &str = "bundle.json";
+pub const ROBOT_VERSION: u32 = 1;
+pub const ROBOT_FILE: &str = "robot.ozton";
 
 /// Direct Smart Port wiring on this robot's V5 Brain, keyed by physical component ID.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -102,6 +102,8 @@ pub enum Attachment {
 
 #[derive(Deserialize)]
 struct FirmwareModel {
+    #[serde(default)]
+    calibration: Option<crate::calibration::Calibration>,
     schema_version: u32,
     name: String,
     hardware: CadHardware,
@@ -112,14 +114,10 @@ struct FirmwareModel {
 
 impl FirmwareModel {
     fn read(path: &Path) -> Result<Self, DescriptionError> {
-        let bytes = fs::read(path).map_err(|source| DescriptionError::Io {
-            path: path.to_owned(),
-            source,
-        })?;
-        let document: FirmwareModel = serde_json::from_slice(&bytes)?;
-        if document.schema_version != OZCAD_SCHEMA_VERSION {
+        let document: FirmwareModel = serde_json::from_value(crate::document::read(path)?)?;
+        if document.schema_version != ROBOT_VERSION {
             return Err(DescriptionError::Validation(format!(
-                "firmware requires .ozcad schema version {OZCAD_SCHEMA_VERSION}"
+                "firmware requires robot schema version {ROBOT_VERSION}"
             )));
         }
         Ok(document)

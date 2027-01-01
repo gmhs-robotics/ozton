@@ -7,7 +7,7 @@ use super::RobotModel;
 use crate::workspaces::robot::object;
 
 fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
-    let bundle = RobotCadBundle::load_from_dir(directory, None).unwrap();
+    let bundle = RobotCadBundle::load_file(directory, None).unwrap();
     let spec = bundle.compile().unwrap();
     let model = RobotModel::load_sim(&spec, &bundle.meshes_path(), None).unwrap();
     let parts = crate::workspaces::robot::sim_config::parts::Inventory::build(&model, &bundle);
@@ -42,8 +42,7 @@ fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
 #[test]
 fn drivetrain_inventory() {
     let counts = inventory(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton"),
     );
     assert_eq!(counts["Shaft collar"], 14);
     assert_eq!(counts["Clear sheet"], 2);

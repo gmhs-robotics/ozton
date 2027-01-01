@@ -72,11 +72,7 @@ pub(super) async fn submit(
             return Err(StatusCode::FORBIDDEN);
         }
         if let Control::Cancel { job } = command {
-            let root = data
-                .runs_dir
-                .as_deref()
-                .and_then(std::path::Path::parent)
-                .ok_or(StatusCode::NOT_FOUND)?;
+            let root = data.project_root.as_deref().ok_or(StatusCode::NOT_FOUND)?;
             return ozton_simulation_runner::batch::jobs::cancel_scoped(&job, Some(root))
                 .map(|_| StatusCode::NO_CONTENT)
                 .ok_or(StatusCode::NOT_FOUND);

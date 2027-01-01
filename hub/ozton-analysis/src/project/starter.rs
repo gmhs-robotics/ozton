@@ -5,87 +5,36 @@ use std::{
 };
 
 const MANIFEST: &str = include_str!("starter/Cargo.toml.in");
-const CONFIG: &str = include_str!("../../../../robot/.cargo/config.toml");
-const TOOLCHAIN: &str = include_str!("../../../../rust-toolchain.toml");
-const MAIN: &str = include_str!("starter/main.rs");
 const IGNORE: &str = include_str!("starter/gitignore");
-pub const EMPTY_CAD_PATH: &str = "cad/empty.gltf";
-const EMPTY_CAD: &[u8] = include_bytes!("starter/empty.gltf");
 
-pub(super) fn create(
-    root: &Path,
-    mut project: super::Project,
-    drivetrain: bool,
-) -> Result<Vec<String>, crate::AnalysisError> {
-    let (dependency, bundle) = super::sdk::firmware()?;
-    let example = super::sdk::installed_sdk()
-        .unwrap_or_else(super::sdk::checkout)
-        .join("examples/drivetrain-28002a");
-    let main = if drivetrain {
-        fs::read(example.join("src/main.rs"))
-            .map_err(|e| format!("Cannot open the drivetrain example: {e}"))?
-    } else {
-        MAIN.as_bytes().to_vec()
-    };
-    let manifest = MANIFEST
-        .replace("__PACKAGE__", &package_name(&project.name))
-        .replace("__DEPENDENCY__", &dependency);
-    fs::create_dir_all(root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
+pub(super) fn create(root: &Path, name: &str) -> Result<(), crate::AnalysisError> {
+    let sdk = super::sdk::installed_sdk().unwrap_or_else(super::sdk::checkout);
+    let example = sdk.join("examples/drivetrain-28002a");
+    let manifest = MANIFEST.replace("__PACKAGE__", &package_name(name));
+    fs::create_dir_all(root)?;
     if fs::read_dir(root)?.next().transpose()?.is_some() {
-        return Err("Choose an empty directory or an existing Rust robot project".into());
+        return Err("Choose an empty project directory".into());
     }
-
-    let mut files = Vec::new();
-    let mut dirs = Vec::new();
-    let result: io::Result<Vec<String>> = (|| {
-        for name in [".cargo", "src", "cad", "runs"] {
-            let dir = root.join(name);
-            fs::create_dir(&dir)?;
-            dirs.push(dir);
+    let staged = tempfile::tempdir_in(root)?;
+    for file in ["robot.ozton", "src/main.rs", "tests/simulation/setup.json"] {
+        let output = staged.path().join(file);
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent)?;
         }
-        if let Some(source) = bundle {
-            let vendor = root.join("vendor");
-            fs::create_dir(&vendor)?;
-            dirs.push(vendor.clone());
-            super::sdk::copy_bundle(
-                &source,
-                &vendor.join(format!("ozton-{}", super::sdk::VERSION)),
-            )?;
-        }
-        if drivetrain {
-            use ozton_robot_model::{RobotCadBundle, BUNDLE_DIR};
-            super::sdk::copy_bundle(&example.join(BUNDLE_DIR), &root.join(BUNDLE_DIR))?;
-            // Once attached, the physical description owns the robot's name.
-            let mut bundle = RobotCadBundle::load_from_project(root).map_err(io::Error::other)?;
-            bundle.manifest.name.clone_from(&project.name);
-            super::apply_description(&mut project, &bundle.description())
-                .map_err(io::Error::other)?;
-            bundle.save().map_err(io::Error::other)?;
-        } else {
-            write_new(&root.join(EMPTY_CAD_PATH), EMPTY_CAD)?;
-        }
-        for (name, content) in [
-            (".cargo/config.toml", CONFIG.as_bytes()),
-            ("src/main.rs", main.as_slice()),
-            ("rust-toolchain.toml", TOOLCHAIN.as_bytes()),
-            (".gitignore", IGNORE.as_bytes()),
-            ("Cargo.toml", manifest.as_bytes()),
-        ] {
-            let file = root.join(name);
-            write_new(&file, content)?;
-            files.push(file);
-        }
-        super::storage::write_metadata(root, &project)
-    })();
-    Ok(result.map_err(|error| {
-        for file in files.into_iter().rev() {
-            let _ = fs::remove_file(file);
-        }
-        for dir in dirs.into_iter().rev() {
-            let _ = fs::remove_dir_all(dir);
-        }
-        format!("Cannot initialize {}: {error}", root.display())
-    })?)
+        fs::copy(example.join(file), output)?;
+    }
+    write_new(&staged.path().join("Cargo.toml"), manifest.as_bytes())?;
+    write_new(&staged.path().join(".gitignore"), IGNORE.as_bytes())?;
+    write_new(
+        &staged.path().join(".gitattributes"),
+        b"*.ozton -text diff=ozton\n",
+    )?;
+    super::load(staged.path())?;
+    for entry in fs::read_dir(staged.path())? {
+        let entry = entry?;
+        fs::rename(entry.path(), root.join(entry.file_name()))?;
+    }
+    Ok(())
 }
 
 pub(super) fn write_new(path: &Path, content: &[u8]) -> io::Result<()> {

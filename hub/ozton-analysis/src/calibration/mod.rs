@@ -61,11 +61,8 @@ impl Dataset {
         root: &std::path::Path,
         current: &Calibration,
     ) -> Result<Report, String> {
-        let bundle = RobotCadBundle::load_from_dir(
-            &RobotCadBundle::bundle_dir_for_project(root),
-            Some(root),
-        )
-        .map_err(|e| e.to_string())?;
+        let bundle = RobotCadBundle::load_file(&RobotCadBundle::path_for_project(root), Some(root))
+            .map_err(|e| e.to_string())?;
         self.solve_with_model(&bundle.description(), Some((&bundle, current)))
     }
 

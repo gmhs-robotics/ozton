@@ -382,11 +382,15 @@ pub fn submit(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
 }
 
 pub fn run_sync(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
-    let runs_dir = root.join("runs");
-    let capture_path = runs_dir.join(crate::capture_name("sim"));
-    let (spec, plan) = build_single_plan(root, input, capture_path.clone())?;
+    let (spec, mut plan) = build_single_plan(root, input, PathBuf::new())?;
     let field_id = plan.cfg.field_id.clone();
     let route = plan.cfg.route.clone();
+    let runs_dir =
+        crate::project::simulation_directory(root, &crate::project::project_revision(root), &route);
+    let seed = plan.cfg.seeds.first().ok_or("Missing simulation seed")?;
+    let name = crate::capture_name("sim");
+    let capture_path = runs_dir.join(format!("{}-seed-{seed}.log", name.trim_end_matches(".log")));
+    plan.single_log = Some(capture_path.clone());
     std::fs::create_dir_all(&runs_dir)
         .map_err(|e| format!("Could not create runs directory: {e}"))?;
     let mut report = plan.wait(None)?;

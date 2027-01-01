@@ -49,9 +49,11 @@ pub enum FirmwareHardware {
 }
 
 impl FirmwareHardware {
-    pub fn read(project: &Path, model: &Path) -> Result<Self, DescriptionError> {
-        let doc = FirmwareModel::read(model)?;
-        Self::resolve(doc, Calibration::read(project)?.unwrap_or_default())
+    pub fn read(_project: &Path, model: &Path) -> Result<Self, DescriptionError> {
+        let mut doc = FirmwareModel::read(model)?;
+        let calibration = doc.calibration.take().unwrap_or_default();
+        calibration.validate()?;
+        Self::resolve(doc, calibration)
     }
 
     pub fn preview(

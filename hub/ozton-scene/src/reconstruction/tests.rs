@@ -13,9 +13,8 @@ mod rotation;
 mod slides;
 
 fn drivetrain() -> SimRobotSpec {
-    RobotCadBundle::load_from_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad"),
+    RobotCadBundle::load_file(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton"),
         None,
     )
     .unwrap()

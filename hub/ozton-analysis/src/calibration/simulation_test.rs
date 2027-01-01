@@ -6,9 +6,8 @@ use ozton_simulator::{PhysicsWorld, RobotCadBundle};
 
 #[test]
 fn project_calibration_reaches_physics_and_rejects_rewired_ports() {
-    let mut bundle = RobotCadBundle::load_from_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad"),
+    let mut bundle = RobotCadBundle::load_file(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton"),
         None,
     )
     .unwrap();
@@ -52,14 +51,7 @@ fn project_calibration_reaches_physics_and_rejects_rewired_ports() {
         },
     );
     let dir = tempfile::tempdir().unwrap();
-    let write = |profile: &Calibration| {
-        std::fs::write(
-            dir.path().join("ozton.json"),
-            serde_json::json!({"calibration":profile}).to_string(),
-        )
-        .unwrap();
-    };
-    write(&calibration);
+    bundle.calibration = Some(calibration.clone());
     let calibrated = bundle.compile_for_project(dir.path()).unwrap();
     let profile = calibrated.components.motors[&motor.id];
     assert_eq!(profile.velocity_response_s, Some(0.042));
@@ -93,7 +85,7 @@ fn project_calibration_reaches_physics_and_rejects_rewired_ports() {
     });
     for electrical in [fit.electrical, None] {
         calibration.motors.get_mut(&motor.port).unwrap().electrical = electrical;
-        write(&calibration);
+        bundle.calibration = Some(calibration.clone());
         let calibrated = bundle.compile_for_project(dir.path()).unwrap();
         let resistance = electrical.map_or(gear.armature_resistance_ohm(), |e| e.resistance_ohm);
         let loss = calibrated.components.motors[&motor.id]
@@ -109,7 +101,7 @@ fn project_calibration_reaches_physics_and_rejects_rewired_ports() {
     world.step(0.005, true);
     let mut stale = calibration.clone();
     stale.joint_damping_nm_s_rad.insert("missing".into(), 0.001);
-    write(&stale);
+    bundle.calibration = Some(stale.clone());
     assert!(bundle.compile_for_project(dir.path()).is_err());
     let mut update = Calibration::default();
     update.motors.insert(
@@ -127,7 +119,7 @@ fn project_calibration_reaches_physics_and_rejects_rewired_ports() {
     calibration
         .motors
         .insert(21, calibration.motors[&motor.port]);
-    write(&calibration);
+    bundle.calibration = Some(calibration.clone());
     assert!(bundle.compile_for_project(dir.path()).is_err());
 }
 
@@ -271,9 +263,8 @@ fn record_slice(
 
 #[test]
 fn replay_recovers_installed_dynamics_on_a_different_command() {
-    let bundle = RobotCadBundle::load_from_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad"),
+    let bundle = RobotCadBundle::load_file(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton"),
         None,
     )
     .unwrap();
@@ -339,11 +330,8 @@ fn replay_recovers_installed_dynamics_on_a_different_command() {
         .solve_project(&project, &Calibration::default())
         .unwrap();
     let fit = report.profile;
-    std::fs::write(
-        dir.path().join("ozton.json"),
-        serde_json::json!({"calibration":fit}).to_string(),
-    )
-    .unwrap();
+    let mut bundle = bundle;
+    bundle.calibration = Some(fit.clone());
     let calibrated = bundle.compile_for_project(dir.path()).unwrap();
     for motor in &calibrated.motors {
         assert!(
@@ -387,9 +375,8 @@ fn replay_recovers_installed_dynamics_on_a_different_command() {
 
 #[test]
 fn replay_requires_complete_requests_and_a_stationary_start() {
-    let bundle = RobotCadBundle::load_from_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad"),
+    let bundle = RobotCadBundle::load_file(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton"),
         None,
     )
     .unwrap();

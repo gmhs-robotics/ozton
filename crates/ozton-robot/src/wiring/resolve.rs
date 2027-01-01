@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Claim, DeviceKind, Hardware, Owner, Wiring, names};
-use crate::{DescriptionError, DescriptionError::Validation, Robot, ozcad::DifferentialHardware};
+use crate::{
+    DescriptionError, DescriptionError::Validation, Robot, assembly::DifferentialHardware,
+};
 
 impl Wiring {
     pub fn group_path(&self, id: &str) -> Result<String, DescriptionError> {

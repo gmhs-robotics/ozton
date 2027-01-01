@@ -135,7 +135,7 @@ impl SessionOwner {
             let (info, session) = &self.inputs[index];
             initial.push((index, info.clone(), session.clone()));
         }
-        let runs = self.project.join("runs");
+        let runs = crate::project::runs_dir(&self.project);
         std::fs::create_dir_all(&runs)?;
         let runs = runs.canonicalize()?;
         if runs == self.project || !runs.starts_with(&self.project) {
@@ -147,7 +147,21 @@ impl SessionOwner {
             [(_, info, _)] if info.id.starts_with("simulation-") => "field-simulation",
             _ => "field",
         };
-        let path = runs.join(crate::capture_name(prefix));
+        let source = prefix.strip_prefix("field-").unwrap_or("mixed");
+        let revision = initial
+            .iter()
+            .flat_map(|(_, _, session)| &session.rows)
+            .find(|row| row.kind == "BUILD")
+            .map(|row| {
+                crate::project::run_revision(row.text("commit"), row.text("tree") == "dirty")
+            })
+            .unwrap_or_else(|| "unknown".into());
+        let dir = runs.join(source).join(revision);
+        std::fs::create_dir_all(&dir)?;
+        if !dir.canonicalize()?.starts_with(&runs) {
+            return Err("Recording directory is outside the active project".into());
+        }
+        let path = dir.join(crate::capture_name(prefix));
         self.recording = Some(Worker::start(&path, initial, capacity)?);
         Ok(path)
     }

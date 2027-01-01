@@ -15,12 +15,6 @@ use crate::{shell::Hub, Form};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) enum Branch {
-    Components,
-    Strings,
-    Bands,
-    Slides,
-    Materials,
-    Tags,
     Cad(usize),
     Joints,
     Gears,

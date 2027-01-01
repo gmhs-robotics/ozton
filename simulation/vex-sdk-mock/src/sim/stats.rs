@@ -135,8 +135,8 @@ mod tests {
     #[test]
     fn physics_rate_counts_completed_ticks_per_wall_second() {
         let bundle = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-        let robot = ozton_simulator::RobotCadBundle::load_from_dir(&bundle, None)
+            .join("../../examples/drivetrain-28002a/robot.ozton");
+        let robot = ozton_simulator::RobotCadBundle::load_file(&bundle, None)
             .unwrap()
             .compile()
             .unwrap();

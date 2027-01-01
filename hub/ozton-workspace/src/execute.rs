@@ -1,3 +1,4 @@
+mod activity;
 use serde_json::Value;
 
 use crate::{commands::tools, instance::HubSnapshot, operations, WorkspaceError};
@@ -52,7 +53,21 @@ pub fn execute(
     if name == "workspace_state" {
         return Ok(serde_json::json!({"schema_version":1,"command":command,"result":summary}));
     }
+    if name == "recent_activity" {
+        let result = activity::recent(snapshot, &input)?;
+        return Ok(serde_json::json!({"schema_version":1,"command":command,"result":result}));
+    }
+    if name == "sim_job_results" {
+        let result = activity::trials(&input)?;
+        return Ok(serde_json::json!({"schema_version":1,"command":command,"result":result}));
+    }
     if tool.session {
+        if !input["job_id"].is_null() || !input["run_id"].is_null() {
+            if input["log"].is_string() {
+                return Err("Supply either log or job_id plus run_id".into());
+            }
+            input["log"] = activity::trial_log(&input)?;
+        }
         let source = SessionSource::resolve(&input, &summary)?;
         let index = usize::try_from(source.index).map_err(|_| "Invalid session index")?;
         let recorded;
@@ -68,7 +83,7 @@ pub fn execute(
         };
         return crate::session::dispatch(&command, &input, session, &source.log, index);
     }
-    for key in ["directory", "robot_json"] {
+    for key in ["directory", "manifest"] {
         if input.get(key).is_some_and(Value::is_null) {
             input[key] = summary["project_dir"]
                 .as_str()
@@ -167,6 +182,64 @@ mod tests {
             response["result"],
             json!({"offset":1,"count":1,"next_offset":2,"items":[[2.0,12.0]]})
         );
+    }
+
+    #[test]
+    fn recent_activity_only_reads_the_existing_snapshot() {
+        let mut snapshot = HubSnapshot::default();
+        snapshot.summary.project_name = Some("Practice".into());
+        snapshot.summary.field = json!({"active_session":2,"sessions":[{"id":2,"recording":true,"physics_status":"stopped"}]});
+        snapshot.active_session = Some(crate::log::Session::default().into());
+        let value = execute(
+            request("recent_activity", json!({"lookback_s":1,"limit":1})),
+            Some(&snapshot),
+            true,
+        )
+        .unwrap();
+        let recent = &value["result"];
+        assert_eq!(recent["hub"]["project"], "Practice");
+        assert_eq!(recent["hub"]["field_session"]["physics_status"], "stopped");
+        assert_eq!(recent["session_events_newest_first"], json!([]));
+        assert!(recent["output"]["hub"].is_object());
+        assert!(execute(
+            request("recent_activity", json!({"limit":31})),
+            Some(&snapshot),
+            true
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn trace_pages_preserve_gaps_timestamps_and_exact_extrema() {
+        let mut session = crate::log::Session::default();
+        for port in 1..=17 {
+            session.series.insert(
+                format!("motor_{port:02}"),
+                vec![[0., 9.], [6., 1.], [7., 4.], [10., 2.]],
+            );
+        }
+        let snapshot = HubSnapshot {
+            active_session: Some(session.into()),
+            ..Default::default()
+        };
+        let call = |arguments| {
+            execute(
+                request("telemetry_window", arguments),
+                Some(&snapshot),
+                true,
+            )
+        };
+        let result = call(json!({"contains":"MOTOR","samples":2})).unwrap();
+        let page = &result["result"];
+        assert_eq!(page["start_s"], 5.);
+        assert_eq!(page["next_offset"], 16);
+        assert_eq!(page["items"][0]["max_sample"], json!([7., 4.]));
+        assert_eq!(page["items"][0]["samples"], json!([[6., 1.], [10., 2.]]));
+        assert_eq!(page["items"][0]["largest_gap_s"], 3.);
+        assert_eq!(call(json!({"offset":16})).unwrap()["result"]["count"], 1);
+        assert!(call(json!({"samples":33})).is_err());
+        assert!(call(json!({"log":"bad","job_id":"a","run_id":1})).is_err());
+        assert!(call(json!({"channels":["wrong"]})).is_err());
     }
 
     #[test]

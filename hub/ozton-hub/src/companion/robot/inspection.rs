@@ -30,14 +30,11 @@ pub(in crate::companion) async fn render(
                 .clone()
                 .filter(|v| v.revision == revision)
                 .ok_or(StatusCode::NOT_FOUND)?,
-            data.runs_dir.clone(),
+            data.project_root.clone(),
         )
     };
     let live = if let (Some(id), Some(index)) = (&request.job, request.worker) {
-        let root = dir
-            .as_deref()
-            .and_then(std::path::Path::parent)
-            .ok_or(StatusCode::NOT_FOUND)?;
+        let root = dir.as_deref().ok_or(StatusCode::NOT_FOUND)?;
         Some(
             ozton_simulation_runner::batch::jobs::watch(root, id, index)
                 .ok_or(StatusCode::NOT_FOUND)?,

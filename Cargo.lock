@@ -5426,6 +5426,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.26",
+ "toml 0.8.23",
 ]
 
 [[package]]

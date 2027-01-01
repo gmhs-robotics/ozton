@@ -1,20 +1,15 @@
-//! Canonical Robot CAD bundle (`cad/robot.ozcad/`) storing both meshes and explicit constraints
+//! Canonical Robot CAD bundle (`robot.ozton`) storing both meshes and explicit constraints
 //! in Onshape assembly coordinates `(0, 0, 0)`, plus persisted user overrides.
 
 use std::{collections::BTreeMap, path::PathBuf};
 
+pub use ozton_robot::assembly::{ROBOT_FILE, ROBOT_VERSION as BUNDLE_SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
 
 use super::{
     BrainScreenSpec, CadOverrides, ColliderSpec, DrivetrainOrigin, SpecError, WheelSurfaceKind,
 };
 use crate::{motor::MotorGearset, vex_specs::MassBreakdown};
-
-pub const BUNDLE_DIR: &str = "cad/robot.ozcad";
-pub use ozton_robot::ozcad::{
-    OZCAD_MODEL_FILE as BUNDLE_MANIFEST_FILE, OZCAD_SCHEMA_VERSION as BUNDLE_SCHEMA_VERSION,
-};
-pub const BUNDLE_MESHES_FILE: &str = "meshes.glb";
 
 mod bodies;
 mod calibration;
@@ -31,7 +26,7 @@ mod validation;
 mod wiring;
 
 pub use hardware::{Attachment, CadGroup, CadHardware, GroupMember, HardwareComponent};
-pub use storage::{load_project_description, project_description_path};
+pub use storage::{SETUP_FILE, load_project_description, project_description_path};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OnshapeSource {
@@ -48,7 +43,6 @@ pub struct BundleManifest {
     pub schema_version: u32,
     pub name: String,
     pub onshape: OnshapeSource,
-    pub meshes_file: String,
     pub meshes_sha256: String,
     pub meshes_bytes: u64,
 }
@@ -249,19 +243,21 @@ pub struct RobotCadBundle {
     pub overrides: CadOverrides,
     pub hardware: CadHardware,
     pub groups: BTreeMap<String, CadGroup>,
-    pub bundle_dir: PathBuf,
+    pub document_path: PathBuf,
+    pub calibration: Option<ozton_robot::calibration::Calibration>,
+    pub robot_tags: Vec<serde_json::Value>,
 }
 
 impl RobotCadBundle {
     pub fn meshes_path(&self) -> PathBuf {
-        self.bundle_dir.join(&self.manifest.meshes_file)
+        self.document_path.clone()
     }
 
     pub fn drive_wheels(&self) -> impl Iterator<Item = &CadWheelSpec> {
         self.constraints.wheels.iter().filter(|w| {
             self.overrides.drive_wheels.as_ref().map_or_else(
                 || {
-                    ozton_robot::ozcad::ground_wheel(
+                    ozton_robot::assembly::ground_wheel(
                         w.center_onshape_m[2],
                         w.radius_m,
                         self.constraints.wheel_contact_z_onshape_m,
@@ -277,7 +273,7 @@ impl RobotCadBundle {
         if self.overrides.drive_wheels.is_none() {
             return fallback;
         }
-        let center = ozton_robot::ozcad::wheel_center(
+        let center = ozton_robot::assembly::wheel_center(
             self.drive_wheels()
                 .map(|w| (w.center_onshape_m, w.radius_m)),
         );

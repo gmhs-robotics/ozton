@@ -65,6 +65,7 @@ fn uses_shared_scheduler(name: &str) -> bool {
         "sim_routes"
             | "sim_job_submit"
             | "sim_job_status"
+            | "sim_job_results"
             | "sim_job_cancel"
             | "sim_run"
             | "sim_batch"
@@ -81,6 +82,7 @@ mod tests {
             "sim_routes",
             "sim_job_submit",
             "sim_job_status",
+            "sim_job_results",
             "sim_job_cancel",
             "sim_run",
             "sim_batch",

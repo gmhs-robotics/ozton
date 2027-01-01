@@ -142,7 +142,7 @@ impl Hub {
                     .into_any_element(),
             );
         }
-        rows.push(self.project_sdk(p, cx));
+
         rows
     }
 }

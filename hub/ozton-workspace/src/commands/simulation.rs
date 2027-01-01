@@ -30,6 +30,12 @@ pub(super) const COMMANDS: &[Command] = &[
         tool: tool!("List active and recent simulations or inspect one job's workers, leaderboard, failures and replays.",false,true;job_id:Option<String>,),
     },
     Command {
+        name: "sim-job-results",
+        tool: tool!("Page completed trials from an existing simulation job without rebuilding. Get job_id from recent_activity or sim_job_status. Filter by verdict (failed, passed, ungraded), route, seed, or candidate. Returns run IDs, scores, issues, final poses, contacts and saved log paths. Pass job_id plus run_id to telemetry_window or events. Default 10, maximum 100.",false,true;
+            job_id:String, verdict:Option<String>, route:Option<String>, seed:Option<u64>, candidate:Option<usize>, offset:Option<usize>, limit:Option<usize>,
+        ),
+    },
+    Command {
         name: "sim-job-cancel",
         tool: tool!("Stop scheduling a simulation job and shut down its simulator workers.",false,false;job_id:String,),
     },

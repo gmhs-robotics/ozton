@@ -130,14 +130,17 @@ impl App {
         let mut saved_any = false;
 
         if self.sim_config.bundle().is_some()
-            && (self.sim_config.has_changes() || self.description.has_changes())
+            && (self.dirty || self.sim_config.has_changes() || self.description.has_changes())
         {
             let desc_override = self
                 .description
                 .has_changes()
                 .then(|| self.description.draft().cloned())
                 .flatten();
-            match self.sim_config.save_bundle(&root, desc_override.as_ref()) {
+            match self
+                .sim_config
+                .save_bundle(&root, desc_override.as_ref(), self.project.as_ref())
+            {
                 Ok(Some(structure_changed)) => {
                     self.description.open(&root);
                     restart = structure_changed && sim_running;
@@ -150,25 +153,9 @@ impl App {
                     return;
                 }
             }
-        } else if self.description.has_changes() {
-            match self.description.save_draft() {
-                Ok(robot) => {
-                    if let Some(project) = &mut self.project {
-                        if let Err(error) = project::apply_description(project, &robot) {
-                            self.fail(error);
-                            return;
-                        }
-                    }
-                    self.preview_geometry = Default::default();
-                    self.sim_config.reload(&root);
-                    self.robot_ui.tree = Default::default();
-                    saved_any = true;
-                }
-                Err(error) => {
-                    self.fail(error);
-                    return;
-                }
-            }
+        } else if self.robot_has_unsaved_changes() {
+            self.fail("Load the robot document before saving");
+            return;
         }
 
         if self.dirty {
@@ -233,7 +220,6 @@ impl App {
                     self.description.identity_ui(ui);
                     let running = self.field.sims().any(|sim| sim.running());
                     self.dirty |= editor::metadata_ui(ui, project, !running);
-                    self.dirty |= editor::cad_ui(ui, project);
                 }
             }
             RobotSection::Chassis => {

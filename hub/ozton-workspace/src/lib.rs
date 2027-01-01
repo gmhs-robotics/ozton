@@ -39,12 +39,6 @@ pub fn capture_name(kind: &str) -> String {
 pub fn create_project(
     root: &std::path::Path,
     name: String,
-    drivetrain: bool,
 ) -> Result<serde_json::Value, WorkspaceError> {
-    let create = if drivetrain {
-        project::init_drivetrain
-    } else {
-        project::init
-    };
-    Ok(create(root, name)?)
+    Ok(project::init(root, name)?)
 }

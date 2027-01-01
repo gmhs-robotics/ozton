@@ -122,17 +122,18 @@ impl Calibration {
     }
 
     pub fn read(root: &Path) -> Result<Option<Self>, DescriptionError> {
-        #[derive(Deserialize)]
-        struct Project {
-            calibration: Option<Calibration>,
-        }
-        let path = root.join("ozton.json");
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(source) => return Err(DescriptionError::Io { path, source }),
-        };
-        let value = serde_json::from_slice::<Project>(&bytes)?.calibration;
+        let path = crate::document::ProjectPaths::read(root)?.robot_path(root);
+        Self::from_document(&path)
+    }
+
+    pub fn from_document(path: &Path) -> Result<Option<Self>, DescriptionError> {
+        let mut model = crate::document::read(path)?;
+        let value: Option<Self> = serde_json::from_value(
+            model
+                .get_mut("calibration")
+                .map(serde_json::Value::take)
+                .unwrap_or_default(),
+        )?;
         if let Some(profile) = &value {
             profile.validate()?;
         }

@@ -100,17 +100,7 @@ fn paired_recordings_fit_and_reject_incompatible_evidence() {
         let ff = profile.motors[&5].feedforward.unwrap();
         assert!((ff.ks_v - 0.32).abs() < 1e-8 && (ff.load_v - 0.12).abs() < 1e-8);
         assert!((ff.kv_v_s_rad - 0.4).abs() < 1e-8 && (ff.ka_v_s2_rad - 0.02).abs() < 1e-8);
-        let mut project = crate::project::Project::new("Rig".into());
-        project.calibration = Some(profile.clone());
-        let path = root.join("ozton.json");
-        std::fs::write(
-            &path,
-            crate::project::metadata_value(&project, &path)
-                .unwrap()
-                .to_string(),
-        )
-        .unwrap();
-        assert_eq!(Calibration::read(root).unwrap().unwrap().motors.len(), 2);
+        profile.check_hardware(&robot).unwrap();
     }
 }
 

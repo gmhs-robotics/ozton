@@ -112,8 +112,8 @@ impl SimConfigPanel {
             loaded_root: Some(root.to_owned()),
             ..Self::default()
         };
-        if let Some(bundle) = crate::project::load_cad(root)? {
-            panel.set_bundle(bundle);
+        {
+            panel.set_bundle(crate::project::load_cad(root)?);
             if let Some(error) = &panel.compile_error {
                 return Err(error.clone().into());
             }
@@ -157,8 +157,8 @@ impl SimConfigPanel {
         self.band_pattern_editor = band_pattern::Editor::default();
         self.cable_editor = cables::Editor::default();
         self.loaded_root = Some(root.to_path_buf());
-        let directory = RobotCadBundle::bundle_dir_for_project(root);
-        match RobotCadBundle::load_from_dir(&directory, Some(root)) {
+        let directory = RobotCadBundle::path_for_project(root);
+        match RobotCadBundle::load_file(&directory, Some(root)) {
             Ok(bundle) => self.set_bundle(bundle),
             Err(_) => {
                 self.saved_bundle = None;
@@ -298,7 +298,7 @@ impl SimConfigPanel {
                 }
                 let message = format!(
                     "Saved Onshape bundle to {}",
-                    result.bundle.bundle_dir.display()
+                    result.bundle.document_path.display()
                 );
                 crate::app::journal::event("INFO", "cad_import", &message);
                 self.onshape_url
@@ -451,6 +451,7 @@ impl SimConfigPanel {
         &mut self,
         root: &Path,
         description_override: Option<&Robot>,
+        project: Option<&crate::project::Project>,
     ) -> Result<Option<bool>, crate::HubError> {
         let Some(mut bundle) = self.bundle.clone() else {
             return Ok(None);
@@ -462,10 +463,19 @@ impl SimConfigPanel {
             bundle.update_description(&merged)?;
         }
 
-        let disk = RobotCadBundle::load_from_dir(&bundle.bundle_dir, Some(root))?;
+        let disk = RobotCadBundle::load_file(&bundle.document_path, Some(root))?;
         if Some(&disk) != self.saved_bundle.as_ref() {
             return Err("Robot model changed elsewhere; reload before saving".into());
         }
+        if let Some(project) = project {
+            bundle.robot_tags = project
+                .all_robot_tags()
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<Result<_, _>>()?;
+            bundle.calibration.clone_from(&project.calibration);
+        }
+        bundle.save_setup(root)?;
         bundle.save()?;
         self.saved_bundle = Some(bundle.clone());
         self.bundle = Some(bundle.clone());

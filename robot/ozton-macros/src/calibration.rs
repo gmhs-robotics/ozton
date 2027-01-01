@@ -1,15 +1,8 @@
-use std::path::Path;
-
 use ozton_robot::calibration::Calibration;
 use proc_macro2::TokenStream;
 use quote::quote;
 
-pub(super) fn generate(root: &Path, profile: &Calibration) -> TokenStream {
-    let path = root.join("ozton.json");
-    let dependency = path.is_file().then(|| {
-        let path = path.to_string_lossy();
-        quote! { const _: &[u8] = include_bytes!(#path); }
-    });
+pub(super) fn generate(profile: &Calibration) -> TokenStream {
     let length = |value: Option<f64>| match value {
         Some(width) => quote! {Some(#width)},
         None => quote! {None},
@@ -39,7 +32,6 @@ pub(super) fn generate(root: &Path, profile: &Calibration) -> TokenStream {
         .iter()
         .map(|(index, lever)| quote! { (#index,#lever) });
     quote! {
-        #dependency
         ::ozton::calibration::Calibration {
             drive_diameter_m: #diameter,
             track_width_m: #width,

@@ -52,8 +52,7 @@ fn robot_refresh_preserves_project_identity() {
     let mut project = Project::new("Competition".into());
     let robot = ozton_robot::Robot::draft("Atlas".into());
     apply_description(&mut project, &robot).unwrap();
-    let mut reopened: Project =
-        serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
+    let mut reopened = project.clone();
     apply_description(&mut reopened, &robot).unwrap();
     assert_eq!(reopened.name, "Competition");
     reopened.name.clear();
