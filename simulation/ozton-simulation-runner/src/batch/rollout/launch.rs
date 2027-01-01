@@ -83,6 +83,9 @@ fn build_settings(
     for (k, v) in req.env_overrides {
         settings.set(k, v);
     }
+    if monitor.is_some() {
+        settings.remove(ozton_simulator::launch::PHYSICS_THREADS_SETTING);
+    }
     // Parallel rollouts must never race to create the same firmware log.
     if let Some(root) = project_card {
         if settings.get("OZTON_SIM_SD_DIRECTORY").is_none() {
@@ -158,7 +161,8 @@ mod tests {
         let log_path = project.path().join("runs/sim-1.log");
         let binary = project.path().join("robot");
         let profiles = Library::default();
-        let env = BTreeMap::new();
+        let physics_threads = ozton_simulator::launch::PHYSICS_THREADS_SETTING;
+        let env = BTreeMap::from([(physics_threads.into(), "2".into())]);
         let req = SingleRolloutRequest {
             binary: &binary,
             project_root: project.path(),
@@ -188,6 +192,7 @@ mod tests {
         assert!(expected_sd.is_dir());
         assert_eq!(single.get("OZTON_SIM_SCENE"), Some("1"));
         assert_eq!(single.get("OZTON_SIM_DISPLAY"), Some("1"));
+        assert_eq!(single.get(physics_threads), Some("2"));
 
         let isolated_project = tempfile::tempdir().unwrap();
         let mut override_env = BTreeMap::new();
@@ -196,6 +201,22 @@ mod tests {
             isolated_project.path().join("sd").display().to_string(),
         );
         override_env.insert("OZTON_SIM_DISPLAY".into(), "0".into());
+        override_env.insert(physics_threads.into(), "4".into());
+        let cancel = ozton_analysis::deploy::CancellationToken::new();
+        let route = jobs::Route {
+            label: "default".into(),
+            field: "empty".into(),
+            placement: None,
+            binding: None,
+            pose: None,
+        };
+        let monitor = jobs::live::Monitor {
+            cancel: &cancel,
+            trial: None,
+            route: &route,
+            parameters: &env,
+            sample: &|_, _| false,
+        };
         let batch_req = SingleRolloutRequest {
             project_root: isolated_project.path(),
             save_log_path: None,
@@ -208,7 +229,7 @@ mod tests {
             socket_dir.path(),
             None,
             None,
-            None,
+            Some(&monitor),
             5.0,
         )
         .unwrap();
@@ -216,5 +237,6 @@ mod tests {
         assert!(!isolated_project.path().join("sd").exists());
         assert_eq!(isolated.get("OZTON_SIM_SCENE"), Some("0"));
         assert_eq!(isolated.get("OZTON_SIM_DISPLAY"), Some("0"));
+        assert_eq!(isolated.get(physics_threads), None);
     }
 }

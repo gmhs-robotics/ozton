@@ -38,6 +38,11 @@ fast_image_resize = "=6.1.0"
 png = "0.18"
 time = "0.3"
 
+# Host robot applications reach the SDK transitively through vexide. The Cargo
+# target cfg lets an opt-in host build keep its original firmware manifest.
+[target.'cfg(ozton_parallel_physics)'.dependencies]
+ozton-simulator = { path = "../ozton-simulator", features = ["parallel-physics"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_IO"] }
 

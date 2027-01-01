@@ -6,6 +6,9 @@ license = "MIT OR Apache-2.0"
 description = "Executes the robot and field simulation, behavior profiles, and live session protocol."
 publish = false
 
+[features]
+parallel-physics = ["rapier3d-f64/parallel"]
+
 [dependencies]
 glam = "0.29"
 libm.workspace = true
