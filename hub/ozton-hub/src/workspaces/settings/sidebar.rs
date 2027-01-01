@@ -255,7 +255,6 @@ impl Hub {
                                     .child(section.label()),
                             )
                             .on_click(cx.listener(move |hub, _, w, cx| {
-                                hub.settings.runs_confirm_cleanup.clear();
                                 hub.jump_to_setting(section, None, w, cx);
                                 cx.notify();
                             }))

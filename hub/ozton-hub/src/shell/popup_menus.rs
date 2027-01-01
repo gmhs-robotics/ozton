@@ -104,18 +104,42 @@ impl Hub {
         } else {
             Command::Navigate(Page::Robot)
         };
-        vec![command("Return to Start Screen", Some("home"), None, home)]
+        let mut items = Vec::new();
+        if self.model.root().is_some() {
+            items.extend([
+                command(
+                    "Open Project Folder",
+                    Some("folder"),
+                    None,
+                    Command::OpenProjectFolder,
+                ),
+                command(
+                    "Copy Project Folder Path",
+                    Some("copy"),
+                    None,
+                    Command::CopyProjectFolderPath,
+                ),
+                MenuItem::Separator,
+            ]);
+        }
+        items.push(command("Return to Start Screen", Some("home"), None, home));
+        items
     }
 
     pub(crate) fn navigation_menu_items(&self) -> Vec<MenuItem> {
         let mut items = vec![MenuItem::header("Workspace")];
-        items.extend(Page::ALL.into_iter().map(|page| {
-            toggle_command(
-                page.label(),
-                page == self.model.page,
-                Command::Navigate(page),
-            )
-        }));
+        items.extend(
+            Page::ALL
+                .into_iter()
+                .filter(|&page| page != Page::Recordings || Command::Navigate(page).enabled(self))
+                .map(|page| {
+                    toggle_command(
+                        page.label(),
+                        page == self.model.page,
+                        Command::Navigate(page),
+                    )
+                }),
+        );
         if self.model.field.attached().next().is_some() {
             items.push(MenuItem::Separator);
             items.push(MenuItem::header("Sources"));
@@ -183,7 +207,6 @@ impl Hub {
         items.push(MenuItem::Separator);
         for (label, section) in [
             ("Settings", settings::SettingsSection::General),
-            ("Recordings", settings::SettingsSection::Recordings),
             ("Controller (UI)", settings::SettingsSection::Controller),
             ("Keyboard", settings::SettingsSection::Keybindings),
         ] {

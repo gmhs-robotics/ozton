@@ -44,6 +44,7 @@ impl Hub {
                 }
             }
             Page::Robot | Page::Calibration => Group::Robot,
+            Page::Recordings => Group::Recordings,
             Page::Devices => Group::Devices,
             Page::Deploy => Group::Firmware,
             Page::Behaviors => Group::Behaviors,

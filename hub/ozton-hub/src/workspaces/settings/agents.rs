@@ -121,37 +121,6 @@ impl Hub {
                 hub.model.persist_preferences();
             },
         );
-        let listener = self
-            .model
-            .field
-            .listener()
-            .filter(|listener| listener.certificate_fingerprint.is_some());
-        let remote = toggle_switch(
-            "agent-phone-approvals",
-            listener.is_some_and(|listener| listener.approvals_enabled()),
-            listener.is_some(),
-            cx,
-            |hub, _, _| {
-                if let Some(listener) = hub.model.field.listener() {
-                    if let Err(error) = listener.set_approvals(!listener.approvals_enabled()) {
-                        hub.model.fail(error);
-                    }
-                }
-            },
-        );
-        let controls = toggle_switch(
-            "phone-controls",
-            listener.is_some_and(|l| l.controls_enabled()),
-            listener.is_some(),
-            cx,
-            |hub, _, _| {
-                if let Some(listener) = hub.model.field.listener() {
-                    if let Err(error) = listener.set_controls(!listener.controls_enabled()) {
-                        hub.model.fail(error);
-                    }
-                }
-            },
-        );
         let mut rows = vec![
             setting_row(
                 "Local MCP server",
@@ -179,26 +148,6 @@ impl Hub {
                 "Restrict every key to inspection after restart. Revoke a key below to block access immediately.",
                 false,
                 read_only,
-                p,
-            )
-            .into_any_element(),
-            setting_row(
-                "iPhone approvals",
-                if listener.is_some() {
-                    "Allow paired phones to approve one-time local IPC requests. HTTP keys are managed on this desktop."
-                } else {
-                    "Start an HTTPS listener in Devices → Tracking to enable remote approvals."
-                },
-                hi == Some("agent-phone-approvals"),
-                remote,
-                p,
-            )
-            .into_any_element(),
-            setting_row(
-                "iPhone playback and jobs",
-                "Allow all paired phones to control replay and cancel simulation jobs in this project.",
-                false,
-                controls,
                 p,
             )
             .into_any_element(),

@@ -132,7 +132,7 @@ impl Hub {
             vec![
                 setting_row(
                     "Inspector sidebar",
-                    "Show the right-hand inspector beside Robot and Field viewports.",
+                    "Show the right-hand inspector beside the Field viewport.",
                     hi == Some("toggle-inspector"),
                     toggle_switch(
                         "set-inspector-vis",
@@ -399,32 +399,6 @@ impl Hub {
             p,
         );
 
-        let project_row = if let Some(root) = self.model.root().map(std::path::Path::to_path_buf) {
-            path_row(
-                "path-project",
-                "Active project folder",
-                root.clone(),
-                root,
-                hi == Some("storage-project"),
-                p,
-                cx,
-            )
-        } else {
-            setting_row(
-                "Active project folder",
-                "Open a robot project to inspect its folder location.",
-                hi == Some("storage-project"),
-                div()
-                    .text_size(crate::theme::ui_px(12.))
-                    .text_color(p.dim)
-                    .child("No project open"),
-                p,
-            )
-            .into_any_element()
-        };
-
-        let project_folder = section_block("Project folder", None, vec![project_row], p);
-
         div()
             .flex()
             .flex_col()
@@ -432,7 +406,6 @@ impl Hub {
             .gap_7()
             .child(dimensions)
             .child(reset)
-            .child(project_folder)
     }
 
     pub(super) fn render_viewport_settings(&self, p: Palette, cx: &Context<Self>) -> Div {

@@ -47,7 +47,7 @@ This covers the device constructors in vexide 0.9.0-beta.1. Battery telemetry is
 2. In **Tracking**, select up to eleven mounted sources, including at most one IMU. A rotation source needs a passive tracking wheel. The drive always includes its motor encoders.
 3. In **Settings**, enter a Rust name and expand **Wheels and origin**. Use **Choose drive wheels** to select the actual wheels on both sides. Check shaft connections, wheel diameter, track width and gearing. Hub validates the selected sides against CAD. Select **Done**, save and rebuild.
 
-The starter names this compound device `drivetrain`. Its `hw.drivetrain` owns the model, tracking sources and velocity configuration. Initialize it as shown in [Tracking and localization](/docs/localization/). Removing the drive releases its components without creating any standalone fields. For a project with no drive, skip these steps.
+To edit an existing drivetrain, select its named device in **Devices**. The starter names this compound device `drivetrain`. Its `hw.drivetrain` owns the model, tracking sources and velocity configuration. Initialize it as shown in [Tracking and localization](/docs/localization/). Removing the drive releases its components without creating any standalone fields. For a project with no drive, skip these steps.
 
 ## Test components in isolation
 
