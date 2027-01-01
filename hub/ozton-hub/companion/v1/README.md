@@ -94,7 +94,7 @@ For JPEG, metadata includes `projection`, `frame` (session snapshot), `stream` (
 
 ### Local Metal rendering
 
-When status advertises `motion: true`, a trusted HTTPS pairing permits display mesh transfer. Set `motion: true` on the live view and its feedback. The mode and source are fixed for a stream. This permission is separate from replay and local connection approvals. HTTPS pairings allow mesh transfer by default. Disabling iPhone 60 FPS mode restricts all paired phones to images. Status `paper: true` means project AprilTags already appear in rendered geometry.
+When status advertises `motion: true`, a trusted HTTPS pairing permits display mesh transfer. Set `motion: true` on the live view and its feedback. The mode and source are fixed for a stream. Replay controls and local connection approvals have independent permissions. Local HTTP listeners serve images. Status `paper: true` means project AprilTags already appear in rendered geometry.
 
 Clients advertising gzip can receive one continuous gzip response with a sync flush after each packet. Decompress incrementally before parsing the same framing. Metadata carries `stream`, `sequence`, `frame`, `geometry`, robot `center` and `radius`, and `fieldRadius` in metres. Without a subscription header the binary payload uses the original little-endian layout with no padding.
 
