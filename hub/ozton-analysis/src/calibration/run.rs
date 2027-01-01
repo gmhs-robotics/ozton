@@ -22,6 +22,8 @@ pub struct Run {
     pub(super) begin: f64,
     pub(super) references: Vec<super::phone::Reference>,
     pub duration: f64,
+    pub(super) interrupted: Option<String>,
+    pub(super) damaged: bool,
     pub(super) truth: Vec<(f64, RobotPose)>,
     pub(super) rows: Vec<Row>,
 }
@@ -67,12 +69,25 @@ impl Run {
         }
         let begin = event.time.ok_or("Missing route timestamp")?;
         let stream = event.stream_id;
-        let end = run
+        let terminal = run
             .end
-            .filter(|_| run.terminal == Some(RouteEvent::Completed))
             .and_then(|i| session.rows[i].time)
-            .filter(|&t| t > begin)
-            .ok_or("Route did not complete or is missing its completion event.")?;
+            .filter(|&t| t > begin);
+        let end = terminal
+            .or_else(|| {
+                session
+                    .rows
+                    .iter()
+                    .rev()
+                    .filter(|row| row.stream_id == stream)
+                    .filter_map(|row| row.time)
+                    .find(|&t| t > begin && t.is_finite())
+            })
+            .ok_or("No timed samples after route start.")?;
+        let interrupted = (terminal.is_none() || run.terminal != Some(RouteEvent::Completed))
+            .then(|| run.outcome(&session.rows).to_owned());
+        let damaged =
+            session.skipped != 0 || session.recording_integrity.is_some_and(|i| i.is_damaged());
         let build = session
             .rows
             .iter()
@@ -126,6 +141,8 @@ impl Run {
             begin,
             references: Vec::new(),
             duration: end - begin,
+            interrupted,
+            damaged,
             rows,
             truth,
         })
@@ -144,33 +161,26 @@ impl Run {
         {
             return Err("Choose the same route, alliance and side.".into());
         }
-        for (a, b) in self.build.iter().zip(&other.build) {
-            if a != b
-                && ![a, b]
-                    .iter()
-                    .any(|s| s.is_empty() || s.as_str() == "unknown")
-            {
-                return Err(
-                    "The application or firmware revisions differ. Record the same build.".into(),
-                );
-            }
+        if differs(&self.build[0], &other.build[0]) {
+            return Err("Choose recordings from the same application.".into());
         }
+        Ok(())
+    }
+
+    // Motor, battery and sensor fits use paired measurements within each run.
+    // Only a sample-by-time trajectory comparison needs the same program and pose.
+    pub(super) fn same_trajectory(&self, other: &Self) -> bool {
         let a = self.start;
         let b = other.start;
         let distance = (a.x_m - b.x_m).hypot(a.y_m - b.y_m);
         let angle = wrap(a.heading_rad - b.heading_rad).abs();
-        if !distance.is_finite()
-            || !angle.is_finite()
-            || distance > MAX_START_M
-            || angle > MAX_START_RAD
-        {
-            return Err(format!(
-                "Starts differ by {:.0} mm and {:.1}°. Use runs within 75 mm and 5°.",
-                distance * 1000.,
-                angle.to_degrees()
-            ));
-        }
-        Ok(())
+        distance <= MAX_START_M
+            && angle <= MAX_START_RAD
+            && !self
+                .build
+                .iter()
+                .zip(&other.build)
+                .any(|(a, b)| differs(a, b))
     }
 
     pub fn samples<'a>(&'a self, kind: &'a str, port: Option<u8>) -> impl Iterator<Item = &'a Row> {
@@ -178,6 +188,10 @@ impl Run {
             r.kind == kind && port.is_none_or(|p| r.num("port") == Some(f64::from(p)))
         })
     }
+}
+
+fn differs(a: &str, b: &str) -> bool {
+    a != b && ![a, b].iter().any(|s| matches!(*s, "" | "unknown"))
 }
 
 fn recorded_field(session: &Session) -> Result<Option<&'static str>, String> {

@@ -299,7 +299,7 @@ mod smart_port {
             let mut receipts = Self::default();
             for run in runs {
                 // A dropped log row is indistinguishable from packet loss.
-                let complete = run.samples("TELEMETRY_GAP", None).next().is_none();
+                let complete = !run.damaged && run.samples("TELEMETRY_GAP", None).next().is_none();
                 let mut previous: Option<u32> = None;
                 for row in run.samples("SMART_PORT", Some(port)) {
                     if let Some((sample, delivery)) = row

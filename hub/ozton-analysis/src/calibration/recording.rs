@@ -38,11 +38,6 @@ impl Run {
         if sessions.is_empty() {
             return Err("Empty recording".into());
         }
-        if sessions.iter().any(|session| {
-            session.recording_integrity.is_some_and(|i| i.is_damaged()) || session.skipped != 0
-        }) {
-            return Err("Damaged or incomplete session. Finish capture and retry.".into());
-        }
         Ok((sessions, input.digest.finalize().into()))
     }
 }
@@ -187,7 +182,7 @@ fn fit(
         if dataset.runs.is_empty() {
             result
                 .issues
-                .push("Include a completed physical robot recording.".into());
+                .push("Include a physical robot recording with timed motion data.".into());
         } else {
             let baseline = simulate(&dataset.runs).and_then(|path| {
                 let run = Run::read(&path)?;
@@ -203,7 +198,29 @@ fn fit(
             }
         }
     }
+    for run in &dataset.runs {
+        if let Some(reason) = &run.interrupted {
+            result.issues.push(format!(
+                "{} · Using {:.2} s of recorded motion ({reason}).",
+                run.path.display(),
+                run.duration
+            ));
+        }
+        if run.damaged {
+            result.issues.push(format!(
+                "{} · Using decoded frames only. Recording contains missing or corrupt data.",
+                run.path.display()
+            ));
+        }
+    }
     let mut comparisons = super::comparison::session_errors(&dataset.runs);
+    if dataset
+        .runs
+        .iter()
+        .any(|a| dataset.runs.iter().any(|b| !a.same_trajectory(b)))
+    {
+        comparisons.push("Device fits include different revisions or starting poses. Trajectory comparisons use matching pairs only.".into());
+    }
     // Independent pose sessions can be compared even without firmware route events.
     for (i, (path, inputs, owner)) in recordings.iter().enumerate() {
         for (other, sources, other_owner) in recordings.iter().skip(i + 1) {

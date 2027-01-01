@@ -113,16 +113,6 @@ impl Goal {
         }
     }
 
-    pub(super) fn initial_pin(self) -> Option<Surface> {
-        let half = DVec2::splat(crate::catalog::stack::PIN_RADIUS_M);
-        Surface::rectangle(
-            self.center - half,
-            self.center + half,
-            qty!((crate::catalog::stack::PIN_HALF_LENGTH_M) m),
-        )?
-        .with_base_height(self.kind.height())
-    }
-
     pub fn footprint(self) -> Option<Surface> {
         self.band(Self::HOUSING_WIDTH, Length::default(), self.kind.height())
     }

@@ -15,7 +15,7 @@ pub fn fit_sessions(paths: &[PathBuf], root: &Path, current: &Calibration) -> Se
 }
 
 fn baseline(root: &Path, runs: &[Run]) -> Result<PathBuf, String> {
-    let reference = runs.first().ok_or("Missing physical robot recording.")?;
+    let reference = runs.last().ok_or("Missing physical robot recording.")?;
     let plan = plan(root, reference, runs)?;
     let outcome = plan
         .wait(Some(&Library::default()))
@@ -24,14 +24,11 @@ fn baseline(root: &Path, runs: &[Run]) -> Result<PathBuf, String> {
         .into_iter()
         .next()
         .ok_or("Simulation job produced no recording.")?;
-    if !outcome.completed {
-        return Err(outcome
+    outcome.log_path.ok_or_else(|| {
+        outcome
             .stop_reason
-            .unwrap_or_else(|| "The simulated route did not complete.".into()));
-    }
-    outcome
-        .log_path
-        .ok_or_else(|| "Simulation recording was not saved.".into())
+            .unwrap_or_else(|| "Simulation recording was not saved.".into())
+    })
 }
 
 fn plan(root: &Path, reference: &Run, runs: &[Run]) -> Result<Plan, String> {

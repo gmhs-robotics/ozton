@@ -6,6 +6,43 @@ use super::{fixtures::fixture, *};
 use crate::log::RecordingFile;
 
 #[test]
+fn calibration_uses_recorded_samples_when_autonomous_ends_early() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("partial.log");
+    fixture(&path, Source::PhysicalHardware, 0., 0.32, "Straight");
+    let (mut session, digest) = Run::recording(&path).unwrap();
+    session
+        .rows
+        .retain(|row| !row.text("message").starts_with("Completed route"));
+    let run = Run::from_session(&path, session, digest).unwrap();
+    assert_eq!(run.samples("TRACKING_INPUT", None).count(), 100);
+    assert!((run.duration - 1.98).abs() < 1e-6);
+}
+
+#[test]
+fn truncated_tail_and_mixed_revisions_keep_device_samples() {
+    use std::io::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut data = Dataset::default();
+    for name in ["first", "second"] {
+        let path = tmp.path().join(name);
+        fixture(&path, Source::PhysicalHardware, 0., 0.32, "Straight");
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(name.as_bytes())
+            .unwrap();
+        let mut run = Run::read(&path).unwrap();
+        assert!(run.damaged);
+        run.build[1] = name.to_owned();
+        assert_eq!(run.samples("TRACKING_INPUT", None).count(), 100);
+        data.add(run).unwrap();
+    }
+    assert!(comparison::session_errors(data.runs()).is_empty());
+}
+
+#[test]
 fn paired_recordings_fit_and_reject_incompatible_evidence() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
@@ -72,11 +109,16 @@ fn paired_recordings_fit_and_reject_incompatible_evidence() {
         let path = root.join(format!("{name}.log"));
         fixture(&path, source, x, width, route);
         let result = data.add(Run::read(&path).unwrap());
-        if matches!(name, "wrong" | "distant") {
+        if name == "wrong" {
             assert!(result.is_err());
             continue;
         }
         result.unwrap();
+        if name == "distant" {
+            assert!(comparison::session_errors(data.runs()).is_empty());
+            data.remove(1);
+            continue;
+        }
         assert!(data.add(Run::read(&path).unwrap()).is_err());
         let copy = root.join("copy.log");
         std::fs::copy(&path, &copy).unwrap();

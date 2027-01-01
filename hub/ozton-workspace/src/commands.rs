@@ -67,7 +67,7 @@ const DESKTOP: &[Command] = &[
     },
     Command {
         name: "calibrate-sessions",
-        tool: tool!("Calibrate from physical and optional camera OZLOG sessions. Runs a complete Ultra-quality simulation of the trusted project and returns proposed changes. The last physical run validates a multi-run fit.",false,false;directory:Option<String>,sessions:Vec<String>,),
+        tool: tool!("Calibrate from physical and optional camera OZLOG sessions. Runs an Ultra-quality simulation of the trusted project and fits available samples even when a route stops early. The last physical run validates a multi-run fit.",false,false;directory:Option<String>,sessions:Vec<String>,),
     },
     Command {
         name: "hub-open-project",
