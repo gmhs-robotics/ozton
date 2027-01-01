@@ -104,7 +104,26 @@ impl Hub {
         } else {
             Command::Navigate(Page::Robot)
         };
-        vec![command("Return to Start Screen", Some("home"), None, home)]
+        let mut items = Vec::new();
+        if self.model.root().is_some() {
+            items.extend([
+                command(
+                    "Open Project Folder",
+                    Some("folder"),
+                    None,
+                    Command::OpenProjectFolder,
+                ),
+                command(
+                    "Copy Project Folder Path",
+                    Some("copy"),
+                    None,
+                    Command::CopyProjectFolderPath,
+                ),
+                MenuItem::Separator,
+            ]);
+        }
+        items.push(command("Return to Start Screen", Some("home"), None, home));
+        items
     }
 
     pub(crate) fn navigation_menu_items(&self) -> Vec<MenuItem> {

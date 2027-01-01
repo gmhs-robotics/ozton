@@ -147,7 +147,11 @@ impl Hub {
             })
             .child(popup_button(
                 Button::new("project")
-                    .tooltip(name.to_owned())
+                    .tooltip(
+                        self.model
+                            .root()
+                            .map_or_else(|| name.to_owned(), |root| root.display().to_string()),
+                    )
                     .child(icon("folder", p.muted))
                     .when(!minimal, |el| {
                         el.child(
