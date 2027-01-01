@@ -112,10 +112,13 @@ impl Viewport {
                 }
                 self.stats = Some(stats);
                 self.cadence.record(Instant::now());
+                true
             }
-            Err(e) => self.error = Some(e.to_string()),
+            Err(e) => {
+                self.error = Some(e.to_string());
+                false
+            }
         }
-        true
     }
 
     // Allow only one outstanding frame per viewport.
