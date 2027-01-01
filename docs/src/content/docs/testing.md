@@ -22,13 +22,13 @@ Compare changes using the same seeds, physics settings, duration and starting di
 
 ## Connect an MCP client
 
-In **Settings → Agent & MCP**, check **Local MCP server** and its loopback address. Configure a Streamable HTTP client for the displayed endpoint, normally `http://127.0.0.1:8721/mcp`. Approve the connection in Hub. For a separate headless process, run from the checkout root
+Keep the desktop open and go to **Settings → Agent & MCP**. Use **Copy URL** for the Streamable HTTP endpoint, normally `http://127.0.0.1:8721/mcp`. Create a separate key for each client. **Copy read key** permits inspection. **Copy test key** also permits edits and simulations across projects. Creating a key approves the client once.
 
-```sh
-cargo run --locked -p ozton-hub -- --mcp
-```
+In T3, set the Ozton MCP server URL and add the `Authorization` header. Paste the complete copied value, including its `Bearer ` prefix, into the private header field. Save and reconnect. Keep the value out of chat, source control and logs. Hub stores only a digest and displays a client ID for each key.
 
-**Standalone mode** requires explicit paths. **Read-only tools** allows inspection and blocks simulations. Start with `workspace_state` to check the selected project and recording. Use `inspect`, `channels` and `events` before requesting individual numeric samples with `series`.
+A reconnect or desktop restart reuses the key. The desktop owns running jobs, so a client disconnect leaves them running. **Revoke** blocks the key on existing sessions and future connections. To stop a running job, cancel it separately. Review client activity in **Output** or with `output_history {"source":"mcp"}`.
+
+Call `recent_activity` first to see current sessions, recent events and failures. Use `sim_job_results` with an existing job ID and `verdict: "failed"` to locate trials. Pass `job_id` and `run_id` to `events` or `telemetry_window` to inspect an existing recording.
 
 ## Submit a repeatable job
 
@@ -66,22 +66,3 @@ Turn on **Compare nominal and perturbed runs** in Hub or submit a job with `"kin
 These ranges are estimates for testing sensitivity. To keep an installed value unchanged, set its multiplier to `[1, 1]` or its time offset or IMU error to `[0, 0]`. Supply only the ranges you want to change, using equal endpoints for a fixed value. For example, `"uncertainty": {"grip_scale": [0.9, 0.9]}` fixes the grip multiplier while sampling the remaining defaults. Adding an `uncertainty` object to a batch, optimization or synchronous `sim_batch` also enables pairing. Ordinary jobs keep their existing settings. Both runs count toward the 512-run cap.
 
 Check `readiness` for the whole job and each leaderboard entry. The two pass rates use pairs with both verdicts available. A stopped run fails. A completed run without a goal or assertion stays ungraded. Retention is the fraction of nominal passes that also passed under perturbation. It is null when there are no graded nominal passes. Use `trial.pair_id` to match runs, then inspect `trial.pose_jitter` in metres and radians and `trial.overrides`. Reuse the seed and the same inputs to repeat the failure.
-
-## Submit the same test from a terminal
-
-Keep Hub running with the starter open. From a second terminal in the Ozton checkout, use the desktop binary as a client. These commands use shell quoting for Bash.
-
-```sh
-./target/debug/ozton sim-routes
-./target/debug/ozton sim-job-submit '{"route":"Drivetrain Test","seeds":[41,42,43],"duration_s":10,"jitter_mm":10,"heading_jitter_deg":2,"save_logs":"all"}'
-./target/debug/ozton sim-job-status
-```
-
-Pass a job ID after `sim-job-status` for details or after `sim-job-cancel` to stop it. Asynchronous CLI jobs need the desktop process to own the workers. If Hub is in standalone mode, pass the project directory to `sim-routes` and add a `directory` field to the submission.
-
-For synchronous scripts without Hub running, use `sim-run` or `sim-batch` with an explicit `"directory"` field. Both execute through the same simulation runner and wait for completion: `sim-run` saves a replay log and mounts the project `sd/` directory (serialized with the workspace writer lock), while `sim-batch` and asynchronous `sim-job-*` workers keep isolated storage.
-
-```sh
-./target/debug/ozton sim-run '{"directory":"examples/drivetrain-28002a","duration_s":10,"seed":42}'
-./target/debug/ozton sim-batch '{"directory":"examples/drivetrain-28002a","count":4,"duration_s":10,"jitter_mm":10,"heading_jitter_deg":2}'
-```

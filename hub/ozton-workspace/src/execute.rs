@@ -11,7 +11,7 @@ pub struct Request {
 
 pub fn execute(
     request: Request,
-    snapshot: Option<&HubSnapshot>,
+    snapshot: &HubSnapshot,
     read_only: bool,
 ) -> Result<Value, WorkspaceError> {
     let name = crate::commands::canonical_name(&request.name);
@@ -43,12 +43,9 @@ pub fn execute(
         file.lock()?;
         Some(file)
     };
-    let mut summary = serde_json::json!({"running":false});
-    if let Some(snapshot) = snapshot {
-        summary = serde_json::to_value(&snapshot.summary)?;
-        summary["running"] = true.into();
-        summary["in_memory_session"] = snapshot.active_session.is_some().into();
-    }
+    let mut summary = serde_json::to_value(&snapshot.summary)?;
+    summary["running"] = true.into();
+    summary["in_memory_session"] = snapshot.active_session.is_some().into();
     let command = name.replace('_', "-");
     if name == "workspace_state" {
         return Ok(serde_json::json!({"schema_version":1,"command":command,"result":summary}));
@@ -73,7 +70,8 @@ pub fn execute(
         let recorded;
         let session = if source.use_live_hub {
             snapshot
-                .and_then(|s| s.active_session.as_deref())
+                .active_session
+                .as_deref()
                 .ok_or("No active recording")?
         } else if name == "inspect" {
             return operations::inspect(&source.log);
@@ -133,7 +131,7 @@ impl SessionSource {
         let log = explicit_log
             .or(hub_log)
             .or_else(|| use_live_hub.then_some("<live>"));
-        let log = log.ok_or("No running Ozton Hub instance with an open log; open a recording in Ozton Hub or pass an explicit 'log' path.")?;
+        let log = log.ok_or("Open a recording in Ozton Hub or pass an explicit 'log' path.")?;
 
         Ok(Self {
             log: log.to_owned(),
@@ -177,7 +175,7 @@ mod tests {
             "series",
             json!({"limit":1,"start_s":1,"offset":1,"channel":"Left motor","end_s":3}),
         );
-        let response = execute(query, Some(&snapshot), true).unwrap();
+        let response = execute(query, &snapshot, true).unwrap();
         assert_eq!(
             response["result"],
             json!({"offset":1,"count":1,"next_offset":2,"items":[[2.0,12.0]]})
@@ -192,7 +190,7 @@ mod tests {
         snapshot.active_session = Some(crate::log::Session::default().into());
         let value = execute(
             request("recent_activity", json!({"lookback_s":1,"limit":1})),
-            Some(&snapshot),
+            &snapshot,
             true,
         )
         .unwrap();
@@ -203,7 +201,7 @@ mod tests {
         assert!(recent["output"]["hub"].is_object());
         assert!(execute(
             request("recent_activity", json!({"limit":31})),
-            Some(&snapshot),
+            &snapshot,
             true
         )
         .is_err());
@@ -222,13 +220,7 @@ mod tests {
             active_session: Some(session.into()),
             ..Default::default()
         };
-        let call = |arguments| {
-            execute(
-                request("telemetry_window", arguments),
-                Some(&snapshot),
-                true,
-            )
-        };
+        let call = |arguments| execute(request("telemetry_window", arguments), &snapshot, true);
         let result = call(json!({"contains":"MOTOR","samples":2})).unwrap();
         let page = &result["result"];
         assert_eq!(page["start_s"], 5.);
@@ -248,7 +240,7 @@ mod tests {
         assert!(!field.read_only);
         let args = json!({"action":{"operation":"field","session":1,"layout":"override_skills","estimate_physics":true}});
         assert!((field.decode)(request("hub_field", args.clone()).arguments).is_ok());
-        assert!(execute(request("hub_field", args), None, true).is_err());
+        assert!(execute(request("hub_field", args), &HubSnapshot::default(), true).is_err());
         for operation in ["usb_control", "start_robot", "upload"] {
             let args = request(
                 "hub_field",
@@ -269,7 +261,7 @@ mod tests {
     #[test]
     fn only_registered_operations_can_run_and_aliases_keep_permissions() {
         let rejected = |name| {
-            execute(request(name, json!({})), None, true)
+            execute(request(name, json!({})), &HubSnapshot::default(), true)
                 .unwrap_err()
                 .to_string()
         };
@@ -282,7 +274,12 @@ mod tests {
         ] {
             assert_eq!(rejected(name), "This session is read-only");
         }
-        assert!(execute(request("sim_job_status", json!({})), None, true).is_ok());
+        assert!(execute(
+            request("sim_job_status", json!({})),
+            &HubSnapshot::default(),
+            true
+        )
+        .is_ok());
         assert_eq!(rejected("decode"), "Unknown operation");
         assert_eq!(rejected("sim_import_onshape"), "This session is read-only");
         assert_eq!(
@@ -315,7 +312,7 @@ mod tests {
                 "left_session":0, "right_session":0, "max_gap_s":0.1, "left_second_s":1, "right_second_s":2
             }),
         );
-        assert!(execute(query, None, true)
+        assert!(execute(query, &HubSnapshot::default(), true)
             .unwrap_err()
             .to_string()
             .contains("both elapsed origins"));
