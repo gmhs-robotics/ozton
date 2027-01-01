@@ -1,13 +1,11 @@
 //! Paired autonomous-run identification. Fits consume measured channels only.
 mod alignment;
 mod comparison;
-mod dynamics;
 mod fit;
 mod motors;
 mod phone;
 mod proposal;
 mod recording;
-mod replay;
 mod report;
 mod run;
 mod sensors;
@@ -15,11 +13,11 @@ mod smart_port;
 
 pub use fit::Sample;
 use fit::{error, solve};
-use ozton_robot::{calibration::Calibration, Robot};
+use ozton_robot::{Robot, calibration::Calibration};
 use ozton_robot_model::RobotCadBundle;
 pub use proposal::{Proposal, ValueChange};
-pub use recording::{fit_sessions, fit_sessions_with_methods, SessionFit};
-pub use report::{CalibrationMethod, FitContext, MethodResult, DEFAULT_METHODS};
+pub use recording::{SessionFit, fit_recordings, fit_sessions, fit_sessions_with_methods};
+pub use report::{CalibrationMethod, DEFAULT_METHODS, FitContext, MethodResult};
 pub use run::Run;
 
 const MAX_GAP_S: f64 = 0.25;
@@ -69,7 +67,7 @@ impl Dataset {
     }
 
     pub fn solve(&self, robot: &Robot) -> Result<Report, String> {
-        self.solve_with_model(robot, None)
+        self.solve_with_current(robot, &Calibration::default())
     }
 
     pub fn solve_project(
@@ -79,14 +77,10 @@ impl Dataset {
     ) -> Result<Report, String> {
         let bundle = RobotCadBundle::load_file(&RobotCadBundle::path_for_project(root), Some(root))
             .map_err(|e| e.to_string())?;
-        self.solve_with_model(&bundle.description(), Some((&bundle, current)))
+        self.solve_with_current(&bundle.description(), current)
     }
 
-    fn solve_with_model(
-        &self,
-        robot: &Robot,
-        model: Option<(&RobotCadBundle, &Calibration)>,
-    ) -> Result<Report, String> {
+    fn solve_with_current(&self, robot: &Robot, current: &Calibration) -> Result<Report, String> {
         robot.validate_model().map_err(|e| e.to_string())?;
         let (sim, mut train): (Vec<_>, Vec<_>) = self.runs.iter().partition(|r| r.simulation);
         if sim.is_empty() || train.is_empty() {
@@ -98,9 +92,7 @@ impl Dataset {
             Vec::new()
         };
         let data = Data { sim, train, test };
-        let (bundle, mut current) = model
-            .map(|(bundle, current)| (Some(bundle), current.clone()))
-            .unwrap_or_default();
+        let mut current = current.clone();
         let mut report = Report {
             profile: Calibration::default(),
             sections: data.comparisons(),
@@ -109,7 +101,6 @@ impl Dataset {
             let result = method(&FitContext {
                 data: &data,
                 robot,
-                model: bundle,
                 current: &current,
             });
             result

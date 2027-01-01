@@ -4,8 +4,8 @@ use ozton_robot::calibration::Calibration;
 
 use crate::{
     shell::Hub,
-    theme::{ui_px, Palette},
-    ui::{icons::icon, Button},
+    theme::{Palette, ui_px},
+    ui::{Button, icons::icon},
 };
 
 impl Hub {
@@ -18,29 +18,45 @@ impl Hub {
             .project
             .as_ref()
             .and_then(|p| p.calibration.as_ref());
-        let status = if busy {
-            "Aligning sessions…"
-        } else if count < 2 {
-            "Select sessions to compare."
-        } else {
-            "Alignment uses recorded motion and route start events."
-        };
-        let instruction = "Use the same field, route, build and starting pose. Include simulated and measured sessions to fit hardware. With multiple physical runs, the last one is held out for validation.";
+        let instruction = "Include physical recordings from the same route, field and start. Add camera observations when available. Hub runs the full route in Ultra quality and holds out the last physical recording for validation.";
         let mut body = div()
             .flex()
             .flex_col()
             .min_w_0()
             .gap_3()
             .child(div().text_color(p.muted).child(instruction))
-            .child(div().text_color(p.dim).child("Command replay needs two real runs with clean starts from rest. Log motor requests and shaft feedback for each takeoff, coast and turn."))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_3()
                     .flex_wrap()
-                    .child(counter("Sessions",count,p))
-                    .child(div().text_color(p.dim).child(status)),
+                    .child(counter("Sessions", count, p))
+                    .child(
+                        Button::Primary
+                            .component("calibration-fit", !busy && count > 0, p)
+                            .child(if busy {
+                                "Running calibration…"
+                            } else {
+                                "Run calibration"
+                            })
+                            .on_click(cx.listener(|hub, _, _, cx| {
+                                let paths = hub.model.calibration.fit.sessions.clone();
+                                hub.model.fit_calibration(paths);
+                                cx.notify();
+                            })),
+                    )
+                    .when_some(state.fit.baseline.clone(), |row, path| {
+                        row.child(
+                            Button::Secondary
+                                .component("calibration-baseline", true, p)
+                                .child("Open simulation baseline")
+                                .on_click(cx.listener(move |hub, _, _, cx| {
+                                    hub.model.open_recordings(vec![path.clone()], Vec::new());
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             );
         for issue in &state.fit.issues {
             body = body.child(div().text_color(p.yellow).child(issue.clone()));
