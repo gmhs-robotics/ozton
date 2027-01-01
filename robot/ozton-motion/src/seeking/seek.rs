@@ -31,7 +31,7 @@ pub(super) enum Command<'a> {
     StraightPoint(DVec2),
     Heading(Angle),
     TurnPoint(DVec2),
-    Point(DVec2),
+    Point(DVec2, DVec2),
     StraightPose(Pose),
     Pose(Pose),
     Arc(Length, Angle),
@@ -84,10 +84,14 @@ impl<'a> SeekMotion<'a> {
                 Command::Travel(d, _) => d.value.is_finite() && d.value >= 0.0,
                 Command::Relative(s) => s.value.is_finite(),
                 Command::Heading(h) | Command::Swing(h) => h.value.is_finite(),
-                Command::Point(p)
-                | Command::TurnPoint(p)
-                | Command::ForwardTo(p)
-                | Command::StraightPoint(p) => p.is_finite(),
+                Command::Point(p, offset) => {
+                    p.is_finite()
+                        && offset.is_finite()
+                        && (offset == DVec2::ZERO || offset.y != 0.0)
+                }
+                Command::TurnPoint(p) | Command::ForwardTo(p) | Command::StraightPoint(p) => {
+                    p.is_finite()
+                }
                 Command::Pose(p) | Command::StraightPose(p) => p.is_finite(),
                 Command::Arc(r, s) => {
                     r.value.is_finite()
@@ -112,7 +116,8 @@ impl Mirrorable for SeekMotion<'_> {
             Command::StraightPoint(p) => Command::StraightPoint(transform.point(p)),
             Command::Heading(h) => Command::Heading(transform.heading(h)),
             Command::TurnPoint(p) => Command::TurnPoint(transform.point(p)),
-            Command::Point(p) => Command::Point(transform.point(p)),
+            // The physical tool stays on the same side of the robot when the field mirrors.
+            Command::Point(p, offset) => Command::Point(transform.point(p), offset),
             Command::StraightPose(p) => Command::StraightPose(transform.pose(p)),
             Command::Pose(p) => Command::Pose(transform.pose(p)),
             Command::Arc(r, s) => Command::Arc(r, transform.sweep(s)),
@@ -138,7 +143,8 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
             | Command::Swing(_)
             | Command::Relative(_)
             | Command::ForwardTo(_) => Handoff::Stop,
-            Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
+            Command::Point(_, offset) if offset != DVec2::ZERO => Handoff::Stop,
+            Command::Point(..) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
             _ => Handoff::Continuous,
         }
     }
@@ -151,7 +157,8 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
             | Command::Relative(_)
             | Command::StraightPose(_)
             | Command::ForwardTo(_) => Handoff::Stop,
-            Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
+            Command::Point(_, offset) if offset != DVec2::ZERO => Handoff::Stop,
+            Command::Point(..) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
             _ => Handoff::Continuous,
         }
     }
@@ -166,7 +173,8 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
             }
             Command::Arc(_, _) => Some(TravelDirection::Forward),
             Command::Path(_) => Some(self.engine.travel.unwrap_or(TravelDirection::Forward)),
-            Command::Point(_) | Command::Pose(_) => self.engine.travel,
+            Command::Point(_, offset) if offset != DVec2::ZERO => None,
+            Command::Point(..) | Command::Pose(_) => self.engine.travel,
             _ => None,
         }
     }
@@ -316,6 +324,7 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
                     ctx,
                     DifferentialTarget::DriveToPoint {
                         target: point,
+                        offset: DVec2::ZERO,
                         reverse,
                         maximum_speed: speed,
                     },
@@ -351,12 +360,17 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
                 )
                 .await
             }
-            Command::Point(target) => {
+            Command::Point(target, offset) => {
                 run_target(
                     ctx,
                     DifferentialTarget::DriveToPoint {
                         target,
-                        reverse: reverse_for(target),
+                        offset,
+                        reverse: if offset == DVec2::ZERO {
+                            reverse_for(target)
+                        } else {
+                            offset.y < 0.0
+                        },
                         maximum_speed: speed,
                     },
                     config,
@@ -394,6 +408,7 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
                         ctx,
                         DifferentialTarget::DriveToPoint {
                             target: pose.position,
+                            offset: DVec2::ZERO,
                             reverse,
                             maximum_speed: speed,
                         },
@@ -642,8 +657,8 @@ mod progress {
                         .abs(),
                 )
             }
-            DifferentialTarget::DriveToPoint { target, .. } => {
-                Some(feedback.pose.position.distance(*target))
+            DifferentialTarget::DriveToPoint { target, offset, .. } => {
+                Some(feedback.pose.transform_point(*offset).distance(*target))
             }
             DifferentialTarget::DriveToPose { target, .. } => {
                 let dist = feedback.pose.position.distance(target.position);
@@ -703,10 +718,15 @@ mod intent {
                 (target.x, target.y, heading, 0.0, 0.0)
             }
             DifferentialTarget::DriveToPoint {
-                target, reverse, ..
+                target,
+                offset,
+                reverse,
+                ..
             } => {
                 let b = bearing(target - start.position);
-                let h = if reverse {
+                let h = if offset != DVec2::ZERO {
+                    wrap_heading(b - bearing(offset)).value
+                } else if reverse {
                     wrap_heading(b + qty!(180 deg)).value
                 } else {
                     b.value

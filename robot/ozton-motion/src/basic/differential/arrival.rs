@@ -21,8 +21,8 @@ impl DifferentialFeedback {
                 let delta = target - pose.position;
                 delta.length() <= position || facing(ozton_math::geometry::bearing(delta))
             }
-            DifferentialTarget::DriveToPoint { target, .. } => {
-                pose.position.distance(target) <= position
+            DifferentialTarget::DriveToPoint { target, offset, .. } => {
+                pose.transform_point(offset).distance(target) <= position
             }
             DifferentialTarget::DriveToPose { target, .. } => {
                 pose.position.distance(target.position) <= position && facing(target.heading)
@@ -81,4 +81,51 @@ fn settling_must_stay_inside_the_requested_pose_tolerance() {
     assert!(ready(-DVec2::Y * 0.020));
     assert!(!ready(DVec2::X * (options.position_tolerance.value * 1.05)));
     assert!(controller.pose_recentering);
+}
+
+#[test]
+fn point_offset_follows_pose_updates_and_stops_at_the_tool() {
+    use ozton_math::qty;
+
+    let mut options = DriveOptions::differential(qty!(0.33 m), qty!(0.6 m/s));
+    options.position_tolerance = qty!(6 mm);
+    let mut controller = DifferentialFeedback::new(DriveTuning::new());
+    let offset = DVec2::new(-0.02, 0.2);
+    let aligned = Pose::new(DVec2::new(0.5, 0.3), qty!(90 deg));
+    let target = DifferentialTarget::DriveToPoint {
+        target: aligned.transform_point(offset),
+        offset,
+        reverse: false,
+        maximum_speed: options.maximum_wheel_speed,
+    };
+    let mut step = |pose: Pose| {
+        let feedback = Feedback {
+            time: Duration::ZERO,
+            pose,
+            tilt: None,
+            forward_travel: Length::ZERO,
+            forward_velocity: Velocity::ZERO,
+            lateral_velocity: Velocity::ZERO,
+            angular_velocity: AngularVelocity::ZERO,
+            ranges: [None; ozton_math::localization::observation::MAX_RANGES],
+            reset_accepted: false,
+        };
+        controller.desired(target, feedback, Duration::from_millis(10), options)
+    };
+    let ([left, right], ready) = step(Pose {
+        position: aligned.position + DVec2::X * 0.03,
+        ..aligned
+    });
+    assert!(!ready && left + right > 0.);
+    let ([left, right], ready) = step(Pose {
+        position: aligned.position - DVec2::Y * 0.015,
+        ..aligned
+    });
+    assert!(!ready && left > right);
+    let ([left, right], ready) = step(Pose {
+        position: aligned.position - DVec2::X * 0.01,
+        ..aligned
+    });
+    assert!(!ready && left + right < 0.);
+    assert_eq!(step(aligned), ([0., 0.], true));
 }
