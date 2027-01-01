@@ -47,7 +47,9 @@ pub(crate) struct Pane {
     pending_controls: Vec<FieldControl>,
     pub(crate) sim_score: Option<ozton_simulator::ScoreRecord>,
     pending_score: Option<ozton_simulator::ScoreRecord>,
-    last_size: [u32; 2],
+    submitted_pixels: [u32; 2],
+    submitted_size: [f32; 2],
+    presented_size: Option<[f32; 2]>,
     last_scene: Option<FieldSceneState>,
     last_robot_selection: Option<RobotSelection>,
     last_robot_origins: bool,
@@ -423,6 +425,7 @@ impl Hub {
         let pane = self.views.entry(id).or_default();
         let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
+            pane.presented_size = Some(pane.submitted_size);
             pane.matrix = pane.pending_matrix.take();
             std::mem::swap(&mut pane.comparisons, &mut pane.pending_comparisons);
             pane.cloud = pane.pending_cloud.take();
@@ -547,7 +550,8 @@ impl Hub {
         let hide_saved_strings =
             id == 0 && (robot_focus.is_some() || string.is_some() || m.robot_ui.adding.is_some());
 
-        pane.dirty |= pixels != pane.last_size
+        pane.dirty |= pixels != pane.submitted_pixels
+            || size != pane.submitted_size
             || pane.time != time
             || pane.last_scene != scene_key
             || pane.revision.0 != revision
@@ -571,7 +575,8 @@ impl Hub {
             && pixels.iter().all(|&v| v > 1)
             && pane.pacer.admit(std::time::Instant::now(), fps)
         {
-            pane.last_size = pixels;
+            pane.submitted_pixels = pixels;
+            pane.submitted_size = size;
             pane.time = time;
             pane.last_scene = scene_key;
             if id == 0 {
@@ -720,16 +725,28 @@ impl Hub {
                 },
             );
         }
+        if pane.gpu.pending() && pane.presented_size != Some(size) {
+            w.request_animation_frame();
+        }
+        let pane_size = size;
+        let size = pane.presented_size.unwrap_or(pane_size);
         let measurement = pane.bounds.clone();
         let image_measurement = pane.image_bounds.clone();
-        let mut image = div().relative().w(px(size[0])).h(px(size[1])).child(
-            canvas(
-                move |bounds, _, _| image_measurement.set(bounds),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_full(),
-        );
+        // GPUI can lay out the resized pane before its GPU frame completes.
+        // Keep projected overlays and picking in the displayed frame's space.
+        let mut image = div()
+            .relative()
+            .flex_none()
+            .w(px(size[0]))
+            .h(px(size[1]))
+            .child(
+                canvas(
+                    move |bounds, _, _| image_measurement.set(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            );
         if let Some(frame) = &pane.gpu.image {
             image = image.child(frame.element());
         }
@@ -791,24 +808,29 @@ impl Hub {
             .bg(p.deep)
             .overflow_hidden()
             .child(
-                canvas(move |b, _, _| measurement.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
-            )
-            .child(image);
-        if let Some(error) = &pane.gpu.error {
-            scene = scene.child(
-                div()
-                    .absolute()
-                    .p_4()
-                    .bg(p.panel)
-                    .text_color(p.red)
-                    .child(error.clone()),
+                canvas(
+                    move |bounds, window, _| {
+                        if measurement.replace(bounds).size != bounds.size {
+                            window.request_animation_frame();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0()
+                .size_full(),
             );
-        }
+        let render_error = pane.gpu.error.as_ref().map(|error| {
+            div()
+                .absolute()
+                .p_4()
+                .bg(p.panel)
+                .text_color(p.red)
+                .child(error.clone())
+        });
         if gizmos.particles {
             if let (Some(cloud), Some(frame)) = (&pane.cloud, &pane.gpu.picking) {
-                scene = scene.child(cloud.overlay(frame.view_proj, p, size));
+                image = image.child(cloud.overlay(frame.view_proj, p, size));
             }
         }
         let cube_hover = pane.cube_hover;
@@ -837,16 +859,19 @@ impl Hub {
                 .and_then(|pt| pane.strings.hit(pt))
                 .map(str::to_owned);
         }
-        scene = scene
-            .child(self.gestures(id, &focus, cx))
-            .children(field_controls)
-            .children(evidence);
+        image = image.children(field_controls).children(evidence);
         if let Some(matrix) = matrix.filter(|_| id == 0) {
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
-            scene = self.overlay_markers(scene, matrix, rect, p, cx);
+            image = self.overlay_markers(image, matrix, rect, p, cx);
         }
+        scene = scene
+            .child(self.gestures(id, &focus, cx))
+            .child(image)
+            .children(render_error);
         let brain_overlay = (id != 0)
-            .then(|| self.brain_corner_overlay(id, (size[0], size[1]), w.scale_factor(), p, cx))
+            .then(|| {
+                self.brain_corner_overlay(id, (pane_size[0], pane_size[1]), w.scale_factor(), p, cx)
+            })
             .flatten();
         let brain_dragging = self.brain.dragging.is_some() || self.brain.resizing.is_some();
         let bars = self.competition_bars(id, p, w, cx);
