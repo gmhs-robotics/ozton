@@ -101,8 +101,26 @@ impl SimWorld {
         let mut sample_scene = false;
         for cmd in cmds {
             match cmd {
+                HubCommand::UsbWrite(bytes) => {
+                    if self.physics.competition().flags & ozton_simulator::competition::DISABLED
+                        != 0
+                        && self.ipc.usb_input.len() + bytes.len() <= 8192
+                    {
+                        self.ipc.usb_input.extend(bytes);
+                    }
+                }
+                HubCommand::SetCompetition(flags)
+                    if self.waiting_for_route
+                        && flags == ozton_simulator::competition::AUTONOMOUS =>
+                {
+                    self.auto_start = Some((
+                        now_ms.round().max(360.0),
+                        ozton_simulator::competition::RunMode::Autonomous,
+                    ));
+                }
                 HubCommand::SetCompetition(flags) => self.switch(flags),
                 HubCommand::RunMatch(timing) => {
+                    self.begin_run();
                     self.auto_start = Some((
                         now_ms.round(),
                         ozton_simulator::competition::RunMode::Match(timing),

@@ -2,7 +2,12 @@ use super::*;
 
 // Avoid concurrent Cargo invocations building and replacing the same executable
 // between artifact discovery and pinning. Cargo still owns its target lock.
-static BUILD: Mutex<()> = Mutex::new(());
+static BUILDS: Mutex<BTreeMap<PathBuf, Arc<PreparedBinary>>> = Mutex::new(BTreeMap::new());
+
+pub struct PreparedBinary {
+    pub binary: Binary,
+    pub routes: Vec<Routine>,
+}
 
 pub struct Binary {
     _dir: tempfile::TempDir,
@@ -13,14 +18,16 @@ pub struct Binary {
     pub features: crate::HostFeatures,
 }
 
-pub fn build(
+pub fn prepare(
     root: &Path,
     cancel: &CancellationToken,
-    log: impl FnMut(&str),
-) -> Result<Binary, RunError> {
-    let _guard = loop {
+    rebuild: bool,
+    mut log: impl FnMut(&str),
+) -> Result<Arc<PreparedBinary>, RunError> {
+    let root = root.canonicalize()?;
+    let mut builds = loop {
         check(cancel)?;
-        match BUILD.try_lock() {
+        match BUILDS.try_lock() {
             Ok(guard) => break guard,
             Err(std::sync::TryLockError::WouldBlock) => {
                 std::thread::sleep(Duration::from_millis(25))
@@ -28,16 +35,28 @@ pub fn build(
             Err(_) => return Err(RunError::Sim("Simulation builder unavailable".into())),
         }
     };
-    let before = model_inputs(&root.canonicalize()?)?;
-    let (binary, features) = crate::build_host_with_features(root, Some(cancel.clone()), log)?;
+    if !rebuild && let Some(prepared) = builds.get(&root) {
+        prepared.binary.verify()?;
+        prepared.binary.verify_project(&root)?;
+        log("Reusing the prepared simulation build");
+        return Ok(Arc::clone(prepared));
+    }
+    let before = model_inputs(&root)?;
+    let (binary, features) = crate::build_host_with_features(&root, Some(cancel.clone()), log)?;
     check(cancel)?;
-    let pinned = pin(root, binary, features, cancel)?;
+    let pinned = pin(&root, binary, features, cancel)?;
     if before != pinned.model_inputs {
         return Err(RunError::Sim(
             "Robot configuration changed during the build. Rebuild before launching.".into(),
         ));
     }
-    Ok(pinned)
+    let routes = pinned.discover_routes(&root, cancel)?;
+    let prepared = Arc::new(PreparedBinary {
+        binary: pinned,
+        routes,
+    });
+    builds.insert(root, Arc::clone(&prepared));
+    Ok(prepared)
 }
 
 pub(super) fn pin(

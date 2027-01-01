@@ -11,7 +11,7 @@ pub(crate) mod gamepad;
 mod ipc;
 mod lifecycle;
 mod routines;
-use ozton_simulation_runner::batch::jobs::{self, Binary, Routine};
+use ozton_simulation_runner::batch::jobs::{self, PreparedBinary, Routine};
 use ozton_simulator::games::ProjectGame;
 mod practice;
 mod quality;
@@ -134,7 +134,8 @@ struct SimBuild {
 pub struct Sim {
     layout_id: &'static str,
     catalog: Option<Vec<Routine>>,
-    active_binary: Option<Binary>,
+    active_binary: Option<Arc<PreparedBinary>>,
+    launched_with_route: bool,
     pub route: String,
     routes_root: Option<PathBuf>,
     pub mode: SimMode,
@@ -171,6 +172,7 @@ impl Default for Sim {
             layout_id: crate::scene::FieldLayout::Empty.id(),
             catalog: None,
             active_binary: None,
+            launched_with_route: false,
             route: "default".into(),
             routes_root: None,
             mode: SimMode::Match,
@@ -331,10 +333,7 @@ impl Sim {
         self.last_error = None;
         self.pending_error = None;
         let project_root = root.to_path_buf();
-        let query = discover || self.needs_routine();
-        if query {
-            self.catalog = None;
-        }
+
         let (tx, rx) = mpsc::channel();
         let cancel = CancellationToken::new();
         let cancel_worker = cancel.clone();
@@ -355,20 +354,11 @@ impl Sim {
                 "build",
                 format!("start simulation build project={}", project_root.display()),
             );
-            let result = jobs::build(&project_root, &cancel_worker, |line| {
+            let result = jobs::prepare_binary(&project_root, &cancel_worker, discover, |line| {
                 crate::app::journal::event("INFO", "build", line);
                 let _ = tx.send(SimBuildMessage::Line(line.to_owned()));
             })
-            .and_then(|binary| {
-                let catalog = query
-                    .then(|| binary.catalog(&project_root, &cancel_worker))
-                    .transpose()?;
-                Ok(routines::BuildResult::Project {
-                    binary,
-                    catalog,
-                    discover,
-                })
-            });
+            .map(|build| routines::BuildResult::Project { build, discover });
             let _ = tx.send(SimBuildMessage::Done(result.map_err(Into::into)));
         });
     }
@@ -558,16 +548,27 @@ impl Sim {
             SdCard::Ejected => settings.remove("OZTON_SIM_SD_DIRECTORY"),
         }
         let mut cmd = Command::new(binary);
-        selection.configure(&mut settings, &mut cmd);
+        selection.configure(&mut settings);
+        let start = selection
+            .binding
+            .is_some()
+            .then(|| {
+                let mode = ozton_simulator::competition::RunMode::resolve(self.game, |key| {
+                    settings.get(key).map(str::to_owned)
+                })?;
+                Ok::<_, serde_json::Error>((selection, mode, self.speed.to_protocol()))
+            })
+            .transpose()?;
         settings.configure_child(&mut cmd)?;
-        let output = ozton_simulator::launch::Output::redirect(&mut cmd)?;
+        cmd.stdout(Stdio::null());
+        let launched_with_route = start.is_some();
         let bridge = ipc::IpcBridge::bind(
             socket_path,
             self.feed.clone(),
             robot,
             self.game,
             self.layout_id,
-            output,
+            start,
         )?;
         let child = cmd
             .current_dir(root)
@@ -576,6 +577,7 @@ impl Sim {
             .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
 
         self.socket_dir = Some(socket_dir);
+        self.launched_with_route = launched_with_route;
         self.model_restart_pending = false;
         self.bridge = Some(bridge);
         self.worker = Some(worker);

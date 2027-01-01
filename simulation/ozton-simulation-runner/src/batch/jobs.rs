@@ -16,12 +16,13 @@ mod physics;
 mod plan;
 mod prepare;
 mod resolve;
+pub(super) use resolve::hold_for_route;
 mod results;
 mod snapshot;
 mod worker;
-pub use binary::{Binary, build};
+pub use binary::{Binary, PreparedBinary, prepare as prepare_binary};
 pub use budget::{capacity, try_worker};
-pub use catalog::{Routine, routes};
+pub use catalog::{Routine, routes, select_and_start};
 use history::Job;
 pub use history::{cancel, cancel_scoped, list, status, watch};
 pub use plan::{Choice, Logs, Plan, Route, validate_parameters};
@@ -73,8 +74,9 @@ impl Plan {
         retain: bool,
     ) -> Result<BatchReport, RunError> {
         check(&job.cancel)?;
-        let binary = build(&job.root, &job.cancel, |_| {})?;
-        let prepared = self.prepare(job, profiles, &binary)?;
+        let build = prepare_binary(&job.root, &job.cancel, false, |_| {})?;
+        let binary = &build.binary;
+        let prepared = self.prepare(job, profiles, binary, &build.routes)?;
         let cfg = &self.cfg;
         job.data.lock().unwrap().results.inputs = prepared.metadata.clone();
         check(&job.cancel)?;
@@ -91,7 +93,7 @@ impl Plan {
         let worker = worker::Context {
             job,
             prepared: &prepared,
-            binary: &binary,
+            binary,
             plan: self,
             progress,
         };
@@ -126,7 +128,7 @@ impl Plan {
         runs.sort_unstable_by_key(|r| r.0);
         let readiness = job.data.lock().unwrap().results.readiness;
         Ok(summarize_batch(
-            binary.features,
+            binary.features.clone(),
             prepared.metadata,
             readiness,
             &runs.into_iter().map(|r| r.1).collect::<Vec<_>>(),

@@ -30,7 +30,7 @@ type ModeHook<R> = Box<dyn FnMut(&mut R, CompetitionMode)>;
 pub struct Runtime<R, E = crate::control_error::ControlError> {
     pub(super) robot: R,
     #[cfg(not(target_os = "vexos"))]
-    host_route: Option<BoundRoute<R, E>>,
+    usb_selector: super::usb::Selector<R, E>,
     routes: Vec<Route<R, E>>,
     bound_routes: Vec<BoundRoute<R, E>>,
     ui_factory: Option<UiFactory>,
@@ -53,7 +53,7 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
         Self {
             robot,
             #[cfg(not(target_os = "vexos"))]
-            host_route: None,
+            usb_selector: super::usb::Selector::new(),
             routes: Vec::new(),
             bound_routes: Vec::new(),
             ui_factory: None,
@@ -158,11 +158,6 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
             );
         }
 
-        #[cfg(not(target_os = "vexos"))]
-        {
-            self.host_route = super::host::launch(&self.routes);
-        }
-
         if let Some(starter) = self.localization_starter.take() {
             self.localization = Some(starter(self.localization_period));
         }
@@ -200,18 +195,33 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
 
     pub(super) fn selected_route(&self) -> Option<BoundRoute<R, E>> {
         #[cfg(not(target_os = "vexos"))]
-        if let Some(route) = &self.host_route {
-            return Some(route.clone());
+        {
+            self.usb_selector.selected.clone()
         }
-        self.selector
-            .action()
-            .and_then(|id| self.bound_routes.get(id))
-            .cloned()
+        #[cfg(target_os = "vexos")]
+        {
+            self.selector
+                .action()
+                .and_then(|id| self.bound_routes.get(id))
+                .cloned()
+        }
+    }
+
+    #[cfg(not(target_os = "vexos"))]
+    pub(super) async fn poll_usb(&mut self) {
+        loop {
+            self.usb_selector.poll(&self.routes);
+            vexide::time::sleep(CONTROL_PERIOD).await;
+        }
     }
 
     pub(super) fn mode_changed(&mut self, mode: CompetitionMode) {
         if mode == CompetitionMode::Disabled {
             self.selector.status("Select autonomous route");
+        }
+        #[cfg(not(target_os = "vexos"))]
+        if mode != CompetitionMode::Disabled {
+            self.usb_selector.clear_input();
         }
         if let Some(localization) = &self.localization {
             localization.mode_changed(mode);

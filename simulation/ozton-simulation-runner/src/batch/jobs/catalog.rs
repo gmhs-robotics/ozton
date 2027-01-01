@@ -1,7 +1,13 @@
-//! Discover callbacks in the disabled host program, never from CAD or Rust source.
-use ozton_simulator::launch::Settings;
+use ozton_log::{Decoder, Packet, Value as FieldValue};
+use ozton_simulator::{
+    competition::{AUTONOMOUS, DRIVER, RunMode},
+    launch::Settings,
+    local_socket::{UnixListener, UnixStream, temp_root},
+    protocol::{CMD_RUN_MATCH, CMD_SET_COMP, CMD_SET_SPEED, CMD_USB_WRITE, MSG_SERIAL, SimSpeed},
+};
 
 use super::*;
+use crate::batch::rollout::process::Robot;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Routine {
@@ -11,7 +17,6 @@ pub struct Routine {
 }
 
 impl Routine {
-    /// Only infer a label when every binding belongs to the same callback.
     pub fn sole_label(entries: &[Self]) -> Option<&str> {
         let first = entries.first()?;
         entries
@@ -19,105 +24,198 @@ impl Routine {
             .all(|entry| entry.label == first.label)
             .then_some(&first.label)
     }
+
+    fn from_packet(packet: &Packet) -> Option<Self> {
+        let field = |name| {
+            packet.fields().find_map(|(key, value)| match value {
+                FieldValue::Text(value) if key == name => Some(value.to_owned()),
+                _ => None,
+            })
+        };
+        let entry = Self {
+            label: field("label")?,
+            binding: Choice {
+                setup: field("setup")?,
+                alliance: field("alliance")?,
+                side: field("side")?,
+            },
+        };
+        (!entry.label.trim().is_empty()
+            && !entry.label.contains(['\r', '\n'])
+            && matches!(entry.binding.setup.as_str(), "skills" | "match")
+            && matches!(entry.binding.alliance.as_str(), "blue" | "red")
+            && matches!(entry.binding.side.as_str(), "left" | "right"))
+        .then_some(entry)
+    }
 }
 
-pub fn routes(root: &Path) -> Result<Vec<Routine>, RunError> {
+pub fn routes(root: &Path, rebuild: bool) -> Result<Vec<Routine>, RunError> {
     let cancel = CancellationToken::new();
-    let binary = build(root, &cancel, |_| {})?;
-    binary.catalog(root, &cancel)
+    Ok(binary::prepare(root, &cancel, rebuild, |_| {})?
+        .routes
+        .clone())
 }
 
 impl Binary {
-    pub fn catalog(
+    pub(super) fn discover_routes(
         &self,
         root: &Path,
         cancel: &CancellationToken,
     ) -> Result<Vec<Routine>, RunError> {
-        // Only reuse results after Cargo has checked project inputs and we have
-        // pinned the exact executable. Keep the last successful query bounded.
-        static CACHE: Mutex<Option<(PathBuf, String, Vec<Routine>)>> = Mutex::new(None);
-        check(cancel)?;
         self.verify()?;
-        let key = root.canonicalize()?;
-        if let Some((project, digest, entries)) = &*CACHE.lock().unwrap()
-            && *project == key
-            && *digest == self.sha256
-        {
-            return Ok(entries.clone());
-        }
         let _slot = budget::acquire(cancel)?;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("routes");
+        let dir = tempfile::Builder::new()
+            .prefix("ozton-routes-")
+            .tempdir_in(temp_root())?;
+        let socket_path = dir.path().join("ipc.sock");
+        let listener = UnixListener::bind(&socket_path)?;
+        listener.set_nonblocking(true)?;
         let mut settings = Settings::default();
-        settings.set("OZTON_SIM_MODE", "disabled");
-        settings.set("OZTON_SIM_FIELD", "empty");
-        settings.set("OZTON_SIM_ROUTE", "");
-        settings.set("OZTON_SIM_PLACEMENT", "");
-        settings.set("OZTON_SIM_START_POSE", "0,0,0");
-        settings.set("OZTON_SIM_SPEED", "sprint");
-        settings.set("OZTON_SIM_DURATION_S", "15");
-        let mut cmd = Command::new(&self.path);
-        settings.configure_child(&mut cmd)?;
-        let mut child = cmd
-            .current_dir(root)
-            .arg("--ozton-catalog")
-            .arg(&path)
-            .stdout(Stdio::null())
-            .spawn()?;
-        let start = Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) if status.success() && path.is_file() => break,
-                Ok(None) if !cancel.is_cancelled() && start.elapsed() < Duration::from_secs(20) => {
-                    std::thread::sleep(Duration::from_millis(25))
-                }
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    check(cancel)?;
-                    return Err(RunError::Sim(
-                        "Route discovery failed. Use a project with an updated Ozton runtime."
-                            .into(),
-                    ));
-                }
-            }
+        for (key, value) in [
+            ("OZTON_SIM_MODE", "disabled"),
+            ("OZTON_SIM_FIELD", "empty"),
+            ("OZTON_SIM_PLACEMENT", ""),
+            ("OZTON_SIM_SPEED", "realtime"),
+            ("OZTON_SIM_SCENE", "0"),
+            ("OZTON_SIM_DISPLAY", "0"),
+        ] {
+            settings.set(key, value);
         }
-        check(cancel)?;
-        let entries = parse(&std::fs::read_to_string(path)?)?;
-        *CACHE.lock().unwrap() = Some((key, self.sha256.clone(), entries.clone()));
+        settings.set("OZTON_SIM_SOCKET", socket_path.to_string_lossy());
+        let mut command = Command::new(&self.path);
+        settings.configure_child(&mut command)?;
+        command.current_dir(root).stdout(Stdio::null());
+        let (_robot, mut stream) = Robot::connect(&mut command, listener, dir.path(), 0, || {
+            cancel.is_cancelled()
+        })?;
+        let mut entries = Vec::new();
+        exchange(
+            &mut stream,
+            b"routes\n",
+            || cancel.is_cancelled(),
+            |packet| {
+                match packet.kind() {
+                    "SIM_ROUTE" => {
+                        let entry = Routine::from_packet(packet).ok_or_else(|| {
+                            RunError::Sim("Invalid route description over virtual USB".into())
+                        })?;
+                        if entries.contains(&entry) {
+                            return Err(RunError::Sim(format!(
+                                "Duplicate route binding for {:?}",
+                                entry.label
+                            )));
+                        }
+                        entries.push(entry);
+                    }
+                    "SIM_ROUTES_END" => return Ok(true),
+                    _ => {}
+                }
+                Ok(false)
+            },
+        )?;
+        self.verify_project(root)?;
         Ok(entries)
     }
 }
 
-fn parse(raw: &str) -> Result<Vec<Routine>, RunError> {
-    let mut entries = Vec::new();
-    for line in raw.lines() {
-        let columns: Vec<_> = line.split('\t').collect();
-        let [
-            label,
-            setup @ ("skills" | "match"),
-            alliance @ ("blue" | "red"),
-            side @ ("right" | "left"),
-        ] = columns.as_slice()
-        else {
-            return Err(RunError::Sim("Malformed route binding".into()));
-        };
-        let entry = Routine {
-            label: (*label).into(),
-            binding: Choice {
-                setup: (*setup).into(),
-                alliance: (*alliance).into(),
-                side: (*side).into(),
-            },
-        };
-        if label.trim().is_empty() || entries.contains(&entry) {
-            return Err(RunError::Sim(format!(
-                "Empty or duplicate compiled route {label:?}"
-            )));
-        }
-        entries.push(entry);
+pub fn select_and_start(
+    stream: &mut UnixStream,
+    route: &Route,
+    mode: RunMode,
+    speed: SimSpeed,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<Vec<u8>, RunError> {
+    let Some(choice) = &route.binding else {
+        return Ok(Vec::new());
+    };
+    let line = format!(
+        "select\t{}\t{}\t{}\t{}\n",
+        choice.setup, choice.alliance, choice.side, route.label
+    );
+    if line.len() > 4097 || route.label.contains(['\r', '\n']) {
+        return Err(RunError::Sim("Invalid virtual USB route selection".into()));
     }
-    Ok(entries)
+    let captured = exchange(stream, line.as_bytes(), &mut cancelled, |packet| {
+        if packet.kind() != "SIM_ROUTE_SELECTION" {
+            return Ok(false);
+        }
+        if packet
+            .fields()
+            .any(|(key, value)| key == "accepted" && value == FieldValue::Bool(true))
+        {
+            Ok(true)
+        } else {
+            Err(RunError::Sim(format!(
+                "Firmware rejected route {:?} while disabled",
+                route.label
+            )))
+        }
+    })?;
+    if cancelled() {
+        return Err(RunError::Sim("Simulation cancelled".into()));
+    }
+    stream.write_all(&encode_frame(CMD_SET_SPEED, &speed.encode()))?;
+    match mode {
+        RunMode::Autonomous => {
+            stream.write_all(&encode_frame(CMD_SET_COMP, &[AUTONOMOUS as u8]))?
+        }
+        RunMode::Driver => stream.write_all(&encode_frame(CMD_SET_COMP, &[DRIVER as u8]))?,
+        RunMode::Match(timing) => {
+            stream.write_all(&encode_frame(CMD_RUN_MATCH, &serde_json::to_vec(&timing)?))?
+        }
+        RunMode::Disabled => {}
+    }
+    Ok(captured)
+}
+
+fn exchange(
+    stream: &mut UnixStream,
+    request: &[u8],
+    mut cancelled: impl FnMut() -> bool,
+    mut handle: impl FnMut(&Packet) -> Result<bool, RunError>,
+) -> Result<Vec<u8>, RunError> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    stream.write_all(&encode_frame(CMD_USB_WRITE, request))?;
+    let mut frames = FrameDecoder::with_capacity(16_384);
+    let mut serial = Decoder::default();
+    let mut bytes = [0; 16_384];
+    let mut captured = Vec::new();
+    while Instant::now() < deadline {
+        if cancelled() {
+            return Err(RunError::Sim("Simulation cancelled".into()));
+        }
+        let count = match stream.read(&mut bytes) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::Interrupted | ErrorKind::TimedOut | ErrorKind::WouldBlock
+                ) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if captured.len() + count > 64 * 1024 * 1024 {
+            return Err(RunError::Sim(
+                "Too much telemetry before virtual USB replied".into(),
+            ));
+        }
+        captured.extend_from_slice(&bytes[..count]);
+        frames.push(&bytes[..count]);
+        while let Some((kind, body)) = frames.next_telemetry()? {
+            if kind == MSG_SERIAL {
+                serial.push(body);
+                for packet in serial.by_ref() {
+                    if handle(&packet)? {
+                        return Ok(captured);
+                    }
+                }
+            }
+        }
+    }
+    Err(RunError::Sim("Firmware did not answer on virtual USB while disabled. Rebuild with the current Ozton SDK.".into()))
 }
 
 #[cfg(test)]
