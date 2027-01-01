@@ -232,7 +232,7 @@ impl Hub {
             .project
             .as_ref()
             .and_then(|p| p.calibration.as_ref());
-        let instruction = "Include physical recordings from the same route, field and start. Add camera observations when available. Hub runs the full route in Ultra quality and holds out the last physical recording for validation.";
+        let instruction = "Include physical recordings from the same robot, route and field. Add camera observations when available. Hub uses available motion even if a route stops early, runs an Ultra simulation and holds out the last physical recording for validation.";
         let mut body = div()
             .flex()
             .flex_col()

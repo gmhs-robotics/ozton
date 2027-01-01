@@ -78,6 +78,7 @@ impl Data<'_> {
             let errors = run.references.iter().flat_map(|camera| {
                 self.sim
                     .iter()
+                    .filter(|sim| run.same_trajectory(sim))
                     .filter_map(move |sim| camera.disagreement(sim))
             });
             let (d, h) = errors.unzip();
@@ -112,7 +113,13 @@ impl Data<'_> {
         let reference: Vec<_> = self.sim.iter().map(|r| Trajectory::registered(r)).collect();
         for run in self.train.iter().chain(&self.test) {
             let real = Trajectory::registered(run);
-            let (distances, angles) = reference.iter().filter_map(|s| real.rms(s)).unzip();
+            let (distances, angles) = self
+                .sim
+                .iter()
+                .zip(&reference)
+                .filter(|(sim, _)| run.same_trajectory(sim))
+                .filter_map(|(_, s)| real.rms(s))
+                .unzip();
             if let (Some(d), Some(h)) = (median(distances), median(angles)) {
                 let name = run.path.file_name().unwrap_or_default().to_string_lossy();
                 paths.push(format!(
@@ -204,6 +211,9 @@ pub(super) fn session_errors(runs: &[Run]) -> Vec<String> {
     let mut lines = Vec::new();
     for (i, (run, left)) in runs.iter().zip(&trajectories).enumerate() {
         for (other, right) in runs.iter().zip(&trajectories).skip(i + 1) {
+            if !run.same_trajectory(other) {
+                continue;
+            }
             if let Some((position, heading)) = left.rms(right) {
                 lines.push(format!(
                     "{} ↔ {} · route offset {:+.3} s · {:.1} mm RMS · {:.2}° RMS",

@@ -5,9 +5,9 @@ description: "Use physical recordings and a Hub-generated simulation to fit and 
 
 ## Collect comparable runs
 
-Choose one compiled autonomous route with straight travel, turns and stops. Include repeated mechanism strokes when you want to assess their response. Keep the robot build, field layout, alliance, side and starting pose consistent. Recorded starts must be within **75 mm and 5°**.
+Choose one compiled autonomous route with straight travel, turns and stops. Include repeated mechanism strokes when you want to assess their response. Keep the robot build, field layout, alliance, side and starting pose consistent. Device measurements can span revisions of the same application with unchanged hardware. Hub compares trajectories only for matching builds and starts within **75 mm and 5°**.
 
-Enable [logging](/docs/recording/) for route events, registered poses, tracking and the devices you want to measure. Record each completed physical run in its own SD or USB recording. Use the same field setup and startup mechanism configuration each time. A fixed, field-registered camera with a visible robot tag provides an independent check on translation and yaw.
+Enable [logging](/docs/recording/) for route events, registered poses, tracking and the devices you want to measure. Record each attempt in its own SD or USB recording. Calibration uses the samples up to a stop or failure, or the last recorded sample if the end event is missing. Use the same field setup and startup mechanism configuration each time. A fixed, field-registered camera with a visible robot tag provides an independent check on translation and yaw.
 
 One physical run supports a training fit. With multiple physical runs, Hub holds out the last recording for validation. Include a representative repeat last.
 
@@ -20,13 +20,13 @@ Hub reads the `SMART_PORT` rows, estimates latency from the minimum delay and ji
 ## Run calibration
 
 1. Open **Calibration** and choose **Include** beside each physical recording, or use **Add sessions…** to import SD files. Include a camera recording for each run if available. Combined recordings already carry their camera observations.
-2. Save the project and use the same application and SDK revisions as the recordings. Select **Run calibration**. Hub builds the project and runs the complete route at **Ultra** quality. One baseline serves the matching recordings and is saved in the project's simulation recordings.
-3. Hub uses the recorded route, alliance, side, start pose and field. For SD logs without a field ID, it uses the route's configured layout or the game default. The route's saved placement supplies any preload.
-4. Review the alignment, skipped inputs and held-out results before applying the proposal. If the simulation fails to complete, resolve the reported failure and run calibration again.
+2. Save the project with the route you want to simulate. Select **Run calibration**. Hub builds the project and runs the route at **Ultra** quality. One baseline serves the matching recordings and is saved in the project's simulation recordings.
+3. Hub uses the last physical recording’s route, alliance, side and start pose, and the recorded field. For SD logs without a field ID, it uses the route's configured layout or the game default. The route's saved placement supplies any preload.
+4. Review the alignment, skipped inputs and held-out results before applying the proposal. A stopped simulation can still provide a baseline for the devices it exercised. Check the stop reason and the sample counts for each fit.
 
 ## Decide whether to apply the fit
 
-Hub fits supported motor, power, tracking and sensor measurements from the full runs. Existing wheel contact and joint damping settings stay in the project. Use the recorded response to tune PID and stopping settings.
+Hub fits supported motor, power, tracking and sensor measurements from available samples. Existing wheel contact and joint damping settings stay in the project. Use the recorded response to tune PID and stopping settings.
 
 Wheel diameter, track width and tracking-wheel offsets come from the assembly. Older projects discard fitted overrides for those dimensions on load. Rebuild firmware to use the assembly dimensions.
 

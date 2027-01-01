@@ -234,6 +234,7 @@ impl OverrideField {
         self.perimeter.contact_bounds()
     }
 
+    /// Only permanent geometry can serve as a range landmark.
     pub fn surface_map(self) -> Option<SurfaceMap> {
         let half = self.contact_bounds()?.half_extents();
         let mut map = self.perimeter.surface_map()?;
@@ -257,12 +258,6 @@ impl OverrideField {
                 }
             }
             if !map.add(goal.band(Goal::UPPER_WIDTH, riser, goal.kind.height())?) {
-                return None;
-            }
-            if self.setup == Setup::Match
-                && matches!(goal.kind, GoalKind::Neutral | GoalKind::Midfield)
-                && !map.add(goal.initial_pin()?)
-            {
                 return None;
             }
         }
@@ -371,5 +366,13 @@ impl crate::games::GameField for OverrideField {
 
     fn rules(&self) -> Self::Rules {
         rules::Rules
+    }
+}
+
+#[test]
+fn localization_landmarks_do_not_depend_on_starting_pieces() {
+    for perimeter in [Perimeter::Portable, Perimeter::Metal] {
+        let map = |setup| OverrideField::new(perimeter, setup).surface_map().unwrap();
+        assert_eq!(map(Setup::Match).surfaces(), map(Setup::Skills).surfaces());
     }
 }
