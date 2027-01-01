@@ -121,6 +121,55 @@ use crate::{BatchReport, BatchRolloutConfig, RolloutEvent, RolloutOutcome, RunEr
 
 static UNIQUE_SEQ: AtomicU64 = AtomicU64::new(1);
 
+// Detailed contacts and concurrent jobs can take several real seconds per
+// simulated second. Only an advancing physics clock proves the child is alive.
+struct ClockWatch {
+    first_us: Option<u64>,
+    latest_us: Option<u64>,
+    advanced: Instant,
+}
+
+impl ClockWatch {
+    fn observe(&mut self, time_us: u64, now: Instant) {
+        self.first_us.get_or_insert(time_us);
+        if self.latest_us.is_none_or(|previous| time_us > previous) {
+            self.latest_us = Some(time_us);
+            self.advanced = now;
+        }
+    }
+
+    fn elapsed(&self) -> Duration {
+        match (self.first_us, self.latest_us) {
+            (Some(first), Some(latest)) => Duration::from_micros(latest.saturating_sub(first)),
+            _ => Duration::ZERO,
+        }
+    }
+
+    fn stalled(&self, now: Instant) -> bool {
+        now.duration_since(self.advanced) >= Duration::from_secs(15)
+    }
+}
+
+#[test]
+fn slow_physics_keeps_running_but_a_frozen_clock_times_out() {
+    let start = Instant::now();
+    let mut clock = ClockWatch {
+        first_us: None,
+        latest_us: None,
+        advanced: start,
+    };
+    assert!(clock.stalled(start + Duration::from_secs(15)));
+    for second in 0..=8 {
+        let now = start + Duration::from_secs(second * 4);
+        assert!(!clock.stalled(now));
+        clock.observe((second + 20) * 1_000_000, now);
+        assert_eq!(clock.elapsed(), Duration::from_secs(second));
+    }
+    clock.observe(28_000_000, start + Duration::from_secs(40));
+    clock.observe(27_000_000, start + Duration::from_secs(46));
+    assert!(clock.stalled(start + Duration::from_secs(47)));
+}
+
 mod rollout;
 pub use rollout::{SingleRolloutRequest, run_single_rollout};
 mod ranges {

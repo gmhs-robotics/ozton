@@ -7,7 +7,10 @@ use ozton_simulator::{
 };
 
 use super::*;
-use crate::batch::rollout::process::Robot;
+use crate::{
+    batch::rollout::process::Robot,
+    recording::{SceneDecoder, SceneFrame},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Routine {
@@ -174,18 +177,39 @@ fn exchange(
     mut cancelled: impl FnMut() -> bool,
     mut handle: impl FnMut(&Packet) -> Result<bool, RunError>,
 ) -> Result<Vec<u8>, RunError> {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    // The IMU calibrates on the simulated clock, even when Ultra runs below real time.
+    let mut clock = ClockWatch {
+        first_us: None,
+        latest_us: None,
+        advanced: Instant::now(),
+    };
+    let mut scene = SceneDecoder::default();
     stream.write_all(&encode_frame(CMD_USB_WRITE, request))?;
     let mut frames = FrameDecoder::with_capacity(16_384);
     let mut serial = Decoder::default();
     let mut bytes = [0; 16_384];
     let mut captured = Vec::new();
-    while Instant::now() < deadline {
+    loop {
+        if clock.stalled(Instant::now()) {
+            return Err(RunError::Sim(
+                "Simulation clock stalled during virtual USB startup".into(),
+            ));
+        }
+        if clock.elapsed() >= Duration::from_secs(10) {
+            return Err(RunError::Sim(
+                "Firmware did not answer on virtual USB after 10 simulated seconds while disabled"
+                    .into(),
+            ));
+        }
         if cancelled() {
             return Err(RunError::Sim("Simulation cancelled".into()));
         }
         let count = match stream.read(&mut bytes) {
-            Ok(0) => break,
+            Ok(0) => {
+                return Err(RunError::Sim(
+                    "Firmware disconnected before answering on virtual USB".into(),
+                ));
+            }
             Ok(count) => count,
             Err(error)
                 if matches!(
@@ -205,6 +229,11 @@ fn exchange(
         captured.extend_from_slice(&bytes[..count]);
         frames.push(&bytes[..count]);
         while let Some((kind, body)) = frames.next_telemetry()? {
+            if let Some(group) = scene.receive(kind, body)?
+                && let Some(SceneFrame::Truth(snapshot)) = group.frame
+            {
+                clock.observe(snapshot.time_us, Instant::now());
+            }
             if kind == MSG_SERIAL {
                 serial.push(body);
                 for packet in serial.by_ref() {
@@ -215,7 +244,6 @@ fn exchange(
             }
         }
     }
-    Err(RunError::Sim("Firmware did not answer on virtual USB while disabled. Rebuild with the current Ozton SDK.".into()))
 }
 
 #[cfg(test)]
