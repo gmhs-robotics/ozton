@@ -186,7 +186,7 @@ mod tests {
     fn recent_activity_only_reads_the_existing_snapshot() {
         let mut snapshot = HubSnapshot::default();
         snapshot.summary.project_name = Some("Practice".into());
-        snapshot.summary.field = json!({"active_session":2,"sessions":[{"id":2,"recording":true,"physics_status":"stopped"}]});
+        snapshot.summary.field = json!({"active_session":2,"sessions":[{"id":2,"recording":true,"layout":"override_match"}]});
         snapshot.active_session = Some(crate::log::Session::default().into());
         let value = execute(
             request("recent_activity", json!({"lookback_s":1,"limit":1})),
@@ -196,7 +196,7 @@ mod tests {
         .unwrap();
         let recent = &value["result"];
         assert_eq!(recent["hub"]["project"], "Practice");
-        assert_eq!(recent["hub"]["field_session"]["physics_status"], "stopped");
+        assert_eq!(recent["hub"]["field_session"]["layout"], "override_match");
         assert_eq!(recent["session_events_newest_first"], json!([]));
         assert!(recent["output"]["hub"].is_object());
         assert!(execute(
@@ -238,7 +238,7 @@ mod tests {
     fn field_controls_require_desktop_access_and_reject_physical_actuation() {
         let field = tools().find(|(name, _)| name == "hub_field").unwrap().1;
         assert!(!field.read_only);
-        let args = json!({"action":{"operation":"field","session":1,"layout":"override_skills","estimate_physics":true}});
+        let args = json!({"action":{"operation":"field","session":1,"layout":"override_skills"}});
         assert!((field.decode)(request("hub_field", args.clone()).arguments).is_ok());
         assert!(execute(request("hub_field", args), &HubSnapshot::default(), true).is_err());
         for operation in ["usb_control", "start_robot", "upload"] {

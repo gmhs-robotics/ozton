@@ -337,7 +337,6 @@ struct Session {
     sources: Vec<u64>,
     layout: std::rc::Rc<std::cell::Cell<crate::scene::FieldLayout>>,
     layout_selected: bool,
-    estimate: super::estimate::Shared,
     capture: capture::Capture,
     controls: Option<super::competition::Settings>,
     overview: bool,
@@ -364,6 +363,9 @@ impl Sessions {
                     self.next,
                     Session {
                         overview: true,
+                        layout: std::rc::Rc::new(std::cell::Cell::new(
+                            crate::scene::FieldLayout::Match,
+                        )),
                         ..Default::default()
                     },
                 );
@@ -382,12 +384,7 @@ impl Sessions {
         );
     }
 
-    pub(super) fn configure_new(
-        &mut self,
-        input: u64,
-        layout: crate::scene::FieldLayout,
-        estimate: bool,
-    ) {
+    pub(super) fn configure_new(&mut self, input: u64, layout: crate::scene::FieldLayout) {
         if let Some(state) = self
             .inputs
             .get(&input)
@@ -395,10 +392,6 @@ impl Sessions {
         {
             state.layout_selected = true;
             state.layout.set(layout);
-            state
-                .estimate
-                .borrow_mut()
-                .reset(estimate && layout != crate::scene::FieldLayout::Empty);
         }
     }
 
@@ -439,10 +432,8 @@ impl Workspace {
             return;
         };
         let layout = session.layout.clone();
-        let estimate = session.estimate.clone();
         if let Some(tab) = self.tab_mut(id) {
             tab.replay.layout = layout.clone();
-            tab.replay.estimate = estimate;
             tab.source.set_layout(layout.get());
         }
     }
@@ -461,9 +452,6 @@ impl Workspace {
         }
         if let Some(state) = self.sessions.open.get_mut(&id) {
             state.layout_selected = true;
-            let enabled =
-                state.estimate.borrow().enabled && layout != crate::scene::FieldLayout::Empty;
-            state.estimate.borrow_mut().reset(enabled);
             state.layout.set(layout);
             for tab in &mut self.tabs {
                 if state.sources.contains(&tab.input) {
@@ -488,17 +476,6 @@ impl Workspace {
             })
     }
 
-    pub(crate) fn set_estimate(&self, id: u64, enabled: bool) {
-        if self.layout_locked(id) {
-            return;
-        }
-        if let Some(state) = self.sessions.open.get(&id) {
-            state
-                .estimate
-                .borrow_mut()
-                .reset(enabled && state.layout.get() != crate::scene::FieldLayout::Empty);
-        }
-    }
     pub(crate) fn session_id(&self, view: u64) -> Option<u64> {
         let tab = self.tabs.iter().find(|tab| tab.id == view)?;
         self.sessions

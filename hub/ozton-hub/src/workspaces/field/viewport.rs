@@ -65,7 +65,6 @@ pub(crate) struct Pane {
 }
 #[derive(PartialEq)]
 struct FieldSceneState {
-    estimate_revision: u64,
     layout: crate::scene::FieldLayout,
     fallback_pose: Option<[f32; 3]>,
     show_handle: bool,
@@ -187,8 +186,7 @@ impl Hub {
         if ids.is_empty() {
             use crate::{scene::FieldLayout, ui::Button};
             let field = &self.model.field;
-            let layout = field.draft_layout;
-            let estimate = field.draft_estimate;
+            let layout = field.draft_layout();
             let setup = host
                 .items_center()
                 .justify_center()
@@ -203,12 +201,7 @@ impl Hub {
                         .child("New session"),
                 );
             if !field.choosing_field() {
-                let summary = if estimate {
-                    format!("{} · Estimated physics", layout.label())
-                } else {
-                    layout.label().to_owned()
-                };
-                let setup = setup.child(div().text_color(p.muted).child(summary));
+                let setup = setup.child(div().text_color(p.muted).child(layout.label()));
                 if field.draft.is_some() {
                     return setup.child("Finish adding the source in the inspector.");
                 }
@@ -233,57 +226,28 @@ impl Hub {
                             })),
                     );
             }
-            let choice = |selected| {
-                if selected {
-                    Button::Selected
-                } else {
-                    Button::Secondary
-                }
-            };
             return setup
-                .child(div().text_color(p.muted).child("Field"))
-                .child(
-                    div().flex().flex_wrap().justify_center().gap_1().children(
-                        [FieldLayout::Empty, FieldLayout::Skills, FieldLayout::Match]
+                .child(crate::shell::popup_menus::popup_button(
+                    gpui_component::button::Button::new("new-field")
+                        .label(layout.label())
+                        .accessibility_label("Field")
+                        .child(icon("down", p.dim)),
+                    Anchor::TopLeft,
+                    move |_| {
+                        [FieldLayout::Match, FieldLayout::Skills, FieldLayout::Empty]
                             .into_iter()
-                            .enumerate()
-                            .map(|(index, option)| {
-                                choice(option == layout)
-                                    .component(("new-field", index), true, p)
-                                    .label(option.label())
-                                    .on_click(cx.listener(move |hub, _, _, cx| {
-                                        hub.model.field.draft_layout = option;
-                                        if option == FieldLayout::Empty {
-                                            hub.model.field.draft_estimate = false;
-                                        }
-                                        cx.notify();
-                                    }))
-                            }),
-                    ),
-                )
-                .child(
-                    div()
-                        .text_color(p.muted)
-                        .child("Physics for unobserved pieces and fixtures"),
-                )
-                .child(
-                    div().flex().gap_1().children(
-                        [(false, "Off"), (true, "Estimate")]
-                            .into_iter()
-                            .map(|(value, label)| {
-                                let available = !value || layout != FieldLayout::Empty;
-                                choice(estimate == value)
-                                    .component(("new-physics", usize::from(value)), available, p)
-                                    .label(label)
-                                    .when(available, |button| {
-                                        button.on_click(cx.listener(move |hub, _, _, cx| {
-                                            hub.model.field.draft_estimate = value;
-                                            cx.notify();
-                                        }))
-                                    })
-                            }),
-                    ),
-                )
+                            .map(|option| {
+                                crate::shell::context_menus::toggle_command(
+                                    option.label(),
+                                    option == layout,
+                                    crate::shell::commands::Command::SetDraftLayout(option),
+                                )
+                            })
+                            .collect()
+                    },
+                    p,
+                    cx,
+                ))
                 .child(
                     Button::Primary
                         .component("choose-sources", true, p)
@@ -468,7 +432,6 @@ impl Hub {
             match (&mut tab.source, &tab.data) {
                 (Source::Camera(view), Some(Data::Camera(camera))) => {
                     scene_key = Some(FieldSceneState {
-                        estimate_revision: tab.replay.estimate.borrow().revision,
                         layout: tab.replay.field_layout(),
                         fallback_pose: None,
                         show_handle: false,
@@ -495,7 +458,6 @@ impl Hub {
                     let show_handle = matches!(&tab.source, Source::Simulation(sim) if !sim.locked())
                         && data.scene_session(tab.replay.follow_live).is_none();
                     scene_key = Some(FieldSceneState {
-                        estimate_revision: tab.replay.estimate.borrow().revision,
                         layout: tab.replay.field_layout(),
                         fallback_pose: data.fallback_pose,
                         show_handle,
@@ -673,7 +635,7 @@ impl Hub {
                                     tab.replay.render_data(rect, tab.entity, data, &tab.geometry)
                                 {
                                     pane.pending_matrix = Some(matrix);
-                                    if tab.replay.show_gizmos {
+                                    if tab.replay.show_gizmos() {
                                         let overlays=tab.overlay_poses();
                                         crate::scene::draw_comparison(&tab.geometry.cfg,tab.geometry.robot(),overlays);
                                         pane.pending_comparisons.extend_from_slice(overlays);

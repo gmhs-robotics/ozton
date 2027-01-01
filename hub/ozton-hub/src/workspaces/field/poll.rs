@@ -359,7 +359,6 @@ impl Workspace {
             self.reopen_inputs(id, run);
         }
         self.update_views(dt);
-        self.update_estimates();
         for id in loaded_replays {
             if !self.batch_tab_loaded(id) {
                 notices.push(Ok("Recording loaded"));

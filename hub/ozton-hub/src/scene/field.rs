@@ -15,11 +15,10 @@ pub(crate) fn draw_obstacles(cfg: &Config) {
         );
     }
 }
-/// Recorded and live views never substitute initial game pieces for a missing channel.
 pub(crate) struct FieldState<'a> {
     pub fixtures: bool,
-    pub pieces: &'a [DynamicPiece],
-    fixtures_state: Option<&'a ozton_simulator::ScoreRecord>,
+    layout: FieldLayout,
+    supplied_pieces: Option<&'a [DynamicPiece]>,
     pub score: Option<&'a ozton_simulator::ScoreRecord>,
 }
 
@@ -40,28 +39,25 @@ impl<'a> FieldState<'a> {
             .map_or(&[][..], |p| p.value.as_slice());
         Self {
             fixtures,
-            pieces,
+            layout,
+            supplied_pieces: scene.supplies_pieces.then_some(pieces),
             score,
-            fixtures_state: score,
         }
     }
 
-    pub fn with_estimate(
-        mut self,
-        frame: Option<&'a crate::workspaces::field::estimate::Frame>,
-    ) -> Self {
-        if let Some(frame) =
-            frame.filter(|_| self.fixtures && self.pieces.is_empty() && self.score.is_none())
-        {
-            self.pieces = &frame.pieces;
-            self.fixtures_state = frame.fixtures.as_ref();
+    pub fn pieces<'b>(&'b self, assets: &'b crate::models::Assets) -> &'b [DynamicPiece] {
+        if self.fixtures {
+            self.supplied_pieces
+                .unwrap_or_else(|| assets.initial_pieces(self.layout))
+        } else {
+            &[]
         }
-        self
     }
+
     pub fn draw(&self, assets: &crate::models::Assets) {
         if self.fixtures {
-            assets.draw_field_dynamic(self.pieces);
-            assets.draw_moving(self.fixtures_state);
+            assets.draw_field_dynamic(self.pieces(assets));
+            assets.draw_moving(self.score);
         } else {
             assets.draw_field(FieldLayout::Empty);
         }

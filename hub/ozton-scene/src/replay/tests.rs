@@ -52,6 +52,11 @@ mod simulation_parity {
             ..Default::default()
         }
         .resolve();
+        assert!(latest.supplies_pieces);
+        assert!(replay.supplies_pieces);
+        let before_track = Frame::at(&s, -1.).query().resolve();
+        assert!(before_track.supplies_pieces);
+        assert!(before_track.pieces.is_err());
         assert_eq!(replay.chassis(false), latest.chassis(false));
         assert_eq!(
             replay.motion.unwrap().value.to_chassis,
@@ -85,6 +90,7 @@ mod simulation_parity {
             .unwrap()
             .to_vec()]);
         let resolved = Frame::at(&s, 0.).query().resolve();
+        assert!(!resolved.supplies_pieces);
         assert!(resolved.pieces.is_err());
         let saved = resolved.score.unwrap().value;
         let transforms = layout.fixture_transforms(&parts, Some(&saved));
