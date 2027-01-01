@@ -139,7 +139,11 @@ impl Hub {
             })
             .child(popup_button(
                 Button::new("project")
-                    .tooltip(name.to_owned())
+                    .tooltip(
+                        self.model
+                            .root()
+                            .map_or_else(|| name.to_owned(), |root| root.display().to_string()),
+                    )
                     .child(icon("folder", p.muted))
                     .when(!minimal, |el| {
                         el.child(
@@ -299,8 +303,11 @@ impl Hub {
             );
         for (page, glyph) in Page::ALL
             .into_iter()
-            .zip(["robot", "field", "nodes", "pulse", "usb", "chip"])
+            .zip(["robot", "field", "nodes", "pulse", "record", "usb", "chip"])
         {
+            if page == Page::Recordings && !Command::Navigate(page).enabled(self) {
+                continue;
+            }
             let selected = page == self.model.page;
             body = body.child(
                 div()

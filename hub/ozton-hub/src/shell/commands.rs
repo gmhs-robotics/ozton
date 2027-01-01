@@ -54,6 +54,8 @@ pub(crate) enum Command {
     BrowseActions(bool),
     ToggleDriverView,
     CloseTabOrProject,
+    OpenProjectFolder,
+    CopyProjectFolderPath,
     FocusTab(u64),
     DuplicateTab(u64),
     SplitField(Option<u64>, SplitMode),
@@ -155,6 +157,7 @@ impl Command {
             Self::CloseTabOrProject => {
                 app.project.is_some() || (app.page == Page::Field && app.field.active.is_some())
             }
+            Self::OpenProjectFolder | Self::CopyProjectFolderPath => app.root().is_some(),
             Self::OpenRecentProject(_) => Action::Open.enabled(app),
             Self::ToggleInspector => app.page != Page::Robot,
             Self::ToggleDriverView => hub.driver_target().is_some(),
@@ -275,7 +278,29 @@ impl Hub {
                     }
                 }
             }
-            Command::Navigate(page) => self.model.page = page,
+            Command::Navigate(page) => {
+                if page == Page::Recordings {
+                    if self.settings.open {
+                        self.close_settings(window, cx);
+                    }
+                    if self.model.page != page {
+                        self.model.refresh_runs();
+                    }
+                    self.focus.focus(window, cx);
+                }
+                self.model.page = page;
+            }
+            Command::OpenProjectFolder => {
+                if let Some(root) = self.model.root() {
+                    cx.open_with_system(root);
+                }
+            }
+            Command::CopyProjectFolderPath => {
+                if let Some(root) = self.model.root() {
+                    crate::clipboard::set_text(cx, &root.display().to_string());
+                    self.model.succeed("Project folder path copied");
+                }
+            }
             Command::OpenSettings(section) => self.open_settings(section, window, cx),
             Command::Preference(command) => self.dispatch_preference(command),
             Command::ToggleSettings => self.toggle_settings(window, cx),
@@ -502,10 +527,8 @@ impl Hub {
                 if matches!(
                     &action,
                     LibraryCommand::ConfirmCleanUp(true) | LibraryCommand::ConfirmDelete(Some(_))
-                ) && (!self.settings.open
-                    || self.settings.section != SettingsSection::Recordings)
-                {
-                    self.open_settings(SettingsSection::Recordings, window, cx);
+                ) {
+                    self.dispatch(Command::Navigate(Page::Recordings), window, cx);
                 }
                 self.dispatch_recording_library(action);
             }

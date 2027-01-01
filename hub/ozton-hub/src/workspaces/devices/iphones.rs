@@ -8,7 +8,7 @@ use crate::{
         Hub,
     },
     theme::{mono_font, ui_px, Palette},
-    ui::{Button, ButtonSize, SectionBlock},
+    ui::{setting_row, toggle_switch, Button, ButtonSize, SectionBlock},
 };
 
 impl Hub {
@@ -95,7 +95,86 @@ impl Hub {
         if field.publishers().len() > 1 {
             rows.push(self.iphone_combined_array_row(p, cx).into_any_element());
         }
+        if let Some(listener) = field
+            .listener()
+            .filter(|listener| listener.certificate_fingerprint.is_some())
+        {
+            rows.extend(self.iphone_permission_rows(listener, p, cx));
+        }
         SectionBlock::new("iPhone", p).rows(rows).into_div()
+    }
+
+    fn iphone_permission_rows(
+        &self,
+        listener: &crate::companion::Listener,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> [AnyElement; 3] {
+        let remote = toggle_switch(
+            "agent-phone-approvals",
+            listener.approvals_enabled(),
+            true,
+            cx,
+            |hub, _, _| {
+                if let Some(listener) = hub.model.field.listener() {
+                    if let Err(error) = listener.set_approvals(!listener.approvals_enabled()) {
+                        hub.model.fail(error);
+                    }
+                }
+            },
+        );
+        let controls = toggle_switch(
+            "phone-controls",
+            listener.controls_enabled(),
+            true,
+            cx,
+            |hub, _, _| {
+                if let Some(listener) = hub.model.field.listener() {
+                    if let Err(error) = listener.set_controls(!listener.controls_enabled()) {
+                        hub.model.fail(error);
+                    }
+                }
+            },
+        );
+        let motion = toggle_switch(
+            "phone-motion",
+            listener.motion_enabled(),
+            true,
+            cx,
+            |hub, _, _| {
+                if let Some(listener) = hub.model.field.listener() {
+                    if let Err(error) = listener.set_motion(!listener.motion_enabled()) {
+                        hub.model.fail(error);
+                    }
+                }
+            },
+        );
+        [
+            setting_row(
+                "iPhone approvals",
+                "Allow paired phones to approve one-time local IPC requests. HTTP keys are managed on this desktop.",
+                false,
+                remote,
+                p,
+            )
+            .into_any_element(),
+            setting_row(
+                "iPhone playback and jobs",
+                "Allow all paired phones to control replay and cancel simulation jobs in this project.",
+                false,
+                controls,
+                p,
+            )
+            .into_any_element(),
+            setting_row(
+                "iPhone 60 FPS mode",
+                "Share 3D display meshes with all paired phones for local rendering.",
+                false,
+                motion,
+                p,
+            )
+            .into_any_element(),
+        ]
     }
 
     fn iphone_connection(&self, p: Palette, cx: &Context<Self>) -> Div {
