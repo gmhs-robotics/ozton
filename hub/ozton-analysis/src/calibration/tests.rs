@@ -104,7 +104,7 @@ fn paired_recordings_fit_and_reject_incompatible_evidence() {
 
 #[test]
 fn registered_method_receives_route_channels_and_the_shared_holdout() {
-    fn measure(context: &FitContext<'_>, report: &mut Report) {
+    fn measure(context: &FitContext<'_>) -> MethodResult {
         let data = context.data;
         assert_eq!(
             (data.sim.len(), data.train.len(), data.test.len()),
@@ -113,9 +113,13 @@ fn registered_method_receives_route_channels_and_the_shared_holdout() {
         let held = data.test[0];
         assert!(held.path.ends_with("held"));
         let samples = held.samples("DRIVE", None).count();
-        report
-            .sections
-            .push(("Coverage".into(), vec![samples.to_string()]));
+        MethodResult {
+            update: Calibration {
+                battery_resistance_ohm: Some(0.123),
+                ..Calibration::default()
+            },
+            sections: vec![("Coverage".into(), vec![samples.to_string()])],
+        }
     }
 
     let directory = tempfile::tempdir().unwrap();
@@ -131,10 +135,24 @@ fn registered_method_receives_route_channels_and_the_shared_holdout() {
     }
     let project =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
-    let result = fit_sessions_with_methods(&paths, &project, &Calibration::default(), &[measure]);
+    fn check_previous_fit(context: &FitContext<'_>) -> MethodResult {
+        assert_eq!(context.current.battery_resistance_ohm, Some(0.123));
+        MethodResult::default()
+    }
+
+    let current = Calibration {
+        battery_resistance_ohm: Some(0.1),
+        ..Calibration::default()
+    };
+    let result =
+        fit_sessions_with_methods(&paths, &project, &current, &[measure, check_previous_fit]);
     assert!(result.issues.is_empty(), "{:?}", result.issues);
     let report = result.report.unwrap();
-    assert_eq!(report.profile, Calibration::default());
+    let proposal = report.proposal(Some(&current)).unwrap();
+    assert_eq!(proposal.changes.len(), 1);
+    assert_eq!(proposal.changes[0].path, "/battery_resistance_ohm");
+    assert_eq!(proposal.changes[0].before, Some(serde_json::json!(0.1)));
+    assert_eq!(proposal.changes[0].after, Some(serde_json::json!(0.123)));
     assert!(report
         .sections
         .iter()

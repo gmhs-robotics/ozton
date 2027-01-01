@@ -5,11 +5,10 @@ use ozton_robot::{
 };
 use ozton_robot_model::MotorGearset;
 
-use super::{fit::Sample, Data, FitContext, Report, Run};
+use super::{fit::Sample, Data, FitContext, MethodResult, Run};
 
-pub(super) fn fit(context: &FitContext<'_>, report: &mut Report) {
+pub(super) fn fit(context: &FitContext<'_>) -> MethodResult {
     context.devices(
-        report,
         |kind| kind == ozton_robot::DeviceKind::Motor,
         |device, profile, lines| {
             let Some(gearset) = device.gearset else {
@@ -20,7 +19,7 @@ pub(super) fn fit(context: &FitContext<'_>, report: &mut Report) {
                 profile.motors.insert(device.port, motor);
             }
         },
-    );
+    )
 }
 
 #[derive(Default)]

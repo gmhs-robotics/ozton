@@ -1,17 +1,16 @@
 use ozton_robot::{calibration::LinkFit, DeviceKind};
 
-use super::{Data, FitContext, Report, Run};
+use super::{Data, FitContext, MethodResult, Run};
 
-pub(super) fn links(context: &FitContext<'_>, report: &mut Report) {
+pub(super) fn links(context: &FitContext<'_>) -> MethodResult {
     context.devices(
-        report,
         |kind| kind != DeviceKind::Radio,
         |device, profile, lines| {
             if let Some(link) = context.data.smart_port(device.port, device.kind, lines) {
                 profile.smart_ports.insert(device.port, link);
             }
         },
-    );
+    )
 }
 
 #[derive(Default)]

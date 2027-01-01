@@ -5,29 +5,34 @@ use ozton_robot::{
 };
 use ozton_simulator::{components::wheel, SimRobotSpec, WheelSurfaceKind};
 
-use super::{replay::Replay, Data, FitContext, Report};
+use super::{replay::Replay, Data, FitContext, MethodResult};
 
-pub(super) fn command_replay(context: &FitContext<'_>, report: &mut Report) {
-    let Some((bundle, current)) = context.model else {
-        return;
+pub(super) fn command_replay(context: &FitContext<'_>) -> MethodResult {
+    let Some(bundle) = context.model else {
+        return MethodResult::default();
     };
     let mut lines = Vec::new();
-    let mut combined = current.clone();
-    combined.merge(&report.profile);
-    let result = combined
+    let result = context
+        .current
         .check_hardware(context.robot)
         .map_err(|e| e.to_string())
         .and_then(|()| bundle.compile().map_err(|e| e.to_string()))
         .and_then(|mut spec| {
-            spec.apply_calibration(&combined)
+            spec.apply_calibration(context.current)
                 .map_err(|e| e.to_string())?;
             context.data.dynamics(&spec, &mut lines)
         });
-    match result {
-        Ok(update) => report.profile.merge(&update),
-        Err(reason) => lines.push(format!("Skipped command replay · {reason}")),
+    let update = match result {
+        Ok(update) => update,
+        Err(reason) => {
+            lines.push(format!("Skipped command replay · {reason}"));
+            Calibration::default()
+        }
+    };
+    MethodResult {
+        update,
+        sections: vec![("Motor command replay".into(), lines)],
     }
-    report.sections.push(("Motor command replay".into(), lines));
 }
 
 #[derive(Clone)]
