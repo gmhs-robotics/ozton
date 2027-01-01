@@ -65,6 +65,7 @@ impl Hub {
             Ok(url) => format!("{url} · Streamable HTTP"),
             Err(message) => message.clone(),
         };
+        let endpoint_ready = endpoint.is_ok();
         let command = outline_btn(
             "agent-copy-mcp",
             Some("copy"),
@@ -79,17 +80,36 @@ impl Hub {
                 }
             },
         );
-        let standalone = toggle_switch(
-            "agent-standalone",
-            settings.standalone,
-            true,
-            cx,
-            |hub, _, _| {
-                let value = &mut hub.model.prefs.mcp.standalone;
-                *value = !*value;
-                hub.model.persist_preferences();
-            },
-        );
+        let create = |read_only: bool| {
+            outline_btn(
+                if read_only {
+                    "pair-viewer"
+                } else {
+                    "pair-editor"
+                },
+                Some("copy"),
+                if read_only {
+                    "Copy read key"
+                } else {
+                    "Copy test key"
+                },
+                endpoint_ready && (read_only || !settings.read_only),
+                p,
+                cx,
+                move |hub, _, cx| {
+                    let Some(Ok(server)) = hub.model.mcp_host.as_ref() else {
+                        return;
+                    };
+                    match server.pair(read_only) {
+                        Ok((id, header)) => {
+                            crate::clipboard::set_text(cx, &header);
+                            hub.model.succeed(format!("Client {id} approved. Paste the copied value into the Authorization header."));
+                        }
+                        Err(error) => hub.model.fail(error),
+                    }
+                },
+            )
+        };
         let read_only = toggle_switch(
             "agent-read-only",
             settings.read_only,
@@ -145,7 +165,7 @@ impl Hub {
                 }
             },
         );
-        let rows = vec![
+        let mut rows = vec![
             setting_row(
                 "Local MCP server",
                 status,
@@ -156,23 +176,20 @@ impl Hub {
             .into_any_element(),
             setting_row(
                 "Loopback address and port",
-                "Use port 0 for an available port. Headless flags --mcp-host and --mcp-port.",
+                "Use port 0 for an available port. Restart Hub after changing the address.",
                 false,
                 port_control,
                 p,
             )
             .into_any_element(),
             setting_row(
-                "Standalone mode",
-                "Require explicit paths. Override with --mcp-standalone true or false.",
-                false,
-                standalone,
-                p,
-            )
-            .into_any_element(),
+                "Pair a client",
+                "Approve once per client. In T3, set the server URL above and paste the copied value into the Authorization header. A test key allows project edits and simulations. Keep it private.",
+                false,div().flex().gap_1().child(create(true)).child(create(false)),p,
+            ).into_any_element(),
             setting_row(
                 "Read-only tools",
-                "Block edits and simulations. Override with --mcp-read-only true or false.",
+                "Restrict every key to inspection after restart. Revoke a key below to block access immediately.",
                 false,
                 read_only,
                 p,
@@ -181,7 +198,7 @@ impl Hub {
             setting_row(
                 "iPhone approvals",
                 if listener.is_some() {
-                    "Let all paired phones allow or deny MCP connections. Applies immediately."
+                    "Allow paired phones to approve one-time local IPC requests. HTTP keys are managed on this desktop."
                 } else {
                     "Start an HTTPS listener in Devices → Tracking to enable remote approvals."
                 },
@@ -208,7 +225,7 @@ impl Hub {
             .into_any_element(),
             setting_row(
                 "Workspace connections",
-                "Access ends when the client disconnects or Hub closes.",
+                "See tool calls in Output. Keys survive reconnects and restarts. Revocation blocks future calls and leaves scheduled jobs running.",
                 hi == Some("agent-ipc"),
                 div()
                     .text_color(p.text)
@@ -217,10 +234,56 @@ impl Hub {
             )
             .into_any_element(),
         ];
+        if let Some(Ok(server)) = &self.model.mcp_host {
+            match server.clients() {
+                Ok(clients) => {
+                    for (id, read_only) in clients {
+                        let scope = if read_only {
+                            "Inspection only"
+                        } else {
+                            "Project edits and simulations"
+                        };
+                        let connected = agents
+                            .iter()
+                            .filter(|agent| agent.name == format!("MCP {id}"))
+                            .count();
+                        rows.push(
+                            setting_row(
+                                format!("Client {id}"),
+                                format!("{scope} · {connected} sessions"),
+                                false,
+                                outline_btn(
+                                    SharedString::from(format!("revoke-{id}")),
+                                    None,
+                                    "Revoke",
+                                    true,
+                                    p,
+                                    cx,
+                                    move |hub, _, _| {
+                                        let Some(Ok(server)) = hub.model.mcp_host.as_ref() else {
+                                            return;
+                                        };
+                                        match server.revoke(&id) {
+                                            Ok(()) => hub
+                                                .model
+                                                .succeed(format!("Revoked MCP client {id}")),
+                                            Err(error) => hub.model.fail(error),
+                                        }
+                                    },
+                                ),
+                                p,
+                            )
+                            .into_any_element(),
+                        );
+                    }
+                }
+                Err(error) => rows.push(div().child(error.to_string()).into_any_element()),
+            }
+        }
         div().flex().flex_col().w_full().child(section_block(
             "Agent & MCP",
             Some(
-                "Hub starts MCP automatically. Restart to apply server settings. Flags override defaults for ozton --mcp.",
+                "HTTP MCP runs only while Hub is open. Each key grants access across projects on this computer.",
             ),
             rows,
             p,

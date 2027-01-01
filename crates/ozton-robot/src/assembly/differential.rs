@@ -9,7 +9,7 @@ use std::{collections::BTreeSet, path::Path};
 use transmission::Transmission;
 pub(super) use transmission::{Assignments, Mechanism};
 
-use super::{Attachment, FirmwareModel, OZCAD_MODEL_FILE};
+use super::{Attachment, FirmwareModel};
 use crate::{DescriptionError, DeviceKind, MotorKind, Robot, calibration::Calibration};
 
 fn invalid(message: impl Into<String>) -> DescriptionError {
@@ -51,14 +51,14 @@ pub struct DifferentialHardware {
 impl DifferentialHardware {
     /// Read Hub's wheel selection, wiring, effective mates and measured corrections.
     pub fn read(project: &Path, bundle: &Path) -> Result<Self, DescriptionError> {
-        let path = project.join(bundle).join(OZCAD_MODEL_FILE);
+        let path = project.join(bundle);
         let doc = FirmwareModel::read(&path)?;
         if doc.hardware.drivetrain.mode == super::DriveMode::Manual {
             return Err(invalid(
                 "enable differential drive in Hub before building paths",
             ));
         }
-        Self::resolve(&doc, Calibration::read(project)?.unwrap_or_default())
+        Self::resolve(&doc, Calibration::from_document(&path)?.unwrap_or_default())
     }
 
     /// Resolve an unsaved Hub model through the same projection as firmware.

@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, fmt};
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use crate::{DescriptionError, Device, DeviceKind, ozcad::CadHardware};
+use crate::{DescriptionError, Device, DeviceKind, assembly::CadHardware};
 
 /// Both maps use stable IDs. The single parent reference is the only ownership edge.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

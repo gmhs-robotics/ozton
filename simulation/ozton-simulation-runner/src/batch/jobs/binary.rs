@@ -7,6 +7,7 @@ static BUILD: Mutex<()> = Mutex::new(());
 pub struct Binary {
     _dir: tempfile::TempDir,
     model_inputs: Vec<(PathBuf, Option<String>)>,
+    pub revision: String,
     pub sha256: String,
     pub path: PathBuf,
     pub features: crate::HostFeatures,
@@ -59,6 +60,7 @@ pub(super) fn pin(
     let sha256 = digest(&pinned)?;
     check(cancel)?;
     Ok(Binary {
+        revision: ozton_analysis::project::project_revision(&root),
         model_inputs: model_inputs(&root)?,
         sha256,
         _dir: dir,
@@ -87,7 +89,8 @@ pub(super) fn digest(path: &Path) -> Result<String, RunError> {
 fn model_inputs(root: &Path) -> Result<Vec<(PathBuf, Option<String>)>, RunError> {
     [
         ozton_simulator::project_description_path(root),
-        root.join("ozton.json"),
+        root.join("Cargo.toml"),
+        root.join(ozton_simulator::spec::SETUP_FILE),
     ]
     .into_iter()
     .map(|path| {

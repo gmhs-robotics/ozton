@@ -32,7 +32,7 @@ pub(super) fn sample(state: &Connection, revision: u64, view: &ViewRequest) -> O
             session.frame?,
         )
     } else {
-        let root = data.runs_dir.as_ref()?.parent()?.to_owned();
+        let root = data.project_root.as_ref()?.to_owned();
         drop(data);
         (
             Some(jobs::watch(&root, view.job.as_deref()?, view.worker?)?),

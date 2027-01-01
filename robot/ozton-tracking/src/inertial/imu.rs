@@ -39,7 +39,7 @@ impl InertialSensorTracking {
         }
     }
 
-    /// Construct from a `Mounted<InertialSensor>` produced by `#[ozton::main("cad/robot.ozcad")]`.
+    /// Construct from a `Mounted<InertialSensor>` produced by `#[ozton::main]`.
     pub fn mounted(mounted: crate::Mounted<InertialSensor>) -> Self {
         Self::at_mount(mounted.device, mounted.mount)
     }

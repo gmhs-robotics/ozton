@@ -21,9 +21,7 @@ pub use config::{
 };
 pub use contact::Contact;
 pub mod assist;
-pub use assist::{
-    AntiTip, HeadingHold, HeadingLearningConfig, LiftSlowdown, SpeedToggle, TiltAxis,
-};
+pub use assist::{AntiTip, HeadingHold, HeadingLearningConfig, TiltAxis};
 pub use drive::{
     Arcade, ArcadeInput, Curvature, CurvatureInput, FieldCentric, Holonomic, HolonomicInput, Tank,
     TankInput,

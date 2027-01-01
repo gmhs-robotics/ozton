@@ -95,6 +95,6 @@ A missing interval means the measurements are unavailable. Avoid reading a pause
 
 ## Inspect an interrupted upload
 
-Use the read-only MCP tool `output_history` with `source` set to `build+upload` for build and transfer messages, or `usb` for capture diagnostics. The default process is `hub`. Use `process: "mcp"` to read the headless journal. Filter by `contains`, `level` or `since_ms` (Unix milliseconds). Pass back `next_cursor` with the same filters until it is null, including when a page has no matches. Journals cover all projects on the host. Treat diagnostics as private even though common credential markers are redacted.
+Use the read-only MCP tool `output_history` with `source` set to `build+upload` for build and transfer messages, or `usb` for capture diagnostics. The default process is `hub`. Use `source: "mcp"` to see tool calls and client IDs. Filter by `contains`, `level` or `since_ms` (Unix milliseconds). Pass back `next_cursor` with the same filters until it is null, including when a page has no matches. Journals cover all projects on the host. Treat diagnostics as private even though common credential markers are redacted.
 
 Use `runs` with `include_batches: true` to include saved simulation jobs. Pass `limit` and follow `next_offset` with `offset`. Check the actual recording with `inspect` before treating a filename hint as a source. Check the `BUILD` row for the project and SDK revisions, target and dirty flags. Missing or unknown revisions cannot identify an installed binary.

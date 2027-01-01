@@ -1,7 +1,7 @@
 //! Exercise the actual entrypoint macro with the same application source across formats.
 use std::{fs, path::Path};
 
-use ozton_robot::{Robot, ozcad::FirmwareHardware};
+use ozton_robot::{Robot, assembly::FirmwareHardware};
 use ozton_robot_model::RobotCadBundle;
 
 #[path = "firmware_wiring/v5.rs"]
@@ -81,9 +81,8 @@ fn nested_wiring_bundle() -> RobotCadBundle {
 }
 
 fn example() -> RobotCadBundle {
-    RobotCadBundle::load_from_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad"),
+    RobotCadBundle::load_file(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton"),
         None,
     )
     .unwrap()
@@ -133,7 +132,7 @@ fn group_paths_survive_explicit_replacement_and_rewiring() {
         .get_mut(replacement)
         .unwrap()
         .label = Some("Replacement".into());
-    bundle.hardware.drivetrain.mode = ozton_robot::ozcad::DriveMode::Manual;
+    bundle.hardware.drivetrain.mode = ozton_robot::assembly::DriveMode::Manual;
     let preview = bundle.firmware_hardware(Default::default()).unwrap();
     assert_eq!(preview.hardware().unwrap().ports[&18].path, name);
 }
@@ -148,11 +147,11 @@ fn cad_ownership_survives_bundle_round_trip() {
     assert_eq!(layout.available().count(), 18);
     let dir = tempfile::tempdir().unwrap();
     let mesh = bundle.meshes_path();
-    bundle.bundle_dir = dir.path().to_owned();
+    bundle.document_path = dir.path().join("robot.ozton");
     fs::copy(mesh, bundle.meshes_path()).unwrap();
     bundle.save().unwrap();
-    let reopened = RobotCadBundle::load_from_dir(dir.path(), None).unwrap();
-    let firmware = FirmwareHardware::read(dir.path(), &dir.path().join("bundle.json")).unwrap();
+    let reopened = RobotCadBundle::load_file(&bundle.document_path, None).unwrap();
+    let firmware = FirmwareHardware::read(dir.path(), &bundle.document_path).unwrap();
     assert_eq!(
         layout,
         reopened

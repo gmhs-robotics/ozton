@@ -1,7 +1,7 @@
 //! Resolve the current editor revision, including unsaved wheel and wiring edits.
 use ozton_robot::{
+    assembly::{DifferentialHardware, DriveMode, DriveMotor, TrackingSensor},
     calibration::Calibration,
-    ozcad::{DifferentialHardware, DriveMode, DriveMotor, TrackingSensor},
     DeviceKind,
 };
 use ozton_robot_model::RobotCadBundle;

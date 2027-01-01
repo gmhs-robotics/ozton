@@ -4,7 +4,6 @@ mod export;
 pub(crate) mod stream;
 
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::{mpsc, Arc},
 };
@@ -251,13 +250,14 @@ impl App {
             .root()
             .and_then(|root| {
                 let root = root.canonicalize().ok()?;
-                let runs = root.join("runs").canonicalize().ok()?;
+                let runs = crate::project::runs_dir(root.as_ref())
+                    .canonicalize()
+                    .ok()?;
                 (runs != root && runs.starts_with(root)).then_some(runs)
             })
-            .and_then(|runs| fs::read_dir(runs).ok())
+            .and_then(|runs| project::run_files(&runs, false).ok())
             .into_iter()
             .flatten()
-            .filter_map(Result::ok)
             .filter_map(|entry| {
                 let path = entry.path();
                 if !path

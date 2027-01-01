@@ -10,9 +10,10 @@ description = "VEX game registry, field geometry, match rules, scoring and simul
 default = []
 override = []
 scene = ["simulation", "dep:glam"]
-simulation = ["override", "dep:meshopt", "dep:thiserror", "dep:ozton-rigid-body", "dep:rapier3d-f64", "dep:serde", "dep:serde_json", "dep:serde_yaml_ng"]
+simulation = ["dep:toml", "override", "dep:meshopt", "dep:thiserror", "dep:ozton-rigid-body", "dep:rapier3d-f64", "dep:serde", "dep:serde_json", "dep:serde_yaml_ng"]
 
 [dependencies]
+toml = { version = "0.8", optional = true }
 thiserror = { version = "2", optional = true }
 glam = { version = "0.29", optional = true }
 ozton-rigid-body = { path = "../ozton-rigid-body", optional = true }

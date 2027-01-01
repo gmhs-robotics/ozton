@@ -11,7 +11,8 @@ mod session;
 pub mod commands;
 mod execute;
 mod operations;
-pub use execute::{execute, Request};
+pub(crate) use execute::execute;
+pub use execute::Request;
 mod pose_comparison;
 pub mod sim;
 mod synchronized;
@@ -39,12 +40,6 @@ pub fn capture_name(kind: &str) -> String {
 pub fn create_project(
     root: &std::path::Path,
     name: String,
-    drivetrain: bool,
 ) -> Result<serde_json::Value, WorkspaceError> {
-    let create = if drivetrain {
-        project::init_drivetrain
-    } else {
-        project::init
-    };
-    Ok(create(root, name)?)
+    Ok(project::init(root, name)?)
 }

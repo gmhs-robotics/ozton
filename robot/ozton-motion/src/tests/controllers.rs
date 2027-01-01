@@ -48,7 +48,6 @@ fn configuration_is_constant_and_guidance_stays_with_its_controller() {
 fn one_assist_can_wrap_manual_target_and_path_motions() {
     type Robot = Drivetrain<Differential<ozton_drivetrain::Footprint>, (), Fake>;
     fn can_run(_: impl Motion<Robot>) {}
-    const LIFT: LiftSlowdown = LiftSlowdown::new(0.5);
     can_run(
         Arcade::new()
             .drive(|| {
@@ -57,22 +56,14 @@ fn one_assist_can_wrap_manual_target_and_path_motions() {
                     turn: 0.,
                 })
             })
-            .with_assist(LIFT.using(|| None)),
+            .with_assist(Scale(0.5)),
     );
-    can_run(
-        Basic::new()
-            .forward(qty!(1 m))
-            .with_assist(LIFT.using(|| Some(0.))),
-    );
+    can_run(Basic::new().forward(qty!(1 m)).with_assist(Scale(0.5)));
     let path = ozton_math::path::PathBuilder::new(DVec2::ZERO, qty!(0.02 m))
         .line_to(DVec2::Y)
         .build(MotionConfig::DEFAULT.path_limits(qty!(0.3 m)))
         .unwrap();
-    can_run(
-        PurePursuit::new()
-            .follow(&path)
-            .with_assist(LIFT.using(|| Some(1.))),
-    );
+    can_run(PurePursuit::new().follow(&path).with_assist(Scale(0.5)));
 }
 
 #[test]

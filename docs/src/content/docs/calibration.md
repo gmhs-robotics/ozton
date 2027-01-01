@@ -51,8 +51,8 @@ Run the same test again and compare against the saved baseline. To remove the pr
 
 ## Where settings live
 
-**Apply to project** stages the selected values in memory. **Save Project** writes the calibration under `calibration` in the project's `ozton.json`. Both firmware and simulation read the calibrated drivetrain geometry. A simulation also applies the fitted sensor and physics values. A range calibration is keyed by port, so review it after rewiring.
+**Apply to project** stages selected measurements. **Save Project** writes them to components in `robot.ozton`. Both firmware and simulation read the resulting geometry.
 
 For a CAD project, open **Robot → Physics → Device properties**. Select a wired device and set its report latency, jitter and loss rate. Jitter adds a uniformly sampled delay from zero through the chosen number of milliseconds. Motor velocity response is an additional time constant for the installed speed loop. A fitted response overrides that setting by port and cartridge. Fitted damping uses the CAD joint ID. Under **Wheel contacts**, choose the tread to edit. A measured profile takes precedence over the corresponding manual settings when the simulator compiles the robot.
 
-Save the project and start a new simulation. The CAD bundle stores these settings in `cad/robot.ozcad/bundle.json` under `configuration.components`. They follow the component ID across port changes and reimports of the same assembly. Installed joint damping uses the CAD joint ID. Clearing the calibration in `ozton.json` leaves these component settings in place. Commit both files to share the same setup.
+Save and restart the simulation. The document associates fitted values with component IDs, including port-addressed sensors. Keep the nominal values when the data cannot identify the cause.

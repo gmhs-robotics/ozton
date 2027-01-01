@@ -1,7 +1,8 @@
 //! CAD-derived robot geometry, devices, and sensor mounts.
 
+pub mod assembly;
 pub mod calibration;
-pub mod ozcad;
+pub mod document;
 pub mod shafts;
 pub mod units;
 pub mod wiring;

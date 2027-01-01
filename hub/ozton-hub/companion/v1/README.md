@@ -94,7 +94,7 @@ For JPEG, metadata includes `projection`, `frame` (session snapshot), `stream` (
 
 ### Local Metal rendering
 
-When status advertises `motion: true`, a trusted HTTPS pairing permits display mesh transfer. Set `motion: true` on the live view and its feedback. The mode and source are fixed for a stream. This permission is separate from replay and MCP. HTTPS pairings allow mesh transfer by default. Disabling iPhone 60 FPS mode restricts all paired phones to images. Status `paper: true` means project AprilTags already appear in rendered geometry.
+When status advertises `motion: true`, a trusted HTTPS pairing permits display mesh transfer. Set `motion: true` on the live view and its feedback. The mode and source are fixed for a stream. This permission is separate from replay and local connection approvals. HTTPS pairings allow mesh transfer by default. Disabling iPhone 60 FPS mode restricts all paired phones to images. Status `paper: true` means project AprilTags already appear in rendered geometry.
 
 Clients advertising gzip can receive one continuous gzip response with a sync flush after each packet. Decompress incrementally before parsing the same framing. Metadata carries `stream`, `sequence`, `frame`, `geometry`, robot `center` and `radius`, and `fieldRadius` in metres. Without a subscription header the binary payload uses the original little-endian layout with no padding.
 
@@ -115,9 +115,13 @@ To negotiate OZLOG, send one `Ozton-Subscription` header with `motion: true`. Hu
 
 Each `RENDER_POSES` event uses the requested robot revision as its stream ID and the displayed time in microseconds. Fields identify `scene_revision` (mesh hash), `provenance` (`derived_preview`), `source`, `first_entity` (zero-based pose slot), `entities` (total slots), `compact` and `xyz_xyzw` (whole poses in the format above). Require consecutive slots from zero through the full count at a single time and revision. Reject incomplete or corrupt snapshots. Never ingest these display events as measurements.
 
+## Local connection approvals
+
+The optional `mcp_requests` status field and `POST /v1/mcp/decision` cover one-time local IPC connections. Approval lasts until the connection closes. HTTP MCP client keys are created and revoked only on the desktop.
+
 ## Remote controls
 
-Status includes `controls` and a `playing` flag per session. A private HTTPS pairing must opt in to playback and job controls separately from MCP approvals. Send an `action` of `play` or `pause` with `session`, `seek` with `session` and `seconds`, or `step` with `session` and boolean `forward`. Only open recordings accept these commands. Use `cancel` with `job` to request cancellation within the listener’s project. Acknowledgment means the command was accepted. Wait for terminal job status before assuming workers exited. A disabled permission returns 403, a missing job returns 404 and rejected or expired playback commands return 409. Never automatically retry a control request.
+Status includes `controls` and a `playing` flag per session. A private HTTPS pairing must opt in to playback and job controls separately from local connection approvals. Send an `action` of `play` or `pause` with `session`, `seek` with `session` and `seconds`, or `step` with `session` and boolean `forward`. Only open recordings accept these commands. Use `cancel` with `job` to request cancellation within the listener’s project. Acknowledgment means the command was accepted. Wait for terminal job status before assuming workers exited. A disabled permission returns 403, a missing job returns 404 and rejected or expired playback commands return 409. Never automatically retry a control request.
 
 ## Simulation jobs
 

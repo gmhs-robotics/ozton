@@ -13,7 +13,6 @@ enum Creation {
 
 pub(crate) struct NewProject {
     name: String,
-    drivetrain: bool,
     github: bool,
     state: Creation,
 }
@@ -22,7 +21,6 @@ impl Default for NewProject {
     fn default() -> Self {
         Self {
             name: "New robot".into(),
-            drivetrain: true,
             github: false,
             state: Creation::Ready,
         }
@@ -76,12 +74,7 @@ impl NewProject {
         } else {
             ui.heading("Create robot project");
             ui.text(&mut self.name, "Robot name");
-            ui.toggle(&mut self.drivetrain, "Include the 28002A drivetrain");
-            ui.weak(if self.drivetrain {
-            "Choose an empty folder. Drive the six-motor robot in Practice or run its autonomous routine."
-        } else {
-            "Choose an empty folder to start a CAD project, or select an existing CAD project."
-        });
+            ui.weak("Choose an empty folder. Start with the 28002A assembly and replace it by importing your robot in Hub.");
         }
         if let Creation::Failed(error) = &self.state {
             ui.colored_label(ui.p.red, error);
@@ -142,10 +135,9 @@ impl NewProject {
     pub(super) fn create(&mut self, root: PathBuf, cx: &mut Context<Hub>) {
         self.state = Creation::Writing;
         let name = self.name.trim().to_owned();
-        let drivetrain = self.drivetrain;
-        let task = cx.background_executor().spawn(async move {
-            ozton_workspace::create_project(&root, name, drivetrain).map(|_| root)
-        });
+        let task = cx
+            .background_executor()
+            .spawn(async move { ozton_workspace::create_project(&root, name).map(|_| root) });
         cx.spawn(async move |hub, cx| {
             let result = task.await;
             let _ = hub.update(cx, |hub, cx| {

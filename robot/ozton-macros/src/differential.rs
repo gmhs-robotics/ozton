@@ -1,6 +1,6 @@
 //! Consume each drive port once and expose an ordinary tracking-source tuple.
 
-use ozton_robot::ozcad::{DifferentialHardware, DriveMotor, TrackingSensor};
+use ozton_robot::assembly::{DifferentialHardware, DriveMotor, TrackingSensor};
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 #[derive(Default)]

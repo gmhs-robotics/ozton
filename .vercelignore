@@ -2,7 +2,9 @@
 !/docs
 !/examples
 /examples/*
-!/examples/first_robot.rs
+!/examples/drivetrain-28002a/
+/examples/drivetrain-28002a/*
+!/examples/drivetrain-28002a/src/
 !/vercel.json
 !/package.json
 /docs/node_modules

@@ -1,6 +1,6 @@
 use ozton_onshape_import::vex_catalog::part_label;
 use ozton_robot_model::{
-    RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind, components::wheel::FlexWheel,
+    components::wheel::FlexWheel, RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind,
 };
 
 use super::Form;

@@ -3,113 +3,138 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use ozton_robot::document::ProjectPaths;
+use ozton_robot_model::RobotCadBundle;
 use serde_json::{json, Value};
 
 use super::{apply_description, Config, Project};
 
-/// A Rust application directory is the project; metadata is optional.
 pub fn manifest_for(path: &Path) -> PathBuf {
-    if path.is_dir() || path.file_name().is_some_and(|n| n == "Cargo.toml") {
-        let root = if path.is_dir() {
-            path
-        } else {
-            path.parent().unwrap_or(Path::new("."))
-        };
-        root.join("ozton.json")
+    if path.is_dir() {
+        path.join("Cargo.toml")
     } else {
         path.to_owned()
     }
 }
 
-/// Omit derived geometry and preserve explicit standalone settings across model changes.
-pub fn metadata_value(p: &Project, path: &Path) -> Result<Value, crate::AnalysisError> {
-    let mut value = serde_json::to_value(p)?;
-    let root = path.parent().unwrap_or(Path::new("."));
-    if ozton_robot_model::project_description_path(root).is_file() {
-        if let Some(root_obj) = value.as_object_mut() {
-            root_obj.remove("geometry_measured");
-            if p.drive == Default::default() {
-                root_obj.remove("drive");
-            }
-            if p.ports.is_empty() {
-                root_obj.remove("ports");
-            }
-            if let Some(scene) = root_obj.get_mut("scene").and_then(Value::as_object_mut) {
-                for key in [
-                    "robot_width_m",
-                    "robot_length_m",
-                    "robot_height_m",
-                    "robot_center_right_m",
-                    "robot_center_forward_m",
-                    "sensors",
-                    "clockwise_heading",
-                ] {
-                    scene.remove(key);
-                }
-            }
-        }
-    }
-    Ok(value)
+pub fn runs_dir(root: &Path) -> PathBuf {
+    ProjectPaths::read(root).unwrap_or_default().runs_path(root)
 }
 
 pub fn load(path: &Path) -> Result<Project, crate::AnalysisError> {
     let path = manifest_for(path);
+    if path.file_name().is_none_or(|name| name != "Cargo.toml") {
+        return Err("Open the project Cargo.toml".into());
+    }
     let root = path.parent().unwrap_or(Path::new("."));
-    let mut p: Project = if !path.exists() && path.file_name().is_some_and(|n| n == "ozton.json") {
-        Project::new(crate::deploy::read_firmware(root)?.package)
-    } else {
-        serde_json::from_reader(fs::File::open(&path)?)?
-    };
-    attach_description(root, &mut p)?;
-    p.validate()?;
-    Ok(p)
+    let firmware = crate::deploy::read_firmware(root)?;
+    let mut project = Project::new(firmware.package);
+    let manifest: toml::Table = toml::from_str(&fs::read_to_string(&path)?)?;
+    let bundle = RobotCadBundle::load_from_project(root)?;
+    project.game =
+        ozton_simulator::games::ProjectGame::read(root).map_err(|error| error.to_string())?;
+    project.scene.set_game(project.game);
+    project.firmware.slot = Some(firmware.slot);
+    project.firmware.cold_upload = Some(!firmware.differential);
+    project.firmware.logging = Some(false);
+    if let Some(features) = manifest
+        .get("features")
+        .and_then(|table| table.get("default"))
+        .and_then(toml::Value::as_array)
+    {
+        for feature in features.iter().filter_map(toml::Value::as_str) {
+            if feature == "logging" {
+                project.firmware.logging = Some(true);
+            } else {
+                project.firmware.features.push(feature.into());
+            }
+        }
+    }
+    project.robot_tags = serde_json::from_value(Value::Array(bundle.robot_tags.clone()))?;
+    project.calibration = bundle.calibration.clone();
+    apply_description(&mut project, &bundle.description())?;
+    project.validate()?;
+    Ok(project)
 }
 
-fn attach_description(root: &Path, p: &mut Project) -> Result<(), crate::AnalysisError> {
-    if let Some(bundle) = load_cad(root)? {
-        apply_description(p, &bundle.description())?;
+pub fn save_manifest(project: &Project, path: &Path) -> Result<(), crate::AnalysisError> {
+    use std::io::Write;
+
+    use toml_edit::{value, Array, DocumentMut};
+    project.validate()?;
+    let original = fs::read_to_string(path)?;
+    let mut manifest = original
+        .parse::<DocumentMut>()
+        .map_err(|error| error.to_string())?;
+    let package = &mut manifest["package"];
+    if package["name"].as_str() != Some(&project.name) {
+        package["name"] = value(&project.name);
+    }
+    let metadata = &mut package["metadata"];
+    if metadata["ozton"]["game"].as_str() != Some(project.game.id()) {
+        metadata["ozton"]["game"] = value(project.game.id());
+    }
+    let previous_slot = metadata
+        .get("v5")
+        .and_then(|v| v.get("slot"))
+        .and_then(|v| v.as_integer())
+        .unwrap_or(1);
+    if let Some(slot) = project
+        .firmware
+        .slot
+        .filter(|slot| previous_slot != i64::from(*slot))
+    {
+        metadata["v5"]["slot"] = value(i64::from(slot));
+    }
+    if let Some(cold) = project.firmware.cold_upload {
+        let differential = metadata
+            .get("v5")
+            .and_then(|v| v.get("upload-strategy"))
+            .and_then(|v| v.as_str())
+            == Some("differential");
+        if cold == differential {
+            metadata["v5"]["upload-strategy"] =
+                value(if cold { "monolith" } else { "differential" });
+        }
+    }
+    let mut features = project.firmware.features.clone();
+    if project.firmware.logging == Some(true) {
+        features.push("logging".into());
+    }
+    let old = manifest
+        .get("features")
+        .and_then(|table| table.get("default"))
+        .and_then(|list| list.as_array());
+    if !old
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .eq(features.iter().map(String::as_str))
+    {
+        manifest["features"]["default"] = value(features.iter().collect::<Array>());
+    }
+    let rendered = manifest.to_string();
+    if rendered != original {
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+        file.write_all(rendered.as_bytes())?;
+        file.as_file().sync_all()?;
+        if fs::read_to_string(path)? != original {
+            return Err("Cargo.toml changed during save".into());
+        }
+        file.persist(path).map_err(|error| error.error)?;
     }
     Ok(())
 }
 
-pub fn load_cad(
-    root: &Path,
-) -> Result<Option<ozton_robot_model::RobotCadBundle>, crate::AnalysisError> {
-    use ozton_robot_model::RobotCadBundle;
-
-    let directory = RobotCadBundle::bundle_dir_for_project(root);
-    match directory.symlink_metadata() {
-        Ok(_) => return Ok(Some(RobotCadBundle::load_from_dir(&directory, Some(root))?)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    let path = root.join(super::starter::EMPTY_CAD_PATH);
-    let cad = gltf::Gltf::open(&path).map_err(|error| {
-        format!(
-            "Hub requires project CAD. Open a project with cad/robot.ozcad or create a CAD project in Hub ({error})"
-        )
-    })?;
-    if cad
-        .default_scene()
-        .is_none_or(|scene| scene.nodes().next().is_some())
-    {
-        return Err(format!("{} must contain an empty default scene", path.display()).into());
-    }
-    Ok(None)
+pub fn load_cad(root: &Path) -> Result<RobotCadBundle, crate::AnalysisError> {
+    Ok(RobotCadBundle::load_from_project(root)?)
 }
 
 pub fn read_scene(path: &Path) -> Result<Config, crate::AnalysisError> {
-    if path.is_dir() || path.file_name().is_some_and(|name| name == "ozton.json") {
+    if path.is_dir() || path.file_name().is_some_and(|name| name == "Cargo.toml") {
         return Ok(load(path)?.scene);
     }
-    let data: Value = serde_json::from_reader(fs::File::open(path)?)?;
-    let mut scene = if data.get("schema_version").is_some() {
-        let p: Project = serde_json::from_value(data)?;
-        p.validate()?;
-        p.scene
-    } else {
-        serde_json::from_value(data)?
-    };
+    let mut scene: Config = serde_json::from_reader(fs::File::open(path)?)?;
     scene.validate()?;
     if let Some(dir) = &mut scene.asset_dir {
         let p = Path::new(dir.as_str());
@@ -126,114 +151,47 @@ pub fn read_scene(path: &Path) -> Result<Config, crate::AnalysisError> {
 }
 
 pub fn init(root: &Path, name: String) -> Result<Value, crate::AnalysisError> {
-    initialize(root, name, false)
+    let path = root.join("Cargo.toml");
+    super::starter::create(root, &name)?;
+    let warnings = load(root)?.validate()?;
+    Ok(json!({"project":path,"warnings":warnings}))
 }
 
-/// Start with the working CAD, autonomous routine and controller mapping.
-pub fn init_drivetrain(root: &Path, name: String) -> Result<Value, crate::AnalysisError> {
-    initialize(root, name, true)
-}
-
-fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, crate::AnalysisError> {
-    let mut p = Project::new(name);
-    p.validate()?;
-    let path = root.join("ozton.json");
-    if path.exists() {
-        return Err("Project metadata already exists".into());
+#[test]
+fn starter_round_trip_keeps_cargo_and_the_physical_model_separate(
+) -> Result<(), crate::AnalysisError> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    init(root, "Demo".into())?;
+    let path = root.join("Cargo.toml");
+    let model = root.join("robot.ozton");
+    let original = fs::read(&model)?;
+    let mut project = load(&path)?;
+    project.firmware.slot = Some(4);
+    project.firmware.logging = Some(true);
+    save_manifest(&project, &path)?;
+    let reopened = load(root)?;
+    assert_eq!(project.firmware, reopened.firmware);
+    let mut bundle = load_cad(root)?;
+    bundle.save()?;
+    assert!(original == fs::read(&model)?);
+    bundle.overrides.start_poses.clear();
+    bundle.save_setup(root)?;
+    bundle.save()?;
+    assert!(original == fs::read(&model)?);
+    let physical = ozton_robot::document::description(&model)?;
+    assert!(physical["constraints"].get("joints").is_none());
+    assert!(physical["components"]
+        .as_object()
+        .is_some_and(|m| m.values().any(|v| v["connections"]["joints"].is_array())));
+    for reserved in ["firmware", "simulation", "start_poses", "fidelity", "goals"] {
+        assert!(
+            physical.get(reserved).is_none() && physical["configuration"].get(reserved).is_none()
+        );
     }
-    let warnings = match fs::symlink_metadata(root.join("Cargo.toml")) {
-        Ok(_) if drivetrain => {
-            return Err("Choose an empty folder for the drivetrain example".into());
-        }
-        Ok(_) => {
-            crate::deploy::read_firmware(root)?;
-            attach_description(root, &mut p)?;
-            for folder in ["runs", "cad"] {
-                fs::create_dir_all(root.join(folder))?;
-            }
-            write_metadata(root, &p)?
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            super::starter::create(root, p, drivetrain)?
-        }
-        Err(e) => return Err(e.into()),
-    };
-    Ok(json!({"project": path, "warnings": warnings}))
-}
-
-/// Write the same metadata as a later save and report warnings for the actual robot.
-pub(super) fn write_metadata(root: &Path, project: &Project) -> std::io::Result<Vec<String>> {
-    let path = root.join("ozton.json");
-    let warnings = project.validate().map_err(std::io::Error::other)?;
-    let value = metadata_value(project, &path).map_err(std::io::Error::other)?;
-    super::starter::write_new(&path, &serde_json::to_vec_pretty(&value)?)?;
-    Ok(warnings)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::project::sdk;
-
-    #[test]
-    fn project_bindings_survive_attaching_and_refreshing_a_robot() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        let path = root.join("ozton.json");
-        let mut metadata = serde_json::to_value(Project::new("Replay".into())).unwrap();
-        metadata["drive"]["left_motor_ports"] = json!([4]);
-        metadata["drive"]["wheel_per_motor_rev_by_port"] = json!({"4": 0.5});
-        metadata["ports"] = json!({"4": "Lift"});
-        metadata["cad"] = json!({
-            "path": "arm.glb",
-            "metres_per_unit": 0.001,
-            "translation_right_forward_up_m": [0., 0., 0.],
-            "rotation_xyzw": [0., 0., 0., 1.],
-            "joints": {"wrist": {
-                "motion": "rotation", "gltf_node": 1,
-                "axis_right_forward_up": [0., 1., 0.]
-            }}
-        });
-        metadata["simulation_replay_joints"] = json!({"rail": {
-            "motion": "translation", "onshape_occurrence": ["arm", "slide"],
-            "axis_right_forward_up": [0., 0., 1.], "position_at_rest": 0.25
-        }});
-        fs::write(&path, metadata.to_string()).unwrap();
-        assert!(load(root)
-            .unwrap_err()
-            .to_string()
-            .contains("Hub requires project CAD"));
-        fs::create_dir(root.join("cad")).unwrap();
-        fs::write(
-            root.join(crate::project::starter::EMPTY_CAD_PATH),
-            include_bytes!("starter/empty.gltf"),
-        )
-        .unwrap();
-        let original = metadata_value(&load(root).unwrap(), &path).unwrap();
-        let bundle = ozton_robot_model::BUNDLE_DIR;
-        sdk::copy_bundle(
-            &sdk::checkout()
-                .join("examples/drivetrain-28002a")
-                .join(bundle),
-            &root.join(bundle),
-        )
-        .unwrap();
-        let saved = metadata_value(&load(root).unwrap(), &path).unwrap();
-        assert!(saved["scene"].get("robot_width_m").is_none());
-        fs::write(&path, saved.to_string()).unwrap();
-        let reopened = metadata_value(&load(root).unwrap(), &path).unwrap();
-        for key in ["drive", "ports", "cad", "simulation_replay_joints"] {
-            assert_eq!(reopened[key], original[key], "{key}");
-        }
-        fs::write(
-            &path,
-            serde_json::to_vec(&Project::new("New".into())).unwrap(),
-        )
-        .unwrap();
-        let fresh = load(root).unwrap();
-        assert!(fresh.ports.is_empty());
-        let clean = metadata_value(&fresh, &path).unwrap();
-        assert!(clean.get("ports").is_none());
-        assert!(clean.get("drive").is_none());
-    }
+    fs::write(&model, &original[..original.len() / 2])?;
+    assert!(load(root).is_err());
+    fs::remove_file(model)?;
+    assert!(load(root).is_err());
+    Ok(())
 }

@@ -5382,13 +5382,17 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "getrandom 0.4.4",
+ "hex",
  "ozton-workspace",
  "rmcp",
  "serde",
  "serde_json",
+ "sha2",
  "subtle",
+ "tempfile",
  "tokio",
  "tokio-util",
+ "tower",
 ]
 
 [[package]]
@@ -5426,6 +5430,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.26",
+ "toml 0.8.23",
 ]
 
 [[package]]

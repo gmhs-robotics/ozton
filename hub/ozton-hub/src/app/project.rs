@@ -6,7 +6,7 @@ use crate::{
     geometry, project,
     shell::Page,
     workspaces::robot::sim_config::SimConfigPanel,
-    write_json, App,
+    App,
 };
 
 pub(crate) struct PendingProject {
@@ -172,12 +172,7 @@ impl App {
         let (Some(project), Some(path)) = (&self.project, &self.manifest) else {
             return true;
         };
-        match project
-            .validate()
-            .and_then(|_| project::metadata_value(project, path))
-            .map_err(crate::HubError::from)
-            .and_then(|value| write_json(path, &value))
-        {
+        match project::save_manifest(project, path) {
             Ok(()) => {
                 self.dirty = false;
                 self.behaviors.set_game(project.game);

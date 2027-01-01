@@ -25,7 +25,7 @@ fn project_switch_discards_queued_discovery_even_on_invalid_project() {
         progress: BuildProgress::default(),
     });
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("ozton.json"), "{").unwrap();
+    std::fs::write(dir.path().join("Cargo.toml"), "{").unwrap();
     sim.refresh_routes(Some(dir.path()));
     assert!(cancel.is_cancelled());
     assert!(tx.send(SimBuildMessage::Line("stale".into())).is_err());

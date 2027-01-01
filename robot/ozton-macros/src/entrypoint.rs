@@ -1,18 +1,4 @@
-//! Startup shared by raw peripherals and described hardware.
 use super::*;
-
-pub(super) fn expand_raw(mut function: ItemFn) -> TokenStream {
-    let attrs = std::mem::take(&mut function.attrs);
-    function.sig.ident = Ident::new("__ozton_initialize", function.sig.ident.span());
-    let entrypoint = entrypoint(quote! { __ozton_initialize(__ozton_peripherals) });
-    quote! {
-        #(#attrs)*
-        #function
-
-        #entrypoint
-    }
-    .into()
-}
 
 // The upstream attribute emits absolute `::vexide` paths. Use its startup API
 // through the Ozton facade so applications need only one direct dependency.
@@ -59,7 +45,7 @@ pub(super) fn validate_signature(sig: &syn::Signature) -> syn::Result<()> {
     {
         return Err(syn::Error::new_spanned(
             sig,
-            "expected `async fn main(arg: Peripherals|Hardware) -> InitResult<Runtime<Robot>>`",
+            "expected `async fn main(arg: Hardware) -> InitResult<Runtime<Robot>>`",
         ));
     }
     Ok(())

@@ -97,7 +97,9 @@ impl Capture {
     pub(super) fn close(&mut self) -> Option<Result<&'static str, HubError>> {
         let writer = self.writer.take()?;
         match writer.finish() {
-            Ok(()) => self.busy().then_some(Ok("Recording saved to runs/")),
+            Ok(()) => self
+                .busy()
+                .then_some(Ok("Recording saved to project recordings")),
             Err(error) => Some(Err(format!("Could not finish recording: {error}").into())),
         }
     }
@@ -195,7 +197,9 @@ impl Workspace {
                 Ok(writer) => capture.writer = Some(writer),
                 Err(error) => return Err(capture.fail(error)),
             }
-            self.sessions.notices.push(Ok("Recording to runs/"));
+            self.sessions
+                .notices
+                .push(Ok("Recording to project recordings"));
         }
         capture.failure = None;
         capture.paused = false;
@@ -312,7 +316,7 @@ impl Workspace {
             let capture = &mut state.capture;
             if let Some(receiver) = &capture.saving {
                 match receiver.try_recv() {
-                    Ok(()) => notices.push(Ok("Recording saved to runs/")),
+                    Ok(()) => notices.push(Ok("Recording saved to project recordings")),
                     Err(mpsc::TryRecvError::Empty) => continue,
                     Err(mpsc::TryRecvError::Disconnected) => {
                         notices.push(Err(capture.fail("Writer stopped while saving")));

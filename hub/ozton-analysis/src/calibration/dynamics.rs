@@ -325,7 +325,7 @@ impl Data<'_> {
                 // Alternate sides of the current estimate. A one-sided derivative
                 // can repeatedly sample the same quantized encoder plateau.
                 let direction = if iteration % 2 == 0 { 1. } else { -1. };
-                let step = direction * parameter.step / (1 << iteration.min(4)) as f64;
+                let step = direction * parameter.step / (1 << (iteration / 2)) as f64;
                 let (probed, step) = match probe(values[index], step, |value| {
                     trial[index] = value;
                     evaluate(spec, &train, &parameters, &trial)
@@ -401,7 +401,7 @@ impl Data<'_> {
             if let Some(reason) = failure {
                 lines.push(format!("Rejected a trial step during refinement. {reason}"));
             }
-            if (!improved && iteration >= 4) || errors.norm() < 1e-8 {
+            if (!improved && iteration >= 6) || errors.norm() < 1e-8 {
                 break;
             }
         }

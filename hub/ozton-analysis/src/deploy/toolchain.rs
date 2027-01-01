@@ -13,35 +13,8 @@ fn channel(source: &str) -> Result<String, crate::AnalysisError> {
 }
 
 pub(crate) fn firmware_command(root: &Path) -> Result<(Command, String), crate::AnalysisError> {
-    let managed = crate::project::sdk::package(root);
-    // A project SDK keeps its own compiler pin across Hub upgrades. A sibling
-    // checkout only belongs to the legacy development layout.
-    let pin = match &managed {
-        Some(package) => {
-            let path = package.directory(root).join("rust-toolchain.toml");
-            channel(&fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?)?
-        }
-        None => channel(TOOLCHAIN_FILE)?,
-    };
-    let checkout = managed
-        .is_none()
-        .then(|| root.join("../ozton/rust-toolchain.toml"));
-    for path in std::iter::once(root.join("rust-toolchain.toml")).chain(checkout) {
-        if path.is_file() {
-            let actual = channel(&fs::read_to_string(&path)?)?;
-            if actual != pin {
-                return Err(format!(
-                    "{} pins {actual}; the robot SDK uses {pin}. Match the project toolchain to the SDK.",
-                    path.display()
-                ).into());
-            }
-        }
-    }
-    // The rustup proxy reads the project's pin and installs its requested
-    // components (including rust-src) on the first build.
-    let mut cmd = if root.join("rust-toolchain.toml").is_file() {
-        cargo_command()
-    } else if tools::rustup()
+    let pin = channel(TOOLCHAIN_FILE)?;
+    let mut cmd = if tools::rustup()
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success())

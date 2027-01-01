@@ -312,7 +312,7 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         id: "agent-mcp",
         section: SettingsSection::Agent,
         title: "Local MCP server",
-        keywords: "ozton mcp http port loopback server URL ai agent claude codex standalone read-only permissions",
+        keywords: "ozton mcp http port loopback server URL ai agent claude codex client pair key authorization read-only permissions revoke",
     },
     SearchItem {
         id: "agent-phone-approvals",

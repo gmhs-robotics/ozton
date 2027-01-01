@@ -1,49 +1,22 @@
 ---
 title: "Your first robot"
-description: "Build a two-motor V5 program with arcade steering and a selectable half-second autonomous drive."
+description: "Create a CAD project in Hub, inspect its wiring and stage a V5 build."
 ---
 
 import FirstRobot from "../../components/CodeWindow.astro";
-import example from "../../../../examples/first_robot.rs?raw";
+import example from "../../../../examples/drivetrain-28002a/src/main.rs?raw";
 
-## Create a blank project
+## Create a project
 
-1. [Launch Ozton Hub](/docs/hub/). Choose **New project…**, name the robot and clear **Include the 28002A drivetrain**.
-2. Select **Choose folder…** and pick an empty directory. Hub creates a Cargo package with the firmware dependency, toolchain and linker configuration.
-3. Open the folder in your Rust editor. Replace `src/main.rs` with the program below. Keep the generated `Cargo.toml`.
+1. [Launch Hub](/docs/hub/), choose **New project…** and enter the package name.
+2. Choose an empty folder. Hub creates a Cargo package with an embedded six-motor 28002A assembly.
+3. Open **Robot** and inspect the assembly, drivetrain and Smart Ports. To use your own assembly, import it from Onshape, check wiring and update the hardware references in `src/main.rs`.
+4. Save the project. Choose **Firmware → Build** to stage a build without connecting a Brain.
 
-You can finish the build without a robot. For a driveable 3D model, keep the drivetrain option enabled in a separate project and follow the [simulator walkthrough](/docs/simulator/).
+## Read the starter program
 
-## Match the wiring
-
-| Device | Connection | Example configuration |
-| --- | --- | --- |
-| Left drive motor | Smart Port 1 | Green cartridge, reversed |
-| Right drive motor | Smart Port 2 | Green cartridge, forward |
-| Driver input | Primary controller | Left stick Y and right stick X |
-
-These directions assume mirrored motors. Match the ports, cartridges and mounting on your own chassis before using the program on hardware.
-
-## Copy the program
+The `#[ozton::main]` entry point takes generated hardware. A missing assembly or invalid wiring blocks the build.
 
 <FirstRobot code={example} />
 
-[Open the source file on GitHub](https://github.com/gmhs-robotics/ozton/blob/main/examples/first_robot.rs)
-
-## Build and check the result
-
-In **Firmware**, choose **Build**. Wait for the staged artifact and check its project, slot and features. Building leaves the Brain unchanged. For a compiler check from the generated project directory, run
-
-```sh
-cargo check --target thumbv7a-vex-v5
-```
-
-If Cargo cannot find `ozton`, check the path in `Cargo.toml`. A project created from a source build can point back to the checkout that created it. Keep that checkout available or update the dependency path.
-
-## Know what to expect
-
-- **Initialization** takes ownership of the two ports, the controller and the display. The two `()` arguments leave tracking and localization off.
-- **Driver control** reads both sticks on each update. Releasing them returns the command to zero. A failed controller read propagates through `.await?`.
-- **Autonomous** offers **Forward**. It requests one quarter forward input for 500 ms. Distance depends on the robot and the surface.
-
-Before a physical test, read [Building and uploading](/docs/deploy/). If forward input turns the chassis, check each side’s direction in [Drivetrains and controls](/docs/drivetrain/). Once the directions agree, [add a second route](/docs/routes/).
+Follow the [simulation walkthrough](/docs/simulator/) with the starter assembly. See [project layout](/docs/architecture/) for the files to commit.

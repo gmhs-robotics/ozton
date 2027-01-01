@@ -106,7 +106,12 @@ pub fn build_host_with_features(
                     .unwrap_or(false)
             {
                 uses_ozton = true;
-                cmd.args(["--features", &format!("{key}/logging-all")]);
+                let game = ozton_simulator::games::ProjectGame::read(&root)
+                    .map_err(|error| RunError::Sim(error.to_string()))?;
+                cmd.args([
+                    "--features",
+                    &format!("{key}/logging-all,{key}/{}", game.id()),
+                ]);
             }
         }
     }

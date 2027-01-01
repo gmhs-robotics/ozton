@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Robot, ozcad::FirmwareHardware};
+use crate::{Robot, assembly::FirmwareHardware};
 
 fn valid() -> Robot {
     serde_json::from_str::<Robot>(
@@ -105,9 +105,10 @@ fn identifiers_owners_and_type_names_are_validated() {
 
 #[test]
 fn drive_conflict_does_not_trigger_auto_fallback() {
-    let mut doc: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../examples/drivetrain-28002a/cad/robot.ozcad/bundle.json"
-    ))
+    let mut doc: serde_json::Value = crate::document::read(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/drivetrain-28002a/robot.ozton"),
+    )
     .unwrap();
     let hardware = &mut doc["hardware"];
     let id = hardware["components"]

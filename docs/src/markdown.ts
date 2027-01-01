@@ -1,4 +1,4 @@
-import example from "../../examples/first_robot.rs?raw";
+import example from "../../examples/drivetrain-28002a/src/main.rs?raw";
 import { getCollection, type CollectionEntry } from "astro:content";
 import type { RootContent } from "mdast";
 import remarkGfm from "remark-gfm";

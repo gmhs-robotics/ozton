@@ -18,8 +18,8 @@ impl DrivetrainOrigin {
         self.frame().point(p_onshape)
     }
 
-    pub(super) fn frame(self) -> ozton_robot::ozcad::Frame {
-        ozton_robot::ozcad::Frame {
+    pub(super) fn frame(self) -> ozton_robot::assembly::Frame {
+        ozton_robot::assembly::Frame {
             position_in_onshape_m: self.position_in_onshape_m,
             yaw_in_onshape_rad: self.yaw_in_onshape_rad,
         }
