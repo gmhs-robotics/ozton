@@ -91,24 +91,7 @@ impl Run {
             {
                 estimate = estimate.or_else(|| row.robot_pose());
             }
-            if row.stream_id == stream
-                && matches!(
-                    row.kind.as_str(),
-                    "MOTOR"
-                        | ozton_log::shaft::KIND
-                        | "SMART_PORT"
-                        | "TELEMETRY_GAP"
-                        | "TRACKING_INPUT"
-                        | "TRACKING_WHEEL"
-                        | "DISTANCE"
-                        | "ROTATION"
-                        | "DRIVE"
-                        | "BATTERY"
-                        | "ROBOT_POSE"
-                        | "JOINT_POSITION"
-                        | "PATH_TICK"
-                )
-            {
+            if row.stream_id == stream {
                 rows.push(row);
             }
         }
@@ -166,11 +149,7 @@ impl Run {
         Ok(())
     }
 
-    pub(super) fn samples<'a>(
-        &'a self,
-        kind: &'a str,
-        port: Option<u8>,
-    ) -> impl Iterator<Item = &'a Row> {
+    pub fn samples<'a>(&'a self, kind: &'a str, port: Option<u8>) -> impl Iterator<Item = &'a Row> {
         self.rows.iter().filter(move |r| {
             r.kind == kind && port.is_none_or(|p| r.num("port") == Some(f64::from(p)))
         })

@@ -51,20 +51,12 @@ impl Preview {
     fn details(&self, ui: &mut Form, drive: &DifferentialHardware) {
         ui.readout("Left motors", ports(&drive.left));
         ui.readout("Right motors", ports(&drive.right));
-        let profile = self.calibration.as_ref();
-        let width = if profile.is_some_and(|p| p.track_width_m.is_some()) {
-            "Measured track"
-        } else {
-            "Track width"
-        };
-        let diameter = if profile.is_some_and(|p| p.drive_diameter_m.is_some()) {
-            "Measured wheel"
-        } else {
-            "Wheel diameter"
-        };
-        ui.readout(width, format!("{:.3} mm", drive.track_width_m * 1000.));
         ui.readout(
-            diameter,
+            "Track width",
+            format!("{:.3} mm", drive.track_width_m * 1000.),
+        );
+        ui.readout(
+            "Wheel diameter",
             format!("{:.2} in", drive.wheel_diameter_m / 0.0254),
         );
         ui.collapsing("Wheel turns per motor turn", |ui| {

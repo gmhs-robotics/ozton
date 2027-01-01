@@ -101,12 +101,6 @@ impl Hub {
                     cx.notify();
                 }));
             body = body.child(heading("Project calibration".into(), p));
-            if let Some(diameter) = saved.drive_diameter_m {
-                body = body.child(format!("Drive wheel diameter · {:.2} mm", diameter * 1000.));
-            }
-            if let Some(width) = saved.track_width_m {
-                body = body.child(format!("Track width · {:.2} mm", width * 1000.));
-            }
             if let Some(r) = saved.battery_resistance_ohm {
                 body = body.child(format!("Battery and wiring · {:.1} mΩ", r * 1000.));
             }
@@ -126,12 +120,11 @@ impl Hub {
                 }
             }
             let counts = format!(
-                "{} motors · {} damped joints · {} range sensors · {} IMUs · {} pods",
+                "{} motors · {} damped joints · {} range sensors · {} IMUs",
                 saved.motors.len(),
                 saved.joint_damping_nm_s_rad.len(),
                 saved.ranges.len(),
-                saved.gyro_sigma_rad_s.len(),
-                saved.wheel_lever_m.len()
+                saved.gyro_sigma_rad_s.len()
             );
             let usage = "Save Project and rebuild firmware to apply the profile to the configured drivetrain. Start a new simulation to use it there.";
             body = body.child(counts).child(usage).child(div().child(clear));

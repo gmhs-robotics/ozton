@@ -21,21 +21,6 @@ fn resolves_wheel_trains_and_mounts_from_the_example() {
 }
 
 #[test]
-fn measurements_replace_nominal_values_without_changing_gearing() {
-    let profile = Calibration {
-        track_width_m: Some(0.345),
-        drive_diameter_m: Some(0.069),
-        ..Calibration::default()
-    };
-    let drive = DifferentialHardware::resolve(&example(), profile).unwrap();
-    assert_eq!(
-        (drive.track_width_m, drive.wheel_diameter_m),
-        (0.345, 0.069)
-    );
-    assert!((drive.right[2].wheel_turns_per_motor_turn - 4.).abs() < 1e-9);
-}
-
-#[test]
 fn incomplete_or_inconsistent_drives_fail_at_build_time() {
     let mut doc = example();
     doc.hardware
