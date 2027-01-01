@@ -36,12 +36,10 @@ impl Hub {
     pub(crate) fn robot_tree(&mut self, p: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let selection = self.tree_selection();
         let app = &mut self.model;
-        let Some(bundle) = app.sim_config.bundle() else {
-            return div();
-        };
+        let bundle = app.sim_config.bundle();
         let tree = app.preview_geometry.robot().map(|r| r.hierarchy());
         let state = &mut app.robot_ui.tree;
-        if let Some(m) = tree {
+        if let (Some(bundle), Some(m)) = (bundle, tree) {
             if state.source.as_ref() != Some(&bundle.document_path) {
                 state.source = Some(bundle.document_path.clone());
                 state.open.clear();
@@ -51,12 +49,13 @@ impl Hub {
         }
         let changed = selection != state.last_selection;
         if changed {
-            for item in &selection {
-                state.reveal(item, tree, bundle);
+            if let Some(bundle) = bundle {
+                for item in &selection {
+                    state.reveal(item, tree, bundle);
+                }
             }
             state.last_selection.clone_from(&selection);
         }
-        let collapsed = state.collapsed;
         let header = div()
             .flex()
             .flex_none()
@@ -67,61 +66,41 @@ impl Hub {
             .border_b_1()
             .border_color(p.border)
             .child(
-                interactive(
-                    div()
-                        .id("toggle-tree")
-                        .flex()
-                        .gap_1()
-                        .items_center()
-                        .px_1()
-                        .h(ui_px(30.)),
-                    p,
-                )
-                .aria_label("Toggle feature tree")
-                .child(icon_sized(
-                    if collapsed { "right" } else { "down" },
-                    p.muted,
-                    14.,
-                ))
-                .child(
-                    div()
-                        .text_size(ui_px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Feature tree"),
-                )
-                .on_click(cx.listener(|hub, _, _, cx| {
-                    let state = &mut hub.model.robot_ui.tree;
-                    state.collapsed = !state.collapsed;
-                    hub.model.robot_ui.hovered_string = None;
-                    cx.notify();
-                })),
+                div()
+                    .flex_none()
+                    .px_1()
+                    .text_size(ui_px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Feature tree"),
             )
-            .child(div().flex_1().min_w_0().when(!collapsed, |el| {
+            .when(bundle.is_some(), |header| {
                 let mut form = Form::new("tree-filter", p, &mut self.fields, w, cx);
                 if form.text(&mut state.query, "Search") {
                     app.robot_ui.hovered_string = None;
                     state.scroll.scroll_to_item(0, ScrollStrategy::Top);
                 }
-                el.child(form.finish())
-            }))
-            .child(
-                interactive(
-                    div()
-                        .id("add-component")
-                        .size(ui_px(28.))
-                        .flex()
-                        .items_center()
-                        .justify_center(),
-                    p,
+                header.child(div().flex_1().min_w_0().child(form.finish()))
+            })
+            .when(bundle.is_some(), |header| {
+                header.child(
+                    interactive(
+                        div()
+                            .id("add-component")
+                            .size(ui_px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center(),
+                        p,
+                    )
+                    .aria_label("Add component")
+                    .child(icon_sized("plus", p.text, 17.))
+                    .tooltip(|w, cx| Tooltip::new("Add component").build(w, cx))
+                    .on_click(cx.listener(|hub, _, w, cx| {
+                        hub.open_robot_add_menu(w, cx);
+                        cx.notify();
+                    })),
                 )
-                .aria_label("Add component")
-                .child(icon_sized("plus", p.text, 17.))
-                .tooltip(|w, cx| Tooltip::new("Add component").build(w, cx))
-                .on_click(cx.listener(|hub, _, w, cx| {
-                    hub.open_robot_add_menu(w, cx);
-                    cx.notify();
-                })),
-            );
+            });
         let panel = div()
             .flex()
             .flex_col()
@@ -129,15 +108,13 @@ impl Hub {
             .min_w_0()
             .bg(p.panel)
             .child(header);
-        if collapsed {
-            return panel;
-        }
         let tags = app
             .project
             .as_ref()
             .map(|p| p.all_robot_tags())
             .unwrap_or_default();
-        let rows = state.rows(tree, bundle, &tags);
+        let rows = bundle.map_or_else(Vec::new, |bundle| state.rows(tree, bundle, &tags));
+        let has_bundle = bundle.is_some();
         if changed {
             if let Some(i) = rows.iter().position(|row| selection.contains(&row.item)) {
                 state.scroll.scroll_to_item(i, ScrollStrategy::Center);
@@ -153,7 +130,9 @@ impl Hub {
             .border_color(p.border);
         if rows.is_empty() {
             return panel.child(div().p_3().text_size(ui_px(13.)).text_color(p.muted).child(
-                if searching {
+                if !has_bundle {
+                    "No assembly loaded"
+                } else if searching {
                     "No matching features"
                 } else {
                     "Loading assembly…"

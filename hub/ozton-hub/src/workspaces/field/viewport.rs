@@ -539,10 +539,11 @@ impl Hub {
             pane.dirty = true;
         }
         let show_origins = id == 0
-            && matches!(
+            && (matches!(
                 m.robot_ui.section,
-                RobotSection::Chassis | RobotSection::Drivetrain | RobotSection::AprilTags
-            );
+                RobotSection::Chassis | RobotSection::AprilTags
+            ) || (m.robot_ui.section == RobotSection::Devices
+                && m.sim_config.editing_drivetrain()));
         let hide_saved_strings =
             id == 0 && (robot_focus.is_some() || string.is_some() || m.robot_ui.adding.is_some());
 
