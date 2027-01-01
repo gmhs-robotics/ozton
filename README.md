@@ -43,6 +43,10 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 - **[Ozton for iPhone](ios/README.md)** scans VEX GPS strips and robot AprilTags offline. Pair with Hub to watch live 3D simulations, review MCP connections, control replays, cancel simulation jobs, print project tags and share live poses.
 - **One shared log format:** Firmware and Hub use CRC-checked `OZLOG v6` recordings for Brain SD, Controller USB, simulator, and iPhone pose data. Select additive `log-*` channels at build time. With none selected, Ozton compiles out the recorder.
 
+## Design philosophy
+
+A route should run to completion. Users can stop it explicitly or set a timeout. Check clearance during route design and simulation review. Keep clearance checks out of route execution. During calibration, let the route run and record any collisions so the operator can see what happened and fix the route.
+
 ## Monorepo layout
 
 | Path | Role |
