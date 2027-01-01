@@ -1,9 +1,68 @@
 //! Draggable panel splitters for resizing workspace panels and split viewports.
 use super::*;
-mod panels;
-mod terminal;
+mod panels {
+    use crate::{app::preferences::Preferences, theme::responsive_layout};
+
+    /// Effective sizes in UI units. Only an explicit drag changes saved widths.
+    #[derive(Default)]
+    pub(crate) struct Panels {
+        pub nav: f32,
+        pub inspector: f32,
+        pub inspector_visible: bool,
+        pub(super) nav_limit: f32,
+        pub(super) inspector_limit: f32,
+    }
+
+    impl Panels {
+        pub(crate) fn resolve(
+            width: f32,
+            prefs: &Preferences,
+            robot: bool,
+            scene: bool,
+            open: Option<bool>,
+        ) -> Self {
+            let layout = responsive_layout(width);
+            let inspector_visible = (robot && scene) || open.unwrap_or(layout.show_inspector);
+            let docked = scene && inspector_visible && (robot || !layout.inspector_overlay);
+            // Leave enough room for playback controls and the camera toolbar.
+            let budget = width - 480.;
+            let minimum = if robot { 240. } else { 220. };
+            let nav_limit = (budget - if docked { minimum } else { 0. }).clamp(160., 440.);
+            let nav = if layout.workspace_tabs {
+                prefs.nav_width().min(nav_limit)
+            } else {
+                0.
+            };
+            let inspector_limit = if robot && layout.inspector_overlay {
+                width * 0.55
+            } else if layout.inspector_overlay {
+                (width - 48.).max(0.)
+            } else {
+                (budget - nav).min(if robot { 720. } else { 640. })
+            };
+            Self {
+                nav,
+                inspector_visible,
+                nav_limit,
+                inspector_limit,
+                inspector: prefs.inspector_width(robot).min(inspector_limit),
+            }
+        }
+    }
+
+    #[test]
+    fn robot_inspector_stays_visible_with_field_inspector_closed() {
+        let prefs = Preferences::default();
+        for width in [640., 1280.] {
+            let robot = Panels::resolve(width, &prefs, true, true, Some(false));
+            assert!(robot.inspector_visible);
+            assert!(robot.inspector > 0. && robot.inspector + robot.nav < width);
+            let field = Panels::resolve(width, &prefs, false, true, Some(false));
+            assert!(!field.inspector_visible);
+        }
+    }
+}
 pub(crate) use panels::Panels;
-pub(crate) use terminal::TerminalSize;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PanelTarget {
@@ -247,5 +306,43 @@ impl Hub {
                     }),
                 ),
         )
+    }
+}
+
+/// Effective dock geometry in scaled UI units. Automatic fitting must not
+/// overwrite the preferred height or change the starting point of a drag.
+pub(crate) struct TerminalSize {
+    pub height: f32,
+    pub limit: f32,
+    pub overlay: bool,
+}
+
+impl TerminalSize {
+    pub fn resolve(model: &Model, window_height: f32) -> Self {
+        Self::fit(
+            window_height / model.prefs.ui_scale(),
+            model.prefs.terminal_height(),
+            model.terminal.maximized,
+        )
+    }
+
+    fn fit(viewport: f32, preferred: f32, maximized: bool) -> Self {
+        const SHELL_BARS: f32 = 48. + 48.;
+        const FIELD_BARS: f32 = 44. + 56.;
+        const MIN_SCENE: f32 = 144.;
+        const MIN_TERMINAL: f32 = 120.;
+        let available = viewport - SHELL_BARS;
+        let limit = (available - FIELD_BARS - MIN_SCENE).max(MIN_TERMINAL);
+        let overlay = maximized || available < FIELD_BARS + MIN_TERMINAL + 96.;
+        let height = if maximized {
+            available.max(MIN_TERMINAL)
+        } else {
+            preferred.clamp(MIN_TERMINAL, limit)
+        };
+        Self {
+            height,
+            limit,
+            overlay,
+        }
     }
 }

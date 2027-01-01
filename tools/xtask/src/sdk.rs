@@ -7,7 +7,7 @@ use std::{
 use toml_edit::DocumentMut;
 use walkdir::WalkDir;
 
-use crate::error::{Error, Result};
+use crate::{Error, Result};
 
 const PLAN: &str = include_str!("../sdk.toml");
 

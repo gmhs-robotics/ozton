@@ -14,7 +14,84 @@ use ozton_math::{
 };
 
 mod estimate;
-mod history;
+mod history {
+    //! Bounded odometry history for acquisition-time range alignment.
+    use std::{collections::VecDeque, time::Duration};
+
+    use ozton_math::geometry::{Pose, wrap_heading};
+
+    const HISTORY_CAPACITY: usize = 128;
+    const HISTORY_AGE: Duration = Duration::from_millis(500);
+
+    /// Store only uncorrected odometry so a map correction cannot be mistaken
+    /// for physical travel between the measurement and current filter state.
+    pub(super) struct PoseHistory {
+        samples: VecDeque<(Duration, Pose)>,
+    }
+
+    impl Default for PoseHistory {
+        fn default() -> Self {
+            Self {
+                samples: VecDeque::with_capacity(HISTORY_CAPACITY),
+            }
+        }
+    }
+
+    impl PoseHistory {
+        pub(super) fn clear(&mut self) {
+            self.samples.clear();
+        }
+
+        pub(super) fn record(&mut self, time: Duration, pose: Pose) {
+            while self.samples.len() >= HISTORY_CAPACITY
+                || self
+                    .samples
+                    .front()
+                    .is_some_and(|&(old, _)| time.saturating_sub(old) > HISTORY_AGE)
+            {
+                self.samples.pop_front();
+            }
+            self.samples.push_back((time, pose));
+        }
+
+        pub(super) fn at(&self, time: Duration) -> Option<Pose> {
+            let &(first, _) = self.samples.front()?;
+            let &(last, _) = self.samples.back()?;
+            if time < first || time > last {
+                return None;
+            }
+            let upper = self.samples.partition_point(|&(stamp, _)| stamp < time);
+            let &(after, pose) = self.samples.get(upper)?;
+            if after == time {
+                return Some(pose);
+            }
+            let &(before, prior) = self.samples.get(upper.checked_sub(1)?)?;
+            let elapsed = time.checked_sub(before)?;
+            let interval = after.checked_sub(before)?;
+            let fraction = elapsed.div_duration_f64(interval);
+            Some(prior.interpolate(pose, fraction))
+        }
+
+        /// Express the physical sensor pose at acquisition in today's chassis
+        /// frame. Raycasting this virtual mount at a current particle is equivalent
+        /// to moving that particle backward by the measured relative odometry.
+        pub(super) fn sensor_mount(
+            &self,
+            time: Duration,
+            current: Pose,
+            mount: Pose,
+        ) -> Option<Pose> {
+            let past = self.at(time)?;
+            if past == current {
+                return Some(Pose::new(mount.position, wrap_heading(mount.heading)));
+            }
+            Some(Pose::new(
+                current.to_local(past.transform_point(mount.position)),
+                wrap_heading(past.heading + mount.heading - current.heading),
+            ))
+        }
+    }
+}
 mod ranges;
 mod reset;
 mod velocity;
@@ -30,10 +107,6 @@ use reset::{ResetResult, ResetTick, ResetWindow};
 use velocity::VelocityEstimator;
 pub use velocity::{MotionObservations, VelocityConfig};
 
-mod types;
-pub use types::{Config, Correction, DistanceReset, Fault, PoseTrust, Snapshot, Update};
-mod initialization;
-mod registration;
 mod update;
 /// Composes independent sensors without observing the same packet twice.
 pub struct Localizer<'a, E = Filter> {
@@ -244,5 +317,287 @@ impl<E: PoseEstimator> TracksVelocity for Localizer<'_, E> {
     }
     fn angular_velocity(&self) -> f64 {
         self.angular_velocity
+    }
+}
+
+/// Cumulative drive positions and heading at a localization sample time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Snapshot {
+    pub time: Duration,
+    pub drive: [Option<Length>; 2],
+    pub imu: Option<Angle>,
+}
+
+#[derive(thiserror::Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    #[error("localization is initializing")]
+    Initializing,
+    #[error("invalid localization timestamp")]
+    Time,
+    #[error("invalid localization estimate")]
+    InvalidEstimate,
+}
+
+/// Sensor recovery does not prove that the robot stayed at its old field position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoseTrust {
+    Unregistered,
+    Trusted,
+    NeedsRelocalization,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Config {
+    pub maximum_gap: Duration,
+    pub estimator: Estimator,
+    /// Run the estimator for diagnostics while motion uses dead reckoning.
+    pub shadow: bool,
+}
+
+impl Config {
+    /// Select odometry and an external pose estimator.
+    pub const fn new(maximum_gap: Duration, estimator: Estimator, shadow: bool) -> Self {
+        Self {
+            maximum_gap,
+            estimator,
+            shadow,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Correction {
+    None,
+    Accepted,
+    Rejected,
+    Shadow,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DistanceReset {
+    Idle,
+    Waiting,
+    Applied { axes: u8 },
+    Rejected,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Update {
+    pub raw: Snapshot,
+    pub odometry: Pose,
+    pub predicted: Pose,
+    pub pose: Pose,
+    pub candidate: Option<Pose>,
+    pub correction: Correction,
+    pub distance_reset: bool,
+    /// Independent observed translation constraints: 0, 1 or 2. Heading is never invented.
+    pub distance_reset_axes: u8,
+    pub reset: DistanceReset,
+    pub forward_velocity: f64,
+    pub lateral_velocity: f64,
+    pub angular_velocity: f64,
+    pub ranges: [Option<RangeReport>; MAX_RANGES],
+}
+
+impl<'a> Localizer<'a> {
+    pub fn new(
+        config: Config,
+        pose: Pose,
+        map: &'a [Surface],
+        sensors: &'a [RangeSensorConfig],
+    ) -> Option<Self> {
+        Self::from_parts(config, pose, Cow::Borrowed(map), Cow::Borrowed(sensors))
+    }
+
+    /// Builds a localizer that owns its configured geometry and sensor mounts.
+    pub fn new_owned(
+        config: Config,
+        pose: Pose,
+        map: Vec<Surface>,
+        sensors: Vec<RangeSensorConfig>,
+    ) -> Option<Localizer<'static>> {
+        Localizer::from_parts(config, pose, Cow::Owned(map), Cow::Owned(sensors))
+    }
+
+    fn from_parts(
+        config: Config,
+        pose: Pose,
+        map: Cow<'a, [Surface]>,
+        mut sensors: Cow<'a, [RangeSensorConfig]>,
+    ) -> Option<Self> {
+        if config.maximum_gap.is_zero()
+            || !pose.is_finite()
+            || map.len() > u128::BITS as usize
+            || sensors.len() > MAX_RANGES
+            || map.iter().any(|surface| !surface.is_valid())
+            || sensors.iter().any(|sensor| !sensor.valid(&map))
+        {
+            return None;
+        }
+        // Resolve height eligibility once, including direct Localizer callers.
+        for sensor in sensors.to_mut() {
+            *sensor = sensor.with_visible_surfaces(&map);
+        }
+        let range_masks = RangeMasks::new(&sensors);
+        let pose = Pose {
+            heading: wrap_heading(pose.heading),
+            ..pose
+        };
+        let filter = Filter::new(pose, config.estimator)?;
+        let filter_ranges = range_masks.for_roles(filter.range_roles());
+        Some(Self {
+            config,
+            map,
+            sensors,
+            filter,
+            pose,
+            odometry: pose,
+            filter_pose: pose,
+            previous: None,
+            history: PoseHistory::default(),
+            range_times: [None; MAX_RANGES],
+            forward_travel: 0.0,
+            velocity: VelocityEstimator::default(),
+            forward_velocity: 0.0,
+            angular_velocity: 0.0,
+            reset: None,
+            dsr_config: DsrConfig::default(),
+
+            trust: PoseTrust::Unregistered,
+            corrections_enabled: true,
+            contact: None,
+            range_masks,
+            filter_ranges,
+        })
+    }
+}
+
+impl<'a, E: PoseEstimator> Localizer<'a, E> {
+    pub fn with_filter<N: PoseEstimator>(self, mut filter: N) -> Localizer<'a, N> {
+        filter.reset(self.pose);
+        filter.set_contact_constraint(self.contact);
+        let filter_ranges = self.range_masks.for_roles(filter.range_roles());
+        let Self {
+            config,
+            map,
+            sensors,
+            pose,
+            odometry,
+            previous,
+            history,
+            range_times,
+            forward_travel,
+            velocity,
+            forward_velocity,
+            angular_velocity,
+            dsr_config,
+
+            trust,
+            corrections_enabled,
+            contact,
+            range_masks,
+            ..
+        } = self;
+        Localizer {
+            config,
+            map,
+            sensors,
+            filter,
+            pose,
+            odometry,
+            filter_pose: pose,
+            previous,
+            history,
+            range_times,
+            forward_travel,
+            velocity,
+            forward_velocity,
+            angular_velocity,
+            reset: None,
+            dsr_config,
+
+            trust,
+            corrections_enabled,
+            contact,
+            range_masks,
+            filter_ranges,
+        }
+    }
+}
+
+impl<'a, E: PoseEstimator> Localizer<'a, E> {
+    /// Applies a known pose, e.g. after verified contact, and rebaselines odometry.
+    pub fn set_pose(&mut self, pose: Pose) -> bool {
+        if !pose.is_finite() {
+            return false;
+        }
+        let pose = Pose {
+            heading: wrap_heading(pose.heading),
+            ..pose
+        };
+        self.trust = PoseTrust::Trusted;
+        self.contact = None;
+        self.pose = pose;
+        self.odometry = pose;
+        self.filter_pose = pose;
+        self.filter.reset(pose);
+        self.previous = None;
+        self.history.clear();
+        self.velocity.reset();
+        self.forward_velocity = 0.0;
+        self.angular_velocity = 0.0;
+        self.reset = None;
+        true
+    }
+
+    /// Register a verified flush-contact pose and condition the estimator's
+    /// initial uncertainty. This is a physical observation, not a range-map
+    /// exclusion or a permanent reduction of process noise.
+    pub fn set_pose_at_contact(&mut self, pose: Pose, contact: WallContactConstraint) -> bool {
+        if !self.set_pose(pose) {
+            return false;
+        }
+        self.contact = Some(contact);
+        self.filter.reset_at_contact(self.pose, contact);
+        true
+    }
+
+    pub fn wall_contact(&self) -> Option<WallContact> {
+        self.contact.map(WallContactConstraint::wall)
+    }
+
+    pub fn release_wall_contact(&mut self) {
+        self.contact = None;
+        self.filter.set_contact_constraint(None);
+    }
+
+    /// Attempt an immediate geometric DSR on the next fresh sample.
+    pub fn request_distance_reset(&mut self) {
+        if self.corrections_enabled && self.range_masks.reset() != 0 {
+            self.reset.get_or_insert_with(ResetWindow::default);
+        }
+    }
+
+    /// Request one or two independently observed translation axes. Requiring two
+    /// waits for both, instead of publishing an earlier one-axis partial reset.
+    /// A repeated ordinary reset request does not weaken this requirement.
+    /// Rejected collections retry at rest until accepted or explicitly canceled;
+    /// the caller must enforce a timeout, as the autonomous runner does.
+    pub fn request_distance_reset_axes(&mut self, minimum_axes: u8) -> bool {
+        if !self.corrections_enabled
+            || self.range_masks.reset() == 0
+            || !(1..=2).contains(&minimum_axes)
+        {
+            return false;
+        }
+        self.reset
+            .get_or_insert_with(|| ResetWindow::new(minimum_axes))
+            .require_axes(minimum_axes);
+        true
+    }
+
+    /// Cancel a pending reset, e.g. after an optional DSR times out.
+    pub fn cancel_distance_reset(&mut self) {
+        self.reset = None;
     }
 }

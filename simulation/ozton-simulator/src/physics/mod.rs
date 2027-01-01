@@ -19,13 +19,191 @@ pub use observed_field::ObservedField;
 mod piece_drag;
 mod posing;
 pub use posing::JointPreview;
-mod placement;
+mod placement {
+    //! Check the stowed rigid geometry before inserting a robot into field fixtures.
+    use rapier3d_f64::{
+        parry::{bounding_volume::BoundingVolume, query},
+        prelude::{Pose, Rotation, Vector},
+    };
+
+    use super::{CONTACT_TOLERANCE_M, PhysicsWorld, world};
+    use crate::SpecError;
+
+    impl PhysicsWorld {
+        // Use installed shapes, including the CAD hulls and roller strips. A reset
+        // uses the authored joint positions, never the previous live articulation.
+        pub(super) fn validate_placement(
+            &self,
+            scene: &world::PhysicsScene,
+            (x, y, heading): (f64, f64, f64),
+        ) -> Result<(), SpecError> {
+            if ![x, y, heading].into_iter().all(f64::is_finite) {
+                return Err(SpecError::Validation("Start pose must be finite".into()));
+            }
+            let origin =
+                Pose::from_parts(Vector::new(x, y, 0.), Rotation::from_rotation_z(heading));
+            let starts = self.robot.starting_poses()?;
+            let fixtures: Vec<_> = scene
+                .structures
+                .iter()
+                .map(|&(handle, tag)| {
+                    let collider = &scene.sim.colliders[handle];
+                    (tag, collider, collider.compute_aabb())
+                })
+                .collect();
+            for link in &self.robot.bodies {
+                let pose = origin
+                    * starts.get(&link.id).copied().unwrap_or_else(|| {
+                        world::pose(link.initial_pos_local_m, link.initial_quat_xyzw)
+                    });
+                let body = &self.engine.sim.bodies[self.robot_physics.links[&link.id]];
+                for &handle in body.colliders() {
+                    let part = &self.engine.sim.colliders[handle];
+                    if part.is_sensor() || !part.is_enabled() {
+                        continue;
+                    }
+                    let at = pose * *part.position_wrt_parent().expect("attached collider");
+                    let bounds = part.shape().compute_aabb(&at);
+                    for &(tag, fixed, ref area) in &fixtures {
+                        if !area.intersects(&bounds) || fixed.is_sensor() || !fixed.is_enabled() {
+                            continue;
+                        }
+                        let contact =
+                            query::contact(&at, part.shape(), fixed.position(), fixed.shape(), 0.)
+                                .map_err(|_| {
+                                    SpecError::Validation(format!(
+                                        "Cannot check start clearance for {}",
+                                        link.id
+                                    ))
+                                })?;
+                        if let Some(hit) = contact
+                            && hit.dist < -CONTACT_TOLERANCE_M
+                        {
+                            let fixture = match tag {
+                                world::WALL => "perimeter",
+                                world::GOAL.. => "goal",
+                                _ => "field obstacle",
+                            };
+                            return Err(SpecError::Validation(format!(
+                                "Start pose overlaps a {fixture} by {:.2} mm at {}. Move the robot clear before starting.",
+                                -hit.dist * 1000.,
+                                link.id
+                            )));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+}
 mod preload;
 mod robot;
 mod robot_joints;
 mod rubber_bands;
 mod sensors;
-mod settling;
+mod settling {
+    //! Motor-disabled mechanism preview using the production physics world.
+    use rapier3d_f64::prelude::{RigidBodyType, Vector};
+
+    use super::PhysicsWorld;
+    use crate::{SimRobotSpec, SimulationError, components::mechanical::cable::route::connector};
+
+    impl PhysicsWorld {
+        /// Preview passive motion with the chassis clamped and all motor commands off.
+        pub fn settle_start(
+            robot: SimRobotSpec,
+            ticks: u32,
+        ) -> Result<crate::components::ComponentProfiles, SimulationError> {
+            let mut world = Self::clamped(robot)?;
+            for _ in 0..ticks {
+                world.step(super::PHYSICS_TICK.as_secs_f64(), true);
+            }
+            world.finish_step();
+            world.capture_start()
+        }
+
+        pub fn clamped(robot: SimRobotSpec) -> Result<Self, SimulationError> {
+            let mut world =
+                Self::new(robot, "empty", (0., 0., 0.), 1).map_err(|e| e.to_string())?;
+            let chassis = world.robot_physics.chassis;
+            world.engine.sim.bodies[chassis].set_body_type(RigidBodyType::Fixed, true);
+            Ok(world)
+        }
+
+        pub(super) fn capture_start(
+            &self,
+        ) -> Result<crate::components::ComponentProfiles, SimulationError> {
+            let mut result = self.robot.components.clone();
+            self.read_coordinates(&mut result)?;
+            for (id, installed) in &self.robot_physics.cables {
+                let cable = result
+                    .cables
+                    .get_mut(id)
+                    .ok_or_else(|| format!("missing cable {id}"))?;
+                if installed.state.unresolved {
+                    return Err(format!("Cannot resolve string {id} at this pose.").into());
+                }
+                installed
+                    .save_contacts_at(&self.engine.sim.bodies, cable)
+                    .map_err(|e| format!("{id}: {e}"))?;
+            }
+            Ok(result)
+        }
+
+        /// Read generalized coordinates without copying or editing component definitions.
+        pub fn read_coordinates(
+            &self,
+            result: &mut crate::components::ComponentProfiles,
+        ) -> Result<(), SimulationError> {
+            let profiles = &self.robot.components;
+            for b in &self.robot.bodies {
+                if b.is_chassis
+                    || self.robot.joints.iter().any(|j| j.child_body == b.id)
+                    || profiles.slides.values().any(|s| {
+                        connector(&self.robot, &s.carriage).is_ok_and(|c| c.body_id == b.id)
+                    })
+                {
+                    continue;
+                }
+                let p = self.engine.sim.bodies[self.robot_physics.links[&b.id]].position();
+                result.start_free_bodies.insert(
+                    b.id.clone(),
+                    crate::components::FreeBodyPose {
+                        position_m: p.translation.to_array(),
+                        rotation_xyzw: p.rotation.to_array(),
+                    },
+                );
+            }
+            for (joint, state) in self.robot.joints.iter().zip(&self.joints) {
+                let crate::JointKind::Revolute { limits_rad, .. } = joint.kind;
+                let angle = limits_rad.map_or(state.position, |[a, b]| state.position.clamp(a, b));
+                result.start_joints_rad.insert(joint.id.clone(), angle);
+            }
+            for id in profiles.slides.keys() {
+                result
+                    .start_slides_m
+                    .insert(id.clone(), self.slide_coordinate(id)?);
+            }
+            Ok(())
+        }
+
+        pub(super) fn slide_coordinate(&self, id: &str) -> Result<f64, SimulationError> {
+            let [a, b] = self.robot.slide_limits(id)?;
+            let slide = &self.robot.components.slides[id];
+            let at = |s: &str| -> Result<Vector, SimulationError> {
+                let c = connector(&self.robot, s)?;
+                Ok(self.engine.sim.bodies[self.robot_physics.links[&c.body_id]]
+                    .position()
+                    .transform_point(c.position_body_m.into()))
+            };
+            let start = at(&slide.lower)?;
+            let travel =
+                (at(&slide.carriage)? - start).dot((at(&slide.upper)? - start).normalize());
+            Ok((a + travel).clamp(a, b))
+        }
+    }
+}
 mod state;
 mod step;
 pub(crate) mod world;

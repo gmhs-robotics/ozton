@@ -1,12 +1,166 @@
 //! GPU-resident CAD robot with Onshape occurrence bindings to Rapier rigid bodies.
 use ozton_scene::articulation::Articulation;
 mod band_nets;
-mod chains;
-mod connectors;
+mod chains {
+    //! Replay the same carrier and two sprocket bindings used by the physics solver.
+    use std::collections::{BTreeMap, HashMap};
+
+    use ozton_scene::cad::chain::Drive;
+
+    use super::{rigid_transform, Assembly, BodyPose, Mat4, SimRobotSpec, Vec3};
+
+    pub(super) struct Run {
+        drive: Drive,
+        wheels: [(String, Mat4); 2],
+    }
+
+    pub(super) fn bind(assembly: &Assembly, spec: &SimRobotSpec) -> HashMap<usize, Run> {
+        let rest = |id: &str| {
+            let body = spec.bodies.iter().find(|body| body.id == id)?;
+            Some(rigid_transform(
+                body.initial_pos_local_m.map(|x| x as f32),
+                body.initial_quat_xyzw.map(|x| x as f32),
+            ))
+        };
+        spec.cad
+            .iter()
+            .flat_map(|cad| &cad.chain_runs)
+            .filter_map(|run| {
+                let index = assembly
+                    .instances
+                    .iter()
+                    .position(|i| i.path == run.occurrence)?;
+                let chain_rest = rest(&run.carrier)? * run.local;
+                let [a, b] = run.joints.map(|i| {
+                    let id = &spec.joints.get(i)?.child_body;
+                    Some((id.clone(), rest(id)?.inverse() * chain_rest))
+                });
+                Some((
+                    index,
+                    Run {
+                        drive: run.drive.clone(),
+                        wheels: [a?, b?],
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    impl Run {
+        pub(super) fn links(
+            &self,
+            carrier: Mat4,
+            poses: &BTreeMap<String, BodyPose>,
+        ) -> Option<impl Iterator<Item = Mat4> + '_> {
+            let to_chain = carrier.inverse();
+            let [a, b] = self.wheels.each_ref().map(|(id, rest)| {
+                let pose = poses.get(id)?;
+                let delta = to_chain * rigid_transform(pose.position_m, pose.rotation_xyzw) * *rest;
+                Some(self.drive.rotation(delta))
+            });
+            let radians = a?;
+            let lead = radians - b?;
+            let gravity = to_chain.transform_vector3(Vec3::NEG_Z);
+            if !lead.is_finite() || !gravity.is_finite() {
+                return None;
+            }
+            Some(self.drive.loaded_transforms(radians, lead, gravity))
+        }
+    }
+}
+mod connectors {
+    //! Resolve attachment owners once per loaded assembly. The GLB has occurrence IDs
+    //! and cleaned part labels, whereas assembly mates store a full display path.
+    use ozton_robot_model::CadConnector;
+
+    use super::*;
+
+    impl RobotModel {
+        pub(crate) fn mount_paths(&self, spec: &SimRobotSpec) -> &HashMap<String, Vec<String>> {
+            self.mounts.get_or_init(|| {
+                spec.cad
+                    .iter()
+                    .flat_map(|cad| &cad.connectors)
+                    .filter_map(|c| {
+                        let path = if ozton_onshape_import::sprocket::is_measured(c) {
+                            serde_json::from_str(c.owner.strip_prefix("sprocket:")?).ok()?
+                        } else {
+                            self.connector_path(c).map(<[String]>::to_vec).or_else(|| {
+                                ozton_robot_model::components::mechanical::cable::route::support(
+                                    spec, c,
+                                )
+                                .map(|s| s.occurrence.to_vec())
+                            })?
+                        };
+                        Some((c.id.clone(), path))
+                    })
+                    .collect()
+            })
+        }
+
+        fn connector_path(&self, c: &CadConnector) -> Option<&[String]> {
+            let label = ozton_onshape_import::vex_catalog::part_label(&c.owner);
+            let point = Vec3::from(c.position_body_m.map(|v| v as f32));
+            let mut closest = None;
+            for (instance, binding) in self.assembly.instances.iter().zip(&self.bindings) {
+                let Some(binding) = binding.as_ref().filter(|b| b.body_id == c.body_id) else {
+                    continue;
+                };
+                if instance.path.is_empty() {
+                    continue;
+                }
+                if let Some((owner, _)) = c.id.rsplit_once('/') {
+                    if instance
+                        .path
+                        .iter()
+                        .map(String::as_str)
+                        .eq(owner.split('/'))
+                    {
+                        return Some(&instance.path);
+                    }
+                }
+                if instance.label != label {
+                    continue;
+                }
+                // Repeated parts on one body share a label. Compare in mesh space,
+                // then measure the offset in metres in the common body frame.
+                let mesh = self.assembly.meshes[instance.mesh].as_ref()?;
+                let local = binding.local_mesh.inverse().transform_point3(point);
+                let near = binding
+                    .local_mesh
+                    .transform_point3(local.clamp(mesh.min, mesh.max));
+                let distance = near.distance_squared(point);
+                if distance.is_finite() && closest.is_none_or(|(d, _)| distance < d) {
+                    closest = Some((distance, instance.path.as_slice()));
+                }
+            }
+            closest.map(|(_, p)| p)
+        }
+    }
+}
 mod glb;
-#[cfg(test)]
-mod inventory_tests;
-mod measurement;
+mod measurement {
+    //! Convert mesh-local measurements into the occurrence's physical frame.
+    use glam::{DVec3, Mat3, Mat4};
+    use ozton_simulator::components::polycarbonate::MeshMeasurement;
+
+    pub(super) fn in_frame(mut mesh: MeshMeasurement, transform: Mat4) -> MeshMeasurement {
+        let linear = Mat3::from_mat4(transform).as_dmat3();
+        let scale = linear.determinant().abs();
+        mesh.volume_m3 *= scale;
+        if scale == 0.0 || !scale.is_finite() {
+            mesh.sheet = None;
+        } else if let Some(sheet) = &mut mesh.sheet {
+            // Transform the two parallel planes. The inverse-transpose normal's
+            // length gives the reciprocal change in their perpendicular separation.
+            let normal = linear.inverse().transpose() * DVec3::from(sheet.normal);
+            sheet.thickness_m /= normal.length();
+            sheet.normal = normal.normalize().into();
+            sheet.area_m2 = mesh.volume_m3 / sheet.thickness_m;
+        }
+        mesh
+    }
+}
 mod playback;
 pub(crate) mod rigging;
 mod rubber_bands;
@@ -605,4 +759,58 @@ pub(crate) enum RigidGroup<'a> {
     Occurrence(usize),
     Body(&'a str),
     Link(usize, usize),
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    //! Exercise the same identities as the Robot viewport, without a GPU.
+    use std::{collections::BTreeMap, path::Path};
+
+    use ozton_simulator::RobotCadBundle;
+
+    use super::RobotModel;
+    use crate::workspaces::robot::object;
+
+    fn inventory(directory: &Path) -> BTreeMap<&'static str, usize> {
+        let bundle = RobotCadBundle::load_file(directory, None).unwrap();
+        let spec = bundle.compile().unwrap();
+        let model = RobotModel::load_sim(&spec, &bundle.meshes_path(), None).unwrap();
+        let parts = crate::workspaces::robot::sim_config::parts::Inventory::build(&model, &bundle);
+        assert_eq!(parts.total, parts.vex + parts.sheets);
+        for row in &parts.rows {
+            assert!(
+                row.product.is_some() || row.kind == "Clear sheet",
+                "{}",
+                row.label
+            );
+        }
+        let wheels: usize = parts
+            .rows
+            .iter()
+            .filter(|r| r.kind == "Wheel")
+            .map(|r| r.count)
+            .sum();
+        assert_eq!(wheels, bundle.constraints.wheels.len());
+        let mut counts = BTreeMap::new();
+        let mut unknown = Vec::new();
+        for (instance, fallback) in model.assembly.instances.iter().zip(model.label_kinds) {
+            let kind = object::kind_with_fallback(Some(&bundle), &instance.path, fallback);
+            *counts.entry(kind).or_default() += 1;
+            if kind == "Unidentified" {
+                unknown.push(&instance.label);
+            }
+        }
+        assert!(unknown.is_empty(), "{unknown:?}");
+        counts
+    }
+
+    #[test]
+    fn drivetrain_inventory() {
+        let counts = inventory(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/drivetrain-28002a/robot.ozton"),
+        );
+        assert_eq!(counts["Shaft collar"], 14);
+        assert_eq!(counts["Clear sheet"], 2);
+    }
 }

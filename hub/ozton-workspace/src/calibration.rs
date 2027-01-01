@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
 
-use ozton_analysis::calibration::{Run, SessionFit, fit_recordings};
+use ozton_analysis::calibration::{fit_recordings, Run, SessionFit};
 use ozton_robot::calibration::Calibration;
 use ozton_simulation_runner::{
-    BatchRolloutConfig,
     batch::jobs::{Choice, Logs, Plan},
+    BatchRolloutConfig,
 };
-use ozton_simulator::{MatchMode, SimFidelity, SimRobotSpec, behavior::Library, games::ProjectGame, launch::Start};
+use ozton_simulator::{
+    behavior::Library, games::ProjectGame, launch::Start, MatchMode, SimFidelity, SimRobotSpec,
+};
 
 pub fn fit_sessions(paths: &[PathBuf], root: &Path, current: &Calibration) -> SessionFit {
     fit_recordings(paths, root, current, |runs| baseline(root, runs))

@@ -5,7 +5,10 @@
 //! gear relations, Onshape origin vs. separate drivetrain origin, direct motor-to-revolute
 //! auto-detection, and preserved Hub manual overrides.
 
-pub mod assembly;
+pub mod assembly {
+    //! Onshape response types used by the snapshot converter.
+    pub use onshape_api::models::*;
+}
 mod bodies;
 mod connectors;
 mod derived;

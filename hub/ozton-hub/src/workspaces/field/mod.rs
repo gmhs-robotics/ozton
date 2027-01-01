@@ -1,8 +1,159 @@
 //! Independent field sessions and the common view of their data.
 pub(crate) mod brain_overlay;
 mod camera;
-pub(crate) mod capabilities;
-pub(super) mod companion_network;
+pub(crate) mod capabilities {
+    use ozton_workspace::field::{Capabilities, World};
+
+    use super::{Source, Workspace};
+    use crate::{app::commands::Action, shell::commands::Command};
+
+    #[derive(Clone, Copy)]
+    pub(crate) struct Provider {
+        pub label: &'static str,
+        pub icon: &'static str,
+        pub command: fn() -> Command,
+        pub claims: Capabilities,
+    }
+
+    const PHYSICAL: Capabilities = Capabilities {
+        world: World::Shared("physical"),
+        robot: true,
+        recordable: true,
+    };
+    const PRIVATE: Capabilities = Capabilities {
+        world: World::Private,
+        robot: true,
+        recordable: true,
+    };
+    pub(crate) const USB: Provider = Provider {
+        label: "USB",
+        icon: "usb",
+        command: || Command::AddUsb,
+        claims: PHYSICAL,
+    };
+    pub(crate) const PHONE: Provider = Provider {
+        label: "iPhone",
+        icon: "camera",
+        command: || Command::AddPhone,
+        claims: Capabilities {
+            robot: false,
+            ..PHYSICAL
+        },
+    };
+    pub(crate) const SIMULATION: Provider = Provider {
+        label: "Simulation",
+        icon: "sim",
+        command: || Command::SetupSimulation,
+        claims: PRIVATE,
+    };
+    pub(crate) const RECORDING: Provider = Provider {
+        label: "Recording",
+        icon: "record",
+        command: || Command::Action(Action::OpenRecording),
+        claims: Capabilities {
+            robot: false,
+            recordable: false,
+            ..PRIVATE
+        },
+    };
+    pub(crate) const PROVIDERS: &[Provider] = &[SIMULATION, USB, PHONE, RECORDING];
+
+    impl Source {
+        pub(super) fn locks_layout(&self) -> bool {
+            matches!(self,Self::Simulation(sim) if sim.locked())
+        }
+        pub(super) fn set_layout(&mut self, layout: crate::scene::FieldLayout) {
+            if let Self::Simulation(sim) = self {
+                sim.set_field_layout(layout);
+            }
+        }
+
+        pub(crate) fn provider(&self) -> Option<Provider> {
+            match self {
+                Self::Shared { .. } => None,
+                Self::Usb(_) => Some(USB),
+                Self::Camera(_) => Some(PHONE),
+                Self::Simulation(_) => Some(SIMULATION),
+                Self::Replay { .. } => Some(RECORDING),
+            }
+        }
+        pub(crate) fn remote_control(&self) -> bool {
+            self.has_field_control() && matches!(self, Self::Simulation(_))
+        }
+        pub(crate) fn has_field_control(&self) -> bool {
+            match self {
+                Self::Usb(live) => live.field_status().is_some_and(|status| status.controller),
+                Self::Simulation(sim) => sim.running(),
+                _ => false,
+            }
+        }
+    }
+
+    impl Workspace {
+        pub(crate) fn admission(&self, provider: Provider) -> Result<(), &'static str> {
+            let Some(session) = self.active.and_then(|view| self.session_id(view)) else {
+                return Ok(());
+            };
+            provider.claims.admit(
+                self.tabs
+                    .iter()
+                    .filter(|tab| self.session_id(tab.id) == Some(session))
+                    .filter_map(|tab| tab.source.provider().map(|provider| provider.claims)),
+            )
+        }
+    }
+}
+pub(super) mod companion_network {
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    pub(in crate::workspaces) fn interface_target(ip: Ipv4Addr, address: &str) -> SocketAddr {
+        const DEFAULT_PORT: u16 = 8710;
+        let port = address
+            .trim()
+            .parse::<SocketAddr>()
+            .map_or(DEFAULT_PORT, |addr| addr.port());
+        SocketAddr::from((ip, port))
+    }
+
+    pub(in crate::workspaces) fn available_interfaces() -> Vec<(String, Ipv4Addr)> {
+        let mut out = Vec::new();
+        #[cfg(unix)]
+        if let Ok(ifaces) = private_interfaces() {
+            for (name, ip) in ifaces {
+                let label = match name.as_str() {
+                    "oztoniphone" => "iPhone USB tether".to_owned(),
+                    _ if crate::companion::tailscale_range(ip) => "Tailscale".to_owned(),
+                    _ => name,
+                };
+                out.push((label, ip));
+            }
+        }
+        out.push(("This computer only".to_owned(), Ipv4Addr::LOCALHOST));
+        out
+    }
+
+    #[cfg(unix)]
+    fn private_interfaces() -> nix::Result<Vec<(String, Ipv4Addr)>> {
+        use nix::{ifaddrs::getifaddrs, net::if_::InterfaceFlags};
+
+        let mut interfaces: Vec<_> = getifaddrs()?
+            .filter_map(|interface| {
+                if !interface.flags.contains(InterfaceFlags::IFF_UP)
+                    || interface.flags.contains(InterfaceFlags::IFF_LOOPBACK)
+                {
+                    return None;
+                }
+                let ip = interface.address?.as_sockaddr_in()?.ip();
+                (ip.is_private() || crate::companion::tailscale_range(ip))
+                    .then_some((interface.interface_name, ip))
+            })
+            .collect();
+        interfaces
+            .sort_unstable_by(|a, b| (a.0 != "oztoniphone", a).cmp(&(b.0 != "oztoniphone", b)));
+        interfaces.dedup();
+        Ok(interfaces)
+    }
+}
 mod comparison;
 pub(crate) mod competition;
 mod display;
@@ -16,7 +167,114 @@ mod ipc;
 mod mixed;
 mod particles;
 mod poll;
-mod render;
+mod render {
+    //! Common field viewport for streamed and recorded telemetry, plus native detached OS windows.
+    use std::path::Path;
+
+    use ozton_simulator::ScoreRecord;
+
+    use super::{tab::Telemetry, Source};
+    use crate::{render3d::Camera, replay::Replay, scene, App};
+
+    impl Replay {
+        pub(crate) fn render_data(
+            &self,
+            rect: emath::Rect,
+            entity: u64,
+            data: &Telemetry,
+            geometry: &crate::geometry::Geometry,
+        ) -> Option<(glam::Mat4, Option<ScoreRecord>)> {
+            let cfg = &geometry.cfg;
+            let assets = geometry.assets.as_deref();
+            let robot = geometry.robot();
+            let session = data.scene_session(self.follow_live);
+            if rect.width() < 2. || rect.height() < 2. {
+                return None;
+            }
+            let live = data.sample_viewport(self);
+            let resolved = ozton_scene::resolution::Query {
+                entity,
+                session,
+                latest: live.as_deref(),
+                seconds: self.t,
+                policy: self.policy,
+                model: robot.map(|r| &r.reconstruction),
+                ..Default::default()
+            }
+            .resolve();
+            let fallback = data
+                .fallback_pose
+                .filter(|_| session.is_none() && live.is_none());
+            let position = resolved
+                .chassis(cfg.clockwise_heading)
+                .map(|m| m.w_axis.truncate())
+                .or_else(|| fallback.map(|[x, y, _]| scene::ground(x, y, 0.)));
+            let camera = self.build_camera(rect, self.field_camera_target(position), 1., true);
+            self.set_scene_camera(&camera);
+            let layout = self.field_layout();
+            let estimate = self.estimate.borrow();
+            let field =
+                scene::FieldState::new(&resolved, layout).with_estimate(estimate.frame.as_deref());
+            scene::draw(
+                session,
+                cfg,
+                scene::Trail::new(resolved.seconds, self.gizmos.full_trail, self.gizmos.future),
+                self.gizmos(),
+                assets,
+                robot,
+                &field,
+                &resolved,
+                data.session.as_deref(),
+            );
+            if let Some(pose) = fallback {
+                scene::draw_live_robot(pose, cfg, robot, self.gizmos(), None);
+            }
+            if let Some(plane) = resolved.screen {
+                self.brain_screen.draw(plane);
+            }
+            Some((camera.matrix(), field.score.cloned()))
+        }
+    }
+
+    impl App {
+        pub(crate) fn prepare_field_geometry(&mut self) {
+            let root = self
+                .manifest
+                .as_deref()
+                .and_then(Path::parent)
+                .unwrap_or(Path::new("."));
+            let project = self.project.as_ref();
+            let (spec, revision) =
+                if project.is_some() && self.field.tabs.iter().any(|tab| tab.data.is_some()) {
+                    self.sim_config.robot_spec(root)
+                } else {
+                    (None, 0)
+                };
+            for tab in &mut self.field.tabs {
+                if tab.data.is_none() {
+                    continue;
+                }
+                let recording = match &tab.source {
+                    Source::Replay { run, index, .. } => {
+                        run.sessions.get(*index).map(|s| (*index, s.as_ref()))
+                    }
+                    _ => None,
+                };
+                self.geometry_cache.prepare(
+                    &mut tab.geometry,
+                    root,
+                    project,
+                    spec,
+                    if spec.is_some() { revision } else { 0 },
+                    matches!(tab.data, Some(super::Data::Camera(_))),
+                    recording,
+                    &mut self.feedback,
+                );
+            }
+            self.geometry_cache.prune();
+        }
+    }
+}
 pub(crate) mod rulebook;
 pub(crate) mod scoreboard;
 pub(crate) mod sessions;

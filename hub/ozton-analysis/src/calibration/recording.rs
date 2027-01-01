@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{CalibrationMethod, DEFAULT_METHODS, Dataset, Report, Run, phone::Reference};
+use super::{phone::Reference, CalibrationMethod, Dataset, Report, Run, DEFAULT_METHODS};
 use crate::log::{self, Session};
 
 impl Run {

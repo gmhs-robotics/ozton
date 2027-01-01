@@ -1,8 +1,196 @@
 //! Robot parts and mass accounting, shared with the viewport's object inspector.
 mod cost;
 mod cost_ui;
-mod extras;
-mod inventory;
+mod extras {
+    //! Components specified outside the CAD assembly. Keep their quantities
+    //! separate so the CAD mass and the occurrence count describe the same model.
+    use std::collections::BTreeMap;
+
+    use ozton_onshape_import::vex_catalog::products::{by_key, by_sku, Product};
+    use ozton_robot::{DeviceKind, MotorKind};
+    use ozton_robot_model::{Attachment, RobotCadBundle};
+
+    use super::product_picker::store_button;
+    use crate::Form;
+
+    #[derive(Default)]
+    pub(super) struct Extras {
+        pub(super) items: BTreeMap<&'static str, (usize, Option<&'static Product>)>,
+    }
+
+    fn cartridge(gearset: MotorKind) -> Option<&'static str> {
+        match gearset {
+            MotorKind::Blue => Some("cartridge/blue"),
+            MotorKind::Red => Some("cartridge/red"),
+            MotorKind::Exp | MotorKind::Green => None,
+        }
+    }
+
+    impl Extras {
+        pub(super) fn build(bundle: &RobotCadBundle) -> Self {
+            let mut extras = Self::default();
+            let ov = &bundle.overrides;
+            let mut device = |key| {
+                if let Some(p) = by_key(key) {
+                    extras.items.entry(&p.name).or_insert((0, Some(p))).0 += 1;
+                }
+            };
+            if ov.include_battery && bundle.constraints.detected_battery.is_none() {
+                device("device/battery");
+            }
+            if ov.include_brain && bundle.constraints.detected_brain.is_none() {
+                device("device/brain");
+            }
+            for part in bundle
+                .hardware
+                .components
+                .values()
+                .filter(|p| p.attachment != Attachment::Cad)
+            {
+                if part.kind == DeviceKind::Motor {
+                    if let Some(key) = part.gearset.and_then(cartridge) {
+                        device(key);
+                    }
+                }
+                device(match part.kind {
+                    DeviceKind::Motor if part.gearset == Some(MotorKind::Exp) => "motor/exp",
+                    DeviceKind::Motor => "motor/v5",
+                    DeviceKind::Radio => "device/radio",
+                    DeviceKind::Rotation => "device/rotation",
+                    DeviceKind::Distance => "device/distance",
+                    DeviceKind::Inertial => "device/imu",
+                });
+            }
+            // V5 11W motors ship with green cartridges. Include replacement ratios
+            // for both CAD and separately configured motors, even before port wiring.
+            for motor in &bundle.constraints.motors {
+                let gearset = bundle
+                    .hardware
+                    .components
+                    .get(&motor.id)
+                    .and_then(|d| d.gearset)
+                    .unwrap_or_else(|| motor.default_gearset.robot_kind());
+                if let Some(key) = cartridge(gearset) {
+                    device(key);
+                }
+            }
+            let components = &ov.components;
+            let bands = components.rubber_bands.values().map(|band| {
+                band.spec
+                    .map_or((None, 1), |spec| (Some(spec.model), spec.effective_count()))
+            });
+            for (model, count) in bands {
+                let label = model.map_or("Custom rubber band", |m| m.label());
+                let product = model.and_then(|m| m.entry().sku).and_then(by_sku);
+                extras.items.entry(label).or_insert((0, product)).0 += usize::from(count);
+            }
+            extras
+        }
+
+        pub(super) fn show(&self, ui: &mut Form) {
+            let count: usize = self.items.values().map(|(n, _)| n).sum();
+            if count == 0 {
+                return;
+            }
+            ui.section(format!("Outside CAD · {count}"), false, |ui| {
+                for (&name, &(qty, product)) in &self.items {
+                    ui.scope(name, |ui| {
+                        ui.label(format!("{qty} × {name}"));
+                        if let Some(p) = product {
+                            ui.row(|ui| {
+                                store_button(ui, p);
+                                ui.weak(p.skus.join(" · "));
+                            });
+                        }
+                    });
+                }
+            });
+        }
+    }
+}
+mod inventory {
+    //! Count CAD occurrences, folding a purchased wheel's hub and rollers together.
+    //! Individual accessories retain their own paths even under a wheel assembly.
+    use std::collections::{BTreeMap, HashSet};
+
+    use ozton_onshape_import::vex_catalog::{part_label, products::Product};
+    use ozton_robot_model::RobotCadBundle;
+
+    use crate::{models::RobotModel, workspaces::robot::object};
+
+    #[derive(Default)]
+    pub(crate) struct Inventory {
+        pub(super) order: super::cost::Order,
+        pub(super) extras: super::extras::Extras,
+        pub total: usize,
+        pub vex: usize,
+        pub sheets: usize,
+        pub rows: Vec<Row>,
+    }
+
+    pub(crate) struct Row {
+        pub kind: &'static str,
+        pub label: String,
+        pub product: Option<&'static Product>,
+        pub count: usize,
+        pub index: usize,
+        pub assigned: bool,
+    }
+
+    impl Row {
+        pub fn matches(&self, query: &str) -> bool {
+            let text = format!("{} {}", self.kind, self.label).to_ascii_lowercase();
+            query
+                .split_whitespace()
+                .all(|word| text.contains(word) || self.product.is_some_and(|p| p.matches(word)))
+        }
+    }
+
+    impl Inventory {
+        pub(crate) fn build(model: &RobotModel, bundle: &RobotCadBundle) -> Self {
+            let mut seen = HashSet::new();
+            let mut groups = BTreeMap::new();
+            let mut inventory = Self::default();
+            for (index, (path, label, detected)) in model.cad_parts().enumerate() {
+                let wheel = object::assembly_wheel(bundle, path, detected);
+                let path = wheel.map_or(path, |w| w.occurrence.as_slice());
+                if !path.is_empty() && !seen.insert(path) {
+                    continue;
+                }
+                let label = wheel.map_or_else(|| label.to_owned(), |w| part_label(&w.name));
+                let kind = object::kind_with_fallback(Some(bundle), path, detected);
+                let product = object::product(bundle, path, &label, kind);
+                let assigned = object::assigned(bundle, path).is_some();
+                let sheet = matches!(kind, "Clear sheet" | "Polycarbonate");
+                inventory.total += 1;
+                inventory.vex += usize::from(product.is_some());
+                inventory.sheets += usize::from(sheet);
+                // Unmatched objects stay individually actionable, even with identical names.
+                let key = (
+                    product.is_some(),
+                    sheet,
+                    kind,
+                    label.clone(),
+                    product.map(|p| &p.key),
+                    (assigned || product.is_none()).then_some(index),
+                );
+                let row = groups.entry(key).or_insert(Row {
+                    kind,
+                    label,
+                    product,
+                    index,
+                    assigned,
+                    count: 0,
+                });
+                row.count += 1;
+            }
+            inventory.extras = super::extras::Extras::build(bundle);
+            inventory.rows = groups.into_values().collect();
+            inventory.order = super::cost::Order::build(&inventory);
+            inventory
+        }
+    }
+}
 use gpui::{div, prelude::*};
 pub(crate) use inventory::Inventory;
 use ozton_robot_model::RobotCadBundle;

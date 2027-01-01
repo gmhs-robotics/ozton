@@ -1,6 +1,131 @@
-mod intent;
+mod intent {
+    //! Direct motion references. A point command specifies an endpoint, not a planned spline.
+    use super::{ground, overlays, Color, Row, Session};
+
+    pub(super) fn draw(session: &Session, t: f64, registration: &Row) {
+        for row in session.rows_between("MOTION_TARGET", registration.time.unwrap_or_default(), t) {
+            if row.line > registration.line {
+                draw_command(row);
+            }
+        }
+    }
+
+    fn draw_command(row: &Row) -> Option<()> {
+        let x = row.num("start_x_m")? as f32;
+        let y = row.num("start_y_m")? as f32;
+        let start = ground(x, y, 0.055);
+        let h = row.num("target_heading_rad")? as f32;
+        let ref_col = Color::new(0.95, 0.96, 0.98, 0.90);
+        if matches!(row.text("command"), "turn" | "turn_to_point" | "swing") {
+            overlays::arrow(
+                start,
+                start + ground(-h.sin(), h.cos(), 0.) * 0.20,
+                2.2,
+                0.056,
+                ref_col,
+            );
+            return Some(());
+        }
+        let end = ground(
+            row.num("target_x_m")? as f32,
+            row.num("target_y_m")? as f32,
+            0.055,
+        );
+        let sweep = row.num("sweep_rad")? as f32;
+        let radius = row.num("radius_m")? as f32 * sweep.signum();
+        let h0 = row.num("start_heading_rad")? as f32;
+        let point = |fraction: f32| {
+            if radius == 0.0 {
+                return start.lerp(end, fraction);
+            }
+            let angle = h0 + sweep * fraction;
+            start + ground(angle.cos() - h0.cos(), angle.sin() - h0.sin(), 0.) * radius
+        };
+        let length = start.distance(end).max((sweep * radius).abs());
+        let count = (length / 0.03).ceil().clamp(1., 512.) as usize;
+        let pts: Vec<_> = (0..=count)
+            .map(|i| point(i as f32 / count as f32))
+            .collect();
+        overlays::dashed_polyline(&pts, 0.048, 0.032, 2.2, ref_col);
+        overlays::target_ring(end, 0.034, ref_col);
+        Some(())
+    }
+}
 mod overlays;
-mod recorded_pose;
+mod recorded_pose {
+    //! Field poses from camera observations and offline fusion.
+    use ozton_scene::poses::{Source as Stream, MAX_AGE_S};
+
+    use super::{ground, overlays, Config, Pose, Session, Trail};
+    use crate::render3d::Color;
+
+    #[derive(Clone, Copy)]
+    pub(super) struct Source(pub Stream);
+    impl Source {
+        fn color(self) -> Color {
+            match self.0 {
+                Stream::Camera => Color::new(0.33, 0.80, 0.91, 1.0),
+                Stream::Fusion => Color::new(0.95, 0.60, 0.23, 1.0),
+            }
+        }
+
+        pub(super) fn draw(
+            self,
+            session: &Session,
+            cfg: &Config,
+            trail: Trail,
+            model: Option<&crate::models::RobotModel>,
+            scene: &ozton_scene::resolution::Scene<'_>,
+            gizmos: super::Gizmos,
+        ) {
+            if gizmos.layers[0] {
+                let mut previous = None;
+                for (at, row) in trail.rows(session, self.0.stream()) {
+                    let Some(position) = self.0.pose(row).map(Pose::from) else {
+                        previous = None;
+                        continue;
+                    };
+                    let identity = (
+                        row.value("lock_id"),
+                        row.value("tag_id"),
+                        row.value("segment"),
+                    );
+                    if let Some((prior_time, prior_identity, other)) = previous {
+                        let other: Pose = other;
+                        if at - prior_time <= MAX_AGE_S && identity == prior_identity {
+                            let is_future = at > trail.cursor;
+                            overlays::stroke(
+                                ground(other.x, other.y, 0.025),
+                                ground(position.x, position.y, 0.025),
+                                if is_future { 1.4 } else { 2.2 },
+                                trail.color(at, self.color()),
+                                !is_future,
+                            );
+                        }
+                    }
+                    previous = Some((at, identity, position));
+                }
+            }
+            if let Some(position) = scene
+                .primary
+                .as_ref()
+                .ok()
+                .filter(|s| s.evidence.channel == self.0.stream())
+                .map(|s| Pose::from(s.value))
+            {
+                if let Some(model) = model {
+                    model.draw_resolved(position.world_transform(cfg), scene);
+                }
+                if gizmos.centers {
+                    super::chassis::center_markers(position, cfg);
+                }
+                if gizmos.outline {
+                    super::outline(position, cfg, 0.028, self.color(), false);
+                }
+            }
+        }
+    }
+}
 mod trail;
 
 pub use ozton_analysis::project::Config;
@@ -120,8 +245,6 @@ pub fn range_color(index: &str) -> Color {
         _ => Color::new(0.84, 0.42, 0.92, 1.0),
     }
 }
-mod camera;
-pub use camera::{set_camera_scale, wheel_zoom};
 pub(crate) mod field_picking;
 pub(crate) use field_picking::FieldPickTarget;
 pub(crate) mod placement;
@@ -129,11 +252,146 @@ pub(crate) use placement::{draw_start_placement, PlacementPart, PlacementState};
 mod field;
 pub use field::draw_field;
 pub(crate) use field::{draw_judgments, draw_obstacles, FieldState};
-mod chassis;
+mod chassis {
+    use super::*;
+
+    pub(super) fn outline(p: Pose, cfg: &Config, h: f32, c: Color, primary: bool) {
+        overlays::footprint(
+            |right, forward| p.at(right, forward, h, cfg),
+            cfg.robot_center_right_m,
+            cfg.robot_center_forward_m,
+            cfg.robot_width_m / 2.0,
+            cfg.robot_length_m / 2.0,
+            c,
+            primary,
+        );
+    }
+    pub(super) fn center_markers(p: Pose, cfg: &Config) {
+        let center = p.at(
+            cfg.robot_center_right_m,
+            cfg.robot_center_forward_m,
+            0.016,
+            cfg,
+        );
+        let origin = p.at(0.0, 0.0, 0.016, cfg);
+        let show_offset =
+            (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4);
+        overlays::center_markers(origin, center, show_offset);
+    }
+    pub(super) fn chassis(
+        p: Pose,
+        cfg: &Config,
+        robot_model: Option<&crate::models::RobotModel>,
+        gizmos: Gizmos,
+        motion: Option<&ozton_scene::reconstruction::Frame>,
+    ) {
+        if let Some(model) = robot_model {
+            let world = p.world_transform(cfg);
+            model.draw_sim_in_frame(world, motion.map(|f| &f.bodies), world, None);
+            if gizmos.outline {
+                outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
+            }
+            if gizmos.centers {
+                center_markers(p, cfg);
+            }
+        }
+    }
+}
 use chassis::{chassis, outline};
 mod world;
 use world::{chassis_3d, draw_rotated_box};
-mod simulation;
+mod simulation {
+    use super::*;
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw(
+        s: Option<&Session>,
+        cfg: &Config,
+        trail: Trail,
+        gizmos: Gizmos,
+        assets: Option<&crate::models::Assets>,
+        robot_model: Option<&crate::models::RobotModel>,
+        field: &FieldState<'_>,
+        scene: &ozton_scene::resolution::Scene<'_>,
+        history: Option<&Session>,
+    ) {
+        let primary = scene.primary.as_ref().ok();
+        let truth = scene
+            .truth
+            .as_ref()
+            .ok()
+            .filter(|_| {
+                primary.is_some_and(|p| {
+                    p.evidence.channel == ozton_scene::simulation::TRUTH_POSE_STREAM
+                })
+            })
+            .map(|t| t.value);
+        let estimate = if truth.is_some() {
+            scene.estimate.as_ref().ok()
+        } else {
+            primary
+        }
+        .map(|e| Pose::from(e.value));
+        if let Some(assets) = assets {
+            field.draw(assets);
+            draw_obstacles(cfg);
+        }
+        if let Some(session) = s {
+            draw_inner(
+                session,
+                history.unwrap_or(session),
+                cfg,
+                trail,
+                gizmos,
+                robot_model.filter(|_| truth.is_none()),
+                scene,
+                truth.is_none(),
+                estimate,
+            );
+        }
+        if let Some(score) = field.score.filter(|_| gizmos.judgments) {
+            field::draw_judgments(&score.referee.findings);
+        }
+        let Some(truth) = truth else {
+            return;
+        };
+        // Draw true physics trail in bright cyan
+        let trail_color = Color::new(0.15, 0.95, 0.85, 0.95);
+        if let Some(session) = s.filter(|_| gizmos.layers[0]) {
+            trail.draw_simulation(session, trail_color);
+        }
+
+        // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
+        {
+            let pose_3d = truth.pose;
+            let world = chassis_3d(pose_3d, cfg, robot_model, scene, gizmos.centers);
+            let contact = truth.colliding && gizmos.collisions;
+            if gizmos.outline || contact {
+                let ring = if contact {
+                    Color::new(0.88, 0.25, 0.29, 0.95)
+                } else {
+                    trail_color
+                };
+                world::outline_world(pose_3d, world, cfg, 0.012, ring, true);
+            }
+            if gizmos.estimate {
+                if let (Some(model), Some(pose)) = (robot_model, estimate) {
+                    // Only shift the planar pose. Keep the simulated height, tilt and joint angles.
+                    let actual = Mat4::from_translation(ground(pose_3d.x, pose_3d.y, 0.0))
+                        * Mat4::from_rotation_y(pose_3d.heading);
+                    let shift = pose.world_transform(cfg) * actual.inverse();
+                    let motion = scene.motion.as_ref().ok().map(|m| &m.value);
+                    model.draw_sim_in_frame(
+                        shift * world,
+                        motion.map(|m| m.bodies.as_ref()),
+                        motion.map_or(shift, |m| shift * world * m.to_chassis),
+                        Some(Color { a: 0.22, ..YELLOW }),
+                    );
+                }
+            }
+        }
+    }
+}
 pub(crate) use simulation::draw;
 fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
     if xx < 0.0 || yy < 0.0 || xx * yy < xy * xy {
@@ -151,7 +409,76 @@ fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
         Color::new(0.84, 0.42, 0.92, 0.90),
     );
 }
-mod gizmos;
+mod gizmos {
+    //! Per-viewport visual aids. The empty set keeps the scene and scoring intact.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub(crate) struct Gizmos {
+        pub outline: bool,
+        pub collisions: bool,
+        pub centers: bool,
+        pub placement: bool,
+        pub start: bool,
+        pub estimate: bool,
+        pub velocity: bool,
+        pub uncertainty: bool,
+        pub candidate: bool,
+        pub particles: bool,
+        pub ranges: bool,
+        pub reference: bool,
+        pub layers: [bool; 5],
+        pub full_trail: bool,
+        pub future: bool,
+        pub judgments: bool,
+        pub labels: bool,
+        pub controls: bool,
+        pub cube: bool,
+        pub grid: bool,
+    }
+
+    impl Gizmos {
+        pub fn simulation() -> Self {
+            Self {
+                outline: true,
+                placement: true,
+                controls: true,
+                cube: true,
+                grid: true,
+                ..Self::default()
+            }
+        }
+
+        pub fn replay() -> Self {
+            Self {
+                start: true,
+                layers: [true, false, false, false, false],
+                reference: true,
+                ..Self::simulation()
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::replay::Replay;
+
+        #[test]
+        fn hiding_gizmos_preserves_choices_and_game_scoring() {
+            let mut view = Replay::default();
+            view.gizmos = Gizmos::simulation();
+            view.gizmos.outline = false;
+            view.gizmos.collisions = true;
+            let chosen = view.gizmos();
+            view.show_gizmos = false;
+            assert_eq!(view.gizmos(), Gizmos::default());
+            assert!(view.scoring);
+            view.reset_simulation();
+            view.show_gizmos = true;
+            assert_eq!(view.gizmos(), chosen);
+            assert!(!view.gizmos().outline && view.gizmos().collisions);
+        }
+    }
+}
 pub(crate) use gizmos::Gizmos;
 
 fn range_mount_for_index<'a>(
@@ -469,3 +796,10 @@ pub(crate) fn draw_comparison(
         outline(p, cfg, 0.028, color, false);
     }
 }
+
+/// Convert fractional wheel points to a cursor-centered zoom.
+pub fn wheel_zoom(scroll: f32) -> f32 {
+    (scroll * 0.35).clamp(-0.55, 0.55).exp()
+}
+
+pub fn set_camera_scale(_position: crate::render3d::Vec3, _ortho_distance: Option<f32>) {}

@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::LazyLock};
 
 use enum_map::EnumMap;
 use gpui::{rgb, Rgba};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use strum::{EnumMessage, VariantArray};
 
 use super::Palette;
@@ -41,11 +41,75 @@ pub fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
     (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
-mod key;
-pub use key::ColorKey;
-
-#[cfg(test)]
-mod tests;
+/// Semantic roles shared by the TOML loader, editor, and GPUI palette.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    enum_map::Enum,
+    strum::VariantArray,
+    strum::EnumMessage,
+    Deserialize,
+    Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorKey {
+    #[strum(message = "Window background")]
+    Bg,
+    #[strum(message = "Panel & sidebar")]
+    Panel,
+    #[strum(message = "Raised control")]
+    Raised,
+    #[strum(message = "Viewport canvas")]
+    Deep,
+    #[strum(message = "Border hairline")]
+    Border,
+    #[strum(message = "Control outline")]
+    Outline,
+    #[strum(message = "Primary text")]
+    Text,
+    #[strum(message = "Secondary label")]
+    Muted,
+    #[strum(message = "Dim hint text")]
+    Dim,
+    #[strum(message = "Decorative text")]
+    Dimmer,
+    #[strum(message = "Accent")]
+    Accent,
+    #[strum(message = "Text on accent")]
+    OnAction,
+    #[strum(message = "Danger")]
+    Danger,
+    #[strum(message = "Danger pressed")]
+    DangerPressed,
+    #[strum(message = "Text on danger")]
+    OnDanger,
+    #[strum(message = "Yellow")]
+    Yellow,
+    #[strum(message = "Red")]
+    Red,
+    #[strum(message = "Blue")]
+    Blue,
+    #[strum(message = "Green")]
+    Green,
+    #[strum(message = "Pad A")]
+    PadA,
+    #[strum(message = "Pad B / Circle")]
+    PadB,
+    #[strum(message = "Pad X / Cross")]
+    PadX,
+    #[strum(message = "Pad Y")]
+    PadY,
+    #[strum(message = "Pad Square")]
+    PadSquare,
+    #[strum(message = "Pad Triangle")]
+    PadTriangle,
+}
 
 pub type PartialThemeColors = BTreeMap<ColorKey, String>;
 
@@ -160,5 +224,31 @@ impl ThemeColors {
             .into_iter()
             .map(|(key, value)| (key, format_hex(value)))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pad_colors_inherit_and_round_trip_independently_of_status_colors() {
+        let legacy = toml::from_str("green = '#115511'").unwrap();
+        let custom = toml::from_str("pad_a = '#F0C'\npad_triangle = '#00FFBB'").unwrap();
+        for light in [false, true] {
+            let base = ThemeColors::fallback(light);
+            let inherited = base.merge_partial(&legacy).unwrap();
+            assert_eq!(inherited.get(ColorKey::PadA), base.get(ColorKey::PadA));
+            let changed = inherited.merge_partial(&custom).unwrap();
+            let encoded = toml::to_string(&changed.to_partial()).unwrap();
+            let decoded = base
+                .merge_partial(&toml::from_str(&encoded).unwrap())
+                .unwrap();
+            assert_eq!(decoded, changed);
+            let p = decoded.to_palette(light);
+            assert_eq!(p.green, rgb(0x115511));
+            assert_eq!(p.pad_a, rgb(0xFF00CC));
+            assert_eq!(p.pad_triangle, rgb(0x00FFBB));
+        }
     }
 }

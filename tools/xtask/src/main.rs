@@ -2,11 +2,35 @@
 mod sdk;
 mod themes;
 
-use std::path::PathBuf;
+use std::{io, path::PathBuf};
 
-mod error;
 use clap::Parser;
-use error::Result;
+
+pub(crate) type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Error {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("{action}: {source}")]
+    Operation {
+        action: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error(transparent)]
+    Manifest(#[from] toml_edit::TomlError),
+    #[error(transparent)]
+    Path(#[from] std::path::StripPrefixError),
+    #[error(transparent)]
+    Encoding(#[from] std::str::Utf8Error),
+    #[error(transparent)]
+    Walk(#[from] walkdir::Error),
+    #[error("{0}")]
+    Missing(&'static str),
+    #[error("{0}")]
+    Check(String),
+}
 
 #[derive(Parser)]
 enum Task {
