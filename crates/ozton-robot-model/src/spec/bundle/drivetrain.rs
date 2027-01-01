@@ -6,15 +6,15 @@ impl RobotCadBundle {
     pub fn differential_hardware(
         &self,
         profile: ozton_robot::calibration::Calibration,
-    ) -> Result<ozton_robot::ozcad::DifferentialHardware, ozton_robot::DescriptionError> {
-        ozton_robot::ozcad::DifferentialHardware::preview(self.firmware_document(), profile)
+    ) -> Result<ozton_robot::assembly::DifferentialHardware, ozton_robot::DescriptionError> {
+        ozton_robot::assembly::DifferentialHardware::preview(self.firmware_document(), profile)
     }
 
     pub fn firmware_hardware(
         &self,
         profile: ozton_robot::calibration::Calibration,
-    ) -> Result<ozton_robot::ozcad::FirmwareHardware, ozton_robot::DescriptionError> {
-        ozton_robot::ozcad::FirmwareHardware::preview(self.firmware_document(), profile)
+    ) -> Result<ozton_robot::assembly::FirmwareHardware, ozton_robot::DescriptionError> {
+        ozton_robot::assembly::FirmwareHardware::preview(self.firmware_document(), profile)
     }
 
     fn firmware_document(&self) -> serde_json::Value {
@@ -51,15 +51,15 @@ impl RobotCadBundle {
 mod tests {
     use std::{fs, path::Path};
 
-    use ozton_robot::ozcad::{DriveMode, FirmwareHardware, OZCAD_MODEL_FILE};
+    use ozton_robot::assembly::{DriveMode, FirmwareHardware, ROBOT_FILE};
 
     use super::*;
 
     #[test]
     fn hub_edits_round_trip_to_firmware() {
         let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-        let mut bundle = RobotCadBundle::load_from_dir(&sample, None).unwrap();
+            .join("../../examples/drivetrain-28002a/robot.ozton");
+        let mut bundle = RobotCadBundle::load_file(&sample, None).unwrap();
         assert_eq!(bundle.hardware.drivetrain.mode, DriveMode::Auto);
         let default = bundle.differential_hardware(Default::default()).unwrap();
         assert_eq!(default.sensors[0].port(), 10);
@@ -81,13 +81,12 @@ mod tests {
 
         let root = tempfile::tempdir().unwrap();
         let mesh = bundle.meshes_path();
-        bundle.bundle_dir = root.path().join("robot.ozcad");
-        fs::create_dir(&bundle.bundle_dir).unwrap();
+        bundle.document_path = root.path().join(ROBOT_FILE);
         fs::copy(mesh, bundle.meshes_path()).unwrap();
         bundle.save().unwrap();
-        let loaded = RobotCadBundle::load_from_dir(&bundle.bundle_dir, None).unwrap();
+        let loaded = RobotCadBundle::load_file(&bundle.document_path, None).unwrap();
         assert_eq!(loaded.hardware.drivetrain, bundle.hardware.drivetrain);
-        let file = bundle.bundle_dir.join(OZCAD_MODEL_FILE);
+        let file = bundle.document_path;
         let FirmwareHardware::Differential(actual) =
             FirmwareHardware::read(root.path(), &file).unwrap()
         else {

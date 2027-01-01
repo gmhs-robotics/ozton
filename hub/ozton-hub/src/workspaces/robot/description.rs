@@ -1,8 +1,5 @@
 //! CAD hardware description editor.
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use ozton_robot::Robot;
 use ozton_robot_model::RobotCadBundle;
@@ -15,7 +12,6 @@ mod icons;
 #[derive(Default)]
 pub struct DescriptionEditor {
     root: Option<PathBuf>,
-    baseline: String,
     reserved_component_ids: std::collections::BTreeSet<String>,
     wiring_revision: Option<u64>,
     draft: Option<Robot>,
@@ -37,24 +33,12 @@ fn cad_ids(bundle: &ozton_robot_model::RobotCadBundle) -> std::collections::BTre
 impl DescriptionEditor {
     pub fn open(&mut self, root: &Path) {
         *self = Self::default();
-        let path = ozton_robot_model::project_description_path(root);
-        match fs::read_to_string(&path)
-            .map_err(crate::HubError::from)
-            .and_then(|source| {
-                let bundle = RobotCadBundle::load_from_dir(
-                    &RobotCadBundle::bundle_dir_for_project(root),
-                    Some(root),
-                )?;
+        match RobotCadBundle::load_from_project(root) {
+            Ok(bundle) => {
                 self.reserved_component_ids = cad_ids(&bundle);
-                Ok((source, bundle.description()))
-            }) {
-            Ok((source, robot)) => {
                 self.root = Some(root.to_owned());
-                self.baseline = source;
-                self.draft = Some(robot);
+                self.draft = Some(bundle.description());
             }
-            Err(crate::HubError::Io(error))
-                if error.kind() == std::io::ErrorKind::NotFound && !path.exists() => {}
             Err(error) => self.message = error.to_string(),
         }
     }
@@ -88,26 +72,6 @@ impl DescriptionEditor {
     pub fn validation_error(&self) -> Option<String> {
         let r = self.draft.as_ref()?;
         r.validate_model().err().map(|error| error.to_string())
-    }
-
-    pub fn save_draft(&mut self) -> Result<Robot, crate::HubError> {
-        let root = self.root.as_ref().ok_or("No project")?;
-        let draft = self.draft.as_ref().ok_or("No description")?;
-        let path = ozton_robot_model::project_description_path(root);
-        if fs::read_to_string(&path)? != self.baseline {
-            return Err("Robot model changed elsewhere; reload before saving".into());
-        }
-        let directory = RobotCadBundle::bundle_dir_for_project(root);
-        let mut bundle = RobotCadBundle::load_from_dir(&directory, Some(root))?;
-        bundle.update_description(draft)?;
-        bundle.save()?;
-        let robot = bundle.description();
-        self.baseline = fs::read_to_string(path)?;
-        self.draft = Some(robot.clone());
-        self.reserved_component_ids = cad_ids(&bundle);
-        self.dirty = false;
-        self.message.clear();
-        Ok(robot)
     }
 
     pub fn identity_ui(&mut self, ui: &mut Form) {

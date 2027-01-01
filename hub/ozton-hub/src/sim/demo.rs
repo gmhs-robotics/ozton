@@ -28,7 +28,7 @@ pub(super) fn available(root: &Path) -> bool {
 
 pub(super) fn binary(root: &Path) -> Result<PathBuf, crate::HubError> {
     let (example, binary) = installed().ok_or("The bundled demo is missing. Reinstall Hub.")?;
-    for file in ["Cargo.toml", "src/main.rs", "cad/robot.ozcad/bundle.json"] {
+    for file in ["Cargo.toml", "src/main.rs"] {
         if !same_text(&root.join(file), &example.join(file)) {
             return Err(
                 "Open the drivetrain example from the same release to drive the bundled demo."
@@ -36,7 +36,7 @@ pub(super) fn binary(root: &Path) -> Result<PathBuf, crate::HubError> {
             );
         }
     }
-    let mesh = "cad/robot.ozcad/meshes.glb";
+    let mesh = "robot.ozton";
     if fs::read(root.join(mesh))? != fs::read(example.join(mesh))? {
         return Err("The drivetrain demo mesh differs from the installed release.".into());
     }

@@ -8,7 +8,7 @@ use crate::shafts::ShaftGraph;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-pub(in crate::ozcad) struct Mechanism {
+pub(in crate::assembly) struct Mechanism {
     joints: Vec<Joint>,
     gear_relations: Vec<Relation>,
     motors: Vec<MountedPart>,
@@ -38,7 +38,7 @@ struct MountedPart {
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-pub(in crate::ozcad) struct Assignments {
+pub(in crate::assembly) struct Assignments {
     motor_assignments: BTreeMap<String, Assignment>,
     sensor_overrides: BTreeMap<String, Assignment>,
     gear_relations: BTreeMap<String, RatioOverride>,

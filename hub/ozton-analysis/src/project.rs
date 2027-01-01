@@ -1,5 +1,4 @@
 //! Versioned, portable robot project and survey. SI units unless specified.
-mod cad;
 mod cad_joints;
 mod description;
 pub mod github;
@@ -12,29 +11,16 @@ mod tag;
 
 use std::collections::BTreeMap;
 
-pub use cad::Cad;
 pub use cad_joints::{CadJoint, CadJointMotion};
 pub use description::apply_description;
-pub use recordings::{import, list_runs, runs};
+pub use recordings::{
+    import, list_runs, project_revision, run_files, run_revision, simulation_directory, RunQuery,
+};
 pub use scene::{Config, Mount, Obstacle};
 pub use sdk::installed_sdk;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-pub use storage::{
-    init, init_drivetrain, load, load_cad, manifest_for, metadata_value, read_scene,
-};
+pub use storage::{init, load, load_cad, manifest_for, read_scene, runs_dir, save_manifest};
 pub use tag::RobotTag;
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Drive {
-    pub left_motor_ports: Vec<u8>,
-    pub right_motor_ports: Vec<u8>,
-    pub wheel_diameter_m: Option<f64>,
-    pub track_width_m: Option<f64>,
-    pub wheel_per_motor_rev: Option<f64>,
-    pub wheel_per_motor_rev_by_port: BTreeMap<u8, f64>,
-}
 
 /// Deployment choices saved with the robot project by the desktop Hub.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,22 +38,7 @@ impl FirmwareSettings {
     }
 }
 
-// Resolve the field after both the game and older display settings have been read.
-impl<'de> Deserialize<'de> for Project {
-    fn deserialize<D: serde::Deserializer<'de>>(data: D) -> Result<Self, D::Error> {
-        let mut p = Self::deserialize(data)?;
-        p.scene.set_game(p.game);
-        Ok(p)
-    }
-}
-impl Serialize for Project {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        Self::serialize(self, serializer)
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(remote = "Self")]
+#[derive(Clone, Debug, Serialize)]
 pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibration: Option<ozton_robot::calibration::Calibration>,
@@ -80,24 +51,9 @@ pub struct Project {
     pub scene: Config,
     #[serde(default)]
     pub geometry_measured: bool,
-    /// Standalone project settings. Attached models own their own wiring and drivetrain.
-    #[serde(default)]
-    pub drive: Drive,
-    #[serde(default)]
-    pub ports: BTreeMap<u8, String>,
-    #[serde(default)]
-    pub controllers: BTreeMap<String, Value>,
-    #[serde(default)]
-    pub tracking: BTreeMap<String, Value>,
-    #[serde(default)]
-    pub mechanisms: BTreeMap<String, Value>,
-    #[serde(default)]
-    pub cad: Option<Cad>,
     /// Firmware replay bindings for the active simulation assembly.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub simulation_replay_joints: BTreeMap<String, CadJoint>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub robot_tag: Option<RobotTag>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub robot_tags: Vec<RobotTag>,
 }
@@ -115,38 +71,17 @@ impl Project {
             scene,
             calibration: None,
             geometry_measured: false,
-            drive: Drive::default(),
-            ports: BTreeMap::new(),
-            controllers: BTreeMap::new(),
-            tracking: BTreeMap::new(),
-            mechanisms: BTreeMap::new(),
-            cad: None,
             simulation_replay_joints: BTreeMap::new(),
-            robot_tag: None,
             robot_tags: Vec::new(),
         }
     }
 
-    /// Returns all configured robot-mounted AprilTags, preferring `robot_tags`
-    /// while remaining backwards-compatible with single-tag `robot_tag`.
     pub fn all_robot_tags(&self) -> Vec<RobotTag> {
-        if !self.robot_tags.is_empty() {
-            self.robot_tags.clone()
-        } else if let Some(tag) = self.robot_tag {
-            vec![tag]
-        } else {
-            Vec::new()
-        }
+        self.robot_tags.clone()
     }
 
-    /// Replaces the project's robot-mounted AprilTags, keeping `robot_tag` synced to the first tag.
     pub fn set_robot_tags(&mut self, tags: Vec<RobotTag>) {
-        self.robot_tag = tags.first().copied();
-        if tags.len() > 1 {
-            self.robot_tags = tags;
-        } else {
-            self.robot_tags.clear();
-        }
+        self.robot_tags = tags;
     }
 
     pub fn validate(&self) -> Result<Vec<String>, crate::AnalysisError> {
@@ -177,41 +112,6 @@ impl Project {
                 "Chassis geometry is not marked measured; default dimensions are illustrative."
                     .into(),
             );
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for &port in self
-            .drive
-            .left_motor_ports
-            .iter()
-            .chain(&self.drive.right_motor_ports)
-        {
-            if !(1..=21).contains(&port) || !seen.insert(port) {
-                return Err(format!("Invalid or duplicate drive motor port {port}").into());
-            }
-        }
-        for &port in self.ports.keys() {
-            if !(1..=21).contains(&port) {
-                return Err(format!("Invalid smart port {port}").into());
-            }
-        }
-        for (name, value) in [
-            ("wheel_diameter_m", self.drive.wheel_diameter_m),
-            ("track_width_m", self.drive.track_width_m),
-            ("wheel_per_motor_rev", self.drive.wheel_per_motor_rev),
-        ] {
-            if let Some(v) = value {
-                if !v.is_finite() || v <= 0.0 {
-                    return Err(format!("Invalid {name}").into());
-                }
-            }
-        }
-        for (&port, &ratio) in &self.drive.wheel_per_motor_rev_by_port {
-            if !seen.contains(&port) || !ratio.is_finite() || ratio <= 0.0 {
-                return Err(format!("Invalid per-motor gear ratio at port {port}").into());
-            }
-        }
-        if let Some(cad) = &self.cad {
-            cad.validate()?;
         }
         cad_joints::validate_simulation(&self.simulation_replay_joints)?;
         Ok(warnings)

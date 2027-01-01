@@ -6,14 +6,18 @@ use crate::models::robot::RobotModel;
 #[test]
 fn exported_assembly_and_viewport_share_occurrences() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let bundle = RobotCadBundle::load_from_dir(&dir, None).unwrap();
+        .join("../../examples/drivetrain-28002a/robot.ozton");
+    let bundle = RobotCadBundle::load_file(&dir, None).unwrap();
     let robot =
         RobotModel::load_sim(&bundle.compile().unwrap(), &bundle.meshes_path(), None).unwrap();
     let model = robot.hierarchy();
     let mut state = State::default();
     state.open.extend((0..model.nodes.len()).map(Branch::Cad));
     let rows = state.rows(Some(model), &bundle, &[]);
+    assert!(rows.iter().any(|r| matches!(r.item, Item::Feature(..))));
+    assert!(rows
+        .iter()
+        .all(|r| r.depth > 0 || !matches!(r.item, Item::Feature(..))));
     let mut parts = HashSet::new();
     for row in &rows {
         if let Item::Part(index) = row.item {
@@ -37,7 +41,7 @@ fn exported_assembly_and_viewport_share_occurrences() {
         .unwrap();
     assert!(leaf.depth > 0);
     state.open.clear();
-    state.reveal(&leaf.item, Some(model));
+    state.reveal(&leaf.item, Some(model), &bundle);
     assert!(state
         .rows(Some(model), &bundle, &[])
         .iter()
@@ -50,15 +54,4 @@ fn exported_assembly_and_viewport_share_occurrences() {
         .any(|r| r.item == leaf.item && r.depth == leaf.depth));
     state.query = "missing assembly XYZ987".into();
     assert!(state.rows(Some(model), &bundle, &[]).is_empty());
-}
-
-#[test]
-fn component_selection_opens_its_parent_groups() {
-    let mut state = State::default();
-    state.reveal(&Item::Band("Band".into()), None);
-    assert!(state.expanded(Branch::Components));
-    assert!(state.expanded(Branch::Bands));
-    assert!(!state.expanded(Branch::Strings));
-    state.reveal(&Item::String("String".into()), None);
-    assert!(state.expanded(Branch::Strings));
 }

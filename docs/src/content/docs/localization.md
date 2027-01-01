@@ -5,7 +5,7 @@ description: "Turn measured wheel and sensor changes into a field pose, then che
 
 ## Initialize the CAD drivetrain
 
-In a project configured like the [28002A example](https://github.com/gmhs-robotics/ozton/blob/main/examples/drivetrain-28002a/src/main.rs), the entry point takes `hw: Hardware` with `#[ozton::main("cad/robot.ozcad")]`. Inside that function, initialize tracking before building the estimator.
+In a project configured like the [28002A example](https://github.com/gmhs-robotics/ozton/blob/main/examples/drivetrain-28002a/src/main.rs), the entry point takes `hw: Hardware` with `#[ozton::main]`. Inside that function, initialize tracking before building the estimator.
 
 ```rust
 let drive = hw.drivetrain;

@@ -11,6 +11,8 @@ pub struct Artifact {
     pub enabled_features: Vec<String>,
     pub sha256: String,
     pub bytes: u64,
+    #[serde(default)]
+    pub robot_sha256: Option<String>,
     pub source_revision: Option<String>,
     pub source_dirty: Option<bool>,
     pub ozton_revision: Option<String>,

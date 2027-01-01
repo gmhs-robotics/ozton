@@ -28,15 +28,15 @@ fn isolated_model_survives_a_save_and_detects_changed_dependencies() {
     let binary = pin(root, program.clone());
     let frozen = snapshot::Snapshot::capture(root).unwrap();
     fs::write(program, b"rebuilt").unwrap();
-    fs::write(root.join("ozton.json"), b"invalid").unwrap();
-    let bundle = RobotCadBundle::bundle_dir_for_project(root);
-    fs::write(bundle.join("bundle.json"), b"changed").unwrap();
+    fs::write(root.join("Cargo.toml"), b"invalid").unwrap();
+    let bundle = RobotCadBundle::path_for_project(root);
+    fs::write(bundle, b"changed").unwrap();
     assert!(binary.verify_project(root).is_err());
     frozen.verify(&binary).unwrap();
     let loaded = SimRobotSpec::discover(frozen.root()).unwrap();
     assert_eq!(loaded.physics, frozen.spec.physics);
     assert_eq!(loaded.start_poses, frozen.spec.start_poses);
-    fs::write(frozen.root().join("ozton.json"), b"invalid").unwrap();
+    fs::write(frozen.root().join("Cargo.toml"), b"invalid").unwrap();
     assert!(frozen.verify(&binary).is_err());
     fs::remove_file(&binary.path).unwrap();
     assert!(binary.catalog(root, &CancellationToken::new()).is_err());
@@ -105,7 +105,7 @@ fn override_single_worker_save_between_seeds() {
         std::env::var_os("OZTON_TEST_HOST_BINARY").unwrap().into(),
     );
     let catalog = binary.catalog(root, &CancellationToken::new()).unwrap();
-    assert_eq!(project.spec.start_poses.len(), 6);
+    assert_eq!(project.spec.start_poses.len(), 2);
     assert!(!catalog.is_empty() && catalog.iter().all(|e| e.label == "Blue Tower"));
     let mut plan = plan(root);
     plan.cfg.seeds = vec![17, 18];
@@ -140,12 +140,7 @@ fn override_single_worker_save_between_seeds() {
         assert!(run.completed);
         assert!(run.success.is_none());
         if i == 0 {
-            for path in [
-                "sim-goals.json",
-                "behaviors.json",
-                "ozton.json",
-                "cad/robot.ozcad/bundle.json",
-            ] {
+            for path in ["Cargo.toml", "robot.ozton"] {
                 fs::write(root.join(path), b"changed").unwrap();
             }
         }

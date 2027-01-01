@@ -30,7 +30,7 @@ pub fn load_config() -> Result<OnshapeConfig, onshape_api::Error> {
 
 /// Import an Onshape assembly exclusively from an Onshape URL (credentials loaded from
 /// `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY` or `~/.config/ozton/onshape.json`) into the
-/// project's canonical `cad/robot.ozcad/` bundle.
+/// project's canonical `robot.ozton` bundle.
 pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, crate::WorkspaceError> {
     let reference = OnshapeRef::parse_url(url).map_err(ozton_onshape_import::ImportError::from)?;
     let config = load_config().map_err(ozton_onshape_import::ImportError::from)?;
@@ -38,14 +38,14 @@ pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, crate::Wo
     let res = prepared.save()?;
     Ok(json!({
         "url": url,
-        "bundle_dir": res.bundle.bundle_dir,
+        "document_path": res.bundle.document_path,
         "manifest": res.bundle.manifest,
         "report": res.report,
     }))
 }
 
 /// Fetch and validate a live Onshape assembly URL, preparing an atomic install into
-/// `<project_root>/cad/robot.ozcad/`. Existing authored configuration is preserved for matching IDs.
+/// `<project_root>/robot.ozton`. Existing authored configuration is preserved for matching IDs.
 pub fn prepare_import(
     config: &OnshapeConfig,
     reference: &OnshapeRef,

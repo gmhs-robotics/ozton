@@ -7,53 +7,50 @@ mod entrypoint;
 use std::path::PathBuf;
 
 use devices::{build_device_tokens, build_port_entries};
-use entrypoint::{entrypoint, expand_raw, extract_param_type_ident, validate_signature};
+use entrypoint::{entrypoint, extract_param_type_ident, validate_signature};
 use ozton_robot::{Device, DeviceKind, Length, MotorKind, Robot};
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{FnArg, Ident, ItemFn, ReturnType, Type, parse_macro_input};
 
-/// Initialize an Ozton runtime, optionally generating a typed `Hardware` struct
-/// from an `.ozcad` folder. Omit the path to wire hardware in Rust.
-/// Use `#[ozton::main("cad/robot.ozcad")]` to use the drivetrain configuration
-/// saved in Hub. A detected differential drive supplies a model and tracking tuple.
+/// Generate owned hardware from the robot selected by the Hub project.
 #[proc_macro_attribute]
 pub fn main(args: TokenStream, input: TokenStream) -> TokenStream {
     let mut function = parse_macro_input!(input as ItemFn);
-    let description_arg = if args.is_empty() {
-        None
-    } else {
-        Some(parse_macro_input!(args as syn::LitStr))
-    };
-
-    if let Err(err) = validate_signature(&function.sig) {
-        return err.to_compile_error().into();
+    if !args.is_empty() {
+        return syn::Error::new_spanned(
+            proc_macro2::TokenStream::from(args),
+            "Use #[ozton::main] and configure the robot in Cargo.toml",
+        )
+        .to_compile_error()
+        .into();
     }
-
-    match description_arg {
-        None => expand_raw(function),
-        Some(path_lit) => match expand_description(&mut function, &path_lit) {
-            Ok(tokens) => tokens,
-            Err(err) => err.to_compile_error().into(),
-        },
+    match expand_description(&mut function) {
+        Ok(tokens) => tokens,
+        Err(err) => err.to_compile_error().into(),
     }
 }
 
-fn expand_description(function: &mut ItemFn, path_lit: &syn::LitStr) -> syn::Result<TokenStream> {
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| {
-        syn::Error::new_spanned(path_lit, "CARGO_MANIFEST_DIR is not set during expansion")
-    })?;
-    let mut abs_path = PathBuf::from(&manifest_dir).join(path_lit.value());
-    if abs_path
-        .extension()
-        .is_none_or(|extension| extension != "ozcad")
-    {
+fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
+    validate_signature(&function.sig)?;
+    if std::env::var_os("OZTON_APP_BUILD_TARGET").is_none() {
         return Err(syn::Error::new_spanned(
-            path_lit,
-            "expected an .ozcad folder; omit the path to wire hardware in Rust",
+            &function.sig.ident,
+            "Build this project with Ozton Hub or ozton build",
         ));
     }
-    abs_path.push(ozton_robot::ozcad::OZCAD_MODEL_FILE);
+    let path_lit = &function.sig.ident;
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
+        .map_err(|_| syn::Error::new_spanned(path_lit, "Missing Cargo project"))?;
+    let root = PathBuf::from(&manifest_dir);
+    let abs_path = ozton_robot::document::ProjectPaths::read(&root)
+        .map_err(|error| {
+            syn::Error::new_spanned(
+                path_lit,
+                format!("Open a CAD project in Ozton Hub: {error}"),
+            )
+        })?
+        .robot_path(&root);
     let abs_str = abs_path
         .to_str()
         .ok_or_else(|| syn::Error::new_spanned(path_lit, "non-UTF-8 robot model path"))?;
@@ -63,7 +60,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &syn::LitStr) -> syn::Res
     let report = |err: ozton_robot::DescriptionError| {
         syn::Error::new_spanned(path_lit, format!("robot model error: {err}"))
     };
-    use ozton_robot::ozcad::FirmwareHardware;
+    use ozton_robot::assembly::FirmwareHardware;
     let hardware = FirmwareHardware::read(root, &abs_path).map_err(report)?;
     let layout = hardware.hardware().map_err(report)?;
     let (robot, profile, generated) = match &hardware {
@@ -76,7 +73,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &syn::LitStr) -> syn::Res
         }
     };
     let standalone = matches!(hardware, FirmwareHardware::Ports(..));
-    let calibration = calibration::generate(root, profile);
+    let calibration = calibration::generate(profile);
     let differential::Generated {
         aliases,
         fields,

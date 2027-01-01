@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-pub use ozton_robot::ozcad::{Attachment, CadHardware, HardwareComponent};
+pub use ozton_robot::assembly::{Attachment, CadHardware, HardwareComponent};
 use ozton_robot::{DeviceKind, Robot};
 use serde::{Deserialize, Serialize};
 

@@ -5,7 +5,7 @@ use super::{
     Calibration, DescriptionError, DeviceKind, TrackingSensor, Transmission, invalid,
     wheels::Wheels,
 };
-use crate::ozcad::{CadHardware, geometry::Bounds};
+use crate::assembly::{CadHardware, geometry::Bounds};
 
 pub(super) fn resolve(
     hardware: &CadHardware,

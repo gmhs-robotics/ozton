@@ -89,7 +89,6 @@ impl Operation {
 pub struct Deployment {
     pub(crate) root: Option<PathBuf>,
     pub(crate) firmware: Option<Firmware>,
-    pub(crate) sdk: Option<crate::project::sdk::Package>,
     artifacts: Vec<Artifact>,
     selected: Option<String>,
     pub(crate) logging: bool,
@@ -109,6 +108,8 @@ pub struct Deployment {
     custom_logging: bool,
     build_filter: BuildFilter,
     build_search: String,
+    history: Vec<(String, String)>,
+    show_history: bool,
 }
 
 impl Deployment {
@@ -232,7 +233,6 @@ impl Deployment {
             ..Self::default()
         };
         if let Some(root) = &self.root {
-            self.sdk = crate::project::sdk::package(root);
             match deploy::read_firmware(root) {
                 Ok(firmware) => {
                     self.slot = firmware.slot;
@@ -312,6 +312,7 @@ impl Deployment {
 
     fn refresh(&mut self) {
         if let Some(root) = &self.root {
+            self.history = deploy::history(root);
             match deploy::artifacts(root) {
                 Ok(items) => {
                     self.artifacts = items;
@@ -329,6 +330,14 @@ impl Deployment {
     }
 
     fn launch(&mut self, operation: Operation, port: Option<String>) {
+        self.launch_revision(operation, port, None);
+    }
+    fn launch_revision(
+        &mut self,
+        operation: Operation,
+        port: Option<String>,
+        commit: Option<String>,
+    ) {
         if self.busy() {
             return;
         }
@@ -364,6 +373,12 @@ impl Deployment {
                 let _ = tx_ev.send(Message::Upload(ev));
             };
             let result = match (operation, port.as_deref()) {
+                (Operation::Build, _) if commit.is_some() => deploy::build_commit(
+                    &root,
+                    commit.as_deref().unwrap_or_default(),
+                    Some(cancel_worker),
+                    &mut log,
+                ),
                 (Operation::Build, _) => deploy::build_with_features(
                     &root,
                     logging,
@@ -470,9 +485,7 @@ impl Deployment {
 
 impl App {
     pub(crate) fn build_blocked(&self) -> Option<&'static str> {
-        if self.updating_sdk {
-            Some("Wait for the project SDK update to finish")
-        } else if self.terminal.busy() {
+        if self.terminal.busy() {
             Some("Wait for the terminal command to finish")
         } else if self.sim_building() {
             Some("Wait for the simulation build to finish")

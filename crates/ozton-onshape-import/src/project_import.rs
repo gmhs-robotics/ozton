@@ -1,16 +1,13 @@
-//! Onshape-URL-only bundle importer producing canonical `cad/robot.ozcad/` bundles
+//! Onshape-URL-only bundle importer producing canonical `robot.ozton` bundles
 //! with one robot model and a binary mesh asset.
 
 use std::{
     collections::HashSet,
-    fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 
 use ozton_robot_model::{
-    Attachment, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE, BUNDLE_SCHEMA_VERSION, BundleManifest,
-    OnshapeSource, RobotCadBundle,
+    Attachment, BUNDLE_SCHEMA_VERSION, BundleManifest, OnshapeSource, RobotCadBundle,
 };
 use sha2::{Digest, Sha256};
 
@@ -54,8 +51,8 @@ impl PreparedImport {
         };
 
         let built = bodies::build(&mut scene, doc, &meshes);
-        let bundle_dir = RobotCadBundle::bundle_dir_for_project(project_root);
-        let previous = load_previous(&bundle_dir, project_root)?;
+        let document_path = RobotCadBundle::path_for_project(project_root);
+        let previous = load_previous(&document_path, project_root)?;
         let prior = previous.as_ref().filter(|old| {
             old.manifest.onshape.document_id == source.document_id
                 && old.manifest.onshape.element_id == source.element_id
@@ -85,19 +82,11 @@ impl PreparedImport {
         }
 
         let meshes_sha256 = hex::encode(Sha256::digest(&glb));
-        let meshes_file = match &previous {
-            Some(bundle) if bundle.manifest.meshes_sha256 == meshes_sha256 => {
-                bundle.manifest.meshes_file.clone()
-            }
-            Some(_) => format!("meshes-{meshes_sha256}.glb"),
-            None => BUNDLE_MESHES_FILE.to_owned(),
-        };
         let mut bundle = RobotCadBundle {
             manifest: BundleManifest {
                 schema_version: BUNDLE_SCHEMA_VERSION,
                 name,
                 onshape: source,
-                meshes_file,
                 meshes_sha256,
                 meshes_bytes: glb.len() as u64,
             },
@@ -105,10 +94,18 @@ impl PreparedImport {
             overrides: Default::default(),
             hardware: Default::default(),
             groups: Default::default(),
-            bundle_dir,
+            document_path,
+            calibration: None,
+            robot_tags: Vec::new(),
         };
         if let Some(old) = &previous {
             preserve_configuration(&mut bundle, old, &mut report.warnings);
+            if old.manifest.onshape.document_id == bundle.manifest.onshape.document_id
+                && old.manifest.onshape.element_id == bundle.manifest.onshape.element_id
+            {
+                bundle.robot_tags.clone_from(&old.robot_tags);
+                bundle.calibration.clone_from(&old.calibration);
+            }
         }
         crate::port_mates::apply(&mut bundle, &scene, &mut report.warnings);
         let auto = bundle.auto_connect_ozton_bands();
@@ -135,14 +132,12 @@ impl PreparedImport {
     /// Stage the mesh, then atomically publish the robot model that refers to it.
     pub fn save(self) -> Result<ImportResult, ImportError> {
         let bundle = self.bundle;
-        if load_previous(&bundle.bundle_dir, &self.project_root)? != self.previous {
+        if load_previous(&bundle.document_path, &self.project_root)? != self.previous {
             return Err(ImportError::Invalid(
                 "Robot CAD changed during import; reopen the project and reimport".into(),
             ));
         }
-        fs::create_dir_all(&bundle.bundle_dir)?;
-        write_bytes_atomic(&bundle.meshes_path(), &self.glb)?;
-        bundle.save()?;
+        bundle.save_with_geometry(&self.glb)?;
         Ok(ImportResult {
             bundle,
             report: self.report,
@@ -154,8 +149,8 @@ fn load_previous(
     directory: &Path,
     project_root: &Path,
 ) -> Result<Option<RobotCadBundle>, ImportError> {
-    if directory.join(BUNDLE_MANIFEST_FILE).try_exists()? {
-        Ok(Some(RobotCadBundle::load_from_dir(
+    if directory.try_exists()? {
+        Ok(Some(RobotCadBundle::load_file(
             directory,
             Some(project_root),
         )?))
@@ -407,21 +402,12 @@ fn preserve_configuration(
     bundle.groups = groups;
 }
 
-fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ImportError> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    tmp.write_all(bytes)?;
-    tmp.as_file().sync_all()?;
-    tmp.persist(path).map_err(|err| err.error)?;
-    Ok(())
-}
-
 #[test]
 fn product_assignments_follow_only_the_same_assembly_and_occurrence() {
     use ozton_robot_model::spec::CadPartAssignment;
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let mut previous = RobotCadBundle::load_from_dir(&dir, None).unwrap();
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton");
+    let mut previous = RobotCadBundle::load_file(&dir, None).unwrap();
     let mut imported = previous.clone();
     let motor = previous.constraints.motors.first().unwrap().id.clone();
     previous

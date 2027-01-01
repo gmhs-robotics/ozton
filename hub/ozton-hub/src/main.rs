@@ -20,6 +20,32 @@ const MARK: &str = "      ##############
     ##################
       ##############";
 
+#[derive(clap::Subcommand)]
+enum Command {
+    #[command(flatten)]
+    Job(jobs::Command),
+    /// Build a trusted robot project without uploading it.
+    Build {
+        #[arg(default_value = ".")]
+        directory: PathBuf,
+        #[arg(long)]
+        logging: Option<bool>,
+        /// Stage the trusted commit with its own Cargo defaults and robot.
+        #[arg(long, conflicts_with = "logging")]
+        commit: Option<String>,
+    },
+    Robot {
+        #[command(subcommand)]
+        action: RobotAction,
+    },
+}
+
+#[derive(clap::Subcommand)]
+enum RobotAction {
+    /// Print the physical model for Git textconv, excluding binary meshes.
+    Describe { file: PathBuf },
+}
+
 #[derive(Parser)]
 #[command(
     name = "ozton",
@@ -28,7 +54,7 @@ const MARK: &str = "      ##############
 )]
 struct Launch {
     #[command(subcommand)]
-    command: Option<jobs::Command>,
+    command: Option<Command>,
     /// Mirror this process's diagnostic journal to stderr as JSON lines.
     #[arg(long, visible_alias = "log", short = 'v')]
     logging: bool,
@@ -57,7 +83,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ozton_workspace::journal::enable_stderr();
     }
     if let Some(command) = launch.command {
-        jobs::execute(command)?;
+        match command {
+            Command::Job(job) => jobs::execute(job)?,
+            Command::Robot {
+                action: RobotAction::Describe { file },
+            } => {
+                let mut stdout = io::stdout().lock();
+                serde_json::to_writer_pretty(
+                    &mut stdout,
+                    &ozton_robot::document::description(&file)?,
+                )?;
+                writeln!(stdout)?;
+            }
+            Command::Build {
+                directory,
+                commit: Some(commit),
+                ..
+            } => {
+                let build =
+                    ozton_analysis::deploy::build_commit(&directory, &commit, None, |line| {
+                        eprintln!("{line}")
+                    })?;
+                println!("{}", serde_json::to_string(&build)?);
+            }
+            Command::Build {
+                directory,
+                logging,
+                commit: None,
+            } => {
+                let mut project = ozton_analysis::project::load(&directory)?;
+                if logging == Some(false) {
+                    project.firmware.features.retain(|f| !f.contains("/log-"));
+                }
+                let build = ozton_analysis::deploy::build_with_features(
+                    &directory,
+                    logging.or(project.firmware.logging).unwrap_or(false),
+                    &project.firmware.features,
+                    None,
+                    |line| eprintln!("{line}"),
+                )?;
+                println!("{}", serde_json::to_string(&build)?);
+            }
+        }
     } else if launch.mcp {
         let mut settings = ozton_hub::mcp_settings()?;
         if let Some(host) = launch.mcp_host {

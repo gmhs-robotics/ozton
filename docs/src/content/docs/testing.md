@@ -7,7 +7,7 @@ description: "Repeat an autonomous routine with controlled variation, save the f
 
 A **route** is compiled Rust. A **behavior profile** describes simulated interactions and checks. For example, a profile can wait until the robot faces a target, require it to stay still, then release a piece. An assertion can fail the test if the release never occurs.
 
-Open **Behaviors** and create or select a profile. Choose **Add node** or right-click the canvas. Drag between sockets to connect nodes. Use **Arrange** and **Fit** to see the complete graph. The [example profiles](https://github.com/gmhs-robotics/ozton/blob/main/examples/drivetrain-28002a/behaviors.json) show how to connect conditions, stability checks, actions and counters. For a first test, choose one measurable outcome and a deadline shorter than the run. A simulated release and a successful capture are separate outcomes.
+Open **Behaviors** and create or select a profile. Choose **Add node** or right-click the canvas. Drag between sockets to connect nodes. Use **Arrange** and **Fit** to see the complete graph. The [example profiles](https://github.com/gmhs-robotics/ozton/tree/main/examples/drivetrain-28002a/behaviors) show how to connect conditions, stability checks, actions and counters. For a first test, choose one measurable outcome and a deadline shorter than the run. A simulated release and a successful capture are separate outcomes.
 
 Choose the route and **Assign to route**. If several profiles apply, check their update order and **Save Project**. The profiles share the simulation clock.
 

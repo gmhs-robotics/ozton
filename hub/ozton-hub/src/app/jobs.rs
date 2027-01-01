@@ -6,7 +6,6 @@ use super::{App, Source};
 pub(crate) enum JobId {
     Build(Option<u64>),
     Terminal,
-    Sdk,
     Agents,
     CadImport,
     Recordings,
@@ -83,9 +82,6 @@ impl App {
         }
         if self.terminal.busy() {
             jobs.push(Job::new(Terminal, "Running terminal command", None));
-        }
-        if self.updating_sdk {
-            jobs.push(Job::new(Sdk, "Updating project SDK", None));
         }
         if self.sim_config.importing() {
             jobs.push(Job::new(CadImport, "Importing Onshape CAD", None));

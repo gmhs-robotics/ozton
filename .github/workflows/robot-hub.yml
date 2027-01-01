@@ -10,7 +10,6 @@ on:
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
       - 'ios/OztonHub/Theme/Palettes.generated.swift'
       - 'examples/field_swift.rs'
-      - 'examples/first_robot.rs'
       - 'docs/public/assets/lockup*.svg'
       - 'examples/drivetrain-28002a/**'
       - '.github/workflows/robot-hub.yml'
@@ -31,7 +30,6 @@ on:
       - 'ios/OztonHub/Vision/FieldMap.generated.swift'
       - 'ios/OztonHub/Theme/Palettes.generated.swift'
       - 'examples/field_swift.rs'
-      - 'examples/first_robot.rs'
       - 'docs/public/assets/lockup*.svg'
       - 'examples/drivetrain-28002a/**'
       - 'robot/**'
@@ -162,7 +160,7 @@ jobs:
       - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
         env:
           CARGO_TARGET_DIR: robot/target
-      - run: cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
+      - run: OZTON_APP_BUILD_TARGET=thumbv7a-vex-v5 cargo check --manifest-path ../examples/drivetrain-28002a/Cargo.toml --features ozton/override --target thumbv7a-vex-v5
         working-directory: robot
         env:
           CARGO_TARGET_DIR: target

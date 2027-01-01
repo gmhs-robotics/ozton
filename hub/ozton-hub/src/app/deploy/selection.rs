@@ -76,9 +76,6 @@ impl App {
 
     // A staged transfer reads immutable bytes, so draft source changes need no rebuild.
     pub(crate) fn staged_upload_blocked(&self, artifact: Option<&str>) -> Option<&'static str> {
-        if self.updating_sdk {
-            return Some("Wait for the SDK update to finish");
-        }
         if let Err(reason) = self.slot_port() {
             return Some(reason.0);
         }

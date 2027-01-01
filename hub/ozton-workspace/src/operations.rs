@@ -84,31 +84,17 @@ pub(crate) fn dispatch(cmd: &str, input: &Value) -> Result<Value, crate::Workspa
         "init" => {
             let root = directory()?;
             let name = input.arg("name")?;
-            let drivetrain = match input["template"].as_str() {
-                None => false,
-                Some("drivetrain") => true,
-                Some(_) => {
-                    return Err("Use template drivetrain or omit it for a blank project".into())
-                }
-            };
-            crate::create_project(root, name, drivetrain)?
+            crate::create_project(root, name)?
         }
         "validate" => {
-            let p = project::load(Path::new(input.arg::<&str>("robot_json")?))?;
+            let p = project::load(Path::new(input.arg::<&str>("manifest")?))?;
             json!({"valid":true,"warnings":p.validate()?,"project":p})
         }
         "import" => project::import(directory()?, Path::new(input.arg::<&str>("log")?))?,
         "output-history" => {
             json!(serde_json::from_value::<crate::journal::history::Query>(input.clone())?.read()?)
         }
-        "runs" => project::list_runs(
-            directory()?,
-            input
-                .arg::<Option<bool>>("include_batches")?
-                .unwrap_or(false),
-            input.arg::<Option<usize>>("offset")?.unwrap_or(0),
-            input.arg("limit")?,
-        )?,
+        "runs" => project::list_runs(directory()?, serde_json::from_value(input.clone())?)?,
         _ => return Err(format!("Unknown command {cmd}").into()),
     };
     Ok(json!({"schema_version":1,"command":cmd,"result":result}))

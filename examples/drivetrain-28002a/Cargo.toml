@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[package.metadata.ozton]
+game = "override"
+
 [workspace]
 
 # A package wildcard would also optimize build tools during cargo check.

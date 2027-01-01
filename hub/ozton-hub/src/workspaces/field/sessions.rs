@@ -47,7 +47,7 @@ impl Hub {
                     status.label(),
                     "record",
                     p.red,
-                    "Recording automatically to runs/ · Pause and save",
+                    "Recording automatically to project recordings · Pause and save",
                 ),
                 CaptureStatus::Saving => {
                     (status.label(), "save", p.muted, "Finishing the recording")

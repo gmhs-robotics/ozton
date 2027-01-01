@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn drivetrain_finishes_and_nested_collars() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad/meshes.glb");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a/robot.ozton");
     let gltf = gltf::Gltf::open(&path).unwrap();
     let assembly = load(&gltf, &path).unwrap();
     assert!(assembly.unmatched.is_empty(), "{:?}", assembly.unmatched);

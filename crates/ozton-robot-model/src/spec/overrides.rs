@@ -145,8 +145,9 @@ pub struct CadOverrides {
     pub battery_model: BatteryModelSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mass_override: Option<ChassisMassOverride>,
+    #[serde(skip)]
     pub fidelity: SimFidelity,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip)]
     pub start_poses: BTreeMap<String, StartPoseSpec>,
 }
 

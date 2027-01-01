@@ -5,7 +5,9 @@ edition = "2024"
 publish = false
 
 [workspace]
-exclude = ["vendor"]
+
+[package.metadata.ozton]
+game = "override"
 
 [package.metadata.v5]
 slot = 1
@@ -19,4 +21,4 @@ lto = "fat"
 codegen-units = 1
 
 [dependencies]
-ozton = __DEPENDENCY__
+ozton = { git = "https://github.com/gmhs-robotics/ozton.git", branch = "main" }

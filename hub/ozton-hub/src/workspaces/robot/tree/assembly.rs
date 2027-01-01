@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use ozton_robot_model::RobotCadBundle;
 
 use super::{rows::Row, Branch, Item, State};
@@ -11,12 +13,13 @@ impl State {
         index: usize,
         depth: usize,
         query: &str,
+        attached: &mut HashMap<usize, Vec<Row>>,
     ) {
         let node = &model.nodes[index];
         let matches = node.search.contains(query);
         let branch = Branch::Cad(index);
         let expanded = (!node.children.is_empty()).then(|| self.expanded(branch));
-        if expanded.is_none() && !matches {
+        if expanded.is_none() && !matches && !attached.contains_key(&index) {
             return;
         }
         let start = rows.len();
@@ -40,6 +43,17 @@ impl State {
             },
             expanded,
         });
+        if expanded != Some(false) {
+            for mut property in attached.remove(&index).unwrap_or_default() {
+                if matches
+                    || property.name.to_lowercase().contains(query)
+                    || property.note.to_lowercase().contains(query)
+                {
+                    property.depth = depth + 1;
+                    rows.push(property);
+                }
+            }
+        }
         if expanded == Some(true) {
             for &child in &node.children {
                 self.assembly(
@@ -48,6 +62,7 @@ impl State {
                     child,
                     depth + 1,
                     if matches { "" } else { query },
+                    attached,
                 );
             }
         }
@@ -55,55 +70,85 @@ impl State {
             rows.pop();
         }
     }
+}
 
-    pub(super) fn features(&self, rows: &mut Vec<Row>, bundle: &RobotCadBundle, query: &str) {
-        let c = &bundle.constraints;
-        for (key, name, count) in [
-            (Branch::Joints, "Revolute mates", c.joints.len()),
-            (Branch::Gears, "Gear relations", c.gear_relations.len()),
-            (Branch::Connectors, "Mate connectors", c.connectors.len()),
-        ] {
-            if count == 0 {
-                continue;
-            }
-            let expanded = self.expanded(key);
-            let start = rows.len();
-            rows.push(Row {
-                depth: 0,
-                name: name.into(),
-                glyph: "nodes",
-                note: count.to_string(),
-                item: Item::Branch(key),
-                expanded: Some(expanded),
-            });
-            if !expanded {
-                continue;
-            }
-            let all = name.to_lowercase().contains(query);
-            for index in 0..count {
-                let label = match key {
-                    Branch::Joints => &c.joints[index].name,
-                    Branch::Gears => &c.gear_relations[index].name,
-                    _ => &c.connectors[index].name,
-                };
-                if !all && !label.to_lowercase().contains(query) {
-                    continue;
+impl Item {
+    pub(super) fn owner(&self, model: &Hierarchy, bundle: &RobotCadBundle) -> Option<usize> {
+        let constraints = &bundle.constraints;
+        let common = |indices: Vec<usize>| {
+            let mut ancestor = *indices.first()?;
+            for &index in &indices {
+                let mut current = Some(index);
+                while current != Some(ancestor) {
+                    if let Some(i) = current {
+                        current = model.nodes[i].parent;
+                    } else {
+                        ancestor = model.nodes[ancestor].parent?;
+                        current = Some(index);
+                    }
                 }
-                let mut row = Row::leaf(
-                    super::super::sim_config::compact_cad_label(label),
-                    "link",
-                    "",
-                    Item::Feature(key, index),
-                );
-                if row.name.is_empty() {
-                    row.name = format!("{name} {}", index + 1);
-                }
-                row.depth = 1;
-                rows.push(row);
             }
-            if !all && rows.len() == start + 1 {
-                rows.pop();
+            Some(ancestor)
+        };
+        let body = |id: &str| {
+            let body = constraints.bodies.iter().find(|body| body.id == id)?;
+            common(
+                body.occurrences
+                    .iter()
+                    .filter_map(|path| model.by_occurrence.get(path).copied())
+                    .collect(),
+            )
+        };
+        let anchor = |id: &str| {
+            if let Some(connector) = constraints.connectors.iter().find(|c| c.id == id) {
+                return body(&connector.body_id);
             }
+            let start = id.find('[')?;
+            let path = serde_json::Deserializer::from_str(&id[start..])
+                .into_iter::<Vec<String>>()
+                .next()?
+                .ok()?;
+            model.by_occurrence.get(&path).copied()
+        };
+        let components = &bundle.overrides.components;
+        match self {
+            Item::Part(i) | Item::Branch(Branch::Cad(i)) => model.nodes.get(*i)?.parent,
+            Item::Feature(Branch::Joints, index) => {
+                body(&constraints.joints.get(*index)?.child_body)
+            }
+            Item::Feature(Branch::Connectors, index) => {
+                body(&constraints.connectors.get(*index)?.body_id)
+            }
+            Item::Feature(Branch::Gears, index) => {
+                let gear = constraints.gear_relations.get(*index)?;
+                body(
+                    &constraints
+                        .joints
+                        .iter()
+                        .find(|j| j.id == gear.joint_a)?
+                        .child_body,
+                )
+            }
+            Item::Band(id) => common(
+                components
+                    .rubber_bands
+                    .get(id)?
+                    .anchors
+                    .iter()
+                    .filter_map(|id| anchor(id))
+                    .collect(),
+            ),
+            Item::String(id) => {
+                let cable = components.cables.get(id)?;
+                common(
+                    [&cable.start, &cable.end]
+                        .into_iter()
+                        .filter_map(|id| anchor(id))
+                        .collect(),
+                )
+            }
+            Item::Contact(path) => model.by_occurrence.get(path).copied(),
+            _ => None,
         }
     }
 }

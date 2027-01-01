@@ -140,7 +140,7 @@ fn nested_collar_uses_hardware_density_unless_material_is_explicit() {
 fn reused_collars_retain_identity_outside_the_standoff() {
     let bytes = std::fs::read(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/drivetrain-28002a/cad/robot.ozcad/meshes.glb"),
+            .join("../../examples/drivetrain-28002a/robot.ozton"),
     )
     .unwrap();
     let meshes = crate::geometry::decode_gltf(&bytes).unwrap();

@@ -7,7 +7,7 @@ use crate::{
     simulation::field::judging::{Finding, Inspection, RobotModel},
 };
 
-/// Compiled catalog. First entry is the default for projects without a game ID.
+/// Compiled catalog. Projects must select a game by ID.
 pub static GAMES: &[ProjectGame] = &[ProjectGame(&override_game::OverrideCompetitionField)];
 
 pub trait Season: Sync + Send {
@@ -96,18 +96,16 @@ impl ProjectGame {
         self.inspect(robot.inspection())
     }
     pub fn read(root: &std::path::Path) -> Result<Self, crate::simulation::GameError> {
-        #[derive(Deserialize)]
-        struct Metadata {
-            #[serde(default)]
-            game: ProjectGame,
-        }
-        match std::fs::File::open(root.join("ozton.json")) {
-            Ok(file) => Ok(serde_json::from_reader::<_, Metadata>(file)
-                .map(|m| m.game)
-                .map_err(|e| format!("ozton.json: {e}"))?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e.into()),
-        }
+        let raw = std::fs::read_to_string(root.join("Cargo.toml"))?;
+        let cargo: toml::Table = toml::from_str(&raw).map_err(|e| format!("Cargo.toml: {e}"))?;
+        let game = cargo
+            .get("package")
+            .and_then(|package| package.get("metadata"))
+            .and_then(|metadata| metadata.get("ozton"))
+            .and_then(|ozton| ozton.get("game"))
+            .and_then(toml::Value::as_str)
+            .ok_or("Cargo.toml requires package.metadata.ozton.game")?;
+        Ok(Self::find(game).ok_or_else(|| format!("Unknown game {game:?}"))?)
     }
     pub fn layout(self, id: &str) -> Result<&'static Layout, crate::simulation::GameError> {
         Ok(self

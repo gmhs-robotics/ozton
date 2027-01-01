@@ -49,7 +49,6 @@ pub(crate) struct App {
     pub(crate) pending_project: Option<project::PendingProject>,
     pub(crate) dirty: bool,
     pub(crate) creation: Option<NewProject>,
-    pub(crate) updating_sdk: bool,
     pub(crate) transition: Option<transition::Transition>,
     pub(crate) draining: bool,
     pub(crate) exit: bool,
@@ -120,7 +119,6 @@ impl App {
     pub(crate) fn busy(&self) -> bool {
         self.loading_project()
             || self.creating_project()
-            || self.updating_sdk
             || self.deployment.busy()
             || self.recordings.busy()
             || self.terminal.busy()

@@ -46,8 +46,8 @@ fn every_section_needs_cover_and_fasteners_cannot_hide_each_other() {
 #[test]
 fn compiler_respects_edits_and_matches_a_fresh_load() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    let mut bundle = RobotCadBundle::load_from_dir(&dir, None).unwrap();
+        .join("../../examples/drivetrain-28002a/robot.ozton");
+    let mut bundle = RobotCadBundle::load_file(&dir, None).unwrap();
     assert!(!bundle.overrides.skip_shielded_fasteners);
     let doc = gltf::Gltf::open(bundle.meshes_path()).unwrap();
     let original = bundle.compile().unwrap();
@@ -100,10 +100,10 @@ fn compiler_respects_edits_and_matches_a_fresh_load() {
     assert!(visible(&compiler.compile(&bundle).unwrap()));
     bundle.overrides.custom_parts.remove(&path);
     // A different mesh revision cannot inherit a previous fastener decision.
-    let old_dir = std::mem::replace(&mut bundle.bundle_dir, dir.join("absent"));
+    let old_dir = std::mem::replace(&mut bundle.document_path, dir.join("absent"));
     assert!(visible(&compiler.compile(&bundle).unwrap()));
     assert!(compiler.skipped_fasteners().is_empty());
-    bundle.bundle_dir = old_dir;
+    bundle.document_path = old_dir;
     assert_eq!(compiler.compile(&bundle).unwrap(), filtered);
     bundle
         .overrides

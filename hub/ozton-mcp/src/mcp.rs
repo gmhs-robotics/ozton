@@ -48,7 +48,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("ozton", env!("CARGO_PKG_VERSION")))
-            .with_instructions("Call workspace_state to discover the approved Hub context. Omit directory or log to use the current project or recording. Without Hub, pass an explicit directory or log. Saved log analysis needs no project. Session indices start at zero. For simulations, discover compiled callbacks with sim_routes, submit a single job with sim_job_submit and poll sim_job_status.")
+            .with_instructions("Start with recent_activity to diagnose what just happened in Hub without running code. Use output_history for older or filtered diagnostics and workspace_state for detailed Field context. Omit directory or log to use the approved Hub project or active recording. Use runs to locate saved logs, sim_job_results to filter existing trials, then events or telemetry_window with log or job_id and run_id. Times are session-relative seconds, session indices start at zero. Only when new tests are needed, use sim_routes, sim_job_submit with save_logs=all, and sim_job_status. Never actuate physical hardware.")
     }
 
     async fn list_tools(
@@ -140,7 +140,7 @@ fn invoke(
         for key in [
             "log",
             "directory",
-            "robot_json",
+            "manifest",
             "left_log",
             "right_log",
             "out_log",
@@ -170,7 +170,7 @@ fn invoke(
         };
         backend.execute(request, settings, client)
     }) {
-        Ok(result) => CallToolResult::success(vec![ContentBlock::text(result.to_string())]),
+        Ok(result) => CallToolResult::structured(result),
         Err(error) => CallToolResult::error(vec![ContentBlock::text(error.to_string())]),
     }
 }
@@ -178,6 +178,30 @@ fn invoke(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_has_machine_readable_results_and_rejects_bad_arguments() {
+        let settings = Settings {
+            standalone: true,
+            read_only: true,
+            ..Settings::default()
+        };
+        let mut backend = Backend::new(false);
+        let request = CallToolRequestParams::new("recent_activity");
+        let response = invoke(request.clone(), settings, "test", &mut backend);
+        let value = response.structured_content.unwrap();
+        assert_eq!(value["command"], "recent-activity");
+        assert_eq!(value["result"]["hub_connected"], false);
+        assert!(value["result"]["output"]["hub_errors"].is_object());
+        let invalid = request.with_arguments(serde_json::Map::from_iter([(
+            "lookback_s".into(),
+            json!(0),
+        )]));
+        assert_eq!(
+            invoke(invalid, settings, "test", &mut backend).is_error,
+            Some(true)
+        );
+    }
 
     #[test]
     fn tool_definitions_expose_shared_sim_tools_and_enforce_read_only() {
@@ -204,7 +228,19 @@ mod tests {
             read_only: true,
             ..Settings::default()
         });
-        assert!(read_only.iter().any(|name| name == "sim_job_status"));
+        for name in [
+            "sim_job_status",
+            "sim_job_results",
+            "recent_activity",
+            "output_history",
+            "telemetry_window",
+            "events",
+        ] {
+            assert!(
+                read_only.iter().any(|candidate| candidate == name),
+                "{name}"
+            );
+        }
         for write_only in [
             "sim_routes",
             "sim_job_submit",

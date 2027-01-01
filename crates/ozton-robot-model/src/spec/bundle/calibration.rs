@@ -8,11 +8,11 @@ use crate::SimRobotSpec;
 impl RobotCadBundle {
     /// Overlay measured values on the compiled spec only. CAD stays editable and
     /// a newly loaded profile cannot accumulate multipliers from earlier runs.
-    pub fn compile_for_project(&self, root: &Path) -> Result<SimRobotSpec, SpecError> {
+    pub fn compile_for_project(&self, _root: &Path) -> Result<SimRobotSpec, SpecError> {
         let mut spec = self.compile()?;
-        if let Some(profile) = Calibration::read(root)? {
+        if let Some(profile) = &self.calibration {
             profile.check_hardware(&self.description())?;
-            spec.apply_calibration(&profile)?;
+            spec.apply_calibration(profile)?;
         }
         Ok(spec)
     }

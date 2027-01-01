@@ -10,15 +10,35 @@ A robot project is a Cargo package. Keep it separate from the Ozton checkout so 
 | Path | What to change there |
 | --- | --- |
 | `src/main.rs` | Device ownership, driver input and the list of compiled routes |
-| `Cargo.toml` | SDK dependency and feature presets |
-| `rust-toolchain.toml` and `.cargo/config.toml` | Toolchain and V5 build settings supplied by the starter |
-| `cad/robot.ozcad/` | Imported assembly, meshes and Hub configuration. Keep the bundle together. |
-| `ozton.json` | Project settings and references saved by Hub |
-| `behaviors.json` | Simulation behavior profiles, when present |
-| `runs/` | Recordings to revisit or share |
-| `sd/` | Persistent simulated SD card, created on simulation launch |
+| `Cargo.toml` | Project name, Git dependency, features, game and V5 settings |
+| `robot.ozton` | Binary assembly with embedded geometry, physical components, wiring, connections, tags and calibration |
+| `behaviors/*.json` | One graph per profile with layout keyed by node ID. `_routes.json` assigns profiles in execution order |
+| `tests/simulation/setup.json` | Optional starting poses, preloads and fidelity |
+| `tests/simulation/*.toml` | Optional acceptance criteria, one routine per file |
+| `.ozton/runs/` | Local recordings. Back these up before cleaning local data |
+| `sd/` | Simulated SD card |
 
-A blank project can use manual wiring alone. The 28002A starter uses CAD. If a sensor moves on that model, update the assembly or mount, save the project and rebuild. Copying the old offset into Rust would leave two places to maintain.
+```toml
+[package.metadata.ozton]
+game = "override"
+# Optional paths relative to Cargo.toml
+robot = "robot.ozton"
+runs = ".ozton/runs"
+
+[package.metadata.v5]
+slot = 1
+upload-strategy = "differential"
+```
+
+Hub saves each physical component in the `OZTON_robot` extension of a GLB file. The assembly owns rigid groups, moving joints belong to the moving components and flexible parts reference anchor points. Onshape import clusters fixed parts into rigid bodies. A band, cable or joint can connect components in different branches of the assembly.
+
+Commit the document and `Cargo.lock`. Keep `*.ozton -text diff=ozton` in `.gitattributes` and configure `git config --local diff.ozton.textconv "ozton robot describe"` to review physical edits without the mesh buffers. Resolve concurrent binary edits in Hub. Git cannot merge those edits as text.
+
+## Find recordings
+
+Single simulations live under `.ozton/runs/simulation/<commit>/route-<name>/`. Sweeps add a `batch-<job>/` folder with one `<trial>-<seed>.log` per retained result. The revision gains a `-dirty` suffix for a modified checkout. Field sessions are grouped by their first source and the build recorded at startup. Missing revisions use `unknown`. SD logs retain their on-card names.
+
+Use the MCP `runs` tool to filter by source, commit prefix, route, job or seed. It returns the newest 25 matching paths by default and reads directory metadata only. Ask for `include_batches` to include sweeps, then inspect a selected log.
 
 ## Two builds from one program
 

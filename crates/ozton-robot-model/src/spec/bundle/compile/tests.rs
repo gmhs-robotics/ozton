@@ -2,8 +2,8 @@ use super::RobotCadBundle;
 
 fn drivetrain() -> RobotCadBundle {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/drivetrain-28002a/cad/robot.ozcad");
-    RobotCadBundle::load_from_dir(&root, None).unwrap()
+        .join("../../examples/drivetrain-28002a/robot.ozton");
+    RobotCadBundle::load_file(&root, None).unwrap()
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn description_and_firmware_use_the_same_bounds_as_simulation() {
     let mut bundle = drivetrain();
     let g = bundle.description().geometry;
     assert_eq!(
-        ozton_robot::ozcad::read_firmware_model(&bundle.bundle_dir.join("bundle.json"))
+        ozton_robot::assembly::read_firmware_model(&bundle.document_path)
             .unwrap()
             .geometry,
         g

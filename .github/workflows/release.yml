@@ -195,9 +195,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
       - name: Build and archive the V5 example
         run: |
-          (cd robot && cargo build --release --locked -p ozton --target thumbv7a-vex-v5 --example first_robot)
+          (cd robot && OZTON_APP_BUILD_TARGET=thumbv7a-vex-v5 cargo build --release --manifest-path ../examples/drivetrain-28002a/Cargo.toml --features ozton/override --target thumbv7a-vex-v5 --target-dir ../target)
           mkdir -p dist/stage
-          cp target/thumbv7a-vex-v5/release/examples/first_robot dist/stage/first_robot.elf
+          cp target/thumbv7a-vex-v5/release/drivetrain-28002a dist/stage/drivetrain-28002a.elf
           cp LICENSE-APACHE.md LICENSE-MIT.md dist/stage/
           tar -czf "dist/ozton-${VERSION}-v5-example.tar.gz" -C dist/stage .
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
