@@ -51,6 +51,18 @@ impl<'a> RouteMessage<'a> {
     }
 }
 
+pub(crate) fn collect_name(row: &Row, names: &mut Vec<String>) {
+    let Some(message) = RouteEvent::read(row) else {
+        return;
+    };
+    if message.event == RouteEvent::Started && !message.label().trim().is_empty() {
+        let name = message.display_name();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+}
+
 impl RouteEvent {
     pub fn read(row: &Row) -> Option<RouteMessage<'_>> {
         if matches!(row.kind.as_str(), "ROUTE_START" | "ROUTE_END") {

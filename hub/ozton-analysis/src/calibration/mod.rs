@@ -128,6 +128,14 @@ pub struct Data<'a> {
 }
 
 impl Data<'_> {
+    pub fn field_id(&self) -> Option<&'static str> {
+        self.sim
+            .iter()
+            .chain(&self.train)
+            .chain(&self.test)
+            .find_map(|run| run.field_id)
+    }
+
     pub fn compare<const N: usize>(
         &self,
         sim: &[Sample<N>],
