@@ -63,7 +63,7 @@ pub struct LocalizationBuilder<B = (), R = ()> {
     map: SurfaceMap,
     boundary: B,
     invalid_field: bool,
-    estimator: Estimator,
+    estimator: Option<Estimator>,
     odometry: OdometrySettings,
     dsr: Option<DsrConfig>,
     velocity: crate::VelocityConfig,
@@ -76,7 +76,7 @@ impl Default for LocalizationBuilder {
             map: SurfaceMap::new(),
             boundary: (),
             invalid_field: false,
-            estimator: Estimator::Odometry,
+            estimator: None,
             odometry: OdometrySettings::new(),
             dsr: None,
             velocity: crate::VelocityConfig::default(),
@@ -156,7 +156,7 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         mut self,
         estimator: impl Into<Estimator>,
     ) -> LocalizationBuilder<B, RangeRequired> {
-        self.estimator = estimator.into();
+        self.estimator = Some(estimator.into());
         self.require_ranges()
     }
 
@@ -188,15 +188,18 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         }
         let map: Vec<_> = self.map.faces().collect();
         let mounts: Vec<_> = layout.ranges.iter().map(|&(_, mount)| mount).collect();
+        let estimator = self
+            .estimator
+            .unwrap_or_else(|| Estimator::Ekf(crate::EkfConfig::default()));
         let mut localizer = Localizer::new_owned(
-            Config::new(self.odometry.maximum_gap, self.estimator, false),
+            Config::new(self.odometry.maximum_gap, estimator, false),
             Pose::default(),
             map,
             mounts.clone(),
         )
         .ok_or(LocalizationError::InvalidEstimatorConfig)?;
-        if require_ranges {
-            let roles = match self.estimator {
+        if require_ranges && self.estimator.is_some() {
+            let roles = match estimator {
                 Estimator::Odometry => RangeRoles::ALL,
                 Estimator::Ekf(_) => RangeRoles::EKF,
                 Estimator::Mcl(_) => RangeRoles::MCL,
@@ -213,7 +216,7 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         if !localizer.set_velocity_config(self.velocity) {
             return Err(LocalizationError::InvalidEstimatorConfig);
         }
-        if matches!(self.estimator, Estimator::Odometry) {
+        if matches!(estimator, Estimator::Odometry) {
             localizer.disable_range_inspection();
         }
         let localization = Localization {

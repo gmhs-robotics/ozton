@@ -1,4 +1,4 @@
-use super::{ground, overlays, path_color, Pose, Row, Session};
+use super::{floor, overlays, path_color, Pose, Row, Session};
 use crate::{log::PoseSample, render3d::Color};
 
 const TRAIL_SECONDS: f64 = 30.0;
@@ -75,7 +75,6 @@ impl Trail {
         registration: &Row,
         next_registration_line: usize,
     ) {
-        let height = 0.01 + layer as f32 * 0.003;
         let color = path_color(layer);
         let mut previous: Option<(f64, [f32; 2])> = None;
         // A live USB window overlaps the recording. Draw its unpublished tail
@@ -110,8 +109,8 @@ impl Trail {
                             1.7
                         };
                         overlays::stroke(
-                            ground(prior[0], prior[1], height),
-                            ground(pose[0], pose[1], height),
+                            floor(prior[0], prior[1]),
+                            floor(pose[0], pose[1]),
                             width,
                             self.color(time, color),
                             !is_future,
@@ -143,8 +142,8 @@ impl Trail {
                 }
                 let is_future = time > self.cursor;
                 overlays::stroke(
-                    ground(prior[0], prior[1], 0.022),
-                    ground(pose[0], pose[1], 0.022),
+                    floor(prior[0], prior[1]),
+                    floor(pose[0], pose[1]),
                     if is_future { 1.5 } else { 2.6 },
                     self.color(time, color),
                     !is_future,

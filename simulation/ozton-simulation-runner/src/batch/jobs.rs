@@ -10,10 +10,9 @@ use super::*;
 mod binary;
 mod budget {
     //! The process pool bounds threads. Advisory locks also cover independent headless hosts.
-    use std::{
-        fs::{File, TryLockError},
-        sync::LazyLock,
-    };
+    use std::{fs::File, sync::LazyLock};
+
+    use ozton_simulator::launch::WorkerBudget;
 
     use super::*;
 
@@ -43,27 +42,9 @@ mod budget {
         POOL.as_ref().map_err(|e| RunError::Sim(e.clone()))
     }
 
-    fn try_slot(dir: &Path, limit: usize) -> std::io::Result<Option<File>> {
-        std::fs::create_dir_all(dir)?;
-        for i in 0..limit {
-            let file = File::options()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(dir.join(format!("sim-{i}.lock")))?;
-            match file.try_lock() {
-                Ok(()) => return Ok(Some(file)),
-                Err(TryLockError::WouldBlock) => continue,
-                Err(TryLockError::Error(e)) => return Err(e),
-            }
-        }
-        Ok(None)
-    }
-
     /// Hold the returned guard until the interactive simulator exits.
     pub fn try_worker() -> std::io::Result<Option<File>> {
-        try_slot(&ozton_analysis::paths::runtime_dir(), capacity())
+        WorkerBudget::launcher(&ozton_analysis::paths::runtime_dir(), capacity())?.try_worker()
     }
 
     pub(super) fn acquire(cancel: &CancellationToken) -> Result<File, RunError> {
@@ -74,17 +55,6 @@ mod budget {
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-    }
-
-    #[test]
-    fn independent_callers_share_slots() -> std::io::Result<()> {
-        let root = tempfile::tempdir()?;
-        let a = try_slot(root.path(), 2)?;
-        let b = try_slot(root.path(), 2)?;
-        assert!(a.is_some() && b.is_some() && try_slot(root.path(), 2)?.is_none());
-        drop(a);
-        assert!(try_slot(root.path(), 2)?.is_some());
-        Ok(())
     }
 }
 mod catalog;

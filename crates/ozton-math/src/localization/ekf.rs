@@ -1,4 +1,4 @@
-//! Three-state planar EKF with scalar measurement updates.
+//! Planar EKF with signed travel and scalar measurement updates.
 
 use glam::{DMat3, DVec2, DVec3};
 
@@ -12,6 +12,10 @@ use crate::{
 pub struct PoseEkf {
     pose: Pose,
     covariance: DMat3,
+    // Travel is never observed independently. Only its cross-covariance
+    // with pose enters the scalar update, so P_travel,travel is unnecessary.
+    travel_covariance: DVec3,
+    travel_error: f64,
 }
 
 impl PoseEkf {
@@ -22,6 +26,8 @@ impl PoseEkf {
         Some(Self {
             pose,
             covariance: DMat3::from_diagonal(variance),
+            travel_covariance: DVec3::ZERO,
+            travel_error: 0.0,
         })
     }
 
@@ -40,7 +46,23 @@ impl PoseEkf {
     }
 
     pub fn predict(&mut self, delta: BodyDelta, process_variance: DVec3) -> bool {
-        if !delta.is_finite()
+        self.predict_with_travel(delta, process_variance, 0.0)
+    }
+
+    pub fn travel_error(&self) -> f64 {
+        self.travel_error
+    }
+
+    /// The same uncertain forward increment drives position and signed travel.
+    pub fn predict_with_travel(
+        &mut self,
+        delta: BodyDelta,
+        process_variance: DVec3,
+        travel_variance: f64,
+    ) -> bool {
+        if !travel_variance.is_finite()
+            || travel_variance < 0.0
+            || !delta.is_finite()
             || !process_variance.is_finite()
             || process_variance.min_element() < 0.0
         {
@@ -48,13 +70,32 @@ impl PoseEkf {
         }
         let pose = self.pose.integrate(delta);
         let travel = pose.position - self.pose.position;
-        let covariance =
-            predict_covariance(self.covariance, travel) + DMat3::from_diagonal(process_variance);
-        if !pose.is_finite() || !covariance.is_finite() {
+        let forward = self
+            .pose
+            .integrate(BodyDelta {
+                translation: DVec2::Y,
+                heading: delta.heading,
+            })
+            .position
+            - self.pose.position;
+        let axis = forward.extend(0.0);
+        let travel_covariance = self.travel_covariance
+            + travel.perp().extend(0.0) * self.travel_covariance.z
+            + axis * travel_variance
+            + if delta.translation.y == 0.0 {
+                DVec3::ZERO
+            } else {
+                process_variance * axis
+            };
+        let covariance = outer(axis, axis) * travel_variance
+            + predict_covariance(self.covariance, travel)
+            + DMat3::from_diagonal(process_variance);
+        if !travel_covariance.is_finite() || !pose.is_finite() || !covariance.is_finite() {
             return false;
         }
         self.pose = pose;
         self.covariance = covariance;
+        self.travel_covariance = travel_covariance;
         true
     }
 
@@ -113,6 +154,14 @@ impl PoseEkf {
         if !pose.is_finite() || !covariance.is_finite() {
             return false;
         }
+        let travel_gain = self.travel_covariance.dot(h) / innovation_variance;
+        let travel_error = self.travel_error + travel_gain * innovation;
+        let travel_covariance = self.travel_covariance - pht * travel_gain;
+        if !travel_error.is_finite() || !travel_covariance.is_finite() {
+            return false;
+        }
+        self.travel_error = travel_error;
+        self.travel_covariance = travel_covariance;
         self.pose = pose;
         self.covariance = (covariance + covariance.transpose()) * 0.5;
         true

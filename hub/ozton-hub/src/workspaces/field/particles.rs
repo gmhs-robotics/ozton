@@ -91,7 +91,7 @@ impl Cloud {
                     if particle.weight == 0.0 {
                         continue;
                     }
-                    let world = scene::ground(particle.x_m, particle.y_m, 0.);
+                    let world = scene::floor(particle.x_m, particle.y_m);
                     let Some((pos, _)) = project_point(matrix, rect, world) else {
                         continue;
                     };

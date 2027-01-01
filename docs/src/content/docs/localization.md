@@ -1,6 +1,6 @@
 ---
 title: "Tracking and localization"
-description: "Turn measured wheel and sensor changes into a field pose, then check that pose against an independent observation."
+description: "Combine timestamped tracking measurements into a field pose, signed travel and velocity."
 ---
 
 ## Initialize the CAD drivetrain
@@ -29,6 +29,18 @@ Store the drivetrain on the robot. `Runtime::with_drivetrain` registers its stop
 - **Velocity estimation** provides rate feedback. A smooth rate trace alone cannot establish an absolute field position.
 
 `localization.pose()` returns an `Option<Pose>`. Handle missing pose explicitly. Feedback motions also check trust. Assigning an arbitrary origin after lost feedback would give every later target the wrong frame.
+
+## How localization combines measurements
+
+Tracking reports timestamped measurements. Localization owns the pose. The builder uses an extended Kalman filter (EKF) by default. You can select Monte Carlo localization (MCL) with `with_estimator(ParticleConfig::new())` and a mapped range layout. Only one estimator runs at a time.
+
+Localization fits each motion increment to the wheel projections, drive geometry and inertial heading change. A measurement with lower variance has more weight. `VelocityConfig::with_wheel_variances(drive, passive)` sets displacement variance in m² per metre of travel. The defaults are 0.04 for the drive and 0.0004 for passive wheels. Treat these as starting values. Estimate them from measured travel errors on your own surface. The fits also use the configured encoder and heading measurement noise.
+
+A forward wheel error affects both field position and signed travel. The EKF tracks that correlation in its covariance. Each MCL particle carries its own accumulated travel error. A fresh range can therefore change both the position estimate and the distance a motion command counts. MCL checks the configured maximum range residual against each particle. A correction to initial placement alone adds no wheel travel. Velocity estimation uses the corrected increment together with available rates and acceleration.
+
+An absolute field fix (`Measurement::AbsolutePose`) must have the current sample time and a positive finite `standard_deviation` for X, Y and yaw in metres, metres and radians. Heading is optional. A fix updates the filter without granting motion trust. Register a surveyed start with `set_pose`.
+
+A range observes motion along its mapped surface normal. Side walls alone cannot measure travel parallel to them. With no independent observation of forward travel, wheels spinning together can look like straight driving. Raw odometry remains available for comparison. In shadow mode it still drives motion feedback.
 
 ## Trace a drifting turn
 

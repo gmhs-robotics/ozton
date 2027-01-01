@@ -12,7 +12,7 @@ use ozton_simulator::{
     CompetitionField, MatchMode,
 };
 
-use super::{ground, overlays, Color, Vec3};
+use super::{floor, ground, overlays, Color, Vec3};
 
 const LOADER_PICK_PAD_M: f32 = 0.015;
 const GOAL_PICK_PAD_M: f32 = 0.015;
@@ -325,7 +325,7 @@ pub(crate) fn draw_highlight(target: FieldPickTarget, details: Option<&Details>,
                 let (min, max) = loader_world_aabb(bounds, height);
                 draw_wire_box(min, max, width, color);
                 let [x, y] = id.center_m();
-                overlays::target_ring(ground(x as f32, y as f32, 0.010), 0.095, color);
+                overlays::target_ring(floor(x as f32, y as f32), 0.095, color);
             }
         }
         FieldPickTarget::Goal(goal) => {
@@ -338,7 +338,7 @@ pub(crate) fn draw_highlight(target: FieldPickTarget, details: Option<&Details>,
                 a: color.a * 0.55,
                 ..color
             };
-            overlays::target_ring(ground(x as f32, y as f32, 0.010), base_r, faint);
+            overlays::target_ring(floor(x as f32, y as f32), base_r, faint);
         }
         FieldPickTarget::Toggle(id) => {
             let bounds = toggle_bounds(id);

@@ -21,16 +21,16 @@ pub(crate) struct PlacementState {
 /// World-space center of the rotate handle positioned ahead of the robot's front edge.
 pub(crate) fn rotate_handle_pos(pose: Pose, cfg: &Config) -> Vec3 {
     let front = cfg.robot_center_forward_m + cfg.robot_length_m * 0.5 + HANDLE_GAP_M;
-    pose.at(cfg.robot_center_right_m, front, 0.024, cfg)
+    pose.at(cfg.robot_center_right_m, front, cfg)
 }
 
-/// Intersect a ray segment `(origin, step)` with horizontal plane `y = height_y`,
+/// Intersect a ray segment with the floor overlays,
 /// returning field coordinates `[x, y]`.
-pub(crate) fn ray_ground_point(origin: Vec3, step: Vec3, height_y: f32) -> Option<[f32; 2]> {
+pub(crate) fn ray_ground_point(origin: Vec3, step: Vec3) -> Option<[f32; 2]> {
     if step.y.abs() < 1e-6 {
         return None;
     }
-    let t = (height_y - origin.y) / step.y;
+    let t = (FLOOR_Y - origin.y) / step.y;
     if !(0.0..=1.0).contains(&t) {
         return None;
     }
@@ -88,8 +88,8 @@ pub(crate) fn hit_test(
         return Some(PlacementPart::Body);
     }
 
-    if let Some(hit_xy) = ray_ground_point(origin, step, 0.02) {
-        let local = inv.transform_point3(ground(hit_xy[0], hit_xy[1], 0.02));
+    if let Some(hit_xy) = ray_ground_point(origin, step) {
+        let local = inv.transform_point3(floor(hit_xy[0], hit_xy[1]));
         if (local.x - cfg.robot_center_right_m).abs() <= hx
             && (-local.z - cfg.robot_center_forward_m).abs() <= hz
         {
@@ -132,7 +132,7 @@ pub(crate) fn draw_start_placement(
 
     if gizmos.outline {
         overlays::footprint(
-            |right, forward| pose.at(right, forward, 0.014, cfg),
+            |right, forward| pose.at(right, forward, cfg),
             cfg.robot_center_right_m,
             cfg.robot_center_forward_m,
             cfg.robot_width_m * 0.5 + 0.018,
@@ -148,7 +148,6 @@ pub(crate) fn draw_start_placement(
     let bumper = pose.at(
         cfg.robot_center_right_m,
         cfg.robot_center_forward_m + cfg.robot_length_m * 0.5,
-        0.024,
         cfg,
     );
     let handle = rotate_handle_pos(pose, cfg);

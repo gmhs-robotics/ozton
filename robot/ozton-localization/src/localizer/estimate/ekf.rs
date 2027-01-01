@@ -92,11 +92,18 @@ impl PoseEstimator for Ekf {
             self.filter.constrain_contact(contact);
         }
     }
+    fn travel_error(&self) -> f64 {
+        self.filter.travel_error()
+    }
     fn predict(&mut self, delta: BodyDelta, seconds: f64) -> bool {
-        if !self
-            .filter
-            .predict(delta, self.config.process_variance_per_second * seconds)
-        {
+        self.predict_with_travel(delta, seconds, 0.0)
+    }
+    fn predict_with_travel(&mut self, delta: BodyDelta, seconds: f64, variance: f64) -> bool {
+        if !self.filter.predict_with_travel(
+            delta,
+            self.config.process_variance_per_second * seconds,
+            variance,
+        ) {
             return false;
         }
         if let Some(contact) = self.contact {
@@ -122,6 +129,20 @@ impl PoseEstimator for Ekf {
             let error = normal.dot(surface.start - endpoint);
             let sigma = sensor.constraint_sigma(constraint, distance);
             changed |= candidate.correct_position(error, h, sigma * sigma, config.gate_squared);
+        }
+        for fix in observations.fixes {
+            let variance = fix.standard_deviation * fix.standard_deviation;
+            for axis in [DVec3::X, DVec3::Y] {
+                let residual = (fix.position - candidate.pose().position).dot(axis.truncate());
+                changed |=
+                    candidate.correct(residual, axis, variance.dot(axis), config.gate_squared);
+            }
+            if let Some(heading) = fix.heading {
+                let residual =
+                    ozton_math::geometry::wrap_heading(heading - candidate.pose().heading);
+                changed |=
+                    candidate.correct(residual.value, DVec3::Z, variance.z, config.gate_squared);
+            }
         }
         if changed && candidate.pose().is_finite() {
             if let Some(contact) = self.contact {

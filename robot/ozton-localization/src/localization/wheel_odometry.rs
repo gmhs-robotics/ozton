@@ -1,11 +1,11 @@
 use glam::{DVec2, DVec3};
 use ozton_math::{
     geometry::{BodyDelta, wrap_heading},
-    localization::wheel_fit::fit_wheel_motion,
+    localization::wheel_fit::fit_wheel_motion_with_variance,
     uom::si::f64::Length,
 };
 
-use crate::Snapshot;
+use crate::{Snapshot, VelocityConfig};
 
 /// How paired drive encoder readings can constrain the pose.
 #[derive(Clone, Copy)]
@@ -18,7 +18,6 @@ pub enum DriveWheels {
 /// Geometry and baselines are stored here. Sensor ownership stays with tracking.
 pub struct WheelOdometry {
     projections: Vec<DVec3>,
-    has_forward_projection: bool,
     previous: Vec<Option<Length>>,
     travel: Vec<Option<f64>>,
 }
@@ -26,12 +25,10 @@ pub struct WheelOdometry {
 impl WheelOdometry {
     pub fn new(projections: impl IntoIterator<Item = DVec3>) -> Self {
         let projections: Vec<_> = projections.into_iter().collect();
-        let has_forward_projection = projections.iter().any(|row| row.y.abs() > 1e-6);
         let previous = vec![None; projections.len()];
         let travel = vec![None; projections.len()];
         Self {
             projections,
-            has_forward_projection,
             previous,
             travel,
         }
@@ -40,7 +37,10 @@ impl WheelOdometry {
     /// A projected pod with a forward component may be a better forward source
     /// than drive-wheel velocity. Do not overwrite its fitted velocity.
     pub fn has_forward_projection(&self) -> bool {
-        self.has_forward_projection
+        self.projections
+            .iter()
+            .zip(&self.travel)
+            .any(|(row, sample)| row.y.abs() > 1e-6 && sample.is_some())
     }
 
     pub fn observe(&mut self, positions: &[Option<Length>]) {
@@ -66,7 +66,8 @@ impl WheelOdometry {
         drive: Option<DriveWheels>,
         track_width: Option<Length>,
         use_imu: bool,
-    ) -> BodyDelta {
+        config: VelocityConfig,
+    ) -> (BodyDelta, f64) {
         let yaw = if use_imu {
             previous
                 .imu
@@ -76,32 +77,48 @@ impl WheelOdometry {
         } else {
             None
         };
+        let encoder_variance = 2.0 * config.travel_sigma.powi(2);
+        let weighted = |row: DVec3, value: f64, variance: f64| {
+            let precision = variance.sqrt().recip();
+            (row * precision, value * precision)
+        };
         let pods = self
             .projections
             .iter()
             .copied()
             .zip(&self.travel)
-            .filter_map(|(row, travel)| Some((row, (*travel)?)));
-        // A full-rank solution needs two independent rows with known yaw,
-        // or three without it. Avoid solving an underdetermined pod-only fit.
-        let required = if yaw.is_some() { 2 } else { 3 };
-        if self.travel.iter().filter(|travel| travel.is_some()).count() >= required
-            && let Some(movement) = fit_wheel_motion(pods.clone(), yaw, false)
-        {
-            return movement;
-        }
-
+            .filter_map(|(row, travel)| {
+                let travel = (*travel)?;
+                Some(weighted(
+                    row,
+                    travel,
+                    encoder_variance + config.pod_variance_per_meter * travel.abs(),
+                ))
+            });
         let width = track_width.filter(|width| width.value.is_finite() && width.value > 0.0);
-        let drive = drive_rows(previous, next, drive, width)
+        let drive = drive_rows(previous, next, drive, width);
+        // Both drive encoders share traction uncertainty. Give their mean
+        // the configured variance whether the pair also supplies yaw or not.
+        let count = drive.iter().flatten().count() as f64;
+        let distance = drive
+            .iter()
+            .flatten()
+            .map(|(_, travel)| travel.abs())
+            .sum::<f64>();
+        let variance = count * encoder_variance + config.drive_variance_per_meter * distance;
+        let drive = drive
             .into_iter()
             .flatten()
-            .map(|(row, travel)| (row * 0.5, travel * 0.5));
-        let observations = pods.chain(drive);
-        // The partial-enabled solver already attempts the full-rank solution.
-        fit_wheel_motion(observations, yaw, true).unwrap_or(BodyDelta {
-            translation: DVec2::ZERO,
-            heading: yaw.unwrap_or_default(),
-        })
+            .map(|(row, value)| weighted(row, value, variance));
+        let imu =
+            yaw.map(|angle| weighted(DVec3::Z, angle.value, 2.0 * config.heading_sigma.powi(2)));
+        fit_wheel_motion_with_variance(pods.chain(drive).chain(imu), None, true).unwrap_or((
+            BodyDelta {
+                translation: DVec2::ZERO,
+                heading: yaw.unwrap_or_default(),
+            },
+            0.0,
+        ))
     }
 }
 

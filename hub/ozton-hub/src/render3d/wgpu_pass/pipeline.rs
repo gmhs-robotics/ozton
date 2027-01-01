@@ -411,7 +411,10 @@ impl SceneRenderer {
                         },
                     ],
                 })],
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[("floor_y", f64::from(crate::scene::FLOOR_Y))],
+                    ..Default::default()
+                },
             },
             fragment: Some(wgpu::FragmentState {
                 module: &line_shader,

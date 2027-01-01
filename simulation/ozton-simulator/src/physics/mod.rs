@@ -347,6 +347,10 @@ impl PhysicsWorld {
             c.place(&mut field_spec, seed);
         }
         let mut engine = world::PhysicsScene::new(&field_spec, parts);
+        #[cfg(feature = "parallel-physics")]
+        engine.sim.configure_thread_pool(1).map_err(|error| {
+            crate::SpecError::Validation(format!("Cannot start physics worker: {error}"))
+        })?;
         let robot_physics =
             robot::RobotPhysics::insert(&mut engine.sim, &robot, start_pose, &mut hulls)?;
         let battery = BatteryComponent::from_spec(robot.battery.as_ref());
@@ -388,6 +392,14 @@ impl PhysicsWorld {
         };
         world.initialize_state();
         Ok(world)
+    }
+
+    #[cfg(feature = "parallel-physics")]
+    pub(crate) fn configure_physics_threads(&mut self, count: usize) -> std::io::Result<()> {
+        self.engine
+            .sim
+            .configure_thread_pool(count)
+            .map_err(std::io::Error::other)
     }
 
     fn motors(robot: &SimRobotSpec) -> [MotorState; 21] {
@@ -492,6 +504,12 @@ impl PhysicsWorld {
 
     pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) -> Result<(), crate::SpecError> {
         let next = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
+        #[cfg(feature = "parallel-physics")]
+        let next = {
+            let mut next = next;
+            next.sim.set_thread_pool(self.engine.sim.thread_pool());
+            next
+        };
         self.validate_placement(&next, start_pose)?;
         self.validate_preload(&next, start_pose, false)?;
         self.sim_time_s = 0.0;
