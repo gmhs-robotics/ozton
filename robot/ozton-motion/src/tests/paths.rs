@@ -199,6 +199,7 @@ fn pursuit_keeps_moving_outside_the_terminal_window() {
     )
     .unwrap();
     let config = PURSUIT
+        .with_terminal_pose_correction(true)
         .with_lookahead(Lookahead::fixed(qty!(0.32 m)))
         .config();
     let mut follower = ProfiledFollower::new(&path, config.path, Guidance::PurePursuit);
@@ -227,7 +228,7 @@ fn pursuit_keeps_moving_outside_the_terminal_window() {
 
 #[cfg(not(target_os = "vexos"))]
 #[test]
-fn paired_placement_and_lateral_offsets_reach_the_rolling_pose() {
+fn opted_in_pose_correction_reaches_the_rolling_pose_from_offsets() {
     use ozton_math::{geometry::BodyDelta, path::PathBuilder};
 
     use crate::{
@@ -241,12 +242,13 @@ fn paired_placement_and_lateral_offsets_reach_the_rolling_pose() {
         .build(PURSUIT.config().path_limits(width))
         .unwrap();
     for config in [
-        PURSUIT.config(),
+        PURSUIT.with_terminal_pose_correction(true).config(),
         PURSUIT
+            .with_terminal_pose_correction(true)
             .with_lookahead(Lookahead::fixed(qty!(0.32 m)))
             .config(),
-        Ramsete::new().config(),
-        LtvLqr::new().config(),
+        Ramsete::new().with_terminal_pose_correction(true).config(),
+        LtvLqr::new().with_terminal_pose_correction(true).config(),
     ] {
         let (config, options) = config.constrained_for_path(config.options(width), path.limits());
         let dt = config.timing.period;

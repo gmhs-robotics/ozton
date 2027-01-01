@@ -18,6 +18,7 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
 
     let mut slew = DifferentialFeedback::new(config.tuning).with_config(config);
     let mut seed_slew = true;
+    let mut starting = true;
 
     let end = path.end();
     let mut target_pose = transform.pose(end.pose);
@@ -84,7 +85,7 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
                 && distance_to_end <= options.position_tolerance.value
                 && heading_error <= options.heading_tolerance.value;
             let continuous_done = handoff == Handoff::Continuous && arrived;
-            if follower.follow_through && handoff == Handoff::Stop {
+            if !config.path.terminal_pose_correction && handoff == Handoff::Stop {
                 if arrived
                     && feedback.forward_velocity.value.abs() <= config.settling.velocity_tolerance.value
                     && feedback.angular_velocity.value.abs() <= config.settling.angular_velocity_tolerance.value
@@ -99,7 +100,6 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
             // Progress alone is not an arrival certificate. Preserve a rolling
             // handoff only after reaching the actual endpoint pose.
             if !continuous_done
-                && !follower.follow_through
                 && !terminal
                 && follower.needs_terminal(remaining, distance_to_end, options.position_tolerance)
             {
@@ -110,7 +110,12 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
             if terminal {
                 return Ok(true);
             }
-            let mut requested = follower.command(path_pose, reverse, dt, scale);
+            // A preceding stroke can still be rolling the other way. Slew out
+            // of that reversal before advancing a timed reference into its bend.
+            let travel_speed = if reverse { -feedback.forward_velocity } else { feedback.forward_velocity };
+            starting &= travel_speed < -config.settling.velocity_tolerance;
+            let reference_dt = if starting { Duration::ZERO } else { dt };
+            let mut requested = follower.command(path_pose, reverse, reference_dt, scale);
             if transform.flips_chirality() {
                 requested.swap(0, 1);
             }

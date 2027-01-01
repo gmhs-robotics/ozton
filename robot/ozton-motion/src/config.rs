@@ -238,6 +238,8 @@ impl PathGuidance {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PathConfig {
     pub guidance: PathGuidance,
+    /// Hand off to DriveToPose near the endpoint, allowing turns and reversals.
+    pub terminal_pose_correction: bool,
     pub lookahead: Lookahead,
     /// Uniform time dilation for timed reference trajectories; pure pursuit is unaffected.
     pub reference_speed_scale: f64,
@@ -263,6 +265,7 @@ impl Default for PathConfig {
 impl PathConfig {
     pub const DEFAULT: Self = Self {
         guidance: PathGuidance::PurePursuit,
+        terminal_pose_correction: false,
         lookahead: Lookahead::fixed(ozton_math::qty!(0.16 m)),
         reference_speed_scale: 1.0,
         maximum_cross_track_error: ozton_math::qty!(0.20 m),

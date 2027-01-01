@@ -54,7 +54,6 @@ enum Source<'a> {
 pub struct FollowPath<'a> {
     source: Source<'a>,
     guidance: Option<(Duration, Guidance)>,
-    pub(super) follow_through: bool,
 }
 
 impl From<StaticPath> for FollowPath<'_> {
@@ -63,7 +62,6 @@ impl From<StaticPath> for FollowPath<'_> {
         Self {
             source: Source::Generated(path.validate(), path.travel),
             guidance: None,
-            follow_through: false,
         }
     }
 }
@@ -73,7 +71,6 @@ impl<'a> From<&'a Path> for FollowPath<'a> {
         Self {
             source: Source::Prepared(path),
             guidance: None,
-            follow_through: false,
         }
     }
 }
@@ -114,9 +111,7 @@ impl FollowPath<'_> {
             Source::Generated(path, _) => path.as_ref().ok()?,
             Source::Prepared(path) => path,
         };
-        let mut follower = ProfiledFollower::new(path, config, self.guidance.take()?.1);
-        follower.follow_through = self.follow_through;
-        Some(follower)
+        Some(ProfiledFollower::new(path, config, self.guidance.take()?.1))
     }
 }
 

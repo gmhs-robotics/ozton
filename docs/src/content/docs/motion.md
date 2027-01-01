@@ -37,6 +37,12 @@ The first target is 30 cm ahead of the starting pose. The second requests a left
 
 These are direct commands. Check the route against your footprint and [motion exclusions](/docs/surface-maps/) before execution. A target across a goal will not cause an automatic detour.
 
+## Finish a prepared path
+
+By default, `follow(path)` keeps the selected follower in control through the endpoint. Pure Pursuit extends its steering preview along the final tangent. RAMSETE and LTV-LQR request zero speed when their timed reference ends. A rolling handoff still requires the configured position and heading tolerances. A stop also requires the velocity and settling tolerances. A miss can time out without advancing the route.
+
+Use `LtvLqr::new().with_terminal_pose_correction(true).follow(path)` when there is room to turn or reverse near the endpoint. This allows a separate pose controller to finish within the original stage timeout. The same option works on `PurePursuit` and `Ramsete`.
+
 ## Tune one stage
 
 Start with one straight segment and a turn from a repeatable pose. Record wheel travel, estimated pose and motion error. Compare the estimate with simulation truth before adjusting `DriveTuning`.
