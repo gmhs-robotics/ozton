@@ -290,8 +290,11 @@ impl Hub {
             );
         for (page, glyph) in Page::ALL
             .into_iter()
-            .zip(["robot", "field", "nodes", "pulse", "usb", "chip"])
+            .zip(["robot", "field", "nodes", "pulse", "record", "usb", "chip"])
         {
+            if page == Page::Recordings && !Command::Navigate(page).enabled(self) {
+                continue;
+            }
             let selected = page == self.model.page;
             body = body.child(
                 div()

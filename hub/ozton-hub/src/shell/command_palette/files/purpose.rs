@@ -133,7 +133,11 @@ impl Purpose {
             Self::Play if Action::Run.enabled(&hub.model) => {
                 hub.model.start_streaming_run(path.clone(), true);
             }
-            Self::Import => hub.model.import_recordings(paths),
+            Self::Import => {
+                if hub.model.import_recordings(paths) {
+                    hub.dispatch(Command::Navigate(crate::shell::Page::Recordings), w, cx);
+                }
+            }
             Self::Compare(None) => hub.model.compare_recordings(paths),
             Self::Compare(Some(first)) => hub.model.compare_recordings(vec![first, path.clone()]),
             Self::MountSd(id) => {

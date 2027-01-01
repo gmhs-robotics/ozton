@@ -274,7 +274,18 @@ impl Hub {
                     }
                 }
             }
-            Command::Navigate(page) => self.model.page = page,
+            Command::Navigate(page) => {
+                if page == Page::Recordings {
+                    if self.settings.open {
+                        self.close_settings(window, cx);
+                    }
+                    if self.model.page != page {
+                        self.model.refresh_runs();
+                    }
+                    self.focus.focus(window, cx);
+                }
+                self.model.page = page;
+            }
             Command::OpenSettings(section) => self.open_settings(section, window, cx),
             Command::Preference(command) => self.dispatch_preference(command),
             Command::ToggleSettings => self.toggle_settings(window, cx),
@@ -501,10 +512,8 @@ impl Hub {
                 if matches!(
                     &action,
                     LibraryCommand::ConfirmCleanUp(true) | LibraryCommand::ConfirmDelete(Some(_))
-                ) && (!self.settings.open
-                    || self.settings.section != SettingsSection::Recordings)
-                {
-                    self.open_settings(SettingsSection::Recordings, window, cx);
+                ) {
+                    self.dispatch(Command::Navigate(Page::Recordings), window, cx);
                 }
                 self.dispatch_recording_library(action);
             }

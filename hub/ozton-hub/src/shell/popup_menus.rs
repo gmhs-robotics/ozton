@@ -109,13 +109,18 @@ impl Hub {
 
     pub(crate) fn navigation_menu_items(&self) -> Vec<MenuItem> {
         let mut items = vec![MenuItem::header("Workspace")];
-        items.extend(Page::ALL.into_iter().map(|page| {
-            toggle_command(
-                page.label(),
-                page == self.model.page,
-                Command::Navigate(page),
-            )
-        }));
+        items.extend(
+            Page::ALL
+                .into_iter()
+                .filter(|&page| page != Page::Recordings || Command::Navigate(page).enabled(self))
+                .map(|page| {
+                    toggle_command(
+                        page.label(),
+                        page == self.model.page,
+                        Command::Navigate(page),
+                    )
+                }),
+        );
         if self.model.field.attached().next().is_some() {
             items.push(MenuItem::Separator);
             items.push(MenuItem::header("Sources"));
@@ -183,7 +188,6 @@ impl Hub {
         items.push(MenuItem::Separator);
         for (label, section) in [
             ("Settings", settings::SettingsSection::General),
-            ("Recordings", settings::SettingsSection::Recordings),
             ("Controller (UI)", settings::SettingsSection::Controller),
             ("Keyboard", settings::SettingsSection::Keybindings),
         ] {

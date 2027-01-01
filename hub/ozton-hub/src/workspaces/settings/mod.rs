@@ -49,7 +49,6 @@ pub(crate) struct SettingsUi {
     mcp_port: Option<Entity<InputState>>,
     pub(crate) diag_search: Option<Entity<InputState>>,
     pub(crate) diag_level: diagnostics::DiagLevel,
-    pub(crate) runs_confirm_cleanup: Vec<std::path::PathBuf>,
 }
 
 impl Hub {
@@ -61,7 +60,6 @@ impl Hub {
     ) {
         self.context_menu = None;
         self.settings.open = true;
-        self.settings.runs_confirm_cleanup.clear();
         self.jump_to_setting(section, None, window, cx);
     }
 
@@ -80,8 +78,6 @@ impl Hub {
         self.settings.editing_button = None;
         self.settings.capturing_shortcut = None;
         self.settings.shortcut_conflict = None;
-        self.settings.runs_confirm_cleanup.clear();
-        self.runs_confirm_delete = None;
         self.appearance.dialog = None;
         self.clear_settings_search(window, cx);
         self.focus.focus(window, cx);
@@ -149,9 +145,6 @@ impl Hub {
         self.settings.editing_button = None;
         self.settings.capturing_shortcut = None;
         self.settings.shortcut_conflict = None;
-        if section == SettingsSection::Recordings {
-            self.model.refresh_runs();
-        }
         self.clear_settings_search(window, cx);
         if section == SettingsSection::Controller {
             self.focus_bindings(window, cx);
@@ -330,7 +323,6 @@ impl Hub {
             SettingsSection::Firmware => self.render_firmware_settings(p, cx),
             SettingsSection::Companion => self.render_companion_settings(p, cx),
             SettingsSection::Agent => self.render_agent_settings(p, w, cx),
-            SettingsSection::Recordings => self.runs_view(p, w, cx),
             SettingsSection::About => self.render_about_settings(p, cx),
             SettingsSection::Diagnostics => self.render_diagnostics_settings(p, w, cx),
         };

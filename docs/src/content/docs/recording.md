@@ -74,7 +74,7 @@ Select a source row in **Sources** to make it primary and manage its controls. E
 
 Choose **Recording → Pause and Save** above the field. Live viewing continues. When the menu shows **Paused · Saved**, use **Open Recording**, **Show in Folder** or **Save Copy…**. **Resume Recording** appends to the same file with a gap. No samples from before recording or from the gap are saved. Closing the session finalizes the file.
 
-Find past runs in **Settings → Recordings**. Search by source name, UTC start time or filename. The library protects recordings from deletion while their Field session is open, including during a pause.
+Find past runs in the project’s **Recordings** tab. Search by source name, UTC start time or filename. The library protects recordings from deletion while their Field session is open, including during a pause.
 
 ## Investigate a missed turn
 
