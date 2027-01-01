@@ -7,6 +7,27 @@ use crate::{
     workspaces::robot::RobotSection,
 };
 
+#[derive(IntoElement)]
+struct RobotInspector {
+    tree: Div,
+    splitter: Div,
+    options: Div,
+}
+
+impl RenderOnce for RobotInspector {
+    fn render(self, _: &mut Window, _: &mut gpui::App) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .child(self.tree)
+            .child(self.splitter)
+            .child(self.options)
+    }
+}
+
 const FIELD_RAIL_ITEMS: [rail::RailItem; 6] = [
     rail::RailItem::new("sim", "Control & Pose"),
     rail::RailItem::new("layers", "Display"),
@@ -59,6 +80,7 @@ impl Hub {
             m.field.inspector_open,
         );
         let sidebar = self.panels.inspector_visible;
+        let inspector_overlay = m.page != Page::Robot && layout.inspector_overlay;
         let page = m.page;
         let rule_open = self.rules.visible(m);
         let mut root = div()
@@ -112,7 +134,7 @@ impl Hub {
                     }
                 };
                 let robot = page == Page::Robot;
-                let mut inspector = div()
+                let inspector = div()
                     .flex()
                     .flex_row()
                     .min_h_0()
@@ -128,27 +150,14 @@ impl Hub {
                         },
                         |el| el.flex_1(),
                     )
-                    .when(scene && layout.inspector_overlay, |el| {
+                    .when(scene && inspector_overlay, |el| {
                         el.absolute().right_0().top_0().bottom_0().occlude()
                     });
 
                 let devices =
                     robot && !rule_open && self.model.robot_ui.section == RobotSection::Devices;
                 let configuring = devices && self.model.sim_config.editing_device();
-                let tree =
-                    robot && !rule_open && !devices && self.model.sim_config.bundle().is_some();
                 let mut options = div().flex().flex_row().flex_1().min_h_0().min_w_0();
-                if tree {
-                    inspector = inspector.flex_col().child(self.robot_tree(p, w, cx));
-                    if !self.model.robot_ui.tree.collapsed {
-                        inspector = inspector.child(self.h_splitter(
-                            "tree-resize",
-                            resize::PanelTarget::RobotTree,
-                            p,
-                            cx,
-                        ));
-                    }
-                }
                 if scene {
                     let side_rail = if robot {
                         let has_unwired = self.model.sim_config.unwired_component_count() > 0;
@@ -271,11 +280,13 @@ impl Hub {
                                     .child(section_title),
                             )
                             .child(div().flex_1())
-                            .child(
-                                button("hide", "close", "", p, cx, Command::ToggleInspector)
-                                    .accessibility_label("Hide inspector")
-                                    .tooltip("Hide inspector"),
-                            ),
+                            .when(!robot, |el| {
+                                el.child(
+                                    button("hide", "close", "", p, cx, Command::ToggleInspector)
+                                        .accessibility_label("Hide inspector")
+                                        .tooltip("Hide inspector"),
+                                )
+                            }),
                     );
                 }
 
@@ -299,9 +310,23 @@ impl Hub {
                         el.child(self.robot_inspector_footer(p, cx))
                     });
 
-                inspector = inspector.child(options.child(body_col));
+                let options = options.child(body_col);
+                let inspector = if robot {
+                    inspector.child(RobotInspector {
+                        tree: self.robot_tree(p, w, cx),
+                        splitter: self.h_splitter(
+                            "tree-resize",
+                            resize::PanelTarget::RobotTree,
+                            p,
+                            cx,
+                        ),
+                        options,
+                    })
+                } else {
+                    inspector.child(options)
+                };
 
-                if scene && !layout.inspector_overlay {
+                if scene && !inspector_overlay {
                     center = center.child(self.v_splitter(
                         "inspector-resize",
                         resize::PanelTarget::Inspector { robot },
