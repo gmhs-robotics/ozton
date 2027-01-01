@@ -11,7 +11,7 @@ mod geometry;
 mod setup;
 pub use differential::{DifferentialHardware, DriveMotor, TrackingSensor};
 pub use geometry::{Frame, wheel_center};
-pub use setup::{DriveMode, DriveSetup, FirmwareHardware};
+pub use setup::{DriveSetup, FirmwareHardware};
 
 pub const ROBOT_VERSION: u32 = 1;
 pub const ROBOT_FILE: &str = "robot.ozton";
@@ -20,8 +20,8 @@ pub const ROBOT_FILE: &str = "robot.ozton";
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CadHardware {
-    #[serde(default, skip_serializing_if = "DriveSetup::is_default")]
-    pub drivetrain: DriveSetup,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drivetrain: Option<DriveSetup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wiring: Option<crate::wiring::Wiring>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -140,16 +140,7 @@ impl FirmwareModel {
                 robot.devices.insert(id.clone(), device);
             }
         }
-        if robot.wiring.is_none() {
-            robot.validate_model()?;
-            robot.devices = robot
-                .devices
-                .into_values()
-                .map(|d| (format!("port_{}", d.port), d))
-                .collect();
-        } else {
-            robot.hardware(None)?;
-        }
+        robot.hardware(None)?;
         Ok(robot)
     }
 }
@@ -157,9 +148,4 @@ impl FirmwareModel {
 /// Read typed Smart Port wiring without claiming any devices for a drive.
 pub fn read_firmware_model(path: &Path) -> Result<Robot, DescriptionError> {
     FirmwareModel::read(path)?.robot()
-}
-
-/// Hub's contact tolerance for inferring the wheels on the floor.
-pub fn ground_wheel(center_z: f64, radius: f64, ground: f64) -> bool {
-    center_z - radius <= ground + 0.001
 }

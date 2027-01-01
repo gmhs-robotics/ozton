@@ -1,4 +1,5 @@
 //! Application entrypoint attribute for Ozton robot firmware.
+mod accessories;
 mod calibration;
 mod devices;
 mod differential;
@@ -68,11 +69,10 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
             let generated = differential::generate(&hw_ident, drive);
             (&drive.robot, &drive.calibration, generated)
         }
-        FirmwareHardware::Ports(robot, profile) => {
+        FirmwareHardware::Devices(robot, profile) => {
             (robot, profile, differential::Generated::default())
         }
     };
-    let standalone = matches!(hardware, FirmwareHardware::Ports(..));
     let calibration = calibration::generate(profile);
     let differential::Generated {
         aliases,
@@ -94,14 +94,11 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
     let g = &robot.geometry;
     let [width, length] = g.size();
     let [cx, cy] = g.center();
-    let standalone_footprint =
-        standalone.then(|| quote!(pub footprint: ::ozton::drivetrain::Footprint,));
-    let standalone_init = standalone.then(|| quote!(footprint,));
     let [ox, oy, oz] = origin_metres(g.tracking_origin);
 
     let entrypoint = entrypoint(quote! {
         async move {
-            let hw = match __ozton_build_hardware(__ozton_peripherals) {
+            let hw = match __ozton_build_hardware(__ozton_peripherals).await {
                 Ok(hw) => hw,
                 Err(err) => return Err(err.into()),
             };
@@ -115,7 +112,23 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
 
         #groups
         #aliases
+        #[allow(clippy::approx_constant)]
         impl #hw_ident {
+            pub const fn ports() -> &'static [::ozton::ui::menu::ExpectedPort] { __OZTON_PORTS }
+
+            pub fn tracking_origin() -> ::ozton::math::units::Vec3<::ozton::math::uom::si::f64::Length> {
+                ::ozton::math::units::Vec3::new(
+                    ::ozton::math::qty!((#ox) m),
+                    ::ozton::math::qty!((#oy) m),
+                    ::ozton::math::qty!((#oz) m),
+                )
+            }
+
+            pub fn footprint() -> Result<::ozton::drivetrain::Footprint, ::ozton::runtime::StartupError> {
+                ::ozton::drivetrain::Footprint::from_geometry_m([#width,#length],[#cx,#cy])
+                    .ok_or(::ozton::runtime::StartupError::InvalidChassis)
+            }
+
             /// Project calibration from Ozton Hub, resolved at compile time.
             pub const fn calibration() -> ::ozton::calibration::Calibration {
                 #calibration
@@ -129,38 +142,18 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
 
         #[allow(dead_code)]
         pub struct #hw_ident {
-            pub display: ::ozton::vexide::display::Display,
-            pub controller: ::ozton::vexide::controller::Controller,
-            pub partner_controller: ::ozton::vexide::controller::Controller,
-            #standalone_footprint
-            pub tracking_origin: ::ozton::math::units::Vec3<::ozton::math::uom::si::f64::Length>,
-            pub ports: &'static [::ozton::ui::menu::ExpectedPort],
             #fields
             #(#struct_fields),*
         }
 
         #[allow(dead_code, clippy::approx_constant)]
-        fn __ozton_build_hardware(
+        async fn __ozton_build_hardware(
             __p: ::ozton::vexide::prelude::Peripherals,
         ) -> Result<#hw_ident, ::ozton::runtime::StartupError> {
-            let tracking_origin = ::ozton::math::units::Vec3::new(
-                ::ozton::math::qty!((#ox) m),
-                ::ozton::math::qty!((#oy) m),
-                ::ozton::math::qty!((#oz) m),
-            );
-            let footprint = ::ozton::drivetrain::Footprint::from_geometry_m([#width,#length],[#cx,#cy])
-            .ok_or(::ozton::runtime::StartupError::InvalidChassis)?;
-
             #(#owned)*
             #build
             Ok(#hw_ident {
                 #init
-                display: __p.display,
-                controller: __p.primary_controller,
-                partner_controller: __p.partner_controller,
-                #standalone_init
-                tracking_origin,
-                ports: __OZTON_PORTS,
                 #(#field_inits),*
             })
         }

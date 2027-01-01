@@ -1,4 +1,6 @@
 //! Stable component identities are independent of ports, display labels and CAD selections.
+mod accessories;
+pub use accessories::{Accessory, AccessoryKind, AdiDevice};
 mod names;
 mod resolve;
 #[cfg(test)]
@@ -10,14 +12,16 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{DescriptionError, Device, DeviceKind, assembly::CadHardware};
 
-/// Both maps use stable IDs. The single parent reference is the only ownership edge.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Stable IDs survive renames and port changes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Wiring {
     #[serde(default, deserialize_with = "unique_ids")]
     pub groups: BTreeMap<String, Field>,
     #[serde(default, deserialize_with = "unique_ids")]
     pub devices: BTreeMap<String, Field>,
+    #[serde(default, deserialize_with = "unique_ids")]
+    pub accessories: BTreeMap<String, Accessory>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,7 +38,8 @@ pub struct Field {
 pub struct Hardware<'a> {
     pub groups: BTreeMap<String, String>,
     pub ports: BTreeMap<u8, Claim<'a>>,
-    pub grouped: bool,
+    pub drive: Option<String>,
+    pub accessories: Vec<(String, &'a Accessory)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -52,12 +57,7 @@ pub enum Owner {
     Model,
     Tracking,
     Radio,
-}
-
-impl Hardware<'_> {
-    pub fn available(&self) -> impl Iterator<Item = u8> {
-        (1..=21).filter(|port| !self.ports.contains_key(port))
-    }
+    Unassigned,
 }
 
 impl CadHardware {
@@ -83,23 +83,38 @@ impl CadHardware {
 }
 
 impl Wiring {
-    pub fn suggest(&mut self, id: &str, device: &Device) {
+    pub fn expander_ports(&self) -> impl Iterator<Item = u8> + '_ {
+        self.accessories
+            .values()
+            .filter_map(|device| match device.kind {
+                AccessoryKind::Adi { expander, .. } => expander,
+                _ => None,
+            })
+    }
+
+    pub fn add_device(&mut self, id: &str, device: &Device) {
         if device.kind == DeviceKind::Radio || self.devices.contains_key(id) {
             return;
         }
-        let base = names::suggestion(device.label.as_deref().unwrap_or(id));
+        let name = self.available_name(device.label.as_deref().unwrap_or(id));
+        self.devices.insert(id.into(), Field { name, group: None });
+    }
+
+    pub fn available_name(&self, label: &str) -> String {
+        let base = names::suggestion(label);
         let mut name = base.clone();
         let mut suffix = 2;
-        while self
-            .groups
-            .values()
-            .chain(self.devices.values())
-            .any(|field| field.name == name)
+        while self.accessories.values().any(|device| device.name == name)
+            || self
+                .groups
+                .values()
+                .chain(self.devices.values())
+                .any(|field| field.name == name)
         {
             name = format!("{base}_{suffix}");
             suffix += 1;
         }
-        self.devices.insert(id.into(), Field { name, group: None });
+        name
     }
 
     pub fn remap(&mut self, old: &str, new: &str) {

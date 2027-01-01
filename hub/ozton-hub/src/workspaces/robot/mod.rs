@@ -246,7 +246,7 @@ impl App {
                 );
                 if self.description.active() {
                     ui.card_section(
-                        "Additional devices",
+                        "Additional physical components",
                         self.description.editing_device(),
                         |ui| {
                             self.description.devices_ui(ui, &mut self.sim_config);

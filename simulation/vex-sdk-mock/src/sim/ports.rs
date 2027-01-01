@@ -47,6 +47,16 @@ pub fn port_device_type_for_spec(robot: &SimRobotSpec, port_1based: usize) -> V5
 
 impl SimWorld {
     pub fn port_device_type(&self, port_1based: usize) -> V5_DeviceType {
+        if self.adi_expanders.contains_key(&port_1based) {
+            return V5_DeviceType::kDeviceTypeAdiSensor;
+        }
+        if port_1based
+            .checked_sub(1)
+            .and_then(|index| self.serial_ports.get(index))
+            == Some(&true)
+        {
+            return V5_DeviceType::kDeviceTypeGenericSerial;
+        }
         port_device_type_for_spec(&self.physics.robot, port_1based)
     }
 }

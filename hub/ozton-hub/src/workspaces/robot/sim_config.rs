@@ -349,7 +349,7 @@ impl SimConfigPanel {
                 self.recompile(&snapshot);
             }
         } else {
-            ui.weak("Import a CAD assembly in Model to detect a differential drive.");
+            ui.weak("Import a CAD assembly in Model to configure a differential drive.");
         }
     }
 
@@ -377,18 +377,7 @@ impl SimConfigPanel {
             return;
         };
 
-        let migrating = self
-            .saved_bundle
-            .as_ref()
-            .is_some_and(|saved| saved.hardware.wiring.is_none());
-        if super::wiring::cad_ui(
-            ui,
-            bundle,
-            &mut self.wiring,
-            self.revision,
-            profile,
-            migrating,
-        ) {
+        if super::wiring::cad_ui(ui, bundle, &mut self.wiring, self.revision, profile) {
             self.dirty = true;
             self.revision += 1;
         }

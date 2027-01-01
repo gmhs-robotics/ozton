@@ -74,7 +74,7 @@ pub(super) fn shaft_ui(ui: &mut Form, bundle: &mut RobotCadBundle, id: &str) -> 
             changed = true;
         }
         if motor.is_some() {
-            changed |= ui.toggle(&mut reverse, "Reverse motor");
+            changed |= ui.toggle(&mut reverse, "Reverse simulated motor mount");
             if changed {
                 let item = overrides.motor_assignments.entry(id.into()).or_default();
                 item.joint_id = next;

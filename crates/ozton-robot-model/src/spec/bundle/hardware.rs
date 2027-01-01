@@ -146,9 +146,6 @@ impl RobotCadBundle {
         let components = &candidate.hardware.components;
         if let Some(wiring) = &mut candidate.hardware.wiring {
             wiring.devices.retain(|id, _| components.contains_key(id));
-            for (id, device) in &robot.devices {
-                wiring.suggest(id, device);
-            }
         }
         for group in candidate.groups.values_mut() {
             group.members.retain(|member| match member {

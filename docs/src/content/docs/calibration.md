@@ -45,7 +45,7 @@ If the result helps the training runs but makes the holdout worse, keep the exis
 
 ## Apply and verify
 
-Choose **Apply to project**, then **Save Project**. Rebuild firmware to include the updated profile in the detected drivetrain. Start a new simulation to use the profile there. Earlier recordings and staged builds retain their original data.
+Choose **Apply to project**, then **Save Project**. Rebuild firmware to include the updated profile in the configured drivetrain. Start a new simulation to use the profile there. Earlier recordings and staged builds retain their original data.
 
 Run the same test again and compare against the saved baseline. To remove the profile, use **Clear project calibration**, save and rebuild. Keep the previous project revision if you need to restore specific values.
 

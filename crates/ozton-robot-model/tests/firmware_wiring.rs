@@ -1,4 +1,4 @@
-//! Exercise the actual entrypoint macro with the same application source across formats.
+//! Exercise the firmware projection and entrypoint against saved assemblies.
 use std::{fs, path::Path};
 
 use ozton_robot::{Robot, assembly::FirmwareHardware};
@@ -52,6 +52,9 @@ const ROBOT: &str = r#"
         "group": "score"
       }
     },
+    "accessories": {
+      "stop": {"name":"limit","group":"raise","kind":"adi","port":1,"device":"digital_in"}
+    },
     "devices": {
       "motor-id": {
         "name": "motor",
@@ -99,6 +102,14 @@ fn group_paths_survive_explicit_replacement_and_rewiring() {
         .unwrap()
         .0
         .clone();
+    bundle.hardware.drivetrain = None;
+    let motor = bundle.hardware.components[&old].device().unwrap();
+    bundle
+        .hardware
+        .wiring
+        .as_mut()
+        .unwrap()
+        .add_device(&old, &motor);
     let name = bundle.hardware.wiring.as_ref().unwrap().devices[&old]
         .name
         .clone();
@@ -132,7 +143,7 @@ fn group_paths_survive_explicit_replacement_and_rewiring() {
         .get_mut(replacement)
         .unwrap()
         .label = Some("Replacement".into());
-    bundle.hardware.drivetrain.mode = ozton_robot::assembly::DriveMode::Manual;
+
     let preview = bundle.firmware_hardware(Default::default()).unwrap();
     assert_eq!(preview.hardware().unwrap().ports[&18].path, name);
 }
@@ -144,7 +155,7 @@ fn cad_ownership_survives_bundle_round_trip() {
     let layout = preview.hardware().unwrap();
     assert_eq!(layout.ports[&9].path, "scoring.lift.motor");
     assert_eq!(layout.groups["scoring.lift"], "ScoringLift");
-    assert_eq!(layout.available().count(), 18);
+    assert_eq!(layout.ports.len(), 3);
     let dir = tempfile::tempdir().unwrap();
     let mesh = bundle.meshes_path();
     bundle.document_path = dir.path().join("robot.ozton");
@@ -161,4 +172,30 @@ fn cad_ownership_survives_bundle_round_trip() {
             .unwrap()
     );
     assert_eq!(layout, firmware.hardware().unwrap());
+}
+
+#[test]
+fn wiring_a_port_never_creates_a_device_or_drive() {
+    let mut bundle = example();
+    bundle.hardware.drivetrain = None;
+    let id = bundle.constraints.motors[0].id.clone();
+    bundle.wire_cad_component(&id, Some(16));
+    let firmware = bundle.firmware_hardware(Default::default()).unwrap();
+    let hardware = firmware.hardware().unwrap();
+    assert!(hardware.drive.is_none());
+    assert_eq!(
+        hardware.ports[&16].owner,
+        ozton_robot::wiring::Owner::Unassigned
+    );
+    let wiring = bundle.hardware.wiring.as_mut().unwrap();
+    wiring.accessories.insert(
+        "color".into(),
+        ozton_robot::wiring::Accessory {
+            name: "color".into(),
+            group: None,
+            kind: ozton_robot::wiring::AccessoryKind::Optical { port: 17 },
+        },
+    );
+    assert!(!bundle.can_assign_cad_port(&id, 17));
+    assert!(bundle.can_assign_cad_port(&id, 18));
 }
