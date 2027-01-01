@@ -124,6 +124,19 @@ impl Tread {
         }
         self
     }
+
+    pub fn pressure_offset(self, depth: f64) -> f64 {
+        let Some(pads) = self.pads else { return 0. };
+        let x = depth.clamp(0., self.stroke);
+        let r = self.radius;
+        let half_chord = (x * (2. * r - x)).sqrt();
+        let (area, _, moment) = pads.segment(r, r - x, libm::atan2(half_chord, r - x));
+        if area <= f64::EPSILON {
+            return 0.;
+        }
+        (moment / area).clamp(-half_chord, half_chord)
+    }
+
     /// Integrate an elastic foundation over the flattened circular segment.
     /// The derivative of segment area with respect to indentation is its chord.
     pub fn response(self, depth: f64) -> (f64, f64) {
@@ -132,7 +145,7 @@ impl Tread {
         let half_chord = (x * (2. * r - x)).sqrt();
         let angle = libm::atan2(half_chord, r - x);
         if let Some(pads) = self.pads {
-            let (area, chord) = pads.segment(r, r - x, angle);
+            let (area, chord, _) = pads.segment(r, r - x, angle);
             return (self.scale * area, self.scale * chord);
         }
         let area = r * r * angle - (r - x) * half_chord;
