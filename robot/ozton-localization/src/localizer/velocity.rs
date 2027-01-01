@@ -205,6 +205,8 @@ impl Axis {
 pub(super) struct VelocityEstimator {
     pub(super) config: VelocityConfig,
     axes: [Axis; 3],
+    slip_cross: f64,
+    wheel_power: f64,
 }
 
 impl VelocityEstimator {
@@ -223,6 +225,24 @@ impl VelocityEstimator {
 
     pub(super) fn reset(&mut self) {
         self.axes = [Axis::default(); 3];
+        self.reset_slip();
+    }
+
+    pub(super) fn reset_slip(&mut self) {
+        self.slip_cross = 0.;
+        self.wheel_power = 0.;
+    }
+
+    // A range fix corrects accumulated distance, not just the newest wheel tick.
+    // Fit fractional slip over recent wheel motion by exponentially weighted
+    // least squares. A stopped wheel gives no evidence about its speed scale.
+    fn corrected_rate(&mut self, rate: f64, dt: f64, correction: f64) -> f64 {
+        const WINDOW_S: f64 = 0.12;
+        let decay = (-dt / WINDOW_S).exp();
+        self.slip_cross = decay * self.slip_cross + rate * correction;
+        self.wheel_power = decay * self.wheel_power + dt * rate * rate;
+        let prior = WINDOW_S * self.config.wheel_rate_sigma.powi(2);
+        rate * (1.0 + self.slip_cross / (self.wheel_power + prior))
     }
 
     pub(super) fn update(
@@ -231,9 +251,15 @@ impl VelocityEstimator {
         dt: f64,
         observations: MotionObservations,
         forward_variance: f64,
+        travel_correction: f64,
     ) -> [f64; 3] {
         let c = self.config;
         let direct_forward = observations.forward_rate.filter(|v| v.is_finite());
+        let forward = self.corrected_rate(
+            direct_forward.unwrap_or(movement.translation.y / dt),
+            dt,
+            travel_correction,
+        );
         let direct_yaw = observations.yaw_rate.filter(|v| v.is_finite());
         // Variance of the difference of two position measurements, divided by dt².
         let travel_variance = 2.0 * (c.travel_sigma / dt).powi(2);
@@ -256,7 +282,7 @@ impl VelocityEstimator {
             self.axes[1].update(
                 dt,
                 acceleration.filter(|_| c.acceleration_axes[1]).map(|a| a.y),
-                direct_forward.unwrap_or(movement.translation.y / dt),
+                forward,
                 forward_variance
                     + if direct_forward.is_some() {
                         c.wheel_rate_sigma.powi(2)

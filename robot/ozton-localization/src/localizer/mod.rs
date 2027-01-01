@@ -195,6 +195,7 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
     /// re-seeds the filter at the current pose without restoring lost pose trust.
     pub fn set_corrections_enabled(&mut self, enabled: bool) {
         if self.corrections_enabled != enabled {
+            self.velocity.reset_slip();
             self.reset = None;
             self.filter_pose = self.pose;
             if enabled {
@@ -490,7 +491,7 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
             history,
             range_times,
             forward_travel,
-            velocity,
+            mut velocity,
             forward_velocity,
             angular_velocity,
             dsr_config,
@@ -501,6 +502,7 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
             range_masks,
             ..
         } = self;
+        velocity.reset_slip();
         Localizer {
             config,
             map,
