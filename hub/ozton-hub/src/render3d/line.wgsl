@@ -2,6 +2,9 @@ struct FrameUniforms {
     view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
     viewport: vec4<f32>,
+    light_view_proj: mat4x4f,
+    shadow_params: vec4f,
+    inverse_vp: mat4x4f,
 };
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 
@@ -13,6 +16,8 @@ struct LineVsOut {
     @location(3) @interpolate(flat) color_b: vec4<f32>,
     @location(4) @interpolate(flat) params: vec2<f32>,
 };
+
+override floor_y: f32;
 
 @vertex
 fn vs_line(
@@ -85,7 +90,17 @@ fn vs_line(
 
     let base_clip = mix(ca, cb, end_t);
     let ndc_cur = (p_cur / vp - vec2<f32>(0.5, 0.5)) * vec2<f32>(2.0, -2.0);
-    out.pos = vec4<f32>(ndc_cur * base_clip.w, base_clip.z, base_clip.w);
+    let xy = ndc_cur * base_clip.w;
+    var depth = base_clip.z;
+    // Screen-space expansion otherwise buries half the stroke in the tiles
+    // at shallow viewing angles. Keep its caps and halo on the same plane.
+    if (a.y == floor_y && b.y == floor_y) {
+        let plane = vec4f(0.0, 1.0, 0.0, -floor_y) * frame.inverse_vp;
+        if (abs(plane.z) > 1e-6) {
+            depth -= dot(plane.xy, xy - base_clip.xy) / plane.z;
+        }
+    }
+    out.pos = vec4<f32>(xy, depth, base_clip.w);
     out.p_a = p_a;
     out.p_b = p_b;
     out.color_a = vec4<f32>(col_a.rgb, col_a.a * alpha_scale);
