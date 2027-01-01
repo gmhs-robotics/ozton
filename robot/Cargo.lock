@@ -418,6 +418,7 @@ dependencies = [
  "ozton-tracking",
  "ozton-ui",
  "thiserror",
+ "vex-sdk",
  "vexide",
 ]
 

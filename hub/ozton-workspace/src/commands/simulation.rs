@@ -9,8 +9,8 @@ use crate::sim::{
 pub(super) const COMMANDS: &[Command] = &[
     Command {
         name: "sim-routes",
-        tool: tool!("Build the trusted project for simulation and list registered route labels with supported setup, alliance and side.",false,false;
-            directory:Option<String>,
+        tool: tool!("Prepare the trusted project for simulation and read route choices over virtual USB. Reuses the prepared executable for subsequent jobs. Set rebuild=true after editing the project to prepare a new executable.",false,false;
+            directory:Option<String>, rebuild:Option<bool>,
         ),
     },
     Command {

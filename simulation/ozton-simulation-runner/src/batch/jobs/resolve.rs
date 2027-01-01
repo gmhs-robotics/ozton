@@ -15,6 +15,12 @@ impl Choice {
     }
 }
 
+pub(in crate::batch) fn hold_for_route(settings: &mut Settings) {
+    settings.set("OZTON_SIM_WAIT_FOR_ROUTE", "1");
+    settings.remove("OZTON_SIM_SPRINT");
+    settings.set("OZTON_SIM_SPEED", "realtime");
+}
+
 impl Route {
     pub fn supported(&self, mode: MatchMode, catalog: &[Routine]) -> bool {
         let Some(mut choice) = self.binding.clone() else {
@@ -96,7 +102,8 @@ impl Route {
         Ok(())
     }
 
-    pub fn configure(&self, settings: &mut Settings, cmd: &mut Command) {
+    pub fn configure(&self, settings: &mut Settings) {
+        settings.remove("OZTON_SIM_WAIT_FOR_ROUTE");
         settings.set("OZTON_SIM_FIELD", &self.field);
         settings.set("OZTON_SIM_ROUTE", &self.label);
         if let Some([x, y, h]) = self.pose {
@@ -110,8 +117,7 @@ impl Route {
         }
         if let Some(binding) = &self.binding {
             settings.set("OZTON_SIM_ALLIANCE", &binding.alliance);
-            let choice = format!("{}\t{}\t{}", binding.setup, binding.alliance, binding.side);
-            cmd.args(["--ozton-route", &self.label, &choice]);
+            hold_for_route(settings);
         }
     }
 }

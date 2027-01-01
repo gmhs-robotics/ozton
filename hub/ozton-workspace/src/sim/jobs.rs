@@ -7,7 +7,7 @@ use ozton_simulation_runner::{
     },
     BatchReport, BatchRolloutConfig, RolloutOutcome, UncertaintyConfig,
 };
-use ozton_simulator::{FieldRegistry, SimRng, SimRobotSpec};
+use ozton_simulator::{SimRng, SimRobotSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -43,24 +43,42 @@ fn default_route_for_spec(spec: &SimRobotSpec) -> String {
     "default".into()
 }
 
+fn selects_autonomous_route(mode: Option<&str>) -> bool {
+    !matches!(mode, Some("driver" | "disabled" | "driver_skills"))
+}
+
 fn resolve_sync_target(
     root: &Path,
     input: &Value,
-) -> Result<(SimRobotSpec, String, String), WorkspaceError> {
+    mode: Option<&str>,
+) -> Result<(SimRobotSpec, Route), WorkspaceError> {
     let spec = SimRobotSpec::discover(root)?;
-    let route = input
+    let requested = input
         .arg::<Option<String>>("route")?
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| default_route_for_spec(&spec));
-    let field = input["field"].as_str().or(Some("auto"));
-    let game = ozton_simulator::games::ProjectGame::read(root)?;
-    let start = spec
-        .start_poses
-        .get(&route)
-        .and_then(|pose| pose.field_id.as_deref());
-    let field_id = game.resolve(&route, field, start)?.id.to_owned();
-    FieldRegistry::resolve(&field_id)?;
-    Ok((spec, route, field_id))
+        .filter(|label| !label.is_empty());
+    let binding = selects_autonomous_route(mode).then(|| jobs::Choice {
+        setup: "auto".into(),
+        alliance: "blue".into(),
+        side: "right".into(),
+    });
+    let label = requested.unwrap_or_else(|| {
+        if binding.is_some() {
+            String::new()
+        } else {
+            default_route_for_spec(&spec)
+        }
+    });
+    let placement = (binding.is_some() && !spec.start_poses.contains_key(&label))
+        .then(|| default_route_for_spec(&spec))
+        .filter(|key| spec.start_poses.contains_key(key));
+    let route = Route {
+        label,
+        field: input["field"].as_str().unwrap_or("auto").into(),
+        placement,
+        pose: None,
+        binding,
+    };
+    Ok((spec, route))
 }
 
 fn variation(
@@ -147,10 +165,7 @@ fn build_submit_plan(root: &Path, input: &Value) -> Result<Plan, WorkspaceError>
         return Err("single requires one run".into());
     }
     let mode = Options::parse(input["mode"].as_str().or(Some("auton")))?.mode;
-    let direct = !matches!(
-        mode.as_deref(),
-        Some("driver" | "disabled" | "driver_skills")
-    );
+    let direct = selects_autonomous_route(mode.as_deref());
 
     let mut routes = vec![];
     for selection in selections {
@@ -237,12 +252,12 @@ fn build_single_plan(
     } else {
         raw_seed
     };
-    let (spec, route, field_id) = resolve_sync_target(root, input)?;
+    let (spec, route) = resolve_sync_target(root, input, mode.as_deref())?;
 
     let mut plan = Plan::batch(BatchRolloutConfig {
         project_root: root.into(),
-        field_id,
-        route,
+        field_id: route.field.clone(),
+        route: route.label.clone(),
         seeds: vec![seed],
         duration_s,
         pose_jitter_m: 0.,
@@ -253,6 +268,7 @@ fn build_single_plan(
     });
     plan.kind = "single";
     plan.single_log = Some(capture_path);
+    plan.routes = vec![route];
     Ok((spec, plan))
 }
 
@@ -264,7 +280,7 @@ fn build_batch_plan(
     let mode = Options::parse(input["mode"].as_str())?.mode;
     let (uncertainty, [jitter_mm, heading_deg]) = variation(input, false)?;
     let workers = input.arg::<Option<usize>>("workers")?.unwrap_or_default();
-    let (spec, route, field_id) = resolve_sync_target(root, input)?;
+    let (spec, route) = resolve_sync_target(root, input, mode.as_deref())?;
 
     let count = input
         .arg::<Option<usize>>("count")?
@@ -277,8 +293,8 @@ fn build_batch_plan(
         mode,
         timing: None,
         project_root: root.to_path_buf(),
-        field_id,
-        route,
+        field_id: route.field.clone(),
+        route: route.label.clone(),
         duration_s,
         seeds,
         pose_jitter_m: jitter_mm * 0.001,
@@ -286,6 +302,7 @@ fn build_batch_plan(
         workers,
     });
     plan.uncertainty = uncertainty;
+    plan.routes = vec![route];
     Ok((spec, [jitter_mm, heading_deg], plan))
 }
 
@@ -365,7 +382,7 @@ fn format_batch_response(
     field_id: &str,
     route: &str,
     [jitter_mm, heading_deg]: [f64; 2],
-    report: BatchReport,
+    report: &BatchReport,
 ) -> Value {
     json!({
         "robot": robot,
@@ -383,10 +400,13 @@ pub fn submit(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
 
 pub fn run_sync(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
     let (spec, mut plan) = build_single_plan(root, input, PathBuf::new())?;
-    let field_id = plan.cfg.field_id.clone();
-    let route = plan.cfg.route.clone();
+    let route = if plan.cfg.route.is_empty() {
+        "default"
+    } else {
+        &plan.cfg.route
+    };
     let runs_dir =
-        crate::project::simulation_directory(root, &crate::project::project_revision(root), &route);
+        crate::project::simulation_directory(root, &crate::project::project_revision(root), route);
     let seed = plan.cfg.seeds.first().ok_or("Missing simulation seed")?;
     let name = crate::capture_name("sim");
     let capture_path = runs_dir.join(format!("{}-seed-{seed}.log", name.trim_end_matches(".log")));
@@ -399,17 +419,24 @@ pub fn run_sync(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
         .ok()
         .and_then(|s| s.last().map(crate::analysis::summary))
         .unwrap_or_else(|| json!({}));
-    format_single_response(&spec.name, &field_id, &route, &report, &outcome, summary)
+    let (route, field) = resolved_route(&report)?;
+    format_single_response(&spec.name, field, route, &report, &outcome, summary)
 }
 
 pub fn batch_sync(root: &Path, input: &Value) -> Result<Value, WorkspaceError> {
     let (spec, jitter, plan) = build_batch_plan(root, input)?;
-    let field_id = plan.cfg.field_id.clone();
-    let route = plan.cfg.route.clone();
     let report = plan.wait(None)?;
+    let (route, field) = resolved_route(&report)?;
     Ok(format_batch_response(
-        &spec.name, &field_id, &route, jitter, report,
+        &spec.name, field, route, jitter, &report,
     ))
+}
+
+fn resolved_route(report: &BatchReport) -> Result<(&str, &str), WorkspaceError> {
+    let entry = &report.inputs["routes"][0];
+    let route = entry["label"].as_str().ok_or("Missing simulated route")?;
+    let field = entry["field"].as_str().ok_or("Missing simulated field")?;
+    Ok((route, field))
 }
 
 pub fn query(cmd: &str, id: Option<&str>) -> Result<Value, WorkspaceError> {
@@ -526,14 +553,14 @@ mod tests {
         let (spec, single) = build_single_plan(&project, &json!({}), capture.clone()).unwrap();
         assert!(!spec.name.is_empty());
         assert_eq!(single.kind, "single");
-        assert_eq!(single.cfg.route, "default");
-        assert_eq!(single.cfg.field_id, "override_match");
+        assert_eq!(single.cfg.route, "");
+        assert_eq!(single.cfg.field_id, "auto");
         assert_eq!(single.cfg.duration_s, 25.0);
         assert_eq!(single.cfg.seeds, vec![SimRng::DEFAULT_SEED]);
         assert_eq!(single.cfg.workers, 1);
         assert_eq!(single.cfg.mode, None);
         assert_eq!(single.single_log.as_deref(), Some(capture.as_path()));
-        assert!(single.routes[0].binding.is_none());
+        assert!(single.routes[0].binding.is_some());
 
         let (_, explicit_seed) =
             build_single_plan(&project, &json!({"seed": 99, "mode": "match"}), capture).unwrap();
@@ -547,14 +574,14 @@ mod tests {
         .unwrap();
         assert_eq!(jitter, [15.0, 3.0]);
         assert_eq!(batch.kind, "batch");
-        assert_eq!(batch.cfg.route, "default");
-        assert_eq!(batch.cfg.field_id, "override_match");
+        assert_eq!(batch.cfg.route, "");
+        assert_eq!(batch.cfg.field_id, "auto");
         assert_eq!(batch.cfg.seeds.len(), 1);
         assert_eq!(batch.cfg.workers, 2);
         assert!((batch.cfg.pose_jitter_m - 0.015).abs() < 1e-12);
         assert!(batch.single_log.is_none());
         assert!(matches!(batch.logs, Logs::Assigned));
-        assert!(batch.routes[0].binding.is_none());
+        assert!(batch.routes[0].binding.is_some());
 
         let (_, _, default_batch) = build_batch_plan(&project, &json!({})).unwrap();
         let mut expected_rng = SimRng::new(SimRng::DEFAULT_SEED);
@@ -651,7 +678,7 @@ mod tests {
         assert_eq!(single["metrics"]["dsr_max_residual_mm"], 8.8);
 
         let batch =
-            format_batch_response("28002A", "override_match", "default", [10.0, 2.5], report);
+            format_batch_response("28002A", "override_match", "default", [10.0, 2.5], &report);
         assert_eq!(batch["robot"], "28002A");
         assert_eq!(batch["field_id"], "override_match");
         assert_eq!(batch["route"], "default");

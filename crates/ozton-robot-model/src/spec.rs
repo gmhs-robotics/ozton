@@ -147,8 +147,6 @@ pub struct StartPoseSpec {
     pub heading_rad: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_id: Option<String>,
-    #[serde(default)]
-    pub startup_touches: Vec<(f64, i16, i16)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preload: Option<PreloadSpec>,
 }
