@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use ozton_drivetrain::BrakeMode;
+use ozton_math::geometry::DVec2;
 
 use super::{Handoff, MotionAssist, MotionDrive};
 use crate::MotionError;
@@ -17,6 +18,7 @@ type TickHook<'a, D> = Box<dyn FnMut(&D, Duration, f64) -> TickControl + 'a>;
 /// Execution context shared across chained motions so continuous handoffs skip braking.
 pub struct MotionContext<'a, D: MotionDrive> {
     activation: Option<crate::activation::Token>,
+    pub(crate) offset: DVec2,
     pub(crate) drive: &'a mut D,
     pub(crate) assists: Vec<Box<dyn MotionAssist<D> + 'a>>,
     pub(crate) cancel: Vec<Box<dyn FnMut() -> bool + 'a>>,
@@ -40,6 +42,7 @@ impl<'a, D: MotionDrive> MotionContext<'a, D> {
         let start_travel = drive.traveled_meters();
         Self {
             activation: drive.activation(),
+            offset: DVec2::ZERO,
             drive,
             assists: Vec::new(),
             cancel: Vec::new(),
@@ -74,6 +77,11 @@ impl<'a, D: MotionDrive> MotionContext<'a, D> {
             (Some(start), Some(now)) => (now - start).abs(),
             _ => 0.0,
         }
+    }
+
+    /// Robot-local reference for the current run. Ordinary drivetrain runs use zero.
+    pub fn offset(&self) -> DVec2 {
+        self.offset
     }
 
     pub fn observations(&self) -> &D {

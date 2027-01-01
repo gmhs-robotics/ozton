@@ -8,8 +8,13 @@ pub struct WithPeriod<M> {
 impl<D: MotionDrive, M: Motion<D>> Motion<D> for WithPeriod<M> {
     type Error = M::Error;
 
-    fn preflight(&mut self, drive: &D, _period: Option<Duration>) -> Result<(), Self::Error> {
-        self.inner.preflight(drive, Some(self.period))
+    fn preflight(
+        &mut self,
+        drive: &D,
+        _period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, Some(self.period), offset)
     }
 
     fn entry_handoff(&self) -> Handoff {
@@ -58,8 +63,13 @@ pub struct WithTimeout<M> {
 impl<D: MotionDrive, M: Motion<D>> Motion<D> for WithTimeout<M> {
     type Error = M::Error;
 
-    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-        self.inner.preflight(drive, period)
+    fn preflight(
+        &mut self,
+        drive: &D,
+        period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, period, offset)
     }
 
     fn entry_handoff(&self) -> Handoff {
@@ -105,8 +115,13 @@ pub struct Within<M> {
 impl<D: MotionDrive, M: Motion<D, Error = MotionError<D::Fault>>> Motion<D> for Within<M> {
     type Error = M::Error;
 
-    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-        self.inner.preflight(drive, period)
+    fn preflight(
+        &mut self,
+        drive: &D,
+        period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, period, offset)
     }
 
     fn entry_handoff(&self) -> Handoff {

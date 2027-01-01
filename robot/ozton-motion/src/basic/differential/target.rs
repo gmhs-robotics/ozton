@@ -12,6 +12,7 @@ pub enum DifferentialTarget {
     },
     TurnToPoint {
         target: DVec2,
+        offset: DVec2,
     },
     Swing {
         heading: Angle,

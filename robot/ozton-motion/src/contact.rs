@@ -61,6 +61,7 @@ where
         &mut self,
         _drive: &Drivetrain<M, T, L>,
         _period: Option<Duration>,
+        _offset: ozton_math::geometry::DVec2,
     ) -> Result<(), Self::Error> {
         if !self.effort.is_finite()
             || self.effort <= 0.
@@ -80,7 +81,7 @@ where
         Self: 'c,
         'c: 'a,
     {
-        self.preflight(ctx.drive, ctx.period_override)?;
+        self.preflight(ctx.drive, ctx.period_override, ctx.offset)?;
         ctx.run_controller(SeekContact {
             settings: self,
             feedback: Default::default(),

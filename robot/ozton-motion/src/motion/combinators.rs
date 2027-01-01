@@ -5,7 +5,9 @@ use ozton_drivetrain::BrakeMode;
 use ozton_game::FieldTransform;
 use ozton_math::uom::si::f64::Length;
 
-use super::{Handoff, Mirrorable, Motion, MotionContext, MotionDrive, MotionOps, TickControl};
+use super::{
+    DVec2, Handoff, Mirrorable, Motion, MotionContext, MotionDrive, MotionOps, TickControl,
+};
 use crate::MotionError;
 
 pub struct Chain<A, B> {
@@ -24,9 +26,14 @@ impl<A, B> Chain<A, B> {
 impl<D: MotionDrive, A: Motion<D>, B: Motion<D, Error = A::Error>> Motion<D> for Chain<A, B> {
     type Error = A::Error;
 
-    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-        self.first.preflight(drive, period)?;
-        self.second.preflight(drive, period)
+    fn preflight(
+        &mut self,
+        drive: &D,
+        period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.first.preflight(drive, period, offset)?;
+        self.second.preflight(drive, period, offset)
     }
 
     fn entry_handoff(&self) -> Handoff {
@@ -88,8 +95,13 @@ pub struct StopAfter<M> {
 impl<D: MotionDrive, M: Motion<D>> Motion<D> for StopAfter<M> {
     type Error = M::Error;
 
-    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-        self.inner.preflight(drive, period)
+    fn preflight(
+        &mut self,
+        drive: &D,
+        period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, period, offset)
     }
 
     fn entry_handoff(&self) -> Handoff {
@@ -138,8 +150,13 @@ mod hooks {
     impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for OnStart<M, F> {
         type Error = M::Error;
 
-        fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-            self.inner.preflight(drive, period)
+        fn preflight(
+            &mut self,
+            drive: &D,
+            period: Option<Duration>,
+            offset: DVec2,
+        ) -> Result<(), Self::Error> {
+            self.inner.preflight(drive, period, offset)
         }
 
         fn entry_handoff(&self) -> Handoff {
@@ -194,8 +211,13 @@ mod hooks {
     {
         type Error = M::Error;
 
-        fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-            self.inner.preflight(drive, period)
+        fn preflight(
+            &mut self,
+            drive: &D,
+            period: Option<Duration>,
+            offset: DVec2,
+        ) -> Result<(), Self::Error> {
+            self.inner.preflight(drive, period, offset)
         }
 
         fn entry_handoff(&self) -> Handoff {
@@ -249,8 +271,13 @@ mod cancel {
     {
         type Error = M::Error;
 
-        fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-            self.inner.preflight(drive, period)
+        fn preflight(
+            &mut self,
+            drive: &D,
+            period: Option<Duration>,
+            offset: DVec2,
+        ) -> Result<(), Self::Error> {
+            self.inner.preflight(drive, period, offset)
         }
 
         fn entry_handoff(&self) -> Handoff {

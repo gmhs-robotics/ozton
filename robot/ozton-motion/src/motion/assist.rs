@@ -78,8 +78,13 @@ impl<M: Mirrorable, A> Mirrorable for Assisted<M, A> {
 }
 impl<D: MotionDrive, M: Motion<D>, A: MotionAssist<D>> Motion<D> for Assisted<M, A> {
     type Error = M::Error;
-    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-        self.0.preflight(drive, period)
+    fn preflight(
+        &mut self,
+        drive: &D,
+        period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.0.preflight(drive, period, offset)
     }
 
     fn entry_handoff(&self) -> Handoff {

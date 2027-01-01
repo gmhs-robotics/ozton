@@ -95,7 +95,16 @@ mod drivetrain {
         }
     }
 
-    /// A drivetrain consists strictly of a model, a tracking system, and a localizer.
+    use ozton_math::geometry::DVec2;
+
+    /// A borrowed drivetrain with a robot-local reference for field targets.
+    /// The localization pose remains at the drive origin.
+    pub struct OffsetDrivetrain<'a, M, T = (), L = ()> {
+        pub drive: &'a mut Drivetrain<M, T, L>,
+        pub offset: DVec2,
+    }
+
+    /// Drive hardware and feedback shared by every motion.
     /// Pass this bundle to a motion with `.run(&mut drivetrain)`.
     pub struct Drivetrain<M, T = (), L = ()> {
         pub model: M,
@@ -112,11 +121,20 @@ mod drivetrain {
                 localization,
             }
         }
+
+        /// Borrow this drivetrain at a point in metres right and forward of its origin.
+        #[must_use]
+        pub fn at(&mut self, offset: DVec2) -> OffsetDrivetrain<'_, M, T, L> {
+            OffsetDrivetrain {
+                drive: self,
+                offset,
+            }
+        }
     }
 }
-pub use drivetrain::Drivetrain;
 #[cfg(feature = "vex")]
 pub use drivetrain::vex::MotorGroups;
+pub use drivetrain::{Drivetrain, OffsetDrivetrain};
 #[cfg(feature = "vex")]
 pub(crate) use model::actuation::normalized_voltage;
 #[cfg(feature = "vex")]

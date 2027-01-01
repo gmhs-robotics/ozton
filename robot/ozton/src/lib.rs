@@ -42,8 +42,8 @@ pub mod prelude {
         drivetrain::{
             BrakeMode, BrakeMotors, ChassisCommand, ChassisFault, Drive, DriveConfigError,
             DriveError, Drivetrain, Footprint, HasBraking, LateralDrive, MotorAddress, MotorGroups,
-            SharedMotors, UnboundedMotion, WheelActuation, WheelCommand, WheelGearing,
-            WheelSpeedError, chassis_footprint,
+            OffsetDrivetrain, SharedMotors, UnboundedMotion, WheelActuation, WheelCommand,
+            WheelGearing, WheelSpeedError, chassis_footprint,
             model::{Differential, Mecanum},
         },
         field::{

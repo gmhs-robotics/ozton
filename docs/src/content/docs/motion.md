@@ -37,13 +37,31 @@ The first target is 30 cm ahead of the starting pose. The second requests a left
 
 These are direct commands. Check the route against your footprint and [motion exclusions](/docs/surface-maps/) before execution. A target across a goal will not cause an automatic detour.
 
+## Aim a point on the robot
+
+Use `drive.at(offset)` to borrow the drivetrain at a tool center. Measure the offset in metres right and forward of the drive origin. The view shares the same motors and localization. It lasts only for the borrow.
+
+```rust
+let intake = DVec2::new(-0.02, 0.18);
+let stack = DVec2::new(0.6, 0.9);
+let mut tool = drive.at(intake);
+DRIVE.face(stack).run(&mut tool).await?;
+DRIVE.go_to(stack).run(&mut tool).await?;
+```
+
+For a single move, write `DRIVE.go_to(stack).run(&mut drive.at(intake)).await?`. Use `run(drive)` again for the drive origin.
+
+- `face` aims the line from the axle through the tool. `go_to` and `turn_then_drive_to` put the tool on the point. A rear offset approaches in reverse. A purely sideways offset needs a pose target.
+- `Basic::go_to_pose` and `Boomerang::go_to_pose` place the tool at the requested position with the requested chassis heading. Mirroring changes the field target and keeps the physical tool on its original side.
+- `forward_to` projects the remaining distance along the chassis heading from the tool. Relative distances, arcs, turns and contact still use chassis motion. Turning in place sweeps the tool around the axle.
+
 ## Finish a prepared path
 
 By default, `follow(path)` keeps the selected follower in control through the endpoint. Pure Pursuit extends its steering preview along the final tangent. RAMSETE and LTV-LQR request zero speed when their timed reference ends. A rolling handoff still requires the configured position and heading tolerances. A stop also requires the velocity and settling tolerances. A miss can time out without advancing the route.
 
 Use `LtvLqr::new().with_terminal_pose_correction(true).follow(path)` when there is room to turn or reverse near the endpoint. This allows a separate pose controller to finish within the original stage timeout. The same option works on `PurePursuit` and `Ramsete`.
 
-For a tool that must land on a target, `with_arrival_reference(point)` checks the endpoint tolerance at the same robot-local point on both the measured and planned poses. Express the point in metres to the right and forward of the drive origin. Heading and settling checks still apply.
+A prepared path still describes the drive origin. Running `follow(path)` on `drive.at(offset)` checks arrival by comparing the tool positions on the measured and planned end poses. An explicit nonzero `with_arrival_reference(point)` takes precedence. Heading and settling checks still apply.
 
 After a reversal, LTV-LQR tracks the first pose while the robot is behind the starting line by more than the initial position tolerance. Once the robot enters the path, the timed trajectory advances normally.
 

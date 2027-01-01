@@ -28,11 +28,7 @@ impl DifferentialModel for Fake {
 }
 
 fn robot() -> Robot {
-    Drivetrain {
-        model: Fake::default(),
-        tracking: (),
-        localization: Fake::default(),
-    }
+    Drivetrain::new(Fake::default(), (), Fake::default())
 }
 
 const fn sample(distance: f64, speed: f64, time: f64) -> PathSample {
@@ -69,7 +65,7 @@ fn one_descriptor_serves_all_followers_and_preserves_borrowed_paths() {
             .with_travel(TravelDirection::Backward)
             .follow(OPENING.with_travel(TravelDirection::Backward)),
     ] {
-        action.preflight(&dt, None).unwrap();
+        action.preflight(&dt, None, DVec2::ZERO).unwrap();
     }
 }
 
@@ -336,4 +332,88 @@ fn opted_in_pose_correction_reaches_the_rolling_pose_from_offsets() {
             }
         }
     }
+}
+
+#[test]
+fn offset_is_scoped_to_the_borrow_and_survives_chains() {
+    struct Observe(DVec2);
+    impl MotionOps for Observe {}
+    impl Motion<Robot> for Observe {
+        type Error = MotionError<()>;
+        fn preflight(
+            &mut self,
+            _: &Robot,
+            _: Option<Duration>,
+            offset: DVec2,
+        ) -> Result<(), Self::Error> {
+            assert_eq!(offset, self.0);
+            Ok(())
+        }
+        async fn execute<'c, 'a>(
+            self,
+            ctx: &'a mut MotionContext<'c, Robot>,
+        ) -> Result<(), Self::Error>
+        where
+            Self: 'c,
+            'c: 'a,
+        {
+            assert_eq!(ctx.offset(), self.0);
+            Ok(())
+        }
+    }
+
+    let mut drive = robot();
+    let offset = DVec2::new(-0.02, 0.18);
+    let mut tool = drive.at(offset);
+    let chain = Observe(offset)
+        .then(Observe(offset))
+        .with_assist(Scale(0.8));
+    assert!(matches!(once(chain.run(&mut tool)), Poll::Ready(Ok(()))));
+    assert!(matches!(
+        once(Observe(offset).run_with(&mut tool, Duration::from_millis(10))),
+        Poll::Ready(Ok(()))
+    ));
+    assert!(matches!(
+        once(Observe(-offset).run(&mut drive.at(-offset))),
+        Poll::Ready(Ok(()))
+    ));
+    assert!(matches!(
+        once(Observe(DVec2::ZERO).run(&mut drive)),
+        Poll::Ready(Ok(()))
+    ));
+    assert_eq!(drive.model.brakes.len(), 4);
+}
+
+#[test]
+fn offset_validation_precedes_actuation_and_leaves_the_center_unchanged() {
+    let mut drive = robot();
+    let goal = DVec2::Y;
+    let started = Cell::new(false);
+    let action = drive_first()
+        .on_start(|| started.set(true))
+        .then(Basic::new().go_to(goal).with_assist(Scale(0.5)));
+    assert!(matches!(
+        once(action.run(&mut drive.at(DVec2::X))),
+        Poll::Ready(Err(MotionError::Configuration))
+    ));
+    assert!(!started.get());
+    assert!(drive.model.outputs.is_empty());
+    let mut tool = drive.at(DVec2::new(-0.02, 0.18));
+    for action in [
+        Basic::new().face(goal),
+        Basic::new().go_to(goal),
+        Basic::new().turn_then_drive_to(goal),
+        Basic::new().forward_to(goal),
+        Basic::new().go_to_pose(Pose::default()),
+        Boomerang::new().go_to_pose(Pose::default()),
+    ] {
+        assert!(matches!(
+            once(action.run(&mut tool)),
+            Poll::Ready(Err(MotionError::Unlocalized))
+        ));
+    }
+    assert!(matches!(
+        once(Basic::new().go_to(goal).run(&mut drive)),
+        Poll::Ready(Err(MotionError::Unlocalized))
+    ));
 }
