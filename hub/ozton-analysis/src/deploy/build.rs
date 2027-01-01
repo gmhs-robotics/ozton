@@ -321,7 +321,16 @@ fn stage(
     ))?;
     log("Cargo build finished");
     f.binary = elf.binary;
-    let enabled_features = elf.features;
+    // Cargo's package artifact omits features activated on the SDK dependency.
+    let mut enabled_features = elf.features;
+    enabled_features.extend(
+        opts.features
+            .iter()
+            .filter(|feature| feature.contains('/'))
+            .cloned(),
+    );
+    enabled_features.sort();
+    enabled_features.dedup();
     let logging = enabled_features
         .iter()
         .any(|f| f == "logging" || f.starts_with("ozton/log-"));

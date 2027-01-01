@@ -171,6 +171,9 @@ pub fn encode(source: &[u8], description: Value) -> std::io::Result<Vec<u8>> {
         .ok_or_else(|| Error::other("Invalid GLB extensions"))?
         .insert(EXTENSION.into(), pack(description).map_err(Error::other)?);
     let mut output = b"glTF\x02\0\0\0\0\0\0\0\0\0\0\0JSON".to_vec();
+    // Desktop dependency features can enable insertion order for serde_json.
+    // The same assembly must serialize identically in all three workspaces.
+    root.sort_all_objects();
     serde_json::to_writer(&mut output, &root)?;
     output.resize(output.len().next_multiple_of(4), b' ');
     let json_len = u32::try_from(output.len() - 20).map_err(Error::other)?;
