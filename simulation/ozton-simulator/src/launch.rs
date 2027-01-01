@@ -78,7 +78,7 @@ impl WorkerBudget {
 
     #[cfg(feature = "parallel-physics")]
     fn spare_workers(&self, count: usize) -> io::Result<Vec<File>> {
-        let mut workers = Vec::with_capacity(count);
+        let mut workers = Vec::with_capacity(count.min(self.capacity));
         for _ in 0..count {
             let Some(worker) = self.try_worker()? else {
                 break;
@@ -147,10 +147,15 @@ impl Settings {
 
     /// Read the caller's CLI overrides without forwarding their environment to firmware.
     pub fn from_environment() -> Self {
-        let values = std::env::vars_os()
+        let mut values: BTreeMap<_, _> = std::env::vars_os()
             .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
             .filter(|(key, _)| key.starts_with("OZTON_SIM_"))
             .collect();
+        // Single runs can overlap collision detection with one spare worker.
+        // Isolated batch launches use Settings::default and stay single-slot.
+        values
+            .entry(PHYSICS_THREADS_SETTING.to_owned())
+            .or_insert_with(|| "2".into());
         Self {
             values,
             worker_budget: None,
@@ -217,11 +222,11 @@ impl Settings {
             value
                 .parse()
                 .ok()
-                .filter(|count| (1..=4).contains(count))
+                .filter(|count| *count > 0)
                 .ok_or_else(|| {
                     io::Error::new(
                         io::ErrorKind::InvalidInput,
-                        "OZTON_SIM_PHYSICS_THREADS must be an integer from 1 through 4",
+                        "OZTON_SIM_PHYSICS_THREADS must be a positive integer",
                     )
                 })
         })
@@ -246,11 +251,16 @@ impl Settings {
 
     #[cfg(not(feature = "parallel-physics"))]
     pub fn configure_physics(&self, _world: &mut crate::PhysicsWorld) -> io::Result<Vec<File>> {
-        if self.physics_threads()? == 1 {
+        if self.physics_threads()? == 1
+            || self
+                .worker_budget
+                .as_ref()
+                .is_some_and(|budget| budget.capacity == 1)
+        {
             return Ok(Vec::new());
         }
         Err(io::Error::other(
-            "This simulator was built for serial physics. Rebuild with --cfg=ozton_parallel_physics to request extra physics threads",
+            "This simulator was built for serial physics. Rebuild the simulation with the current worker settings",
         ))
     }
 
@@ -279,6 +289,17 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn physics_thread_requests_accept_positive_counts() -> io::Result<()> {
+        let mut settings = Settings::default();
+        assert_eq!(settings.physics_threads()?, 1);
+        settings.set(PHYSICS_THREADS_SETTING, "8");
+        assert_eq!(settings.physics_threads()?, 8);
+        settings.set(PHYSICS_THREADS_SETTING, "0");
+        assert!(settings.physics_threads().is_err());
+        Ok(())
+    }
 
     #[test]
     fn independent_callers_share_slots() -> io::Result<()> {

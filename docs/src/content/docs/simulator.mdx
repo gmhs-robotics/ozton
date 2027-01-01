@@ -50,10 +50,12 @@ The reverse command should start about 600 ms earlier relative to route activati
 
 For a first pass, use **Realtime**. Compare **Measured speed** with 1× if practice feels slow. **Performance** is useful for screening large batches. For fast mechanisms and tight clearances, retest with **High** or **Ultra** before drawing conclusions. Physics quality is fixed once a timed run begins.
 
-## Try parallel physics in a single run
+## Physics workers
 
-Launch Hub with `OZTON_SIM_PHYSICS_THREADS=2` and choose **Build simulation** or **Rebuild simulation** to try two Rapier workers in one run. The default build uses one thread. Parallel builds accept up to four workers and use fewer when the shared `OZTON_SIM_WORKERS` budget has insufficient spare slots. Batch rollouts each use one slot. Keep the same seed, placement and physics quality when comparing run times.
+Single simulations use up to two Rapier workers by default. Each extra worker needs a spare slot in the shared `OZTON_SIM_WORKERS` budget. If another simulation holds the last slot, the run continues with one worker. Batch rollouts each use one slot.
 
-Parallel physics helps most when contact detection has enough work to split. In the bundled drivetrain benchmark, two workers reduced contact detection time on the stocked Override field, while total time was close to the serial build. Rapier's multibody inertia calculation dominated those runs. For a serial comparison, unset `OZTON_SIM_PHYSICS_THREADS` and rebuild.
+Set `OZTON_SIM_PHYSICS_THREADS` to a positive integer before starting Hub to change the per-run limit. Choose **Rebuild simulation** after changing this setting. Setting it to `1` builds serial Rapier, which can be faster on small fields. For comparisons, keep the same seed, placement and physics quality.
+
+In the bundled drivetrain benchmark on a Ryzen 7 7700X, two workers reduced narrow-phase collision detection time from 117 ms to 98 ms on the stocked Override field. The full rollout took 545 ms compared with 553 ms for the serial build. Four workers took 544 ms. Rapier's multibody inertia calculation accounted for most of the runtime.
 
 Next, [import your own assembly](/docs/sim-components/) or [run the same route across several starting positions](/docs/testing/).
