@@ -17,9 +17,9 @@ impl DifferentialFeedback {
             DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
                 facing(heading)
             }
-            DifferentialTarget::TurnToPoint { target } => {
+            DifferentialTarget::TurnToPoint { target, offset } => {
                 let delta = target - pose.position;
-                delta.length() <= position || facing(ozton_math::geometry::bearing(delta))
+                delta.length() <= position || facing(point_heading(delta, offset, false))
             }
             DifferentialTarget::DriveToPoint { target, offset, .. } => {
                 pose.transform_point(offset).distance(target) <= position

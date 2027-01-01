@@ -190,7 +190,7 @@ pub(super) async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
                 maximum_speed: options.maximum_wheel_speed,
             },
             config,
-            options,
+            options.for_pose_offset(follower.arrival_reference()),
             timeout.saturating_sub(ctx.stage_elapsed()),
             handoff,
             None,

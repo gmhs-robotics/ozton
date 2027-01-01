@@ -50,7 +50,8 @@ pub use error::{MotionError, PoseMotionError};
 pub use lookahead::Lookahead;
 pub use motion::{
     AssistSet, ControllerMotion, Decision, Demand, Handoff, Limits, Mirrorable, Motion,
-    MotionAssist, MotionContext, MotionController, MotionDrive, MotionOps, Stop, Tick, Wait,
+    MotionAssist, MotionContext, MotionController, MotionDrive, MotionInput, MotionOps, Stop, Tick,
+    Wait,
 };
 pub use seeking::{
     Basic, Boomerang, DifferentialModel, FollowPath, LtvLqr, PurePursuit, Ramsete, SeekMotion,

@@ -6,6 +6,31 @@ mod context;
 mod drive {
     use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking};
     use ozton_localization::Travel;
+    use ozton_math::geometry::DVec2;
+
+    /// Resolve the borrowed reference once so chains, assists and stop guards
+    /// all operate on the original drive.
+    pub trait MotionInput {
+        type Drive: MotionDrive;
+        fn motion_parts(&mut self) -> (&mut Self::Drive, DVec2);
+    }
+
+    impl<D: MotionDrive> MotionInput for D {
+        type Drive = D;
+        fn motion_parts(&mut self) -> (&mut D, DVec2) {
+            (self, DVec2::ZERO)
+        }
+    }
+
+    impl<M, T, L> MotionInput for ozton_drivetrain::OffsetDrivetrain<'_, M, T, L>
+    where
+        Drivetrain<M, T, L>: MotionDrive,
+    {
+        type Drive = Drivetrain<M, T, L>;
+        fn motion_parts(&mut self) -> (&mut Self::Drive, DVec2) {
+            (self.drive, self.offset)
+        }
+    }
 
     /// Trait implemented by drivetrains that support safe motion braking and travel measurement.
     pub trait MotionDrive {
@@ -186,10 +211,11 @@ pub use combinators::{
     StopAfter, Wait, When, WithPeriod, WithTimeout, Within,
 };
 pub use context::{MotionContext, TickControl};
-pub use drive::MotionDrive;
+pub use drive::{MotionDrive, MotionInput};
 pub use ops::MotionOps;
 use ozton_drivetrain::BrakeMode;
 use ozton_game::FieldTransform;
+use ozton_math::geometry::DVec2;
 
 use crate::MotionError;
 
@@ -233,8 +259,14 @@ pub trait Motion<D: MotionDrive>: MotionOps {
 
     /// Prepare all statically known stages without actuating or running callbacks.
     /// Composite motions forward this to their children. Deferred motions prepare
-    /// their resolved subtree immediately before executing it.
-    fn preflight(&mut self, _drive: &D, _period: Option<Duration>) -> Result<(), Self::Error> {
+    /// their resolved subtree immediately before executing it. Pass the robot-local
+    /// offset unchanged to each child, including mirrored motions.
+    fn preflight(
+        &mut self,
+        _drive: &D,
+        _period: Option<Duration>,
+        _offset: DVec2,
+    ) -> Result<(), Self::Error> {
         Ok(())
     }
 
@@ -271,14 +303,18 @@ pub trait Motion<D: MotionDrive>: MotionOps {
     }
 
     /// Execute this motion (or chain) on `drive` to completion, braking safely on drop or error.
-    async fn run(self, drive: &mut D) -> Result<(), MotionError<D::Fault>>
+    async fn run(self, drive: &mut impl MotionInput<Drive = D>) -> Result<(), MotionError<D::Fault>>
     where
         Self: Motion<D, Error = MotionError<D::Fault>>,
     {
         self.execute_guarded(drive, None).await
     }
 
-    async fn run_with(self, drive: &mut D, period: Duration) -> Result<(), MotionError<D::Fault>>
+    async fn run_with(
+        self,
+        drive: &mut impl MotionInput<Drive = D>,
+        period: Duration,
+    ) -> Result<(), MotionError<D::Fault>>
     where
         Self: Motion<D, Error = MotionError<D::Fault>>,
     {
@@ -287,17 +323,19 @@ pub trait Motion<D: MotionDrive>: MotionOps {
     #[doc(hidden)]
     async fn execute_guarded(
         mut self,
-        drive: &mut D,
+        input: &mut impl MotionInput<Drive = D>,
         period: Option<Duration>,
     ) -> Result<(), MotionError<D::Fault>>
     where
         Self: Motion<D, Error = MotionError<D::Fault>>,
     {
+        let (drive, offset) = input.motion_parts();
         let mut guard = RunGuard {
             drive,
             finished: false,
         };
         let mut ctx = MotionContext::new(guard.drive);
+        ctx.offset = offset;
         ctx.period_override = period;
         if let Some(period) = period {
             ctx.period = period;
@@ -305,7 +343,7 @@ pub trait Motion<D: MotionDrive>: MotionOps {
         ctx.handoff = Handoff::Stop;
         let result = match ctx
             .check_active()
-            .and_then(|()| self.preflight(ctx.drive, period))
+            .and_then(|()| self.preflight(ctx.drive, period, offset))
         {
             Ok(()) => self.execute(&mut ctx).await,
             Err(error) => Err(error),

@@ -9,8 +9,13 @@ pub struct AtTime<M, F> {
 impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for AtTime<M, F> {
     type Error = M::Error;
 
-    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-        self.inner.preflight(drive, period)
+    fn preflight(
+        &mut self,
+        drive: &D,
+        period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, period, offset)
     }
 
     fn entry_handoff(&self) -> Handoff {
@@ -67,8 +72,13 @@ pub struct AtDistance<M, F> {
 impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for AtDistance<M, F> {
     type Error = M::Error;
 
-    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-        self.inner.preflight(drive, period)
+    fn preflight(
+        &mut self,
+        drive: &D,
+        period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, period, offset)
     }
 
     fn entry_handoff(&self) -> Handoff {
@@ -125,8 +135,13 @@ pub struct When<M, P, F> {
 impl<D: MotionDrive, M: Motion<D>, P: FnMut(&D) -> bool, F: FnOnce()> Motion<D> for When<M, P, F> {
     type Error = M::Error;
 
-    fn preflight(&mut self, drive: &D, period: Option<Duration>) -> Result<(), Self::Error> {
-        self.inner.preflight(drive, period)
+    fn preflight(
+        &mut self,
+        drive: &D,
+        period: Option<Duration>,
+        offset: DVec2,
+    ) -> Result<(), Self::Error> {
+        self.inner.preflight(drive, period, offset)
     }
 
     fn entry_handoff(&self) -> Handoff {

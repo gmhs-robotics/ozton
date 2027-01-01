@@ -2,6 +2,7 @@
 use std::time::Duration;
 
 use ozton_math::{
+    geometry::DVec2,
     path::{Limits, Path, PathError, PathSample},
     uom::si::f64::Length,
 };
@@ -106,7 +107,14 @@ impl FollowPath<'_> {
         Ok(())
     }
 
-    pub(super) fn follower(&mut self, config: PathConfig) -> Option<ProfiledFollower<'_>> {
+    pub(super) fn follower(
+        &mut self,
+        mut config: PathConfig,
+        offset: DVec2,
+    ) -> Option<ProfiledFollower<'_>> {
+        if config.arrival_reference == DVec2::ZERO {
+            config.arrival_reference = offset;
+        }
         let path = match &self.source {
             Source::Generated(path, _) => path.as_ref().ok()?,
             Source::Prepared(path) => path,
@@ -163,7 +171,9 @@ fn host_profile_round_trips_without_copying_the_table() {
         };
         let dt = config.timing.period;
         bound.prepare::<()>(engine, limits.track_width, dt).unwrap();
-        let mut follower = bound.follower(config.path).unwrap();
+        let offset = DVec2::new(-0.02, 0.18);
+        let mut follower = bound.follower(config.path, offset).unwrap();
+        assert_eq!(follower.arrival_reference(), offset);
         assert!(std::ptr::eq(follower.path().samples(), samples));
         let pose = samples[0].pose;
         follower.command(pose, false, dt, 1.);

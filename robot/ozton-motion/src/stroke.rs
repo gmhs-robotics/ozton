@@ -165,6 +165,7 @@ impl<
         &mut self,
         _drive: &Drivetrain<M, T, L>,
         _period: Option<Duration>,
+        _offset: ozton_math::geometry::DVec2,
     ) -> Result<(), Self::Error> {
         if !self.distance.value.is_finite()
             || !self.effort.is_finite()
@@ -185,7 +186,7 @@ impl<
         Self: 'c,
         'c: 'a,
     {
-        self.preflight(ctx.drive, ctx.period_override)?;
+        self.preflight(ctx.drive, ctx.period_override, ctx.offset)?;
         let read = |d: &Drivetrain<M, T, L>, state: &mut TravelState, elapsed| {
             self.source.travel(d, state, elapsed)
         };
@@ -208,11 +209,7 @@ impl<
 #[test]
 fn stroke_uses_only_the_selected_source() {
     use crate::tests::Fake;
-    let drive = Drivetrain {
-        model: Fake::default(),
-        tracking: Fake::default(),
-        localization: Fake::default(),
-    };
+    let drive = Drivetrain::new(Fake::default(), Fake::default(), Fake::default());
     let stroke = Stroke::effort(0.5, ozton_math::qty!(1 m));
     let mut state = TravelState::default();
     assert!(matches!(
@@ -292,6 +289,7 @@ where
         &mut self,
         _drive: &Drivetrain<M, T, L>,
         _period: Option<Duration>,
+        _offset: ozton_math::geometry::DVec2,
     ) -> Result<(), Self::Error> {
         if ![
             self.advance.value,
@@ -317,7 +315,7 @@ where
         Self: 'c,
         'c: 'a,
     {
-        self.preflight(ctx.drive, ctx.period_override)?;
+        self.preflight(ctx.drive, ctx.period_override, ctx.offset)?;
         let mut baseline = None;
         for (distance, effort) in [
             (self.advance.value, self.forward_effort),

@@ -102,7 +102,7 @@ where
         ctx.reset_stage();
         ctx.check_hooks()?;
         let mut next = (self.resolve)(ctx.drive, self.transform)?;
-        next.preflight(ctx.drive, ctx.period_override)?;
+        next.preflight(ctx.drive, ctx.period_override, ctx.offset)?;
         next.execute(ctx).await
     }
 }

@@ -51,6 +51,10 @@ impl<'path> ProfiledFollower<'path> {
         self.progress.path()
     }
 
+    pub fn arrival_reference(&self) -> DVec2 {
+        self.arrival_reference
+    }
+
     pub fn arrival_error(&self, pose: Pose, target: Pose) -> f64 {
         pose.transform_point(self.arrival_reference)
             .distance(target.transform_point(self.arrival_reference))

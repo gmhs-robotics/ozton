@@ -176,6 +176,18 @@ mod tuning {
 use pid::MotionPid;
 pub use tuning::DriveTuning;
 
+/// The offset stays in robot coordinates even when a field target is mirrored.
+pub(crate) fn point_heading(delta: DVec2, offset: DVec2, reverse: bool) -> Angle {
+    use ozton_math::geometry::bearing;
+    if offset != DVec2::ZERO {
+        wrap_heading(bearing(delta) - bearing(offset))
+    } else if reverse {
+        wrap_heading(bearing(delta) + ozton_math::qty!(180 deg))
+    } else {
+        bearing(delta)
+    }
+}
+
 mod target;
 pub use target::DifferentialTarget;
 use target::TurnProgress;
@@ -379,12 +391,12 @@ impl DifferentialFeedback {
                 self.last_wheels = wheels;
                 return (desired, ready);
             }
-            DifferentialTarget::TurnToPoint { target } => {
+            DifferentialTarget::TurnToPoint { target, offset } => {
                 let delta = *target - feedback.pose.position;
                 let error = if delta.length_squared() <= options.position_tolerance.value.powi(2) {
                     0.0
                 } else {
-                    error_at(ozton_math::geometry::bearing(delta))
+                    error_at(point_heading(delta, *offset, false))
                 };
                 let ready = error.abs() <= options.heading_tolerance.value;
                 (
@@ -421,15 +433,7 @@ impl DifferentialFeedback {
                 }
                 // Keep the bearing tied to the axle so it stays defined as the tool
                 // reaches its target. A negative range error backs out an overshoot.
-                let bearing = ozton_math::geometry::bearing(delta);
-                let opposite = ozton_math::qty!(180 deg);
-                let heading = error_at(if *offset != DVec2::ZERO {
-                    bearing - ozton_math::geometry::bearing(*offset)
-                } else if *reverse {
-                    bearing + opposite
-                } else {
-                    bearing
-                });
+                let heading = error_at(point_heading(delta, *offset, *reverse));
                 // Project the position error onto the commanded travel axis.
                 // Misalignment continuously reduces translation while yaw PID
                 // retains steering authority; no stop-and-realign mode.
@@ -719,6 +723,18 @@ pub struct DriveOptions {
 }
 
 impl DriveOptions {
+    // Bound the tool error by the sum of chassis error and the arc swept by heading error.
+    pub(crate) fn for_pose_offset(mut self, offset: DVec2) -> Self {
+        let radius = offset.length();
+        if radius > 0. {
+            let arc =
+                (radius * self.heading_tolerance.value).min(self.position_tolerance.value * 0.5);
+            self.position_tolerance.value -= arc;
+            self.heading_tolerance.value = arc / radius;
+        }
+        self
+    }
+
     /// Supply arrival tolerances, velocity tolerances, and required settle time.
     pub const fn with_settling(
         mut self,
