@@ -38,6 +38,7 @@ impl From<EkfConfig> for Estimator {
 /// Inputs shared by estimators after timestamp and range association checks.
 pub struct Observations<'a> {
     pub predicted: Pose,
+    pub fixes: &'a [ozton_math::localization::observation::PoseObservation],
     pub sensors: &'a [RangeSensorConfig],
     pub reports: &'a [Option<RangeReport>; MAX_RANGES],
     pub map: &'a [Surface],
@@ -105,6 +106,13 @@ pub trait PoseEstimator {
     }
     fn set_contact_constraint(&mut self, _contact: Option<WallContactConstraint>) {}
     fn predict(&mut self, delta: BodyDelta, seconds: f64) -> bool;
+    /// Cumulative error in signed encoder travel, relative to the last reset.
+    fn travel_error(&self) -> f64 {
+        0.0
+    }
+    fn predict_with_travel(&mut self, delta: BodyDelta, seconds: f64, _variance: f64) -> bool {
+        self.predict(delta, seconds)
+    }
     fn observe(&mut self, observations: Observations<'_>) -> Option<Pose>;
 }
 
@@ -184,6 +192,12 @@ impl PoseEstimator for Filter {
     }
     fn predict(&mut self, delta: BodyDelta, seconds: f64) -> bool {
         dispatch!(self, predict(delta, seconds))
+    }
+    fn travel_error(&self) -> f64 {
+        dispatch!(self, travel_error())
+    }
+    fn predict_with_travel(&mut self, delta: BodyDelta, seconds: f64, variance: f64) -> bool {
+        dispatch!(self, predict_with_travel(delta, seconds, variance))
     }
     fn observe(&mut self, observations: Observations<'_>) -> Option<Pose> {
         dispatch!(self, observe(observations))

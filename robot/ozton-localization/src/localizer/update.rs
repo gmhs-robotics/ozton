@@ -1,3 +1,5 @@
+use ozton_math::localization::observation::PoseObservation;
+
 use super::*;
 
 impl<'a, E: PoseEstimator> Localizer<'a, E> {
@@ -10,7 +12,24 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
         rates: MotionObservations,
         motion: impl FnOnce(Snapshot, Snapshot) -> BodyDelta,
     ) -> Result<Update, Fault> {
-        let result = self.update_inner(raw, observations, rates, motion);
+        self.update_weighted(raw, observations, &[], rates, |before, after, config| {
+            let delta = motion(before, after);
+            (
+                delta,
+                config.drive_variance_per_meter * delta.translation.y.abs(),
+            )
+        })
+    }
+
+    pub(crate) fn update_weighted(
+        &mut self,
+        raw: Snapshot,
+        observations: &[Option<RangeObservation>],
+        fixes: &[PoseObservation],
+        rates: MotionObservations,
+        motion: impl FnOnce(Snapshot, Snapshot, VelocityConfig) -> (BodyDelta, f64),
+    ) -> Result<Update, Fault> {
+        let result = self.update_inner(raw, observations, fixes, rates, motion);
         if result
             .as_ref()
             .is_err_and(|fault| !matches!(fault, Fault::Initializing))
@@ -24,8 +43,9 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
         &mut self,
         raw: Snapshot,
         observations: &[Option<RangeObservation>],
+        fixes: &[PoseObservation],
         rates: MotionObservations,
-        motion: impl FnOnce(Snapshot, Snapshot) -> BodyDelta,
+        motion: impl FnOnce(Snapshot, Snapshot, VelocityConfig) -> (BodyDelta, f64),
     ) -> Result<Update, Fault> {
         let Some(previous) = self.previous else {
             self.previous = Some(raw);
@@ -43,7 +63,7 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
             self.angular_velocity = 0.0;
             return Err(Fault::Time);
         }
-        let movement = motion(previous, raw);
+        let (movement, travel_variance) = motion(previous, raw, self.velocity.config);
         let seconds = dt.as_secs_f64();
         let odometry = self.odometry.integrate(movement);
         let predicted = if self.pose == self.odometry {
@@ -64,20 +84,21 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
         let filter_prediction = self.contact.map_or(filter_prediction, |contact| {
             contact.project(filter_prediction)
         });
-        if !odometry.is_finite()
+
+        if !travel_variance.is_finite()
+            || travel_variance < 0.0
+            || !odometry.is_finite()
             || !predicted.is_finite()
             || !filter_prediction.is_finite()
-            || (self.corrections_enabled && !self.filter.predict(movement, seconds))
+            || (self.corrections_enabled
+                && !self
+                    .filter
+                    .predict_with_travel(movement, seconds, travel_variance))
         {
             return Err(Fault::InvalidEstimate);
         }
         self.odometry = odometry;
         self.history.record(raw.time, odometry);
-        let [lateral_velocity, forward_velocity, angular_velocity] =
-            self.velocity.update(movement, seconds, rates);
-        self.forward_velocity = forward_velocity;
-        self.angular_velocity = angular_velocity;
-        self.forward_travel += movement.translation.y;
         let mut reports = [None; MAX_RANGES];
         let mut aligned = [RangeSensorConfig::new(Pose::default()); MAX_RANGES];
         aligned[..self.sensors.len()].copy_from_slice(&self.sensors);
@@ -119,10 +140,11 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
                 ));
             }
         }
-        let external = reports
-            .iter()
-            .flatten()
-            .any(|report| report.constraint.is_ok());
+        let external = !fixes.is_empty()
+            || reports
+                .iter()
+                .flatten()
+                .any(|report| report.constraint.is_ok());
         let mut correction = Correction::None;
         let mut candidate = None;
         let mut distance_reset = false;
@@ -130,6 +152,49 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
         let mut reset_status = DistanceReset::Idle;
         self.pose = predicted;
         self.filter_pose = filter_prediction;
+        let mut travel_correction = 0.0;
+        if self.reset.is_none() && self.corrections_enabled {
+            let prior = self.filter.travel_error();
+            candidate = self.filter.observe(Observations {
+                predicted: filter_prediction,
+                fixes,
+                sensors: &aligned[..self.sensors.len()],
+                reports: &reports,
+                map: &self.map,
+            });
+            if let Some(estimate) = candidate {
+                let estimate = self
+                    .contact
+                    .map_or(estimate, |contact| contact.project(estimate));
+                self.filter_pose = estimate;
+                if self.config.shadow {
+                    correction = Correction::Shadow;
+                } else {
+                    self.pose = estimate;
+                    travel_correction = self.filter.travel_error() - prior;
+                    correction = Correction::Accepted;
+                }
+            } else if external && self.filter.corrects_pose() {
+                correction = Correction::Rejected;
+            }
+        }
+        let mut fused = movement;
+        fused.translation.y += travel_correction;
+        self.forward_travel += fused.translation.y;
+        let mut rates = rates;
+        rates.forward_rate = rates
+            .forward_rate
+            .map(|rate| rate + travel_correction / seconds);
+        let rate_variance =
+            if self.corrections_enabled && !self.config.shadow && self.filter.corrects_pose() {
+                travel_variance / seconds.powi(2)
+            } else {
+                0.0
+            };
+        let [lateral_velocity, forward_velocity, angular_velocity] =
+            self.velocity.update(fused, seconds, rates, rate_variance);
+        self.forward_velocity = forward_velocity;
+        self.angular_velocity = angular_velocity;
         if let Some(reset) = &mut self.reset {
             match reset.update(
                 ResetTick {
@@ -166,27 +231,6 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
                     reset_status = DistanceReset::Rejected;
                     correction = Correction::Rejected;
                 }
-            }
-        } else if self.corrections_enabled {
-            candidate = self.filter.observe(Observations {
-                predicted: filter_prediction,
-                sensors: &aligned[..self.sensors.len()],
-                reports: &reports,
-                map: &self.map,
-            });
-            if let Some(estimate) = candidate {
-                let estimate = self
-                    .contact
-                    .map_or(estimate, |contact| contact.project(estimate));
-                self.filter_pose = estimate;
-                if self.config.shadow {
-                    correction = Correction::Shadow;
-                } else {
-                    self.pose = estimate;
-                    correction = Correction::Accepted;
-                }
-            } else if external && self.filter.corrects_pose() {
-                correction = Correction::Rejected;
             }
         }
         Ok(Update {

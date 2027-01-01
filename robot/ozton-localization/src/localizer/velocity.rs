@@ -32,6 +32,9 @@ pub struct VelocityConfig {
     pub wheel_rate_sigma: f64,
     /// Standard deviation of gyro velocity, rad/s.
     pub gyro_rate_sigma: f64,
+    /// Drive and passive tracking wheel displacement variance in m² per metre.
+    pub drive_variance_per_meter: f64,
+    pub pod_variance_per_meter: f64,
     /// Standard deviation of one wheel travel reading, m.
     pub travel_sigma: f64,
     /// Standard deviation of one heading reading, rad.
@@ -52,6 +55,8 @@ impl VelocityConfig {
         bias_process: 0.01,
         wheel_rate_sigma: 0.08,
         gyro_rate_sigma: 0.05,
+        drive_variance_per_meter: 0.04,
+        pod_variance_per_meter: 0.0004,
         travel_sigma: 0.0015,
         heading_sigma: 0.002,
     };
@@ -108,7 +113,21 @@ impl VelocityConfig {
         self
     }
 
+    /// Set independent drive and passive wheel displacement variances in m²/m.
+    #[must_use]
+    pub const fn with_wheel_variances(mut self, drive: f64, passive: f64) -> Self {
+        self.drive_variance_per_meter = drive;
+        self.pod_variance_per_meter = passive;
+        self
+    }
+
     pub fn valid(self) -> bool {
+        if ![self.drive_variance_per_meter, self.pod_variance_per_meter]
+            .into_iter()
+            .all(|v| v.is_finite() && v >= 0.0)
+        {
+            return false;
+        }
         [
             self.linear_process,
             self.angular_process,
@@ -184,7 +203,7 @@ impl Axis {
 
 #[derive(Default)]
 pub(super) struct VelocityEstimator {
-    config: VelocityConfig,
+    pub(super) config: VelocityConfig,
     axes: [Axis; 3],
 }
 
@@ -211,6 +230,7 @@ impl VelocityEstimator {
         movement: ozton_math::geometry::BodyDelta,
         dt: f64,
         observations: MotionObservations,
+        forward_variance: f64,
     ) -> [f64; 3] {
         let c = self.config;
         let direct_forward = observations.forward_rate.filter(|v| v.is_finite());
@@ -237,11 +257,12 @@ impl VelocityEstimator {
                 dt,
                 acceleration.filter(|_| c.acceleration_axes[1]).map(|a| a.y),
                 direct_forward.unwrap_or(movement.translation.y / dt),
-                if direct_forward.is_some() {
-                    c.wheel_rate_sigma.powi(2)
-                } else {
-                    travel_variance
-                },
+                forward_variance
+                    + if direct_forward.is_some() {
+                        c.wheel_rate_sigma.powi(2)
+                    } else {
+                        travel_variance
+                    },
                 c.linear_process,
                 c.bias_process,
             ),

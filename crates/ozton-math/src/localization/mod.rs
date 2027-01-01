@@ -46,6 +46,17 @@ pub mod wheel_fit {
         yaw: Option<Angle>,
         partial: bool,
     ) -> Option<BodyDelta> {
+        fit_wheel_motion_with_variance(observations, yaw, partial).map(|(delta, _)| delta)
+    }
+
+    /// With each row divided by its measurement standard deviation the
+    /// inverse normal matrix gives the covariance of the fitted motion.
+    /// Return just the forward element used by the signed travel state.
+    pub fn fit_wheel_motion_with_variance(
+        observations: impl Iterator<Item = (DVec3, f64)> + Clone,
+        yaw: Option<Angle>,
+        partial: bool,
+    ) -> Option<(BodyDelta, f64)> {
         let yaw_scale = if yaw.is_some() {
             1.0
         } else {
@@ -82,22 +93,30 @@ pub mod wheel_fit {
         };
         if let Some(heading) = yaw {
             if full_planar_rank {
-                return Some(BodyDelta {
-                    translation: solve_planar(rhs.truncate()),
-                    heading,
-                });
+                return Some((
+                    BodyDelta {
+                        translation: solve_planar(rhs.truncate()),
+                        heading,
+                    },
+                    xx / planar_determinant,
+                ));
             }
         } else if normal.determinant() > RANK_TOLERANCE * xx * yy * zz {
-            let result = normal.inverse() * rhs;
-            return Some(BodyDelta {
-                translation: result.truncate(),
-                heading: crate::qty!((result.z / yaw_scale) rad),
-            });
+            let covariance = normal.inverse();
+            let result = covariance * rhs;
+            return Some((
+                BodyDelta {
+                    translation: result.truncate(),
+                    heading: crate::qty!((result.z / yaw_scale) rad),
+                },
+                covariance.y_axis.y,
+            ));
         }
 
         if !partial {
             return None;
         }
+        let mut scale = 1.0;
         let heading = if let Some(heading) = yaw {
             heading.value
         } else if !full_planar_rank {
@@ -109,7 +128,10 @@ pub mod wheel_fit {
             };
             let determinant = along * zz - cross * cross;
             if determinant > RANK_TOLERANCE * along * zz {
+                scale = along * zz / determinant;
                 (along * rhs.z - cross * travel) / determinant / yaw_scale
+            } else if along == 0.0 && zz > 0.0 {
+                rhs.z / zz / yaw_scale
             } else {
                 0.0
             }
@@ -118,22 +140,25 @@ pub mod wheel_fit {
         };
 
         let rhs = rhs.truncate() - normal.z_axis.truncate() * (heading * yaw_scale);
-        let planar = if full_planar_rank {
-            solve_planar(rhs)
+        let (planar, variance) = if full_planar_rank {
+            (solve_planar(rhs), xx / planar_determinant)
         } else {
             // The pseudoinverse of a rank-one normal matrix preserves the
             // measured component and contributes zero on the unobserved axis.
             let trace = xx + yy;
             if trace > RANK_TOLERANCE {
-                rhs / trace
+                (rhs / trace, yy * scale / (trace * trace))
             } else {
-                DVec2::ZERO
+                (DVec2::ZERO, 0.0)
             }
         };
-        (planar.is_finite() && heading.is_finite()).then_some(BodyDelta {
-            translation: planar,
-            heading: crate::qty!((heading) rad),
-        })
+        (planar.is_finite() && heading.is_finite()).then_some((
+            BodyDelta {
+                translation: planar,
+                heading: crate::qty!((heading) rad),
+            },
+            variance,
+        ))
     }
 }
 

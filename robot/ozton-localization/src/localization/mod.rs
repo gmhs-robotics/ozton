@@ -33,7 +33,7 @@ mod observations {
         geometry::compass_heading,
         localization::observation::{
             DisplacementObservation, HeadingObservation, MAX_RANGES, Measurement,
-            ObservationLayout, RangeObservation, SensorSample,
+            ObservationLayout, PoseObservation, RangeObservation, SensorSample,
         },
         uom::si::f64::Length,
     };
@@ -44,6 +44,15 @@ mod observations {
         wheel_sources: Vec<usize>,
         range_sources: Vec<usize>,
         wheel_travel: Vec<Option<Length>>,
+        fixes: Vec<PoseObservation>,
+    }
+
+    pub(super) struct Frame<'a> {
+        pub snapshot: Snapshot,
+        pub wheels: &'a [Option<Length>],
+        pub fixes: &'a [PoseObservation],
+        pub ranges: [Option<RangeObservation>; MAX_RANGES],
+        pub rates: MotionObservations,
     }
 
     impl Observations {
@@ -52,34 +61,41 @@ mod observations {
                 wheel_sources: layout.wheels.iter().map(|&(source, _)| source).collect(),
                 range_sources: layout.ranges.iter().map(|&(source, _)| source).collect(),
                 wheel_travel: vec![None; layout.wheels.len()],
+                fixes: Vec::new(),
             }
         }
 
-        pub(super) fn read(
-            &mut self,
-            sample: SensorSample<'_>,
-        ) -> (
-            Snapshot,
-            &[Option<Length>],
-            [Option<RangeObservation>; MAX_RANGES],
-            MotionObservations,
-        ) {
+        pub(super) fn read(&mut self, sample: SensorSample<'_>) -> Frame<'_> {
             let mut snapshot = Snapshot {
                 time: sample.time,
                 ..Snapshot::default()
             };
             self.wheel_travel.fill(None);
+            self.fixes.clear();
             let mut ranges = [None; MAX_RANGES];
             let mut rates = MotionObservations::default();
             let imu_source = sample.observations.iter().find_map(|observation| {
-                matches!(observation.measurement, Measurement::Heading(_))
-                    .then_some(observation.source)
+                (observation.time == sample.time
+                    && matches!(observation.measurement, Measurement::Heading(_)))
+                .then_some(observation.source)
             });
             for observation in sample.observations {
                 // Kinematic samples must belong to this tracking frame. Range packets
                 // carry their own capture time and are validated by the range gate.
                 let current = observation.time == sample.time;
+                if !current && !matches!(observation.measurement, Measurement::Range(_)) {
+                    continue;
+                }
                 match observation.measurement {
+                    Measurement::AbsolutePose(fix)
+                        if fix.time == sample.time
+                            && fix.position.is_finite()
+                            && fix.heading.is_none_or(|a| a.value.is_finite())
+                            && fix.standard_deviation.is_finite()
+                            && fix.standard_deviation.min_element() > 0.0 =>
+                    {
+                        self.fixes.push(fix);
+                    }
                     Measurement::Displacement(DisplacementObservation::Differential(positions)) => {
                         snapshot.drive = positions;
                     }
@@ -101,17 +117,15 @@ mod observations {
                         };
                         snapshot.imu = heading.value.is_finite().then_some(heading);
                     }
-                    Measurement::Velocity(velocity) if current && velocity.is_finite() => {
+                    Measurement::Velocity(velocity) if velocity.is_finite() => {
                         rates.forward_rate = Some(velocity.y);
                     }
-                    Measurement::Rotation(rate) if current && rate.is_finite() => {
+                    Measurement::Rotation(rate) if rate.is_finite() => {
                         if Some(observation.source) == imu_source || rates.yaw_rate.is_none() {
                             rates.yaw_rate = Some(rate.z);
                         }
                     }
-                    Measurement::Acceleration(acceleration)
-                        if current && acceleration.is_finite() =>
-                    {
+                    Measurement::Acceleration(acceleration) if acceleration.is_finite() => {
                         rates.acceleration = Some(acceleration.truncate());
                     }
                     Measurement::Range(range) => {
@@ -126,7 +140,13 @@ mod observations {
                     _ => {}
                 }
             }
-            (snapshot, &self.wheel_travel, ranges, rates)
+            Frame {
+                snapshot,
+                wheels: &self.wheel_travel,
+                fixes: &self.fixes,
+                ranges,
+                rates,
+            }
         }
     }
 }
@@ -451,7 +471,14 @@ impl<B: Boundary> LocalizationInner<B> {
                 _ => None,
             }
         });
-        let (snapshot, wheels, ranges, mut rates) = self.observations.read(sample);
+        let observations::Frame {
+            snapshot,
+            wheels,
+            fixes,
+            ranges,
+            mut rates,
+        } = self.observations.read(sample);
+        self.wheels.observe(wheels);
         if self.drive.is_none() || self.wheels.has_forward_projection() {
             rates.forward_rate = None;
         }
@@ -459,13 +486,16 @@ impl<B: Boundary> LocalizationInner<B> {
             rates.yaw_rate = None;
             rates.acceleration = None;
         }
-        self.wheels.observe(wheels);
-        let update = match self
-            .localizer
-            .update(snapshot, &ranges, rates, |before, after| {
+        let update = match self.localizer.update_weighted(
+            snapshot,
+            &ranges,
+            fixes,
+            rates,
+            |before, after, config| {
                 self.wheels
-                    .delta(before, after, self.drive, track_width, self.use_imu)
-            }) {
+                    .delta(before, after, self.drive, track_width, self.use_imu, config)
+            },
+        ) {
             Ok(update) => {
                 #[cfg(feature = "logging")]
                 if self.fault.take().is_some() {
