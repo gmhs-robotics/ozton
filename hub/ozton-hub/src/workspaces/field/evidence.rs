@@ -20,9 +20,8 @@ pub(crate) fn overlay(
     let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
     let mut layer = div().absolute().inset_0();
     for (index, (name, [x, y, _])) in pane.comparisons.iter().enumerate() {
-        let Some((anchor, _)) =
-            project_point(matrix, rect, scene::ground(*x as f32, *y as f32, 0.028))
-                .filter(|(p, _)| rect.contains(*p))
+        let Some((anchor, _)) = project_point(matrix, rect, scene::floor(*x as f32, *y as f32))
+            .filter(|(p, _)| rect.contains(*p))
         else {
             continue;
         };

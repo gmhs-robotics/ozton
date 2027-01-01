@@ -1,6 +1,6 @@
 mod intent {
     //! Direct motion references. A point command specifies an endpoint, not a planned spline.
-    use super::{ground, overlays, Color, Row, Session};
+    use super::{floor, ground, overlays, Color, Row, Session};
 
     pub(super) fn draw(session: &Session, t: f64, registration: &Row) {
         for row in session.rows_between("MOTION_TARGET", registration.time.unwrap_or_default(), t) {
@@ -13,7 +13,7 @@ mod intent {
     fn draw_command(row: &Row) -> Option<()> {
         let x = row.num("start_x_m")? as f32;
         let y = row.num("start_y_m")? as f32;
-        let start = ground(x, y, 0.055);
+        let start = floor(x, y);
         let h = row.num("target_heading_rad")? as f32;
         let ref_col = Color::new(0.95, 0.96, 0.98, 0.90);
         if matches!(row.text("command"), "turn" | "turn_to_point" | "swing") {
@@ -26,11 +26,7 @@ mod intent {
             );
             return Some(());
         }
-        let end = ground(
-            row.num("target_x_m")? as f32,
-            row.num("target_y_m")? as f32,
-            0.055,
-        );
+        let end = floor(row.num("target_x_m")? as f32, row.num("target_y_m")? as f32);
         let sweep = row.num("sweep_rad")? as f32;
         let radius = row.num("radius_m")? as f32 * sweep.signum();
         let h0 = row.num("start_heading_rad")? as f32;
@@ -56,7 +52,7 @@ mod recorded_pose {
     //! Field poses from camera observations and offline fusion.
     use ozton_scene::poses::{Source as Stream, MAX_AGE_S};
 
-    use super::{ground, overlays, Config, Pose, Session, Trail};
+    use super::{floor, overlays, Config, Pose, Session, Trail};
     use crate::render3d::Color;
 
     #[derive(Clone, Copy)]
@@ -95,8 +91,8 @@ mod recorded_pose {
                         if at - prior_time <= MAX_AGE_S && identity == prior_identity {
                             let is_future = at > trail.cursor;
                             overlays::stroke(
-                                ground(other.x, other.y, 0.025),
-                                ground(position.x, position.y, 0.025),
+                                floor(other.x, other.y),
+                                floor(position.x, position.y),
                                 if is_future { 1.4 } else { 2.2 },
                                 trail.color(at, self.color()),
                                 !is_future,
@@ -120,7 +116,7 @@ mod recorded_pose {
                     super::chassis::center_markers(position, cfg);
                 }
                 if gizmos.outline {
-                    super::outline(position, cfg, 0.028, self.color(), false);
+                    super::outline(position, cfg, self.color(), false);
                 }
             }
         }
@@ -144,20 +140,31 @@ pub struct Pose {
     pub(crate) h: f32,
 }
 impl Pose {
+    fn from_truth(pose: TruthPose3D, clockwise: bool) -> Self {
+        Self {
+            x: pose.x,
+            y: pose.y,
+            h: if clockwise {
+                -pose.heading
+            } else {
+                pose.heading
+            },
+        }
+    }
+
     fn read(row: &Row) -> Option<Self> {
         ozton_scene::poses::Pose::read(row).map(Into::into)
     }
-    fn at(self, right: f32, forward: f32, height: f32, cfg: &Config) -> Vec3 {
+    fn at(self, right: f32, forward: f32, cfg: &Config) -> Vec3 {
         let a = if cfg.clockwise_heading {
             self.h
         } else {
             -self.h
         };
         let (s, c) = a.sin_cos();
-        ground(
+        floor(
             self.x + right * c + forward * s,
             self.y - right * s + forward * c,
-            height,
         )
     }
     fn world_transform(self, cfg: &Config) -> Mat4 {
@@ -172,6 +179,13 @@ impl Pose {
         .transform(clockwise_heading)
     }
 }
+// A millimetre clears the tile depth buffer without visible parallax between layers.
+pub(crate) const FLOOR_Y: f32 = 0.001;
+
+pub(crate) fn floor(x: f32, y: f32) -> Vec3 {
+    ground(x, y, FLOOR_Y)
+}
+
 pub fn ground(x: f32, y: f32, h: f32) -> Vec3 {
     vec3(x, h, -y)
 }
@@ -255,9 +269,9 @@ pub(crate) use field::{draw_judgments, draw_obstacles, FieldState};
 mod chassis {
     use super::*;
 
-    pub(super) fn outline(p: Pose, cfg: &Config, h: f32, c: Color, primary: bool) {
+    pub(super) fn outline(p: Pose, cfg: &Config, c: Color, primary: bool) {
         overlays::footprint(
-            |right, forward| p.at(right, forward, h, cfg),
+            |right, forward| p.at(right, forward, cfg),
             cfg.robot_center_right_m,
             cfg.robot_center_forward_m,
             cfg.robot_width_m / 2.0,
@@ -267,13 +281,8 @@ mod chassis {
         );
     }
     pub(super) fn center_markers(p: Pose, cfg: &Config) {
-        let center = p.at(
-            cfg.robot_center_right_m,
-            cfg.robot_center_forward_m,
-            0.016,
-            cfg,
-        );
-        let origin = p.at(0.0, 0.0, 0.016, cfg);
+        let center = p.at(cfg.robot_center_right_m, cfg.robot_center_forward_m, cfg);
+        let origin = p.at(0.0, 0.0, cfg);
         let show_offset =
             (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4);
         overlays::center_markers(origin, center, show_offset);
@@ -289,7 +298,7 @@ mod chassis {
             let world = p.world_transform(cfg);
             model.draw_sim_in_frame(world, motion.map(|f| &f.bodies), world, None);
             if gizmos.outline {
-                outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
+                outline(p, cfg, Color::new(0.95, 0.96, 0.98, 0.95), true);
             }
             if gizmos.centers {
                 center_markers(p, cfg);
@@ -299,7 +308,7 @@ mod chassis {
 }
 use chassis::{chassis, outline};
 mod world;
-use world::{chassis_3d, draw_rotated_box};
+use world::draw_rotated_box;
 mod simulation {
     use super::*;
 
@@ -364,7 +373,14 @@ mod simulation {
         // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
         {
             let pose_3d = truth.pose;
-            let world = chassis_3d(pose_3d, cfg, robot_model, scene, gizmos.centers);
+            let world = pose_3d.world_transform();
+            if let Some(model) = robot_model {
+                model.draw_resolved(world, scene);
+            }
+            let footprint = Pose::from_truth(pose_3d, cfg.clockwise_heading);
+            if gizmos.centers {
+                chassis::center_markers(footprint, cfg);
+            }
             let contact = truth.colliding && gizmos.collisions;
             if gizmos.outline || contact {
                 let ring = if contact {
@@ -372,7 +388,7 @@ mod simulation {
                 } else {
                     trail_color
                 };
-                world::outline_world(pose_3d, world, cfg, 0.012, ring, true);
+                outline(footprint, cfg, ring, true);
             }
             if gizmos.estimate {
                 if let (Some(model), Some(pose)) = (robot_model, estimate) {
@@ -402,7 +418,7 @@ fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
     let r1 = 2.0 * ((xx + yy + d) / 2.0).max(0.0).sqrt();
     let r2 = 2.0 * ((xx + yy - d) / 2.0).max(0.0).sqrt();
     overlays::ellipse(
-        ground(p.x, p.y, 0.016),
+        floor(p.x, p.y),
         r1 as f32,
         r2 as f32,
         a as f32,
@@ -461,6 +477,59 @@ mod gizmos {
     mod tests {
         use super::*;
         use crate::replay::Replay;
+
+        #[test]
+        fn simulated_footprints_ignore_chassis_height_and_tilt() {
+            use super::super::{floor, Config, Pose, TruthPose3D};
+            let truth = TruthPose3D {
+                x: 1.,
+                y: -0.5,
+                z: 0.2,
+                pitch: 0.4,
+                roll: -0.2,
+                heading: std::f32::consts::FRAC_PI_2,
+            };
+            for clockwise_heading in [true, false] {
+                let cfg = Config {
+                    clockwise_heading,
+                    ..Default::default()
+                };
+                let pose = Pose::from_truth(truth, clockwise_heading);
+                assert!(pose.at(0.1, 0.2, &cfg).distance(floor(0.8, -0.4)) < 1e-6);
+            }
+        }
+
+        #[test]
+        fn placement_and_picking_share_the_floor_plane() {
+            use super::super::*;
+            let cfg = Config::default();
+            let pose = Pose {
+                x: 0.1,
+                y: -0.2,
+                h: 0.3,
+            };
+            set_camera(&Camera3D::default(), Default::default());
+            draw_start_placement(
+                pose,
+                &cfg,
+                None,
+                PlacementState::default(),
+                Gizmos::simulation(),
+            );
+            let pass = take_scene_pass().unwrap();
+            assert!(!pass.lines.is_empty() && !pass.overlay_tris.is_empty());
+            for line in pass.lines.iter().chain(&pass.underlay_lines) {
+                assert_eq!([line.a[1], line.b[1]], [FLOOR_Y; 2]);
+            }
+            assert!(pass
+                .overlay_tris
+                .iter()
+                .all(|vertex| vertex.pos[1] == FLOOR_Y));
+            let handle = placement::rotate_handle_pos(pose, &cfg);
+            let eye = vec3(1.5, 0.4, 1.2);
+            let [x, y] = placement::ray_ground_point(eye, (handle - eye) * 2.).unwrap();
+            assert!(handle.distance(floor(x, y)) < 1e-6);
+        }
 
         #[test]
         fn hiding_gizmos_preserves_choices_and_game_scoring() {
@@ -578,7 +647,7 @@ fn draw_inner(
                 .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
                 .and_then(Pose::read)
             {
-                outline(p, cfg, 0.025 + i as f32 * 0.005, path_color(i), false);
+                outline(p, cfg, path_color(i), false);
             }
         }
     }
@@ -591,7 +660,7 @@ fn draw_inner(
                 .into_iter()
                 .filter(|r| r.line > reg.line && r.line < next_registration)
                 .filter_map(Pose::read)
-                .map(|p| ground(p.x, p.y, 0.055))
+                .map(|p| floor(p.x, p.y))
                 .collect();
             let ref_col = Color::new(0.95, 0.96, 0.98, 0.90);
             overlays::dashed_polyline(&pts, 0.048, 0.032, 2.2, ref_col);
@@ -608,8 +677,8 @@ fn draw_inner(
         .map(|sample| Pose::from(sample.value));
     if let Some(p) = start {
         let start_col = Color::new(0.31, 0.75, 0.38, 0.85);
-        outline(p, cfg, 0.03, start_col, false);
-        overlays::target_ring(ground(p.x, p.y, 0.03), 0.032, start_col);
+        outline(p, cfg, start_col, false);
+        overlays::target_ring(floor(p.x, p.y), 0.032, start_col);
     }
     if let Some(p) = estimate {
         if draw_estimate_chassis {
@@ -620,10 +689,10 @@ fn draw_inner(
                 }
             }
             if gizmos.outline {
-                outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
+                outline(p, cfg, Color::new(0.95, 0.96, 0.98, 0.95), true);
             }
         } else if gizmos.estimate {
-            outline(p, cfg, 0.018, Color::new(0.96, 0.77, 0.09, 0.90), false);
+            outline(p, cfg, Color::new(0.96, 0.77, 0.09, 0.90), false);
         }
         let recent = |enabled: bool, stream: &str| {
             if !enabled {
@@ -641,8 +710,8 @@ fn draw_inner(
         if let Some(r) = recent(gizmos.velocity, "LOCALIZATION") {
             if let (Some(f), Some(v)) = (r.num("forward_mps"), r.num("lateral_mps")) {
                 overlays::arrow(
-                    p.at(0.0, 0.0, 0.045, cfg),
-                    p.at(v as f32 * 0.25, f as f32 * 0.25, 0.045, cfg),
+                    p.at(0.0, 0.0, cfg),
+                    p.at(v as f32 * 0.25, f as f32 * 0.25, cfg),
                     2.6,
                     0.068,
                     Color::new(0.96, 0.77, 0.09, 0.96),
@@ -685,13 +754,12 @@ fn draw_inner(
                     continue;
                 };
                 let bearing = m.bearing_deg.to_radians();
-                let origin = sensor_pose.at(m.right_m, m.forward_m, m.height_m, cfg);
+                let origin = sensor_pose.at(m.right_m, m.forward_m, cfg);
                 // Raw measured range only. No raycast, prediction, clipping or snapped endpoints.
                 if let Some(d) = r.num("distance_m").filter(|d| *d > 0.0) {
                     let endpoint = sensor_pose.at(
                         m.right_m - bearing.sin() * d as f32,
                         m.forward_m + bearing.cos() * d as f32,
-                        m.height_m,
                         cfg,
                     );
                     let c = range_color(&k);
@@ -702,8 +770,8 @@ fn draw_inner(
         if let Some(r) = recent(gizmos.candidate, "MCL") {
             if let (Some(x), Some(y)) = (r.num("candidate_x_m"), r.num("candidate_y_m")) {
                 let mcl_col = Color::new(0.84, 0.42, 0.92, 0.92);
-                let a = ground(p.x, p.y, 0.035);
-                let b = ground(x as f32, y as f32, 0.035);
+                let a = floor(p.x, p.y);
+                let b = floor(x as f32, y as f32);
                 overlays::dashed_polyline(&[a, b], 0.036, 0.024, 1.8, mcl_col);
                 overlays::target_ring(b, 0.032, mcl_col);
             }
@@ -734,7 +802,7 @@ pub(crate) fn draw_setup(
     if let Some(model) = robot_model {
         model.draw_setup(p.world_transform(cfg), appearance);
     } else {
-        outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), false);
+        outline(p, cfg, Color::new(0.95, 0.96, 0.98, 0.95), false);
     }
     if let Some(string) = appearance.string {
         crate::models::robot::rigging::draw_string(
@@ -793,7 +861,7 @@ pub(crate) fn draw_comparison(
                 Some(Color { a: 0.22, ..color }),
             );
         }
-        outline(p, cfg, 0.028, color, false);
+        outline(p, cfg, color, false);
     }
 }
 

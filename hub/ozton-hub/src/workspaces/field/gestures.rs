@@ -138,7 +138,7 @@ impl Hub {
         let drag = match hit {
             PlacementPart::Handle => PlacementDrag::Rotate,
             PlacementPart::Body => {
-                let grab_offset_xy = scene::placement::ray_ground_point(origin, step, 0.0)
+                let grab_offset_xy = scene::placement::ray_ground_point(origin, step)
                     .map_or([0.0, 0.0], |[gx, gy]| [pose.x - gx, pose.y - gy]);
                 PlacementDrag::Translate { grab_offset_xy }
             }
@@ -180,7 +180,7 @@ impl Hub {
             };
             let updated = match drag {
                 PlacementDrag::Translate { grab_offset_xy } => {
-                    scene::placement::ray_ground_point(origin, step, 0.0).map(|[gx, gy]| {
+                    scene::placement::ray_ground_point(origin, step).map(|[gx, gy]| {
                         (
                             f64::from(gx + grab_offset_xy[0]),
                             f64::from(gy + grab_offset_xy[1]),
@@ -188,8 +188,8 @@ impl Hub {
                         )
                     })
                 }
-                PlacementDrag::Rotate => scene::placement::ray_ground_point(origin, step, 0.024)
-                    .and_then(|target| {
+                PlacementDrag::Rotate => {
+                    scene::placement::ray_ground_point(origin, step).and_then(|target| {
                         let mut h = scene::placement::heading_toward(
                             [pose.x, pose.y],
                             target,
@@ -200,7 +200,8 @@ impl Hub {
                             h = (h / step_rad).round() * step_rad;
                         }
                         Some((f64::from(pose.x), f64::from(pose.y), f64::from(h)))
-                    }),
+                    })
+                }
             };
             if let Some((x, y, h)) = updated {
                 if let Some(tab) = self.model.field.tab_mut(id) {
