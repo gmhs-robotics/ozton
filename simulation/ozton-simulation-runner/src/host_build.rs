@@ -9,6 +9,7 @@ use std::{
 
 use cargo_metadata::{Message, TargetKind};
 use ozton_analysis::deploy::{BuildRevisions, CancellationToken};
+use ozton_simulator::launch::Settings;
 
 use crate::RunError;
 
@@ -65,6 +66,13 @@ pub fn build_host_with_features(
         "patch.crates-io.vex-sdk-mock.path={}",
         toml::Value::String(sim_sdk.to_owned()),
     );
+    // Keep the serial Rapier build for the default. Cargo's target cfg reaches
+    // the patched SDK through vexide without changing an application's features.
+    let rustflags = if Settings::from_environment().physics_threads()? > 1 {
+        r#"build.rustflags=["-Ctarget-cpu=native","--cfg=ozton_parallel_physics"]"#
+    } else {
+        r#"build.rustflags=["-Ctarget-cpu=native"]"#
+    };
     let (mut cmd, version) = cargo_command(&root, cancel.as_ref(), &mut on_line)?;
     on_line(&version);
     BuildRevisions::capture(&root).configure_release(&mut cmd, target);
@@ -83,7 +91,7 @@ pub fn build_host_with_features(
         .args(["--config", "profile.release.codegen-units=1"])
         // This executable runs locally. Let Rapier use the host's SIMD instructions.
         // Cargo gives explicit RUSTFLAGS and target-specific flags precedence.
-        .args(["--config", r#"build.rustflags=["-Ctarget-cpu=native"]"#])
+        .args(["--config", rustflags])
         .arg("--message-format=json-render-diagnostics");
 
     if let Some(name) = manifest
