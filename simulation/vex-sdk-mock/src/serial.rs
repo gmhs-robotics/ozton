@@ -32,12 +32,22 @@ pub unsafe extern "C" fn vexSerialWriteBuffer(channel: u32, data: *const u8, dat
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vexSerialReadChar(_channel: u32) -> i32 {
+pub extern "C" fn vexSerialReadChar(channel: u32) -> i32 {
+    if channel == 1
+        && let Ok(mut world) = world().lock()
+    {
+        return world.ipc.usb_input.pop_front().map_or(-1, i32::from);
+    }
     -1
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vexSerialPeekChar(_channel: u32) -> i32 {
+pub extern "C" fn vexSerialPeekChar(channel: u32) -> i32 {
+    if channel == 1
+        && let Ok(world) = world().lock()
+    {
+        return world.ipc.usb_input.front().copied().map_or(-1, i32::from);
+    }
     -1
 }
 

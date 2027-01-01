@@ -3,7 +3,6 @@
     "default": {
       "field_id": "override_match",
       "heading_rad": 0.0,
-      "startup_touches": [],
       "x_m": 1.2,
       "y_m": 0.0
     }

@@ -33,8 +33,6 @@ logging-all = [
     "log-custom", "log-mcl-particles",
 ]
 
-[target.'cfg(target_os = "vexos")'.dependencies]
-vex-sdk = { version = "0.29", optional = true }
-
 [dependencies]
 ozton-log.workspace = true
+vex-sdk = { version = "0.29", optional = true }

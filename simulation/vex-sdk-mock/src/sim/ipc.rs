@@ -1,6 +1,6 @@
 //! Non-blocking Unix-socket IPC bridge between `ozton-sim` and `ozton-hub`.
 
-use std::io::{ErrorKind, Read, Seek, Write};
+use std::io::{ErrorKind, Read, Write};
 
 pub use ozton_simulator::protocol::{
     CMD_CONTROLLER, CMD_COOL_MOTORS, CMD_QUIT, CMD_RECHARGE_BATTERY, CMD_RESET_POSE,
@@ -17,12 +17,11 @@ use ozton_simulator::{
 pub struct IpcClient {
     stream: Option<UnixStream>,
     failure: Option<std::io::Error>,
-    stdout: Option<std::fs::File>,
-    stdout_offset: u64,
     log_file: Option<std::fs::File>,
     stream_display: bool,
     stream_scene: bool,
     serial_buf: Vec<u8>,
+    pub(crate) usb_input: std::collections::VecDeque<u8>,
     frames: FrameDecoder,
     tx_buf: Vec<u8>,
     scene: SceneEncoder,
@@ -50,16 +49,14 @@ impl IpcClient {
         let log_file = super::launch::settings()
             .get("OZTON_SIM_LOG_FILE")
             .and_then(|path| std::fs::File::create(path).ok());
-        let stdout = stream.as_ref().and_then(|_| robot_stdout().ok());
         Self {
             stream,
             failure: None,
-            stdout,
-            stdout_offset: 0,
             log_file,
             stream_display: super::launch::settings().get("OZTON_SIM_DISPLAY") != Some("0"),
             stream_scene: super::launch::settings().get("OZTON_SIM_SCENE") != Some("0"),
             serial_buf: Vec::with_capacity(4096),
+            usb_input: Default::default(),
             frames: FrameDecoder::with_capacity(256),
             tx_buf: Vec::new(),
             scene: SceneEncoder::default(),
@@ -102,13 +99,8 @@ impl IpcClient {
         self.serial_buf = payload;
     }
 
-    fn flush_output(&mut self) {
-        self.flush_serial();
-        self.publish_stdout();
-    }
-
     pub(crate) fn finish(&mut self) -> std::io::Result<()> {
-        self.flush_output();
+        self.flush_serial();
         if let Some(error) = self.failure.take() {
             return Err(error);
         }
@@ -120,21 +112,9 @@ impl IpcClient {
         Ok(())
     }
 
-    fn publish_stdout(&mut self) {
-        if let Some(offset) = self
-            .stdout
-            .as_mut()
-            .and_then(|file| file.stream_position().ok())
-            && offset != self.stdout_offset
-        {
-            self.stdout_offset = offset;
-            self.send_frame(ozton_simulator::protocol::MSG_STDOUT, &offset.to_le_bytes());
-        }
-    }
-
     pub(super) fn observe(&mut self, frame: SceneFrame<'_>) {
         if matches!(frame, SceneFrame::Truth(_)) {
-            self.flush_output();
+            self.flush_serial();
         }
         if self.stream.is_none() {
             return;
@@ -232,23 +212,4 @@ fn write_frame(stream: &mut UnixStream, mut data: &[u8]) -> std::io::Result<()> 
         }
     }
     Ok(())
-}
-
-fn robot_stdout() -> std::io::Result<std::fs::File> {
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsFd;
-        std::io::stdout()
-            .as_fd()
-            .try_clone_to_owned()
-            .map(Into::into)
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsHandle;
-        std::io::stdout()
-            .as_handle()
-            .try_clone_to_owned()
-            .map(Into::into)
-    }
 }

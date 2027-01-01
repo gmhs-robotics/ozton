@@ -32,12 +32,15 @@ Call `recent_activity` first to see current sessions, recent events and failures
 
 ## Submit a repeatable job
 
-On a trusted project with simulation access, call `sim_routes` to build the host program and discover its route labels. For the unchanged drivetrain starter, use these arguments with `sim_job_submit`.
+In Hub, choose **Build simulation** to prepare the executable and load its route choices. Select a routine and starting placement, then start the run. The runner boots the robot disabled, selects the routine over virtual USB, and waits for firmware acceptance before enabling autonomous.
+
+For an agent, `sim_routes` prepares the executable and reads the same route choices. Subsequent jobs reuse that executable across routes, seeds, and simulation settings. Choose **Rebuild simulation** or call `sim_routes` with `rebuild: true` after changing the robot code. For the drivetrain starter, use these arguments with `sim_job_submit`.
 
 ```json
 {
   "kind": "batch",
   "route": "Drivetrain Test",
+  "placement": "default",
   "mode": "auton",
   "duration_s": 10,
   "seeds": [41, 42, 43],

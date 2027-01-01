@@ -4,9 +4,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+use ozton_simulation_runner::batch::jobs::{select_and_start, Route};
 use ozton_simulator::{
+    competition::RunMode,
     local_socket::{UnixListener, UnixStream},
-    protocol::{encode_frame, CMD_SAMPLE_SCENE},
+    protocol::{encode_frame, SimSpeed, CMD_SAMPLE_SCENE},
 };
 
 use super::{commands::flush_frame, LiveViewport, SimCommand};
@@ -63,6 +65,41 @@ impl Connection {
                 pending.extend(frame);
             }
         }
+    }
+
+    pub fn start_route(
+        &mut self,
+        route: &Route,
+        mode: RunMode,
+        speed: SimSpeed,
+    ) -> Result<Vec<u8>, crate::HubError> {
+        if self.quit {
+            return Ok(Vec::new());
+        }
+        self.stream.set_nonblocking(false)?;
+        self.stream
+            .set_read_timeout(Some(Duration::from_millis(25)))?;
+        self.stream
+            .set_write_timeout(Some(Duration::from_secs(1)))?;
+        let result = select_and_start(&mut self.stream, route, mode, speed, || loop {
+            let command = match self.commands.try_recv() {
+                Ok(command) => command,
+                Err(TryRecvError::Disconnected) => SimCommand::Quit,
+                Err(TryRecvError::Empty) => return false,
+            };
+            self.quit = matches!(command, SimCommand::Quit);
+            if let Some(frame) = command.frame() {
+                self.pending.extend(frame);
+            }
+            if self.quit {
+                return true;
+            }
+        });
+        self.stream.set_nonblocking(true)?;
+        if self.quit {
+            return Ok(Vec::new());
+        }
+        Ok(result?)
     }
 
     pub fn send_commands(&mut self, viewport: &LiveViewport) -> io::Result<()> {

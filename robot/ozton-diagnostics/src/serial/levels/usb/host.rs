@@ -1,4 +1,4 @@
-//! Native simulator output is unframed and lossless under normal load.
+//! The mock USB serial channel accepts complete OZLOG frames.
 use std::{collections::VecDeque, sync::Mutex};
 
 use ozton_log::{self as wire, Value};
@@ -55,13 +55,12 @@ pub(in super::super) fn flush() {
     if queue.bytes.is_empty() {
         return;
     }
-    use std::io::Write;
-
-    let mut stdout = std::io::stdout().lock();
     let bytes = queue.bytes.make_contiguous();
-    if let Ok(written) = stdout.write(bytes) {
+    // SAFETY: Channel 1 is USB serial and the slice lives through the write.
+    let written = unsafe { vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), bytes.len() as u32) };
+    if let Ok(written) = usize::try_from(written) {
+        let written = written.min(queue.bytes.len());
         queue.bytes.drain(..written);
-        let _ = stdout.flush();
     }
 }
 
