@@ -163,6 +163,13 @@ impl Basic {
     pub fn go_to(self, point: DVec2) -> SeekMotion<'static> {
         self.to_point(point)
     }
+    /// Bring a fixed robot-local point (right, forward in metres) onto a field point.
+    /// The forward component sets travel direction. Zero offset behaves like `go_to`.
+    /// A purely lateral offset cannot steer the tool onto the point and is rejected.
+    pub fn go_to_with_offset(self, target: DVec2, offset: DVec2) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::Point(target, offset))
+    }
+
     pub fn go_to_pose(self, pose: Pose) -> SeekMotion<'static> {
         self.to_pose(pose)
     }
@@ -201,7 +208,7 @@ impl Basic {
     }
 
     pub fn to_point(self, point: DVec2) -> SeekMotion<'static> {
-        SeekMotion::new(self.engine, Command::Point(point))
+        SeekMotion::new(self.engine, Command::Point(point, DVec2::ZERO))
     }
 
     pub fn point(self, point: DVec2) -> SeekMotion<'static> {

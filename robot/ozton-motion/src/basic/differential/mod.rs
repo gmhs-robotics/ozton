@@ -247,8 +247,8 @@ impl DifferentialFeedback {
         feedback: Feedback,
     ) -> Option<f64> {
         match target {
-            DifferentialTarget::DriveToPoint { target, .. } => {
-                Some(feedback.pose.position.distance(*target))
+            DifferentialTarget::DriveToPoint { target, offset, .. } => {
+                Some(feedback.pose.transform_point(*offset).distance(*target))
             }
             DifferentialTarget::DriveToPose { target, .. } => {
                 Some(feedback.pose.position.distance(target.position))
@@ -401,11 +401,12 @@ impl DifferentialFeedback {
             }
             DifferentialTarget::DriveToPoint {
                 target,
+                offset,
                 reverse,
                 maximum_speed,
             } => {
                 let delta = *target - feedback.pose.position;
-                let distance = delta.length();
+                let distance = feedback.pose.transform_point(*offset).distance(*target);
                 let reached = distance <= options.position_tolerance.value;
                 if reached {
                     let desired = if slow {
@@ -418,9 +419,13 @@ impl DifferentialFeedback {
                     };
                     return (desired, slow);
                 }
+                // Keep the bearing tied to the axle so it stays defined as the tool
+                // reaches its target. A negative range error backs out an overshoot.
                 let bearing = ozton_math::geometry::bearing(delta);
                 let opposite = ozton_math::qty!(180 deg);
-                let heading = error_at(if *reverse {
+                let heading = error_at(if *offset != DVec2::ZERO {
+                    bearing - ozton_math::geometry::bearing(*offset)
+                } else if *reverse {
                     bearing + opposite
                 } else {
                     bearing
@@ -436,7 +441,7 @@ impl DifferentialFeedback {
                 };
                 let linear = forward(
                     &mut self.pid,
-                    sign * distance * heading.cos().max(0.0),
+                    sign * (delta.length() - offset.length()) * heading.cos().max(0.0),
                     maximum_speed.value.min(coast_cap),
                 );
                 let turn = angular(&mut self.pid, heading);

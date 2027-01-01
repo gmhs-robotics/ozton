@@ -19,6 +19,7 @@ pub enum DifferentialTarget {
     },
     DriveToPoint {
         target: DVec2,
+        offset: DVec2,
         reverse: bool,
         maximum_speed: Velocity,
     },
