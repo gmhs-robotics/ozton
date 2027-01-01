@@ -1,11 +1,15 @@
-use super::{
-    PREFIX, PoseMethod, RobotPose, SYNC, Source, StreamId, Value, crc, decode::frame_len, flat,
-};
+use std::ops::Range;
+
+use super::{PREFIX, RobotPose, SYNC, StreamId, Value, crc, decode::frame_len};
 
 /// A validated record with its original, transport-independent frame.
 #[derive(Clone, Debug)]
 pub struct Packet {
     bytes: Vec<u8>,
+    stream: StreamId,
+    micros: Option<u64>,
+    after_stream: usize,
+    kind: Range<usize>,
 }
 
 impl Packet {
@@ -17,41 +21,31 @@ impl Packet {
     }
 
     pub(super) fn from_sized_frame(frame: &[u8]) -> Option<Self> {
-        let checksum = frame.len() - 2;
-        let expected = u16::from_le_bytes(frame[checksum..].try_into().ok()?);
-        let payload = &frame[PREFIX..checksum];
-        if crc(&frame[SYNC.len()..checksum]) != expected
-            || !flat::record_buffer_has_identifier(payload)
-        {
+        let end = frame.len() - 2;
+        let expected = u16::from_le_bytes(frame[end..].try_into().ok()?);
+        if crc(&frame[SYNC.len()..end]) != expected {
             return None;
         }
-        let record = flat::root_as_record(payload).ok()?;
-        match record.payload_type() {
-            flat::Payload::StreamSource => {
-                Source::from_flat(record.payload_as_stream_source()?.category())?;
-                if record.timestamp_us().is_some() {
-                    return None;
-                }
-            }
-            flat::Payload::RobotPose => {
-                let pose = record.payload_as_robot_pose()?;
-                RobotPose::from_flat(pose)?;
-                valid_fields(pose.fields(), |name| {
-                    super::pose::check_context_name(name, pose.observation().is_some()).is_ok()
-                })?;
-            }
-            flat::Payload::CameraPose => {
-                record.payload_as_camera_pose()?;
-            }
-            flat::Payload::Event => {
-                let event = record.payload_as_event()?;
-                super::encode::check_event_kind(event.kind()).ok()?;
-                valid_fields(event.fields(), |_| true)?;
-            }
+        let mut input = Input(&frame[PREFIX..end]);
+        let stream = input.integer()?;
+        let after_stream = end - input.0.len();
+        let micros = match input.byte()? {
+            0 => None,
+            1 => Some(input.integer()?),
             _ => return None,
+        };
+        let kind = input.label()?;
+        let kind_end = end - input.0.len();
+        let kind = kind_end - kind.len()..kind_end;
+        while !input.0.is_empty() {
+            input.field()?;
         }
         Some(Self {
             bytes: frame.to_vec(),
+            stream,
+            micros,
+            after_stream,
+            kind,
         })
     }
 
@@ -59,137 +53,100 @@ impl Packet {
         &self.bytes
     }
 
-    pub fn record(&self) -> flat::Record<'_> {
-        // SAFETY: construction verifies the identifier and payload. The bytes are immutable.
-        unsafe { flat::root_as_record_unchecked(&self.bytes[PREFIX..self.bytes.len() - 2]) }
+    pub(super) fn after_stream(&self) -> &[u8] {
+        &self.bytes[self.after_stream..self.bytes.len() - 2]
     }
 
     pub fn stream_id(&self) -> StreamId {
-        self.record().stream_id()
+        self.stream
     }
 
     pub fn micros(&self) -> Option<u64> {
-        self.record().timestamp_us()
+        self.micros
     }
 
-    #[allow(
-        clippy::expect_used,
-        reason = "construction validates the payload union"
-    )]
     pub fn kind(&self) -> &str {
-        let record = self.record();
-        match record.payload_type() {
-            flat::Payload::StreamSource => Source::KIND,
-            flat::Payload::RobotPose => "ROBOT_POSE",
-            flat::Payload::CameraPose => "CAMERA_POSE",
-            _ => record.payload_as_event().expect("validated record").kind(),
-        }
+        std::str::from_utf8(&self.bytes[self.kind.clone()]).unwrap_or_default()
     }
 
     pub fn robot_pose(&self) -> Option<RobotPose> {
-        RobotPose::from_flat(self.record().payload_as_robot_pose()?)
-    }
-
-    #[allow(clippy::expect_used, reason = "construction validates the enum values")]
-    pub fn fields(&self) -> impl Iterator<Item = (&str, Value<'_>)> {
-        let record = self.record();
-        let mut typed = [None; 14];
-        let mut extensions = None;
-        if let Some(pose) = record.payload_as_robot_pose() {
-            typed[0] = Some((
-                "method",
-                Value::Text(
-                    PoseMethod::from_flat(pose.method())
-                        .expect("validated method")
-                        .label(),
-                ),
-            ));
-            typed[1..4].copy_from_slice(&position_fields(pose.position()));
-            typed[4] = pose.x_std_m().map(|v| ("x_std_m", Value::Number(v)));
-            typed[5] = pose.y_std_m().map(|v| ("y_std_m", Value::Number(v)));
-            typed[6] = pose
-                .heading_std_rad()
-                .map(|v| ("heading_std_rad", Value::Number(v)));
-            if let Some(observation) = pose.observation() {
-                typed[7..10].copy_from_slice(&identity_fields(
-                    observation.sequence(),
-                    observation.field_map(),
-                ));
-                typed[10] = Some(("lock_id", Value::Text(observation.lock_id())));
-                typed[11] = Some(("tag_id", Value::Unsigned(observation.tag_id())));
-                typed[12] = Some(("confidence", Value::Number(observation.confidence())));
-                typed[13] = Some((
-                    "reprojection_rmse_px",
-                    Value::Number(observation.reprojection_rmse_px()),
-                ));
-            }
-            extensions = pose.fields();
-        } else if let Some(camera) = record.payload_as_camera_pose() {
-            typed[1..4].copy_from_slice(&position_fields(camera.position()));
-            typed[7..10].copy_from_slice(&identity_fields(camera.sequence(), camera.field_map()));
-        } else if let Some(source) = record.payload_as_stream_source() {
-            typed[0] = Some((
-                "category",
-                Value::Text(
-                    Source::from_flat(source.category())
-                        .expect("validated source")
-                        .label(),
-                ),
-            ));
-        } else if let Some(event) = record.payload_as_event() {
-            extensions = event.fields();
-        }
-        typed.into_iter().flatten().chain(
-            extensions
-                .into_iter()
-                .flat_map(|fields| fields.iter())
-                .filter_map(decoded_field),
-        )
-    }
-}
-
-type NamedValue<'a> = Option<(&'a str, Value<'a>)>;
-
-fn position_fields(position: &flat::PlanarPose) -> [NamedValue<'_>; 3] {
-    [
-        Some(("x_m", Value::Number(position.x_m()))),
-        Some(("y_m", Value::Number(position.y_m()))),
-        Some(("heading_rad", Value::Number(position.heading_rad()))),
-    ]
-}
-
-fn identity_fields(sequence: u64, map: flat::FieldMap<'_>) -> [NamedValue<'_>; 3] {
-    [
-        Some(("sequence", Value::Unsigned(sequence))),
-        Some(("field_map_id", Value::Text(map.id()))),
-        Some(("field_map_revision", Value::Unsigned(map.revision()))),
-    ]
-}
-
-type FieldVector<'a> = flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<flat::Field<'a>>>;
-
-fn valid_fields(fields: Option<FieldVector<'_>>, valid_name: impl Fn(&str) -> bool) -> Option<()> {
-    for field in fields.into_iter().flat_map(|fields| fields.iter()) {
-        super::encode::check_label(field.name()).ok()?;
-        if !valid_name(field.name()) {
+        if self.kind() != "ROBOT_POSE" {
             return None;
         }
-        decoded_field(field)?;
+        RobotPose::from_fields(|name| self.value(name))
     }
-    Some(())
+
+    pub fn value(&self, name: &str) -> Option<Value<'_>> {
+        self.fields()
+            .filter(|(key, _)| *key == name)
+            .last()
+            .map(|(_, value)| value)
+    }
+
+    pub fn fields(&self) -> impl Iterator<Item = (&str, Value<'_>)> {
+        let mut input = Input(&self.bytes[self.kind.end..self.bytes.len() - 2]);
+        std::iter::from_fn(move || input.field())
+    }
 }
 
-fn decoded_field(field: flat::Field<'_>) -> Option<(&str, Value<'_>)> {
-    use flat::FieldType;
-    let scalar = field.scalar();
-    let value = match field.type_() {
-        FieldType::Text => Value::Text(field.text()?),
-        FieldType::Bytes => Value::Bytes(field.bytes()?.bytes()),
-        FieldType::Bool if scalar <= 1 => Value::Bool(scalar != 0),
-        FieldType::Unsigned => Value::Unsigned(scalar),
-        FieldType::Signed => Value::Signed(scalar as i64),
-        FieldType::Number => Value::Number(f64::from_bits(scalar)),
-        _ => return None,
-    };
-    Some((field.name(), value))
+struct Input<'a>(&'a [u8]);
+
+impl<'a> Input<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (value, rest) = self.0.split_at_checked(count)?;
+        self.0 = rest;
+        Some(value)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        Some(*self.take(1)?.first()?)
+    }
+
+    fn integer(&mut self) -> Option<u64> {
+        let mut value = 0;
+        for shift in (0..64).step_by(7) {
+            let byte = self.byte()?;
+            if shift == 63 && byte > 1 {
+                return None;
+            }
+            value |= u64::from(byte & 127) << shift;
+            if byte < 128 {
+                return (shift == 0 || byte != 0).then_some(value);
+            }
+        }
+        None
+    }
+
+    fn label(&mut self) -> Option<&'a str> {
+        let size = usize::from(self.byte()?);
+        if size == 0 {
+            return None;
+        }
+        std::str::from_utf8(self.take(size)?).ok()
+    }
+
+    fn blob(&mut self) -> Option<&'a [u8]> {
+        let size = usize::try_from(self.integer()?).ok()?;
+        self.take(size)
+    }
+
+    fn field(&mut self) -> Option<(&'a str, Value<'a>)> {
+        let name = self.label()?;
+        let value = match self.byte()? {
+            tag @ 0..=1 => Value::Bool(tag == 1),
+            2 => Value::Unsigned(self.integer()?),
+            3 => {
+                let value = self.integer()?;
+                Value::Signed(((value >> 1) as i64) ^ -((value & 1) as i64))
+            }
+            4 => Value::Number(f64::from(f32::from_le_bytes(
+                self.take(4)?.try_into().ok()?,
+            ))),
+            5 => Value::Number(f64::from_le_bytes(self.take(8)?.try_into().ok()?)),
+            6 => Value::Text(std::str::from_utf8(self.blob()?).ok()?),
+            7 => Value::Bytes(self.blob()?),
+            _ => return None,
+        };
+        Some((name, value))
+    }
 }

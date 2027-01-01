@@ -69,15 +69,9 @@ impl Row {
     pub fn from_packet(packet: &Packet, ordinal: usize) -> Self {
         let timestamp_us = packet.micros();
         let time = timestamp_us.map(|t| t as f64 / 1000.0);
-        // Remapping zero adds a scalar and can change FlatBuffers alignment.
-        let near_limit = packet.stream_id() == 0
-            && packet.bytes().len() > wire::MAX_FRAME_LEN - 2 * size_of::<wire::StreamId>();
-        let mut preserve = near_limit
-            || matches!(packet.kind(), "CAMERA_POSE" | wire::mixed::ORIGINAL)
-            || packet
-                .record()
-                .payload_as_robot_pose()
-                .is_some_and(|pose| pose.observation().is_some() || timestamp_us.is_none());
+        // Large frames may need to be wrapped if a new stream ID does not fit.
+        let mut preserve = packet.bytes().len() > wire::MAX_FRAME_LEN - 9
+            || packet.kind() == wire::mixed::ORIGINAL;
         let mut fields: Vec<_> = packet
             .fields()
             .map(|(key, value)| {

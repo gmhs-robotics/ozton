@@ -50,7 +50,7 @@ struct MotionPacket: Sendable {
         let native: [MotionPose]?
         let assetEnd: Int
         if let revision = packet.renderRevision {
-            guard info.ozlog == 5, let size = info.geometryBytes, (0..<packet.image.count).contains(size),
+            guard info.ozlog == OZLOG.version, let size = info.geometryBytes, (0..<packet.image.count).contains(size),
                   info.geometry == (size > 0) else { throw CompanionError.invalidResponse }
             let data = try MotionRecords.decode(packet.image.dropFirst(size), info: info, revision: revision)
             native = try data.withUnsafeBytes { bytes in

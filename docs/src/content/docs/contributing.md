@@ -32,11 +32,10 @@ Run the applicable workspace tests and Clippy checks from [CONTRIBUTING.md](http
 
 | Edited source | Regenerate from the root |
 | --- | --- |
-| OZLOG schema | `cargo xtask bindings` |
 | Hub palette TOML | `cargo xtask themes` |
 | Field vision geometry | Update the catalog revision, then run `cargo run --locked -p ozton-scene --no-default-features --example field_swift -- --write` |
 
-Verify with `cargo xtask bindings --check`, `cargo xtask themes --check` or the field command with `--check` in place of `--write`. For Swift changes, build the companion in Xcode as described in the [iPhone guide](/docs/ios/).
+Verify with `cargo xtask themes --check` or the field command with `--check` in place of `--write`. For Swift changes, build the companion in Xcode as described in the [iPhone guide](/docs/ios/).
 
 ## Preview a guide
 

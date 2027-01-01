@@ -161,7 +161,7 @@ fn send_pose(field: &Workspace, publisher: &str, sequence: u64, token: &str) {
         time::Duration,
     };
 
-    use ozton_log::flat;
+    use ozton_log::Value;
 
     let listener = field.listener.as_ref().unwrap();
     let map = &crate::field_map::field_map().identity;
@@ -171,30 +171,19 @@ fn send_pose(field: &Workspace, publisher: &str, sequence: u64, token: &str) {
         .encode(&mut frame, 0)
         .unwrap();
     bytes.extend_from_slice(&frame);
-    ozton_log::encode_record(
+    ozton_log::encode_in(
         &mut frame,
         0,
+        "CAMERA_POSE",
         Some(Duration::from_micros(sequence * 10_000)),
-        |builder| {
-            let id = builder.create_string(&map.id);
-            let field_map = flat::FieldMap::create(
-                builder,
-                &flat::FieldMapArgs {
-                    id: Some(id),
-                    revision: map.revision.into(),
-                },
-            );
-            let pose = flat::CameraPose::create(
-                builder,
-                &flat::CameraPoseArgs {
-                    sequence,
-                    position: Some(&flat::PlanarPose::new(1., 2., 3.)),
-                    field_map: Some(field_map),
-                    ..Default::default()
-                },
-            );
-            Ok((flat::Payload::CameraPose, pose.as_union_value()))
-        },
+        [
+            ("sequence", Value::Unsigned(sequence)),
+            ("x_m", Value::Number(1.)),
+            ("y_m", Value::Number(2.)),
+            ("heading_rad", Value::Number(3.)),
+            ("field_map_id", Value::Text(&map.id)),
+            ("field_map_revision", Value::Unsigned(map.revision.into())),
+        ],
     )
     .unwrap();
     bytes.extend_from_slice(&frame);

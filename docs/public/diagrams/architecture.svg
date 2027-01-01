@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 350" role="img" aria-labelledby="title desc">
   <title id="title">Telemetry in Ozton Hub</title>
-  <desc id="desc">The V5 Brain, simulator and iPhone supply timestamped observations. Hub uses OZLOG v5 for both live inputs and saved recordings in Field.</desc>
+  <desc id="desc">The V5 Brain, simulator and iPhone supply timestamped observations. Hub uses OZLOG v6 for both live inputs and saved recordings in Field.</desc>
   <rect width="660" height="350" rx="14" fill="#16181d"/>
   <g stroke="#687384" stroke-width="2" fill="none">
     <path d="M115 100V127H545V100M330 100V153M330 213V239M184 265V239H476V265"/>
@@ -19,7 +19,7 @@
     <g font-size="17" font-weight="400" fill="#b7bac4">
       <text x="115" y="81">USB or SD</text><text x="330" y="81">Body states</text><text x="545" y="81">Camera poses</text>
     </g>
-    <text x="330" y="191" fill="#f5c518" font-family="monospace" font-size="24">OZLOG v5</text>
+    <text x="330" y="191" fill="#f5c518" font-family="monospace" font-size="24">OZLOG v6</text>
     <text x="184" y="302">Live session</text><text x="476" y="302">Recorded run</text>
   </g>
 </svg>
