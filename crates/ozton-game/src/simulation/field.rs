@@ -9,10 +9,211 @@ use ozton_rigid_body::ColliderShape;
 use serde::{Deserialize, Serialize};
 pub mod fixtures;
 pub mod judging;
-mod marks;
-mod record;
+mod marks {
+    //! Solver witnesses and display geometry attached to referee findings.
+    use super::*;
+    #[derive(Clone, Debug)]
+    pub struct Projection {
+        pub id: std::sync::Arc<str>,
+        pub point_m: [f64; 3],
+        pub pose: rapier3d_f64::math::Pose,
+        pub shape: rapier3d_f64::prelude::SharedShape,
+    }
+
+    /// Solver witness and, for a projection, the clipped plan view in metres.
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    pub struct Mark {
+        pub point_m: [f64; 3],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub outline: Vec<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub boundary: Vec<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sizing: Option<Sizing>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+    }
+
+    /// A level, yaw-oriented box with its origin at the center of its base.
+    #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+    pub struct Envelope {
+        pub base_m: [f64; 3],
+        pub span_m: [f64; 3],
+        pub yaw_rad: f64,
+    }
+
+    impl Envelope {
+        pub fn top(self) -> [f64; 3] {
+            let [x, y, z] = self.base_m;
+            [x, y, z + self.span_m[2]]
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+    pub struct Sizing {
+        pub measured: Envelope,
+        pub limit_m: [f64; 3],
+    }
+
+    impl Mark {
+        pub fn contact(point_m: [f64; 3]) -> Self {
+            Self {
+                point_m,
+                outline: Vec::new(),
+                boundary: Vec::new(),
+                sizing: None,
+                label: None,
+            }
+        }
+
+        pub fn labeled(mut self, label: impl Into<String>) -> Self {
+            self.label = Some(label.into());
+            self
+        }
+
+        pub fn with_boundary(mut self, boundary: Vec<[f64; 2]>) -> Self {
+            self.boundary = boundary;
+            self
+        }
+
+        pub fn sizing(measured: Envelope, limit_m: [f64; 3]) -> Self {
+            let [x, y, z] = measured.base_m;
+            let top = [x, y, z + measured.span_m[2].max(limit_m[2])];
+            let mut mark = Self::contact(top);
+            mark.sizing = Some(Sizing { measured, limit_m });
+            mark
+        }
+    }
+}
+mod record {
+    //! Stable recording envelope. Unknown games still have readable totals and reports.
+    use judging::Report;
+
+    use super::*;
+
+    #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+    pub enum ScoreVersion {
+        #[default]
+        #[serde(rename = "1")]
+        V1,
+    }
+
+    #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+    pub struct ScoreRecord {
+        pub version: ScoreVersion,
+        pub game_id: String,
+        #[serde(default)]
+        pub referee: Report,
+        pub field_id: String,
+        pub mode: MatchMode,
+        pub red_score: i32,
+        pub blue_score: i32,
+        pub skills_score: i32,
+        pub red_auton_bonus: i32,
+        pub blue_auton_bonus: i32,
+        pub red_awp: bool,
+        pub blue_awp: bool,
+        pub state: serde_json::Value,
+    }
+    impl ScoreRecord {
+        pub fn decode(bytes: &[u8]) -> Option<Self> {
+            let json: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+            if ["version", "game_id", "state"]
+                .iter()
+                .any(|key| json.get(key).is_some())
+            {
+                serde_json::from_value(json).ok()
+            } else {
+                // Only the original format predates game IDs.
+                serde_json::from_value::<ScoreBreakdown>(json)
+                    .ok()
+                    .map(Into::into)
+            }
+        }
+        pub fn points_for_route(&self, route: &str) -> i32 {
+            let route = route.to_ascii_lowercase();
+            if matches!(self.mode, MatchMode::DriverSkills | MatchMode::CodingSkills) {
+                self.skills_score
+            } else if route.contains("red") {
+                self.red_score
+            } else if route.contains("blue") {
+                self.blue_score
+            } else {
+                self.red_score.max(self.blue_score).max(self.skills_score)
+            }
+        }
+        pub fn referee_score_detail(&self) -> Option<&str> {
+            self.referee.score_detail.as_deref()
+        }
+    }
+}
 pub use record::{ScoreRecord, ScoreVersion};
-mod projection;
+mod projection {
+    //! Display geometry is computed only when a ruling is recorded. It never
+    //! determines a violation. The narrow phase tests the original solid.
+    use std::f64::consts::TAU;
+
+    use rapier3d_f64::math::Vector;
+
+    use crate::simulation::field::{
+        FieldSpec,
+        judging::{Mark, Projection},
+    };
+
+    impl Projection {
+        pub fn mark(&self, field: &FieldSpec) -> Mark {
+            let mut mark = Mark::contact(self.point_m);
+            let Some(zone) = field.zones.iter().find(|z| z.id == self.id.as_ref()) else {
+                return mark;
+            };
+            mark.boundary = zone.polygon_xy_m.clone();
+            if let Some(first) = mark.boundary.first().copied() {
+                mark.boundary.push(first);
+            }
+            let Some(shape) = self.shape.as_support_map() else {
+                return mark;
+            };
+            // Ordered support points trace a convex silhouette, including tilted
+            // wheels and rotated arms. Round surfaces are tessellated for display.
+            for i in 0..48 {
+                let (s, c) = (TAU * (f64::from(i) + 0.5) / 48.).sin_cos();
+                let p = shape.support_point(&self.pose, Vector::new(c, s, 0.));
+                mark.outline.push([p.x, p.y]);
+            }
+            mark.outline.dedup();
+            let polygon = &zone.polygon_xy_m;
+            let edges = polygon.iter().zip(polygon.iter().cycle().skip(1));
+            let winding = edges
+                .clone()
+                .map(|(a, b)| a[0] * b[1] - a[1] * b[0])
+                .sum::<f64>()
+                .signum();
+            // Sutherland-Hodgman clipping against either polygon winding.
+            for (a, b) in edges {
+                let distance = |[x, y]: [f64; 2]| {
+                    winding * ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]))
+                };
+                let old = std::mem::take(&mut mark.outline);
+                let Some(mut prev) = old.last().copied() else {
+                    break;
+                };
+                for next in old {
+                    let (u, v) = (distance(prev), distance(next));
+                    if (u >= 0.) != (v >= 0.) {
+                        mark.outline.push(std::array::from_fn(|i| {
+                            prev[i] + (next[i] - prev[i]) * u / (u - v)
+                        }));
+                    }
+                    if v >= 0. {
+                        mark.outline.push(next);
+                    }
+                    prev = next;
+                }
+            }
+            mark
+        }
+    }
+}
 pub mod setup;
 pub use judging::RobotScorePose;
 

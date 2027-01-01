@@ -1,7 +1,13 @@
 mod flex;
 pub use flex::{FlexWheel, Pads, Tread};
 pub mod omni;
-pub mod traction;
+pub mod traction {
+    //! A continuous tread resists lateral movement directly at the contact patch.
+    use super::WheelSize;
+    use crate::{WheelSurfaceKind::Traction, engineering::wheel};
+
+    pub const SIZES: &[WheelSize] = &WheelSize::table(Traction, wheel::TRACTION_SIZES);
+}
 use serde::{Deserialize, Serialize};
 
 use crate::{

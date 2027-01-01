@@ -1,17 +1,11 @@
 //! Application entrypoint attribute for Ozton robot firmware.
-mod accessories;
-mod calibration;
-mod devices;
-mod differential;
-mod entrypoint;
+mod generate;
 
 use std::path::PathBuf;
 
-use devices::{build_device_tokens, build_port_entries};
-use entrypoint::{entrypoint, extract_param_type_ident, validate_signature};
-use ozton_robot::{Device, DeviceKind, Length, MotorKind, Robot};
+use ozton_robot::Length;
 use proc_macro::TokenStream;
-use quote::{format_ident, quote};
+use quote::quote;
 use syn::{FnArg, Ident, ItemFn, ReturnType, Type, parse_macro_input};
 
 /// Generate owned hardware from the robot selected by the Hub project.
@@ -66,15 +60,15 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
     let layout = hardware.hardware().map_err(report)?;
     let (robot, profile, generated) = match &hardware {
         FirmwareHardware::Differential(drive) => {
-            let generated = differential::generate(&hw_ident, drive);
+            let generated = generate::differential(&hw_ident, drive);
             (&drive.robot, &drive.calibration, generated)
         }
         FirmwareHardware::Devices(robot, profile) => {
-            (robot, profile, differential::Generated::default())
+            (robot, profile, generate::DifferentialGenerated::default())
         }
     };
-    let calibration = calibration::generate(profile);
-    let differential::Generated {
+    let calibration = generate::calibration(profile);
+    let generate::DifferentialGenerated {
         aliases,
         fields,
         build,
@@ -83,12 +77,12 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
     let attrs = std::mem::take(&mut function.attrs);
     function.sig.ident = Ident::new("__ozton_initialize", function.sig.ident.span());
 
-    let devices::Generated {
+    let generate::DeviceGenerated {
         struct_fields,
         field_inits,
         owned,
-    } = build_device_tokens(robot, &layout);
-    let port_entries = build_port_entries(&layout);
+    } = generate::build_device_tokens(robot, &layout);
+    let port_entries = generate::build_port_entries(&layout);
 
     let g = &robot.geometry;
     let [width, length] = g.size();
@@ -166,4 +160,71 @@ fn expand_description(function: &mut ItemFn) -> syn::Result<TokenStream> {
 
 fn origin_metres(origin: [Length; 3]) -> [f64; 3] {
     [origin[0].metres(), origin[1].metres(), origin[2].metres()]
+}
+
+// The upstream attribute emits absolute `::vexide` paths. Use its startup API
+// through the Ozton facade so applications need only one direct dependency.
+fn entrypoint(initialize: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+    quote! {
+        const _: () = {
+            use ::ozton::vexide::program::{CodeSignature, ProgramOptions, ProgramOwner, ProgramType};
+
+            #[cfg_attr(target_os = "vexos", unsafe(link_section = ".code_signature"))]
+            #[used]
+            #[unsafe(no_mangle)]
+            static __VEXIDE_CODE_SIGNATURE: CodeSignature = CodeSignature::new(
+                ProgramType::User,
+                ProgramOwner::Partner,
+                ProgramOptions::empty(),
+            );
+        };
+
+        fn main() -> ::std::process::ExitCode {
+            // SAFETY: This is the only call and the first operation in main.
+            unsafe { ::ozton::vexide::startup::startup() };
+            let Some(__ozton_peripherals) = ::ozton::vexide::peripherals::Peripherals::take() else {
+                ::std::eprintln!("Robot peripherals are already in use");
+                return ::std::process::ExitCode::FAILURE;
+            };
+            ::ozton::vexide::runtime::block_on(::ozton::runtime::run_with_metadata(
+                ::ozton::build_metadata!(),
+                #initialize,
+            ))
+        }
+    }
+}
+
+fn validate_signature(sig: &syn::Signature) -> syn::Result<()> {
+    if sig.ident != "main"
+        || sig.asyncness.is_none()
+        || sig.inputs.len() != 1
+        || !sig.generics.params.is_empty()
+        || sig.unsafety.is_some()
+        || sig.constness.is_some()
+        || sig.abi.is_some()
+        || !matches!(sig.output, ReturnType::Type(..))
+        || !matches!(sig.inputs.first(), Some(FnArg::Typed(_)))
+    {
+        return Err(syn::Error::new_spanned(
+            sig,
+            "expected `async fn main(arg: Hardware) -> InitResult<Runtime<Robot>>`",
+        ));
+    }
+    Ok(())
+}
+
+fn extract_param_type_ident(sig: &syn::Signature) -> syn::Result<Ident> {
+    let Some(FnArg::Typed(pat_type)) = sig.inputs.first() else {
+        return Err(syn::Error::new_spanned(sig, "expected typed parameter"));
+    };
+    if let Type::Path(type_path) = pat_type.ty.as_ref()
+        && type_path.qself.is_none()
+        && let Some(ident) = type_path.path.get_ident()
+    {
+        return Ok(ident.clone());
+    }
+    Err(syn::Error::new_spanned(
+        &pat_type.ty,
+        "parameter type must be a plain identifier such as `Hardware`",
+    ))
 }

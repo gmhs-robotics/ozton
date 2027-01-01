@@ -1,16 +1,354 @@
 //! T3 Code-style pop-out Settings modal (ported from `AppRouteModal.tsx` and `_chat.settings.tsx`).
-mod about;
+mod about {
+    use gpui::{prelude::*, *};
+
+    use super::primitives::{outline_btn, section_block, setting_row};
+    use crate::{shell::Hub, theme::Palette, ui::icons::brand};
+
+    impl Hub {
+        pub(super) fn render_about_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
+            let version = env!("CARGO_PKG_VERSION");
+            let platform = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
+            let logo = div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(brand(p.is_light, 32.))
+                .child(
+                    div()
+                        .text_color(p.muted)
+                        .child("Robotics engineering workspace for VEX V5"),
+                );
+
+            let details = section_block(
+                "Application",
+                None,
+                vec![
+                    setting_row(
+                        "Version",
+                        format!("Ozton Hub {version}"),
+                        self.settings.highlighted_id == Some("about-version"),
+                        outline_btn(
+                            "copy-hub-version",
+                            Some("copy"),
+                            "Copy version",
+                            true,
+                            p,
+                            cx,
+                            move |_, _, cx| {
+                                crate::clipboard::set_text(
+                                    cx,
+                                    &format!(
+                                        "Ozton Hub {version} ({}/{})",
+                                        std::env::consts::OS,
+                                        std::env::consts::ARCH
+                                    ),
+                                );
+                            },
+                        ),
+                        p,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        "Platform",
+                        platform,
+                        false,
+                        outline_btn(
+                            "hub-releases",
+                            Some("external-link"),
+                            "Releases",
+                            true,
+                            p,
+                            cx,
+                            |_, _, cx| {
+                                cx.open_url("https://github.com/gmhs-robotics/ozton/releases");
+                            },
+                        ),
+                        p,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        "Source and license",
+                        "MIT or Apache 2.0 · Garces Memorial Robotics, team 28002A",
+                        false,
+                        outline_btn(
+                            "hub-source",
+                            Some("external-link"),
+                            "Source code",
+                            true,
+                            p,
+                            cx,
+                            |_, _, cx| {
+                                cx.open_url("https://github.com/gmhs-robotics/ozton");
+                            },
+                        ),
+                        p,
+                    )
+                    .into_any_element(),
+                ],
+                p,
+            );
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .gap_4()
+                .child(logo)
+                .child(details)
+        }
+    }
+}
 mod agents;
 pub(crate) mod appearance;
-mod commands;
+mod commands {
+    use crate::shell::Hub;
+
+    #[derive(Clone, Copy)]
+    pub(crate) enum PreferenceCommand {
+        ReopenProject,
+        ClearRecentProjects,
+        ResetPanelSizes,
+        Projection(bool),
+        PreviewField,
+        SurfaceDetail,
+        Reflections,
+        Shadows,
+        FullCad,
+        RenderStats,
+    }
+
+    impl PreferenceCommand {
+        pub(crate) const PALETTE: &'static [(&'static str, Self)] = &[
+            (
+                "Toggle reopening the last project on launch",
+                Self::ReopenProject,
+            ),
+            ("Clear recent projects", Self::ClearRecentProjects),
+            ("Reset workspace panel sizes", Self::ResetPanelSizes),
+            ("Set default camera to orthographic", Self::Projection(true)),
+            ("Set default camera to perspective", Self::Projection(false)),
+            ("Toggle field in Robot preview", Self::PreviewField),
+            ("Toggle surface detail textures", Self::SurfaceDetail),
+            ("Toggle rendering reflections", Self::Reflections),
+            ("Toggle rendering shadows", Self::Shadows),
+            ("Toggle full CAD geometry", Self::FullCad),
+            ("Toggle render statistics", Self::RenderStats),
+        ];
+
+        pub(crate) fn enabled(self, hub: &Hub) -> bool {
+            let prefs = &hub.model.prefs;
+            match self {
+                Self::ClearRecentProjects => !prefs.recent.is_empty(),
+                Self::ResetPanelSizes => {
+                    prefs.nav_width.is_some()
+                        || prefs.inspector_width.is_some()
+                        || prefs.robot_inspector_width.is_some()
+                        || prefs.terminal_height.is_some()
+                        || prefs.split_ratio.is_some()
+                }
+                _ => true,
+            }
+        }
+    }
+
+    impl Hub {
+        pub(crate) fn dispatch_preference(&mut self, command: PreferenceCommand) {
+            use PreferenceCommand as P;
+            let prefs = &mut self.model.prefs;
+            match command {
+                P::ReopenProject => prefs.reopen_last_project = Some(!prefs.reopen_last_project()),
+                P::ClearRecentProjects => {
+                    prefs.recent.clear();
+                    self.model.succeed("Cleared recent projects");
+                }
+                P::ResetPanelSizes => {
+                    prefs.reset_layout();
+                    self.model.succeed("Workspace panel sizes reset");
+                }
+                viewport => {
+                    match viewport {
+                        P::Projection(orthographic) => {
+                            prefs.default_orthographic = Some(orthographic)
+                        }
+                        P::PreviewField => {
+                            prefs.show_preview_field = Some(!prefs.show_preview_field())
+                        }
+                        P::SurfaceDetail => prefs.render_detail = Some(!prefs.render_detail()),
+                        P::Reflections => {
+                            prefs.render_reflections = Some(!prefs.render_reflections())
+                        }
+                        P::Shadows => prefs.render_shadows = Some(!prefs.render_shadows()),
+                        P::FullCad => prefs.render_full_cad = Some(!prefs.render_full_cad()),
+                        P::RenderStats => {
+                            prefs.show_render_stats = Some(!prefs.show_render_stats())
+                        }
+                        P::ReopenProject | P::ClearRecentProjects | P::ResetPanelSizes => {
+                            unreachable!()
+                        }
+                    }
+                    self.model
+                        .apply_viewport_prefs(matches!(viewport, P::Projection(_)));
+                    self.mark_all_viewports_dirty();
+                }
+            }
+            self.model.persist_preferences();
+        }
+    }
+}
 mod controller;
 pub(crate) use commands::PreferenceCommand;
 mod diagnostics;
 mod graphics;
 mod keybindings;
 mod model;
-mod mouse;
-mod presets;
+mod mouse {
+    //! Keep the shortcut guide in sync with the active mouse bindings.
+    use super::{
+        primitives::{section_block, setting_row, toggle_switch},
+        *,
+    };
+    use crate::{
+        app::mouse::{Chord, Motion, MousePreset},
+        ui::KbdGroup,
+    };
+
+    impl Hub {
+        pub(super) fn mouse_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
+            let prefs = &self.model.prefs;
+            let preset = prefs.mouse_preset;
+            let highlighted = self.settings.highlighted_id;
+            let choices = super::presets::preset_choices(
+                "mouse-preset",
+                &MousePreset::OPTIONS,
+                preset,
+                p,
+                cx,
+                |hub, next| {
+                    hub.model.prefs.mouse_preset = next;
+                },
+            );
+            let bindings = div().flex().flex_wrap().gap_x_5().gap_y_2().children(
+                preset.bindings().iter().map(|&(motion, chord)| {
+                    let action = match motion {
+                        Motion::Orbit => "Orbit",
+                        Motion::Pan => "Pan",
+                        Motion::Zoom => "Zoom",
+                    };
+                    let keys = match chord {
+                        Chord::Right => "Right drag",
+                        Chord::CtrlRight => "Ctrl+Right drag",
+                        Chord::Middle => "Middle drag",
+                        Chord::ShiftMiddle => "Shift+Middle drag",
+                        Chord::CtrlMiddle => "Ctrl+Middle drag",
+                    };
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .text_size(ui_px(12.))
+                        .text_color(p.muted)
+                        .child(action)
+                        .child(KbdGroup::from_shortcut(keys, p))
+                }),
+            );
+            let guide = div()
+                .py_2()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .when(highlighted == Some("viewport-mouse"), |el| {
+                    el.border_l_2().border_color(p.accent).pl_2()
+                })
+                .child(choices)
+                .child(bindings);
+            let wheel = setting_row(
+                "Reverse wheel zoom",
+                if prefs.reverse_wheel_zoom {
+                    "Scroll down to zoom in. Pinch direction stays the same."
+                } else {
+                    "Scroll up to zoom in. Pinch direction stays the same."
+                },
+                highlighted == Some("viewport-wheel"),
+                toggle_switch(
+                    "reverse-wheel-zoom",
+                    prefs.reverse_wheel_zoom,
+                    true,
+                    cx,
+                    |hub, _, _| {
+                        hub.model.prefs.reverse_wheel_zoom = !hub.model.prefs.reverse_wheel_zoom;
+                        hub.model.persist_preferences();
+                    },
+                ),
+                p,
+            );
+            section_block(
+     "Mouse navigation",
+     Some("Robot and Field share these controls. Double-click the middle button to fit the scene."),
+     vec![guide.into_any_element(),wheel.into_any_element()],
+     p,
+     )
+        }
+    }
+}
+mod presets {
+    //! Wrapping preset selector shared by controller and mouse settings.
+    use gpui_base::A11yDisabledExt as _;
+
+    use super::*;
+    use crate::ui::interactive;
+
+    pub(super) fn preset_choices<T: Copy + PartialEq + 'static>(
+        id: &'static str,
+        options: &[(T, &'static str)],
+        current: T,
+        p: Palette,
+        cx: &Context<Hub>,
+        apply: impl Fn(&mut Hub, T) + Copy + 'static,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .children(
+                options
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .map(|(idx, (layout, name))| {
+                        let selected = current == layout;
+                        interactive(div().id((id, idx)), p)
+                            .role(Role::Button)
+                            .aria_label(name)
+                            .aria_selected(selected)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_grow(1.)
+                            .h(ui_px(34.))
+                            .px_2()
+                            .rounded_md()
+                            .text_size(ui_px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .when_else(
+                                selected,
+                                |el| el.bg(p.accent).text_color(p.on_action),
+                                |el| {
+                                    el.bg(p.raised)
+                                        .text_color(p.muted)
+                                        .hover(move |s| s.bg(p.border).text_color(p.text))
+                                },
+                            )
+                            .child(name)
+                            .on_click(cx.listener(move |hub, _, _, cx| {
+                                apply(hub, layout);
+                                hub.model.persist_preferences();
+                                cx.notify();
+                            }))
+                            .a11y_disabled(false)
+                    }),
+            )
+    }
+}
 mod primitives;
 mod sdk;
 mod sections;

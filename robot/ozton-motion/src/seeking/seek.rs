@@ -468,14 +468,210 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
     }
 }
 
-mod feedback;
+mod feedback {
+    use super::*;
+
+    fn valid_feedback(feedback: Feedback) -> bool {
+        feedback.pose.is_finite()
+            && [
+                feedback.forward_travel.value,
+                feedback.forward_velocity.value,
+                feedback.lateral_velocity.value,
+                feedback.angular_velocity.value,
+            ]
+            .into_iter()
+            .all(f64::is_finite)
+    }
+
+    /// One schedule for target and path feedback. The controller is synchronous,
+    /// consumes each timestamp once, and can finish or request another sample.
+    pub(super) async fn run_feedback<M: DifferentialModel, T, L: LocalizationEstimate>(
+        ctx: &mut MotionContext<'_, Drivetrain<M, T, L>>,
+        timeout: Duration,
+        maximum_gap: Duration,
+        mut update: impl FnMut(
+            &mut MotionContext<'_, Drivetrain<M, T, L>>,
+            Feedback,
+            Duration,
+            f64,
+        ) -> Result<bool, MotionError<M::Error>>,
+    ) -> Result<(), MotionError<M::Error>> {
+        let mut last_time = ctx.drive.localization.feedback()?.map(|f| f.time);
+        let mut received = Duration::ZERO;
+        ctx.ticks(true, |ctx, tick| {
+            if tick.elapsed >= timeout {
+                return Err(MotionError::StageTimeout);
+            }
+            if !ctx.drive.localization.pose_trusted() {
+                return Err(MotionError::Unlocalized);
+            }
+            if tick.elapsed.saturating_sub(received) > maximum_gap {
+                return Err(MotionError::ControlGap);
+            }
+            let Some(fb) = ctx.drive.localization.feedback()? else {
+                return Ok(false);
+            };
+            if !valid_feedback(fb) {
+                return Err(MotionError::InvalidFeedback);
+            }
+            if last_time.is_some_and(|last| fb.time <= last) {
+                return Ok(false);
+            }
+            let dt = last_time
+                .map_or(tick.dt, |t| fb.time.saturating_sub(t))
+                .max(Duration::from_millis(1));
+            if dt > maximum_gap {
+                return Err(MotionError::ControlGap);
+            }
+            last_time = Some(fb.time);
+            received = tick.elapsed;
+            let scale = ctx.limits()?.scale;
+            if scale == 0.0 {
+                ctx.brake(BrakeMode::Brake)?;
+                return Ok(false);
+            }
+            update(ctx, fb, dt, scale)
+        })
+        .await
+    }
+}
 use feedback::run_feedback;
 #[cfg(feature = "logging")]
-mod warnings;
+mod warnings {
+    use super::*;
+
+    #[derive(Default)]
+    pub(super) struct MotionWarnings {
+        cross_track_reported: bool,
+        pub(super) progress_reported: bool,
+    }
+
+    impl MotionWarnings {
+        pub(super) fn cross_track(&mut self, error: f64, maximum: f64, clear_fraction: f64) {
+            if error > maximum {
+                if !self.cross_track_reported {
+                    self.cross_track_reported = true;
+                    log_event!(
+                        Warn,
+                        "motion",
+                        "Cross-track error {:.3} m exceeds {:.3} m",
+                        error,
+                        maximum
+                    );
+                }
+            } else if error <= maximum * clear_fraction {
+                self.cross_track_reported = false;
+            }
+        }
+
+        pub(super) fn progress(&mut self) {
+            if !self.progress_reported {
+                self.progress_reported = true;
+                log_event!(Warn, "motion", "Motion progress stalled");
+            }
+        }
+    }
+}
 #[cfg(feature = "logging")]
 use warnings::MotionWarnings;
 #[cfg(feature = "logging")]
-mod progress;
+mod progress {
+    use super::*;
+
+    #[derive(Default)]
+    pub(super) struct StageProgress {
+        best: Option<f64>,
+        stalled: Duration,
+    }
+
+    impl StageProgress {
+        pub(super) fn update(
+            &mut self,
+            objective: Option<f64>,
+            ready: bool,
+            dt: Duration,
+            threshold: f64,
+            timeout: Duration,
+        ) -> bool {
+            if ready {
+                self.stalled = Duration::ZERO;
+                return false;
+            }
+            let Some(value) = objective.filter(|v| v.is_finite()) else {
+                return false;
+            };
+            let improved = match self.best {
+                None => {
+                    self.best = Some(value);
+                    true
+                }
+                Some(best) if value < best - threshold => {
+                    self.best = Some(value);
+                    true
+                }
+                Some(_) => false,
+            };
+            if improved {
+                self.stalled = Duration::ZERO;
+                false
+            } else {
+                self.stalled = self.stalled.saturating_add(dt);
+                self.stalled >= timeout
+            }
+        }
+    }
+
+    pub(super) fn target_objective(
+        target: &DifferentialTarget,
+        controller: &DifferentialFeedback,
+        feedback: Feedback,
+        heading_weight: f64,
+    ) -> Option<f64> {
+        match target {
+            DifferentialTarget::TurnBy { sweep, .. } => {
+                Some(controller.remaining_turn(*sweep).abs())
+            }
+            DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
+                Some(wrap_heading(*heading - feedback.pose.heading).value.abs())
+            }
+            DifferentialTarget::TurnToPoint { target } => {
+                let delta = *target - feedback.pose.position;
+                Some(
+                    wrap_heading(bearing(delta) - feedback.pose.heading)
+                        .value
+                        .abs(),
+                )
+            }
+            DifferentialTarget::DriveToPoint { target, .. } => {
+                Some(feedback.pose.position.distance(*target))
+            }
+            DifferentialTarget::DriveToPose { target, .. } => {
+                let dist = feedback.pose.position.distance(target.position);
+                let hdg = wrap_heading(target.heading - feedback.pose.heading)
+                    .value
+                    .abs();
+                Some(dist + heading_weight * hdg)
+            }
+            DifferentialTarget::DriveDistance { .. } => {
+                controller.remaining_stopping_distance(target, feedback)
+            }
+            DifferentialTarget::DriveArc { .. } => None,
+        }
+    }
+
+    pub(super) fn target_progress_threshold(
+        target: &DifferentialTarget,
+        config: MotionConfig,
+    ) -> f64 {
+        match target {
+            DifferentialTarget::Turn { .. }
+            | DifferentialTarget::TurnBy { .. }
+            | DifferentialTarget::TurnToPoint { .. }
+            | DifferentialTarget::Swing { .. } => config.path.progress_heading.value,
+            _ => config.path.progress_distance.value,
+        }
+    }
+}
 #[cfg(feature = "logging")]
 use progress::{StageProgress, target_objective, target_progress_threshold};
 mod target;
@@ -483,6 +679,84 @@ use target::run_target;
 mod path;
 use path::run_path;
 #[cfg(feature = "logging")]
-mod intent;
+mod intent {
+    //! Reference geometry for direct commands, in the registered field frame.
+    use super::*;
+
+    pub(super) fn log_motion_target(label: &'static str, start: Pose, target: &DifferentialTarget) {
+        let (tx, ty, th, radius_m, sweep_rad) = match *target {
+            DifferentialTarget::TurnBy {
+                start: origin,
+                sweep,
+            } => (
+                start.position.x,
+                start.position.y,
+                wrap_heading(origin + sweep).value,
+                0.,
+                sweep.value,
+            ),
+            DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
+                (start.position.x, start.position.y, heading.value, 0.0, 0.0)
+            }
+            DifferentialTarget::TurnToPoint { target } => {
+                let heading = bearing(target - start.position).value;
+                (target.x, target.y, heading, 0.0, 0.0)
+            }
+            DifferentialTarget::DriveToPoint {
+                target, reverse, ..
+            } => {
+                let b = bearing(target - start.position);
+                let h = if reverse {
+                    wrap_heading(b + qty!(180 deg)).value
+                } else {
+                    b.value
+                };
+                (target.x, target.y, h, 0.0, 0.0)
+            }
+            DifferentialTarget::DriveToPose { target, .. } => (
+                target.position.x,
+                target.position.y,
+                target.heading.value,
+                0.0,
+                0.0,
+            ),
+            DifferentialTarget::DriveDistance {
+                meters, heading, ..
+            } => {
+                let h = heading.unwrap_or(start.heading);
+                let end = start.position + direction(h) * meters.value;
+                (end.x, end.y, h.value, 0.0, 0.0)
+            }
+            DifferentialTarget::DriveArc { radius, sweep, .. } => {
+                // direction(h) = (-sin(h), cos(h)); left normal = (-cos(h), -sin(h)).
+                let sign = if sweep.value >= 0.0 { 1.0 } else { -1.0 };
+                let r = radius.value * sign;
+                let (s0, c0) = start.heading.value.sin_cos();
+                let cx = start.position.x - c0 * r;
+                let cy = start.position.y - s0 * r;
+                let h1 = start.heading.value + sweep.value;
+                let (s1, c1) = h1.sin_cos();
+                let ex = cx + c1 * r;
+                let ey = cy + s1 * r;
+                (ex, ey, h1, radius.value, sweep.value)
+            }
+        };
+        log_fields!(
+            Debug,
+            "MOTION_TARGET",
+            [
+                ("command", Value::Text(label)),
+                ("start_x_m", Value::measurement(start.position.x)),
+                ("start_y_m", Value::measurement(start.position.y)),
+                ("start_heading_rad", Value::measurement(start.heading.value)),
+                ("target_x_m", Value::measurement(tx)),
+                ("target_y_m", Value::measurement(ty)),
+                ("target_heading_rad", Value::measurement(th)),
+                ("radius_m", Value::measurement(radius_m)),
+                ("sweep_rad", Value::measurement(sweep_rad)),
+            ]
+        );
+    }
+}
 #[cfg(feature = "logging")]
 mod path_report;

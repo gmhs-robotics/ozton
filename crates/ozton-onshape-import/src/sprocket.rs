@@ -1,12 +1,48 @@
 //! Measure opposed groove seats on a regular sprocket from its original CAD triangles.
-mod named;
-#[cfg(test)]
-mod tests;
-use std::f64::consts::TAU;
 
-pub use named::named_pairs;
+/// Only unambiguous A/B pairs on the same occurrence can define a reference.
+pub fn named_pairs(connectors: &[CadConnector]) -> Vec<(String, SprocketGrooves)> {
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for connector in connectors {
+        let name = connector.name.trim().to_ascii_uppercase();
+        let Some(((id, teeth), end)) = name
+            .strip_prefix("OZTON_SPROCKET_")
+            .and_then(|name| name.rsplit_once('_'))
+            .and_then(|(name, end)| Some((name.rsplit_once('_')?, end)))
+            .and_then(|((id, teeth), end)| Some(((id, teeth.parse::<u16>().ok()?), end)))
+        else {
+            continue;
+        };
+        if !id.is_empty() && matches!(end, "A" | "B") {
+            groups
+                .entry((connector.owner.as_str(), id.to_owned(), teeth))
+                .or_default()
+                .push((end == "B", &connector.id));
+        }
+    }
+    groups
+        .into_iter()
+        .filter_map(|((owner, id, teeth), mut grooves)| {
+            grooves.sort_unstable();
+            let [(false, a), (true, b)] = grooves.as_slice() else {
+                return None;
+            };
+            Some((
+                format!("{id} · {teeth} teeth · {owner}"),
+                SprocketGrooves {
+                    grooves: [(*a).clone(), (*b).clone()],
+                    teeth,
+                },
+            ))
+        })
+        .collect()
+}
+
+use std::{collections::BTreeMap, f64::consts::TAU};
+
 use ozton_robot_model::{
-    CadConnector, components::mechanical::rubber_band::net::CAD_TOLERANCE_M as TOLERANCE,
+    CadConnector,
+    components::mechanical::rubber_band::net::{CAD_TOLERANCE_M as TOLERANCE, SprocketGrooves},
 };
 
 use crate::{Bounds, math::*};
@@ -188,5 +224,49 @@ pub(crate) fn restore(
                 out.extend(pair);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rim(count: usize, depth: f64) -> Vec<[V; 3]> {
+        let at = |i: usize, z: f64| {
+            let angle = TAU * i as f64 / count as f64;
+            let radius = if i.is_multiple_of(2) {
+                0.025
+            } else {
+                0.025 - depth
+            };
+            [radius * angle.cos(), radius * angle.sin(), z]
+        };
+        (0..count)
+            .flat_map(|i| {
+                let [a, b, c, d] = [
+                    at(i, -0.003),
+                    at(i + 1, -0.003),
+                    at(i + 1, 0.003),
+                    at(i, 0.003),
+                ];
+                [[a, b, c], [c, d, a]]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn groove_measurement_rejects_convex_facets_and_odd_teeth() {
+        assert!(Sprocket::measure(rim(24, 0.).into_iter(), ID).is_none());
+        assert!(Sprocket::measure(rim(22, 0.004).into_iter(), ID).is_none());
+        let mesh = rim(24, 0.004);
+        let a = Sprocket::measure(mesh.iter().copied(), ID).unwrap();
+        let b = Sprocket::measure(mesh.iter().rev().copied(), ID).unwrap();
+        assert_eq!(a.teeth, 12);
+        assert!((norm(a.radial) - 0.021).abs() < 1e-9);
+        assert!((a.half_width - 0.003).abs() < 1e-9);
+        assert_eq!(
+            a.guides(&["a/b".into()], "body", true),
+            b.guides(&["a/b".into()], "body", true)
+        );
     }
 }

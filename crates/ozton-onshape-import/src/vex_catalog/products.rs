@@ -1,8 +1,196 @@
 //! Searchable purchasing identities for existing VEX hardware and CAD accessories.
 //! Selecting a product never creates a new physics component.
-mod hardware;
+mod hardware {
+    use ozton_robot_model::hardware::HardwarePart;
+
+    use super::Product;
+
+    pub(super) fn product(part: &HardwarePart) -> Option<Product> {
+        let id = part.id;
+        let (kind, name) = match (part.family, id) {
+            ("device", "battery") => ("Battery", "V5 Robot Battery".into()),
+            ("device", "brain") => ("Brain", "V5 Robot Brain".into()),
+            ("device", "radio") => ("Radio", "V5 Robot Radio".into()),
+            ("device", "imu") => ("Sensor", "V5 Inertial Sensor".into()),
+            ("device", "distance") => ("Sensor", "V5 Distance Sensor".into()),
+            ("device", "rotation") => ("Sensor", "V5 Rotation Sensor".into()),
+            ("motor", "exp") => ("Motor", "V5 Smart Motor · 5.5W".into()),
+            ("motor", "v5") => ("Motor", "V5 Smart Motor · 11W".into()),
+            ("cartridge", color) => ("Cartridge", format!("V5 Motor Cartridge · {color}")),
+            ("structure", "channel") => ("Channel", "Channel".into()),
+            ("structure", "shaft") => ("Shaft", "Shaft".into()),
+            ("bands", band) => {
+                let (number, material) = band.strip_prefix("vex")?.split_once('_')?;
+                (
+                    "Rubber band",
+                    format!("#{number} Rubber Band · {}", material.to_uppercase()),
+                )
+            }
+            ("gear", gear) => {
+                let (series, teeth) = gear.rsplit_once('_')?;
+                let style = match series {
+                    "hs" => "High Strength",
+                    "hs_v2" => "High Strength V2",
+                    "standard" => "Standard",
+                    _ => return None,
+                };
+                ("Gear", format!("{} {style} Gear", teeth.to_uppercase()))
+            }
+            ("wheel" | "flex", id) => {
+                let mut fields = id.split('_');
+                let style = fields.next()?;
+                let mut inches = fields.next()?.to_owned();
+                let fraction = fields.next()?;
+                if fraction != "0" {
+                    inches.push('.');
+                    inches.push_str(fraction);
+                }
+                let variant = match (style, fields.next()) {
+                    ("flex", Some(durometer)) => {
+                        format!("{} Straight Flex Wheel", durometer.to_uppercase())
+                    }
+                    ("omni", _) => "Omni-Directional Wheel".into(),
+                    ("traction", Some("legacy")) => "Traction Wheel (legacy)".into(),
+                    ("traction", _) => "Traction Wheel".into(),
+                    _ => return None,
+                };
+                ("Wheel", format!("{inches}\" {variant}"))
+            }
+            _ => return None,
+        };
+        let mut skus = part.skus.to_vec();
+        // The hardware table groups the legacy Cortex with V5 for recognition.
+        // They have different purchase targets and the V5 mass doesn't apply.
+        if id == "brain" {
+            skus.retain(|sku| *sku != "276-2194");
+        }
+        if id == "exp" {
+            skus.insert(0, "276-4842");
+        }
+        let mut product = Product::new(kind, name, skus);
+        product.key = format!("{}/{}", part.family, id);
+        product.mass_kg = part.mass_kg;
+        product
+            .search
+            .push_str(&format!(" {id} {}", part.aliases.join(" ")));
+        Some(product)
+    }
+
+    /// Require explicit dimensions. Simulation's fallback radius doesn't identify a product.
+    pub(super) fn wheel_sku(
+        label: &str,
+        surface: ozton_robot_model::WheelSurfaceKind,
+    ) -> Option<&'static str> {
+        use ozton_robot_model::{components::wheel::FlexWheel, engineering::flex, spec::INCH_M};
+        let inches = super::super::mechanical::diameter_inches(label)?;
+        if FlexWheel::is_family(label) {
+            let wheel = FlexWheel::detect(label)?;
+            return flex::SIZES
+                .iter()
+                .find(|(_, diameter, shore)| {
+                    *diameter == inches && u8::try_from(*shore).ok() == Some(wheel.shore_a)
+                })
+                .map(|row| row.0);
+        }
+        if label.contains("omni") || (label.contains("traction") && label.contains("anti-static")) {
+            return super::super::WheelSize::nominal(surface, inches * INCH_M / 2.).map(|w| w.sku);
+        }
+        None
+    }
+}
 pub mod prices;
-mod stock;
+mod stock {
+    //! Stock numbers already recognized by the CAD importer and scene finishes.
+    //! Kit numbers can cover several lengths or bores. Keep the CAD variant on the occurrence.
+    pub(super) const ACCESSORIES: &[(&str, &str, &str)] = &[
+        ("217-8004", "VersaHex adapter", "VersaHex Adapter"),
+        (
+            "276-6101",
+            "Shaft collar",
+            "Star Drive Clamping Shaft Collar",
+        ),
+        ("276-6103", "Shaft collar", "Star Drive Shaft Collar"),
+        ("228-3510", "Shaft collar", "Rubber Shaft Collar"),
+        ("276-3877", "Sprocket", "12T High Strength Sprocket"),
+        ("276-3880", "Sprocket", "30T High Strength Sprocket"),
+        ("276-2172", "Chain", "High Strength Chain"),
+        (
+            "276-8034",
+            "Shaft adapter",
+            "High Strength Shaft Adapter · Round Bore",
+        ),
+        (
+            "276-8235",
+            "Shaft adapter",
+            "High Strength Shaft Adapter · Square Bore",
+        ),
+        ("276-3881", "Gear insert", "High Strength Gear Inserts"),
+        ("276-1209", "Bearing", "Flat Bearing"),
+        ("276-2016", "Bearing", "Pillow Block Bearing"),
+        ("276-8383", "Bearing", "High Strength Pillow Block Bearing"),
+        ("275-1066", "Spacer", "Nylon Spacer · 1/2\" OD"),
+        ("276-6340", "Spacer", "Nylon Spacer · 3/8\" OD"),
+        ("276-3441", "Spacer", "High Strength Shaft Spacer"),
+        ("275-1024", "Washer", "Steel Washer"),
+        ("275-1027", "Nut", "#8-32 Nylock Nut"),
+        ("276-2013", "Standoff", "#8-32 Standoff"),
+        ("276-6484", "Angle", "Aluminum Angle"),
+        ("276-5007", "Screw", "#8-32 × 1/2\" Star Drive Screw"),
+        ("276-4993", "Screw", "#8-32 × 5/8\" Star Drive Screw"),
+        ("276-4994", "Screw", "#8-32 × 3/4\" Star Drive Screw"),
+        ("276-4995", "Screw", "#8-32 × 7/8\" Star Drive Screw"),
+        ("276-4996", "Screw", "#8-32 × 1\" Star Drive Screw"),
+        ("276-4997", "Screw", "#8-32 × 1-1/4\" Star Drive Screw"),
+        ("276-4998", "Screw", "#8-32 × 1-1/2\" Star Drive Screw"),
+        ("276-4999", "Screw", "#8-32 × 1-3/4\" Star Drive Screw"),
+        ("276-5004", "Screw", "#8-32 × 2\" Star Drive Screw"),
+        ("276-8016", "Screw", "#8-32 × 2-1/2\" Star Drive Screw"),
+    ];
+
+    pub(super) const STRUCTURE: &[(&str, &str, &str)] = &[
+        ("276-1149", "Shaft", "Standard Shaft"),
+        ("276-7465", "Shaft", "High Strength Shaft"),
+        ("276-2289", "Channel", "Aluminum C-Channel"),
+    ];
+
+    // Store pages cover product families. Discontinued or specialized items use
+    // the official store search, never a URL supplied by a CAD file.
+    pub(super) fn page(kind: &str, sku: &str) -> Option<&'static str> {
+        Some(match sku {
+            "276-4810" => "276-4810",
+            "276-4811" => "276-4811",
+            "276-4831" => "276-4831",
+            "276-4852" => "276-4852",
+            "276-6050" => "276-6050",
+            "276-4855" => "276-4855",
+            "276-4842" | "276-7040" => "276-4842",
+            "276-7465" | "276-8383" | "276-3441" => "hs-hardware",
+            "217-6350" | "217-6351" | "217-6352" | "217-6353" | "217-6354" | "217-6355" => {
+                "compression-wheels"
+            }
+            _ if sku.starts_with("217-") => return None,
+            _ => match kind {
+                "Motor" | "Cartridge" => "276-4840",
+                "Wheel" => "wheels",
+                "Shaft" => "drive-shafts",
+                "Channel" | "Angle" | "Plate" | "Gusset" | "Flat bar" | "Angle bracket" => {
+                    "v5-structure"
+                }
+                "Gear" => "gears",
+                "Shaft collar" => "v5-shaft-collars",
+                "Chain" | "Sprocket" | "Sprocket insert" => "hs-sprockets-and-chain",
+                "Shaft adapter" | "Gear insert" | "Shaft insert" => "hs-hardware",
+                "Bearing" => "v5-bearings",
+                "Spacer" | "Washer" => "spacers-washers",
+                "Screw" | "Bolt" => "all-screws",
+                "Nut" => "nuts-8-32",
+                "Standoff" => "standoffs-8-32",
+                "Rubber band" => "rubber-bands",
+                _ => return None,
+            },
+        })
+    }
+}
 use std::sync::OnceLock;
 
 use ozton_robot_model::{MotorGearset, hardware::PARTS};
@@ -196,4 +384,95 @@ pub fn identify(label: &str, kind: &str) -> Option<&'static Product> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_covers_existing_vex_stock_without_adding_physics() {
+        let mut keys = std::collections::HashSet::new();
+        for p in all() {
+            assert!(keys.insert(&p.key), "{}", p.key);
+            assert!(p.store_link().1.starts_with("https://www.vexrobotics.com/"));
+            for sku in &p.skus {
+                assert_eq!(by_sku(sku).unwrap().key, p.key);
+                assert!(p.matches(sku));
+            }
+        }
+        for p in PARTS {
+            for sku in p.skus {
+                assert!(by_sku(sku).is_some(), "{sku}");
+            }
+        }
+        for &(sku, kind, _) in stock::ACCESSORIES.iter().chain(stock::STRUCTURE) {
+            assert_eq!(identify(sku, kind).unwrap().key, sku);
+        }
+        assert!(by_key("cartridge/green").is_some());
+        assert!(by_key("sheet/polycarbonate").is_none());
+        assert!(by_key("bands/office_depot32_crepe").is_none());
+    }
+
+    #[test]
+    fn variant_and_family_are_distinct() {
+        let flex = identify(
+            "Toggle <1> / 2\" 30A Straight Flex Wheel (217-6353) <1>",
+            "Wheel",
+        )
+        .unwrap();
+        assert!(flex.matches("30a flex 276-8823"));
+        assert!(flex.store_link().1.ends_with("compression-wheels.html"));
+        assert!(
+            identify("VEX Shaft Collar", "Shaft collar")
+                .unwrap()
+                .skus
+                .is_empty()
+        );
+        assert_eq!(
+            identify("VEX Steel Shaft Collar", "Shaft collar")
+                .unwrap()
+                .key,
+            "276-6103"
+        );
+        assert_eq!(
+            identify("VersaHex modified", "VersaHex adapter")
+                .unwrap()
+                .key,
+            "217-8004"
+        );
+        assert_eq!(
+            identify("V5 Robot Radio Mount (276-4831)", "Mount")
+                .unwrap()
+                .kind,
+            "Mount"
+        );
+        assert!(identify("Other (276-4810)", "Unidentified").is_none());
+        assert!(identify("Plate", "Polycarbonate").is_none());
+    }
+
+    #[test]
+    fn dimensions_and_material_identify_unambiguous_variants() {
+        assert!(
+            by_sku("276-6103")
+                .unwrap()
+                .matches("VEX steel collar 2766103")
+        );
+        assert_eq!(
+            identify("2\" Flex Wheel 30A", "Wheel").unwrap().key,
+            "flex/flex_2_0_30a"
+        );
+        assert_eq!(
+            identify(
+                "2.75\" Anti-Static Omni-Directional Wheel (220mm Travel)",
+                "Wheel"
+            )
+            .unwrap()
+            .key,
+            "wheel/omni_2_75"
+        );
+        assert!(identify("Omni Wheel", "Wheel").unwrap().is_family());
+        assert!(
+            identify("3.6\" Flex Wheel 30A", "Wheel")
+                .unwrap()
+                .is_family()
+        );
+    }
+}
