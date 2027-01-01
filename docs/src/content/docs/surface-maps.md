@@ -50,3 +50,5 @@ Pass the optical map to the localization builder. The range sensor should see th
 - For host-side path checks, `MotionMap::clearance` takes the footprint, field half-extents and margin. Account for the robot’s width through a turn as well as along a straight.
 
 The maps provide geometry. You still choose the waypoints and verify the [motion](/docs/motion/) in simulation.
+
+Use clearance checks to evaluate routes before deployment. During execution, let the route run and record contacts for review. Route cancellation is for explicit operator stops and configured timeouts.
