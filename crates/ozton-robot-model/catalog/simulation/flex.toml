@@ -9,4 +9,5 @@ modulus_denominator_offset = 254.0
 modulus_denominator_slope = 2.54
 large_hub_threshold_in = 1.5
 large_hub_diameter_in = 1.125
-small_hub_width_in = 0.5
+# 1.625 and 2 inch straight wheels have a 9.50 mm bore across flats in CAD.
+small_hub_width_in = 0.375

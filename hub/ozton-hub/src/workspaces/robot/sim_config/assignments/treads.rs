@@ -1,6 +1,6 @@
 use ozton_onshape_import::vex_catalog::part_label;
 use ozton_robot_model::{
-    components::wheel::FlexWheel, RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind,
+    RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind, components::wheel::FlexWheel,
 };
 
 use super::Form;
@@ -44,7 +44,7 @@ pub(in crate::workspaces::robot::sim_config) fn wheel_friction_ui(
                         ui.menu("Set hardness", |ui| {
                             for shore_a in [30,40,45,60] {
                                 if ui.choice(&mut None, Some(shore_a), format!("{shore_a}A")) {
-                                    profiles.insert(key.clone(), FlexWheel {shore_a, rubber_volume_m3: None});
+                                    profiles.insert(key.clone(), FlexWheel {shore_a, rubber_volume_m3: None, pads: None});
                                     edited = true;
                                 }
                             }

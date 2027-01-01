@@ -1,6 +1,7 @@
-//! Continuous, compliant silicone treads, including wheels fixed to an arm.
+//! Compliant silicone treads, including wheels fixed to an arm.
 mod catalog;
-
+mod pads;
+pub use pads::Pads;
 use serde::{Deserialize, Serialize};
 
 use crate::{CadWheelSpec, ColliderShape, SimRobotSpec, engineering::flex, spec::INCH_M};
@@ -12,6 +13,8 @@ pub struct FlexWheel {
     /// Closed CAD volume excludes the cutouts between the spokes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rubber_volume_m3: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pads: Option<Pads>,
 }
 
 impl CadWheelSpec {
@@ -28,6 +31,7 @@ impl CadWheelSpec {
         Some(FlexWheel {
             shore_a,
             rubber_volume_m3: self.rubber_volume_m3,
+            pads: None,
         })
     }
 }
@@ -60,6 +64,7 @@ impl FlexWheel {
             && radius_m > hub_radius(radius_m)
             && half_height_m > 0.
             && Self::RANGE.contains(&self.shore_a)
+            && self.pads.is_none_or(Pads::valid)
             && self
                 .rubber_volume_m3
                 .is_none_or(|v| v.is_finite() && v > 0.)
@@ -88,12 +93,13 @@ impl FlexWheel {
             radius,
             width,
             stroke,
+            pads: self.pads,
             scale: modulus * fill.powi(3) * width / stroke,
         }
     }
 }
 
-// Small wheels accept a 1/2" hex adapter. Large wheels fit the 1-1/8" VersaHub.
+// Small wheels accept a 3/8" hex adapter. Large wheels fit the 1-1/8" VersaHub.
 fn hub_radius(radius: f64) -> f64 {
     if radius >= flex::LARGE_HUB_THRESHOLD_IN * INCH_M {
         flex::LARGE_HUB_DIAMETER_IN * INCH_M / 2.
@@ -108,16 +114,28 @@ pub struct Tread {
     pub width: f64,
     pub stroke: f64,
     scale: f64,
+    pads: Option<Pads>,
 }
 
 impl Tread {
+    pub fn facing(mut self, angle: f64) -> Self {
+        if let Some(pads) = &mut self.pads {
+            pads.center_rad -= angle;
+        }
+        self
+    }
     /// Integrate an elastic foundation over the flattened circular segment.
     /// The derivative of segment area with respect to indentation is its chord.
     pub fn response(self, depth: f64) -> (f64, f64) {
         let x = depth.clamp(0., self.stroke);
         let r = self.radius;
         let half_chord = (x * (2. * r - x)).sqrt();
-        let area = r * r * libm::atan2(half_chord, r - x) - (r - x) * half_chord;
+        let angle = libm::atan2(half_chord, r - x);
+        if let Some(pads) = self.pads {
+            let (area, chord) = pads.segment(r, r - x, angle);
+            return (self.scale * area, self.scale * chord);
+        }
+        let area = r * r * angle - (r - x) * half_chord;
         (self.scale * area.max(0.), self.scale * 2. * half_chord)
     }
 }
@@ -132,4 +150,18 @@ impl FlexWheel {
         }
         Ok(())
     }
+}
+
+#[test]
+fn straight_flex_travel_ends_at_the_hex_corners() {
+    // Corner radii measured from the straight-wheel CAD meshes, independent
+    // of the nominal across-flats dimension used by the model.
+    for (sku, radius) in [("217-6350", 0.0206375), ("217-6353", 0.0254)] {
+        let wheel = FlexWheel::detect(sku).expect("stock straight Flex wheel");
+        let tread = wheel.tread(radius, 0.0127);
+        assert!((radius - tread.stroke - 0.005485).abs() < 0.000020);
+    }
+    let large = FlexWheel::detect("217-6447").expect("stock large Flex wheel");
+    let radius = 1.5 * INCH_M;
+    assert!((radius - large.tread(radius, 0.0127).stroke - 0.5625 * INCH_M).abs() < 1e-9);
 }

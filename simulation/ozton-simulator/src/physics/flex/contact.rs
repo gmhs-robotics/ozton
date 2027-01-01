@@ -40,6 +40,9 @@ pub(super) fn compress(a: (Tread, f64), b: Option<(Tread, f64)>, depth: f64) -> 
     let y = d - x;
     let (f, k) = t.response(x);
     let (g, l) = u.response(y);
+    if f.max(g) <= 0. {
+        return None;
+    }
     let stiffness = if x >= limit_a && y < limit_b {
         l
     } else if y >= limit_b && x < limit_a {

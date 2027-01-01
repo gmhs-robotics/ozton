@@ -172,8 +172,8 @@ impl Treads {
                     let ra = radial(a, n);
                     let rb = radial(b, -n);
                     let Some(load) = compress(
-                        (a_tread, ra.length()),
-                        b_tread.map(|t| (t, rb.length())),
+                        (facing(a_tread, a, n), ra.length()),
+                        b_tread.map(|t| (facing(t, b, -n), rb.length())),
                         depth,
                     ) else {
                         continue;
@@ -208,6 +208,12 @@ impl Treads {
             }
         }
     }
+}
+
+fn facing(tread: Tread, collider: &Collider, normal: Vector) -> Tread {
+    let local = collider.rotation().inverse() * normal;
+    // HullCache maps the CAD cylinder Z axle onto Rapier Y.
+    tread.facing((-local.z).atan2(local.x))
 }
 
 fn radial(c: &Collider, n: Vector) -> Vector {

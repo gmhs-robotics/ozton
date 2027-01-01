@@ -1,5 +1,5 @@
 mod flex;
-pub use flex::{FlexWheel, Tread};
+pub use flex::{FlexWheel, Pads, Tread};
 pub mod omni;
 pub mod traction;
 use serde::{Deserialize, Serialize};
