@@ -267,6 +267,13 @@ impl Ramsete {
 }
 
 impl LtvLqr {
+    /// Limit how far the timed reference and its gains can advance ahead of the robot.
+    #[must_use]
+    pub const fn with_maximum_reference_lead(mut self, lead: Length) -> Self {
+        self.engine.config.path.maximum_reference_lead = Some(lead);
+        self
+    }
+
     #[must_use]
     pub const fn with_weights(mut self, state: [f64; 3], input: [f64; 2]) -> Self {
         self.engine.config.path.guidance = PathGuidance::Lqr { state, input };
@@ -277,6 +284,14 @@ impl LtvLqr {
 macro_rules! path_follower {
     ($($name:ident),+ $(,)?) => {$(
         impl $name {
+            /// Check arrival at this robot-local point (right, forward in metres).
+            /// The trajectory itself still describes the drivetrain origin.
+            #[must_use]
+            pub const fn with_arrival_reference(mut self, point: DVec2) -> Self {
+                self.engine.config.path.arrival_reference = point;
+                self
+            }
+
             /// Allow a separate pose controller to turn or reverse near the endpoint.
             /// By default the follower owns the entire approach.
             #[must_use]
