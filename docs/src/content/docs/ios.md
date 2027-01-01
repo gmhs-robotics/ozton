@@ -56,6 +56,6 @@ In Hub choose the field and physics in a new Field session, then choose **Choose
 
 Adding the same phone again selects its source in the current session. You can also use it in a separate session. If you revoke a phone or pause the listener, affected sessions save the last accepted observations. Recording resumes automatically in the same file when a source is available, unless you stopped recording manually.
 
-For remote viewing, **iPhone 60 FPS mode** is on by default for HTTPS pairings. The phone caches the display mesh and uses Metal to draw pose updates at up to 60 Hz. This display rate is independent of camera measurement frequency. Turn the mode off to keep meshes on the desktop and stream JPEG images instead. The phone also switches to JPEG if a mesh is too large. Robot inspection and surface picking use separate requests in either mode.
+For remote viewing, HTTPS pairings use Metal live rendering. The phone caches the display mesh and uses Metal to draw pose updates at up to 60 Hz. This display rate is independent of camera measurement frequency. The phone uses JPEG for local HTTP connections and when a mesh is too large. Robot inspection and surface picking use separate requests.
 
 Under **Settings → Agent & MCP**, replay controls and job cancellation require **iPhone playback and jobs**. Enable it only for a pairing that should have those controls.
