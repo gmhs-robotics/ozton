@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{phone::Reference, Dataset, Report, Run};
+use super::{phone::Reference, CalibrationMethod, Dataset, Report, Run, DEFAULT_METHODS};
 use crate::log::{self, Session};
 
 impl Run {
@@ -59,8 +59,17 @@ pub fn fit_sessions(
     root: &Path,
     current: &ozton_robot::calibration::Calibration,
 ) -> SessionFit {
+    fit_sessions_with_methods(paths, root, current, DEFAULT_METHODS)
+}
+
+pub fn fit_sessions_with_methods(
+    paths: &[PathBuf],
+    root: &Path,
+    current: &ozton_robot::calibration::Calibration,
+    methods: &[CalibrationMethod],
+) -> SessionFit {
     let mut result = SessionFit::default();
-    let mut dataset = Dataset::default();
+    let mut dataset = Dataset::with_methods(methods);
     let mut recordings = Vec::new();
     let mut digests = std::collections::BTreeSet::new();
     for path in paths {

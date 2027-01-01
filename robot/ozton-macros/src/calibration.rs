@@ -3,12 +3,6 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 pub(super) fn generate(profile: &Calibration) -> TokenStream {
-    let length = |value: Option<f64>| match value {
-        Some(width) => quote! {Some(#width)},
-        None => quote! {None},
-    };
-    let width = length(profile.track_width_m);
-    let diameter = length(profile.drive_diameter_m);
     let motors = profile.motors.iter().filter_map(|(port, m)| {
         let model = m.feedforward?;
         let load = model.load_v;
@@ -27,18 +21,11 @@ pub(super) fn generate(profile: &Calibration) -> TokenStream {
         .gyro_sigma_rad_s
         .iter()
         .map(|(port, sigma)| quote! { (#port,#sigma) });
-    let levers = profile
-        .wheel_lever_m
-        .iter()
-        .map(|(index, lever)| quote! { (#index,#lever) });
     quote! {
         ::ozton::calibration::Calibration {
-            drive_diameter_m: #diameter,
-            track_width_m: #width,
             motor_models: &[#(#motors),*],
             range_sigma_m: &[#(#ranges),*],
             gyro_sigma_rad_s: &[#(#gyros),*],
-            wheel_lever_m: &[#(#levers),*],
         }
     }
 }

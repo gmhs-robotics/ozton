@@ -135,9 +135,17 @@ impl PoseTrack {
         Some([cos * dx + sin * dy, cos * dy - sin * dx])
     }
 
-    pub(crate) fn turn(&self, start: f64, end: f64) -> Option<f64> {
-        let (a, b) = self.interval(start, end)?;
-        Some(wrap(b.pose.heading - a.pose.heading))
+    /// Displacement in the chassis frame at the start of the replay interval.
+    pub(crate) fn displacement(&self, start: f64, end: f64) -> Option<[f64; 3]> {
+        let (from, to) = self.interval(start, end)?;
+        let (sin, cos) = from.pose.heading.sin_cos();
+        let dx = to.pose.x - from.pose.x;
+        let dy = to.pose.y - from.pose.y;
+        Some([
+            cos * dx + sin * dy,
+            cos * dy - sin * dx,
+            wrap(to.pose.heading - from.pose.heading),
+        ])
     }
 
     fn interval(&self, start: f64, end: f64) -> Option<(Sample, Sample)> {

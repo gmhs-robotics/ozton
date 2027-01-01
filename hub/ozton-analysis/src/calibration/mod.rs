@@ -1,7 +1,6 @@
 //! Paired autonomous-run identification. Fits consume measured channels only.
 mod alignment;
 mod comparison;
-mod diameter;
 mod dynamics;
 mod fit;
 mod motors;
@@ -12,22 +11,37 @@ mod report;
 mod run;
 mod sensors;
 mod smart_port;
-mod tracking;
 
-use fit::{error, solve, Sample};
+pub use fit::Sample;
+use fit::{error, solve};
 use ozton_robot::{calibration::Calibration, Robot};
 use ozton_robot_model::RobotCadBundle;
-pub use recording::{fit_sessions, SessionFit};
+pub use recording::{fit_sessions, fit_sessions_with_methods, SessionFit};
+pub use report::{CalibrationMethod, FitContext, DEFAULT_METHODS};
 pub use run::Run;
 
 const MAX_GAP_S: f64 = 0.25;
 
-#[derive(Default)]
 pub struct Dataset {
     runs: Vec<Run>,
+    methods: Vec<CalibrationMethod>,
+}
+
+impl Default for Dataset {
+    fn default() -> Self {
+        Self::with_methods(DEFAULT_METHODS)
+    }
 }
 
 impl Dataset {
+    /// Methods see the same validated runs and execute in registration order.
+    pub fn with_methods(methods: &[CalibrationMethod]) -> Self {
+        Self {
+            runs: Vec::new(),
+            methods: methods.to_vec(),
+        }
+    }
+
     pub fn runs(&self) -> &[Run] {
         &self.runs
     }
@@ -82,25 +96,17 @@ impl Dataset {
             Vec::new()
         };
         let data = Data { sim, train, test };
-        let mut report = data.report(robot);
-        if let Some((bundle, current)) = model {
-            let mut lines = Vec::new();
-            let mut combined = current.clone();
-            combined.merge(&report.profile);
-            let result = combined
-                .check_hardware(robot)
-                .map_err(|e| e.to_string())
-                .and_then(|()| bundle.compile().map_err(|e| e.to_string()))
-                .and_then(|mut spec| {
-                    spec.apply_calibration(&combined)
-                        .map_err(|e| e.to_string())?;
-                    data.dynamics(&spec, &mut lines)
-                });
-            match result {
-                Ok(update) => report.profile.merge(&update),
-                Err(reason) => lines.push(format!("Skipped command replay · {reason}")),
-            }
-            report.sections.push(("Motor command replay".into(), lines));
+        let context = FitContext {
+            data: &data,
+            robot,
+            model,
+        };
+        let mut report = Report {
+            profile: Calibration::default(),
+            sections: data.comparisons(),
+        };
+        for method in &self.methods {
+            method(&context, &mut report);
         }
         report
             .profile
@@ -115,14 +121,14 @@ pub struct Report {
     pub sections: Vec<(String, Vec<String>)>,
 }
 
-struct Data<'a> {
-    sim: Vec<&'a Run>,
-    train: Vec<&'a Run>,
-    test: Vec<&'a Run>,
+pub struct Data<'a> {
+    pub sim: Vec<&'a Run>,
+    pub train: Vec<&'a Run>,
+    pub test: Vec<&'a Run>,
 }
 
 impl Data<'_> {
-    fn compare<const N: usize>(
+    pub fn compare<const N: usize>(
         &self,
         sim: &[Sample<N>],
         real: &[Sample<N>],

@@ -5,7 +5,30 @@ use ozton_robot::{
 };
 use ozton_simulator::{components::wheel, SimRobotSpec, WheelSurfaceKind};
 
-use super::{replay::Replay, Data};
+use super::{replay::Replay, Data, FitContext, Report};
+
+pub(super) fn command_replay(context: &FitContext<'_>, report: &mut Report) {
+    let Some((bundle, current)) = context.model else {
+        return;
+    };
+    let mut lines = Vec::new();
+    let mut combined = current.clone();
+    combined.merge(&report.profile);
+    let result = combined
+        .check_hardware(context.robot)
+        .map_err(|e| e.to_string())
+        .and_then(|()| bundle.compile().map_err(|e| e.to_string()))
+        .and_then(|mut spec| {
+            spec.apply_calibration(&combined)
+                .map_err(|e| e.to_string())?;
+            context.data.dynamics(&spec, &mut lines)
+        });
+    match result {
+        Ok(update) => report.profile.merge(&update),
+        Err(reason) => lines.push(format!("Skipped command replay · {reason}")),
+    }
+    report.sections.push(("Motor command replay".into(), lines));
+}
 
 #[derive(Clone)]
 enum Target {
@@ -185,7 +208,7 @@ fn parameters(
             (
                 Property::Grip,
                 train.chassis_motion() && test.chassis_motion(),
-                "independent iPhone travel or IMU turns",
+                "independent chassis travel or measured turns",
             ),
             (
                 Property::Lateral,

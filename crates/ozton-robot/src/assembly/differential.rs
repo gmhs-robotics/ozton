@@ -139,21 +139,15 @@ impl DifferentialHardware {
                 )
             });
         }
-        let sensors = sensors::resolve(
-            &doc.hardware,
-            cad,
-            &transmission,
-            &setup.tracking,
-            &wheels,
-            &calibration,
-        )?;
+        let sensors =
+            sensors::resolve(&doc.hardware, cad, &transmission, &setup.tracking, &wheels)?;
         let [left, right] = sides;
         let drive = Self {
             name: setup.name.clone(),
             robot,
             motor_balance: setup.motor_balance,
-            track_width_m: calibration.track_width_m.unwrap_or(wheels.width),
-            wheel_diameter_m: calibration.drive_diameter_m.unwrap_or(wheels.diameter),
+            track_width_m: wheels.width,
+            wheel_diameter_m: wheels.diameter,
             left,
             right,
             sensors,

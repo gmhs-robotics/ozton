@@ -83,8 +83,8 @@ impl Reading {
 struct Frame {
     time: f64,
     motors: BTreeMap<u8, Reading>,
-    heading: Option<f64>,
-    forward: Option<f64>,
+    turn: Option<f64>,
+    displacement: Option<[f64; 2]>,
 }
 
 #[derive(Default)]
@@ -98,7 +98,7 @@ impl Replay {
         for run in runs {
             let headings: Vec<_> = run
                 .samples("TRACKING_INPUT", None)
-                .filter_map(|row| Some((row.time?, row.num("imu_rad")?)))
+                .filter_map(|row| Some((row.time?, row.num("imu_rad").filter(|v| v.is_finite())?)))
                 .collect();
             let rows: Vec<_> = run
                 .rows
@@ -107,6 +107,7 @@ impl Replay {
                 .collect();
             let mut slice: Vec<Frame> = Vec::new();
             let mut last_command = None;
+            let mut initial_heading = None;
             for rows in rows.chunk_by(|a, b| a.time == b.time) {
                 let Some(time) = rows.first().and_then(|row| row.time) else {
                     replay.finish(&mut slice);
@@ -186,15 +187,21 @@ impl Replay {
                 .min_by(|a, b| (a.0 - time).abs().total_cmp(&(b.0 - time).abs()))
                 .filter(|(t, _)| (t - time).abs() <= 0.01)
                 .map(|(_, h)| *h);
-                let forward = slice
+                if slice.is_empty() {
+                    initial_heading = heading;
+                }
+                let motion = slice
                     .first()
-                    .and_then(|frame| run.observed_travel(frame.time, time));
+                    .and_then(|frame| run.observed_motion(frame.time, time));
+                let turn = motion
+                    .map(|[_, _, angle]| angle)
+                    .or_else(|| Some(wrap(heading? - initial_heading?)));
                 let stopped = motors.values().all(|m| m.demand == 0 && m.rpm.abs() <= 3.);
                 slice.push(Frame {
                     time,
                     motors,
-                    heading,
-                    forward,
+                    turn,
+                    displacement: motion.map(|[right, forward, _]| [right, forward]),
                 });
                 if stopped {
                     replay.finish(&mut slice);
@@ -253,23 +260,19 @@ impl Replay {
     }
 
     pub fn turning(&self) -> bool {
-        self.slices.iter().any(|slice| {
-            let Some(start) = slice.first().and_then(|f| f.heading) else {
-                return false;
-            };
-            slice
-                .iter()
-                .any(|frame| frame.heading.is_some_and(|h| wrap(h - start).abs() > 0.05))
-        })
+        self.slices
+            .iter()
+            .flatten()
+            .any(|frame| frame.turn.is_some_and(|angle| angle.abs() > 0.05))
     }
 
     pub fn chassis_motion(&self) -> bool {
         self.turning()
-            || self
-                .slices
-                .iter()
-                .flatten()
-                .any(|frame| frame.forward.is_some_and(|travel| travel.abs() > 0.05))
+            || self.slices.iter().flatten().any(|frame| {
+                frame
+                    .displacement
+                    .is_some_and(|[right, forward]| right.hypot(forward) > 0.05)
+            })
     }
 
     pub fn residuals(&self, spec: &SimRobotSpec) -> Result<DVector<f64>, String> {
@@ -277,7 +280,6 @@ impl Replay {
         for slice in &self.slices {
             let mut world = PhysicsWorld::new(spec.clone(), "calibration_arena", (0., 0., 0.), 0)
                 .map_err(|error| error.to_string())?;
-            let start = slice.first().and_then(|frame| frame.heading);
             for pair in slice.windows(2) {
                 let [from, to] = pair else { continue };
                 for (&port, reading) in &from.motors {
@@ -319,11 +321,12 @@ impl Replay {
                         );
                     }
                 }
-                if let (Some(initial), Some(heading)) = (start, to.heading) {
-                    errors.push(wrap(world.chassis.heading_rad - (heading - initial)) / 0.2);
+                if let Some(turn) = to.turn {
+                    errors.push(wrap(world.chassis.heading_rad - turn) / 0.2);
                 }
-                if let Some(distance) = to.forward {
-                    errors.push((world.chassis.y_m - distance) / 0.1);
+                if let Some([right, forward]) = to.displacement {
+                    errors.push((world.chassis.x_m - right) / 0.1);
+                    errors.push((world.chassis.y_m - forward) / 0.1);
                 }
             }
         }

@@ -5,7 +5,23 @@ use ozton_robot::{
 };
 use ozton_robot_model::MotorGearset;
 
-use super::{fit::Sample, Data, Run};
+use super::{fit::Sample, Data, FitContext, Report, Run};
+
+pub(super) fn fit(context: &FitContext<'_>, report: &mut Report) {
+    context.devices(
+        report,
+        |kind| kind == ozton_robot::DeviceKind::Motor,
+        |device, profile, lines| {
+            let Some(gearset) = device.gearset else {
+                lines.push("Skipped motor fit · assign a cartridge in the CAD model.".into());
+                return;
+            };
+            if let Some(motor) = context.data.motor(device.port, gearset, lines) {
+                profile.motors.insert(device.port, motor);
+            }
+        },
+    );
+}
 
 #[derive(Default)]
 struct Samples {
