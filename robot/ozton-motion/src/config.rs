@@ -243,8 +243,6 @@ pub struct PathConfig {
     pub terminal_pose_correction: bool,
     /// Robot-local point in metres used for the path arrival tolerance.
     pub arrival_reference: DVec2,
-    /// Maximum distance a timed reference may lead measured path progress.
-    pub maximum_reference_lead: Option<Length>,
     pub lookahead: Lookahead,
     /// Uniform time dilation for timed reference trajectories; pure pursuit is unaffected.
     pub reference_speed_scale: f64,
@@ -272,7 +270,6 @@ impl PathConfig {
         guidance: PathGuidance::PurePursuit,
         terminal_pose_correction: false,
         arrival_reference: DVec2::ZERO,
-        maximum_reference_lead: None,
         lookahead: Lookahead::fixed(ozton_math::qty!(0.16 m)),
         reference_speed_scale: 1.0,
         maximum_cross_track_error: ozton_math::qty!(0.20 m),
@@ -437,10 +434,6 @@ impl MotionConfig {
         self.tuning.valid()
             && self.path.guidance.valid()
             && self.path.arrival_reference.is_finite()
-            && self
-                .path
-                .maximum_reference_lead
-                .is_none_or(|lead| lead.value.is_finite() && lead.value > 0.)
             && self.path.lookahead.valid()
             && self.path.reference_speed_scale.is_finite()
             && self.path.reference_speed_scale > 0.0

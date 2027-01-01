@@ -25,7 +25,6 @@ pub(crate) struct PathObservation {
 pub(crate) struct ProfiledFollower<'path> {
     terminal_pose_correction: bool,
     arrival_reference: DVec2,
-    maximum_reference_lead: Option<Length>,
     progress: Progress<'path>,
     geometric: PathSample,
     lookahead: Lookahead,
@@ -40,7 +39,6 @@ impl<'path> ProfiledFollower<'path> {
             progress: Progress::new(path),
             terminal_pose_correction: config.terminal_pose_correction,
             arrival_reference: config.arrival_reference,
-            maximum_reference_lead: config.maximum_reference_lead,
             geometric: path.start(),
             lookahead: config.lookahead,
             guidance,
@@ -173,12 +171,6 @@ impl<'path> ProfiledFollower<'path> {
                 Guidance::PurePursuit => [0.0; 2],
             };
             self.elapsed += dt.as_secs_f64() * rate;
-            // Keep the trajectory sample and its feedback gains on the same
-            // clock when wheel limits delay the robot, especially at a reversal.
-            if let Some(lead) = self.maximum_reference_lead {
-                let limit = path.at_distance(ozton_math::qty!((self.geometric.distance) m) + lead);
-                self.elapsed = self.elapsed.min(limit.time / scale);
-            }
             (command[0], command[1])
         };
         wheel_speeds(
@@ -192,30 +184,17 @@ impl<'path> ProfiledFollower<'path> {
 
 #[cfg(all(test, not(target_os = "vexos")))]
 #[test]
-fn delayed_launch_limits_reference_progress_and_preserves_the_arrival_point() {
+fn arrival_error_tracks_the_tool_when_heading_changes() {
     use ozton_math::{path::PathBuilder, qty};
-    let lead = qty!(0.03 m);
     let point = DVec2::new(0.01, 0.2);
-    let config = crate::LtvLqr::new()
-        .with_maximum_reference_lead(lead)
-        .with_arrival_reference(point)
-        .config();
+    let config = crate::LtvLqr::new().with_arrival_reference(point).config();
     let path = PathBuilder::new(DVec2::ZERO, qty!(0.01 m))
         .line_to(DVec2::Y)
         .build(config.path_limits(qty!(0.3 m)))
         .unwrap();
     let dt = config.timing.period;
     let guidance = Guidance::prepare(&path, config.path, dt, false).unwrap();
-    let mut follower = ProfiledFollower::new(&path, config.path, guidance);
-    for _ in 0..100 {
-        follower.command(path.start().pose, false, dt, 1.);
-    }
-    let limit = path.at_distance(lead).time;
-    assert_eq!(follower.elapsed, limit);
-    let advanced = path.at_distance(lead).pose;
-    follower.observe(advanced, lead);
-    follower.command(advanced, false, dt, 1.);
-    assert!(follower.elapsed > limit && follower.elapsed <= limit + dt.as_secs_f64());
+    let follower = ProfiledFollower::new(&path, config.path, guidance);
 
     let target = path.end().pose;
     let mut actual = Pose::new(target.position, qty!(0.25 rad));
