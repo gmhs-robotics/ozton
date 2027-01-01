@@ -1,7 +1,7 @@
 use glam::{DVec2, DVec3};
 use ozton_math::{
     geometry::{BodyDelta, wrap_heading},
-    localization::wheel_fit::fit_wheel_motion_with_variance,
+    localization::wheel_fit::fit_wheel_motion_with_process_noise,
     uom::si::f64::Length,
 };
 
@@ -78,9 +78,12 @@ impl WheelOdometry {
             None
         };
         let encoder_variance = 2.0 * config.travel_sigma.powi(2);
-        let weighted = |row: DVec3, value: f64, variance: f64| {
+        // Adjacent increments share an encoder endpoint with opposite signs.
+        // Its noise affects the fit, but only slip accumulates with travel.
+        let weighted = |row: DVec3, value: f64, reading: f64, slip: f64| {
+            let variance = reading + slip;
             let precision = variance.sqrt().recip();
-            (row * precision, value * precision)
+            (row * precision, value * precision, slip / variance)
         };
         let pods = self
             .projections
@@ -92,7 +95,8 @@ impl WheelOdometry {
                 Some(weighted(
                     row,
                     travel,
-                    encoder_variance + config.pod_variance_per_meter * travel.abs(),
+                    encoder_variance,
+                    config.pod_variance_per_meter * travel.abs(),
                 ))
             });
         let width = track_width.filter(|width| width.value.is_finite() && width.value > 0.0);
@@ -105,14 +109,20 @@ impl WheelOdometry {
             .flatten()
             .map(|(_, travel)| travel.abs())
             .sum::<f64>();
-        let variance = count * encoder_variance + config.drive_variance_per_meter * distance;
+        let slip = config.drive_variance_per_meter * distance;
         let drive = drive
             .into_iter()
             .flatten()
-            .map(|(row, value)| weighted(row, value, variance));
-        let imu =
-            yaw.map(|angle| weighted(DVec3::Z, angle.value, 2.0 * config.heading_sigma.powi(2)));
-        fit_wheel_motion_with_variance(pods.chain(drive).chain(imu), None, true).unwrap_or((
+            .map(|(row, value)| weighted(row, value, count * encoder_variance, slip));
+        let imu = yaw.map(|angle| {
+            weighted(
+                DVec3::Z,
+                angle.value,
+                2.0 * config.heading_sigma.powi(2),
+                0.0,
+            )
+        });
+        fit_wheel_motion_with_process_noise(pods.chain(drive).chain(imu), None, true).unwrap_or((
             BodyDelta {
                 translation: DVec2::ZERO,
                 heading: yaw.unwrap_or_default(),
