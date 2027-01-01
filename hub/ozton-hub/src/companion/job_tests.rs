@@ -60,7 +60,7 @@ fn approved_job_streams_to_its_project() {
         vec![],
     );
     let client = std::thread::spawn(move || {
-        let mut client = Connection::connect("Simulation job test", false, false)
+        let mut client = Connection::connect("Simulation job test", false)
             .unwrap()
             .unwrap();
         client

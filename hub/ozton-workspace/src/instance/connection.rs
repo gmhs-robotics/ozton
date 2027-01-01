@@ -13,11 +13,7 @@ impl Connection {
         })
     }
 
-    pub fn connect(
-        client: &str,
-        read_only: bool,
-        standalone: bool,
-    ) -> Result<Option<Self>, WorkspaceError> {
+    pub fn connect(client: &str, read_only: bool) -> Result<Option<Self>, WorkspaceError> {
         let stream = match UnixStream::connect(socket_path()) {
             Ok(stream) => stream,
             Err(e)
@@ -31,9 +27,7 @@ impl Connection {
             Err(e) => return Err(e.into()),
         };
         let mut connection = Self::new(stream)?;
-        connection.request(
-            json!({"op":"connect","client":client,"read_only":read_only,"standalone":standalone}),
-        )?;
+        connection.request(json!({"op":"connect","client":client,"read_only":read_only}))?;
         Ok(Some(connection))
     }
 

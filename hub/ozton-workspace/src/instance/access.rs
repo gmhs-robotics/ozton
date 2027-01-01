@@ -48,13 +48,93 @@ impl Agent {
     }
 }
 
-// An approval lives on this stream only. Client names are display hints,
-// never credentials. A new connection always needs a new decision.
-pub(super) fn handle(
-    mut stream: UnixStream,
-    shared: &Arc<RwLock<HubSnapshot>>,
-    sender: mpsc::Sender<Event>,
-) -> io::Result<()> {
+static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+
+/// A capability held only by the desktop's embedded listener. Dropping the
+/// window invalidates sessions even if a transport thread is still shutting down.
+#[derive(Clone)]
+pub struct Desktop {
+    pub(super) snapshot: std::sync::Weak<RwLock<HubSnapshot>>,
+    pub(super) lifetime: std::sync::Weak<()>,
+    pub(super) sender: mpsc::Sender<Event>,
+}
+
+pub struct DesktopSession {
+    desktop: Desktop,
+    read_only: bool,
+    working: Arc<AtomicBool>,
+    _connection: Arc<()>,
+}
+
+impl Desktop {
+    pub fn is_open(&self) -> bool {
+        self.lifetime.upgrade().is_some()
+    }
+    pub fn connect(
+        &self,
+        name: String,
+        read_only: bool,
+    ) -> Result<DesktopSession, crate::WorkspaceError> {
+        let connection = Arc::new(());
+        let working = Arc::new(AtomicBool::new(false));
+        self.sender
+            .send(Event::Agent(Agent {
+                name,
+                read_only,
+                id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+                decision: Arc::new(Mutex::new(None)),
+                deadline: Instant::now(),
+                working: working.clone(),
+                connected: Arc::downgrade(&connection),
+            }))
+            .map_err(|_| "Ozton Hub closed")?;
+        Ok(DesktopSession {
+            desktop: self.clone(),
+            read_only,
+            working,
+            _connection: connection,
+        })
+    }
+}
+
+impl DesktopSession {
+    pub fn execute(&mut self, request: crate::Request) -> Result<Value, crate::WorkspaceError> {
+        if !self.desktop.is_open() {
+            return Err("Ozton Hub closed".into());
+        }
+        let shared = self.desktop.snapshot.upgrade().ok_or("Ozton Hub closed")?;
+        dispatch(
+            request,
+            &shared,
+            self.read_only,
+            &self.desktop.sender,
+            &self.working,
+        )
+    }
+}
+
+fn dispatch(
+    request: crate::Request,
+    shared: &RwLock<HubSnapshot>,
+    read_only: bool,
+    sender: &mpsc::Sender<Event>,
+    working: &AtomicBool,
+) -> Result<Value, crate::WorkspaceError> {
+    let snapshot = shared.read().map_err(|_| "Hub unavailable")?.clone();
+    working.store(true, Ordering::Relaxed);
+    let result = if request.name.starts_with("hub_") && !read_only {
+        actions::submit(request, sender)
+    } else {
+        crate::execute(request, &snapshot, read_only)
+    };
+    working.store(false, Ordering::Relaxed);
+    result
+}
+
+// A raw IPC stream never inherits the remembered HTTP grants. Its client name
+// is only a display hint and must be approved for that specific stream.
+pub(super) fn handle(mut stream: UnixStream, desktop: Desktop) -> io::Result<()> {
+    let sender = &desktop.sender;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -87,9 +167,7 @@ pub(super) fn handle(
     let (reply, answer) = mpsc::channel();
     let lifetime = Arc::new(());
     let working = Arc::new(AtomicBool::new(false));
-    let standalone = hello["standalone"].as_bool().unwrap_or(false);
     let read_only = hello["read_only"].as_bool().unwrap_or(true);
-    static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let deadline = Instant::now() + APPROVAL_WINDOW;
     let agent = Agent {
@@ -111,6 +189,12 @@ pub(super) fn handle(
         );
     }
     send(&mut stream, &json!({"ok":true}))?;
+    let mut session = DesktopSession {
+        desktop,
+        read_only,
+        working,
+        _connection: lifetime,
+    };
     stream.set_read_timeout(None)?;
     loop {
         line.clear();
@@ -122,21 +206,11 @@ pub(super) fn handle(
             break;
         }
         let request: crate::Request = serde_json::from_value(message["request"].take())?;
-        let snapshot = shared
-            .read()
-            .map_err(|_| io::Error::other("Hub unavailable"))?
-            .clone();
-        working.store(true, Ordering::Relaxed);
-        let result = if request.name.starts_with("hub_") && !read_only && !standalone {
-            actions::submit(request, &sender)
-        } else {
-            crate::execute(request, (!standalone).then_some(&snapshot), read_only)
-        };
+        let result = session.execute(request);
         let response = match result {
             Ok(result) => json!({"ok":true, "result":result}),
             Err(error) => json!({"error":error.to_string()}),
         };
-        working.store(false, Ordering::Relaxed);
         send(&mut stream, &response)?;
     }
     Ok(())

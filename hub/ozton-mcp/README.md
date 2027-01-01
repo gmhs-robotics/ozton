@@ -1,8 +1,14 @@
 # Diagnose a Hub session over HTTP MCP
 
-Connect to the open Hub and approve the client in Hub. Read-only access is enough for the steps below. Successful calls expose the same JSON through `structuredContent` and the text response.
+Keep the desktop open and go to **Settings → Agent & MCP**. Use **Copy URL** for the Streamable HTTP endpoint, normally `http://127.0.0.1:8721/mcp`. Create a separate key for each client. **Copy read key** permits inspection. **Copy test key** also permits edits and simulations across projects. Creating a key approves the client once.
 
-Start with **`recent_activity {}`**. This reads the Hub snapshot, the active session’s latest events, simulation job summaries and the last five minutes of Output. It never builds or reruns the robot. Check `hub_connected` before attributing a result to an open desktop.
+In T3, set the Ozton MCP server URL and add the `Authorization` header. Paste the complete copied value, including its `Bearer ` prefix, into the private header field. Save and reconnect. Keep the value out of chat, source control and logs. Hub stores only a digest and displays a client ID for each key.
+
+A reconnect or desktop restart reuses the key. The desktop owns running jobs, so a client disconnect leaves them running. **Revoke** blocks the key on existing sessions and future connections. To stop a running job, cancel it separately. Review client activity in **Output** or with `output_history {"source":"mcp"}`.
+
+Read-only access is enough for the diagnostic steps below. Successful calls expose the same JSON through `structuredContent` and the text response.
+
+Start with **`recent_activity {}`**. This reads the Hub snapshot, the active session’s latest events, simulation job summaries and the last five minutes of Output. It never builds or reruns the robot.
 
 | Question | Tool and arguments |
 | --- | --- |

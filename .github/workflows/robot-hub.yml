@@ -137,6 +137,9 @@ jobs:
             test_args+=(--skip calibration::simulation_test::)
           fi
           cargo test "${profile[@]}" --lib --locked "${packages[@]}" -- "${test_args[@]}"
+          if [[ "$SUITE" == desktop ]]; then
+            cargo test --locked -p ozton-hub --bin ozton
+          fi
 
   windows:
     runs-on: windows-2025
