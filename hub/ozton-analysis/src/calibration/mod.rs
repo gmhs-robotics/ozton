@@ -5,6 +5,7 @@ mod dynamics;
 mod fit;
 mod motors;
 mod phone;
+mod proposal;
 mod recording;
 mod replay;
 mod report;
@@ -16,8 +17,9 @@ pub use fit::Sample;
 use fit::{error, solve};
 use ozton_robot::{calibration::Calibration, Robot};
 use ozton_robot_model::RobotCadBundle;
+pub use proposal::{Proposal, ValueChange};
 pub use recording::{fit_sessions, fit_sessions_with_methods, SessionFit};
-pub use report::{CalibrationMethod, FitContext, DEFAULT_METHODS};
+pub use report::{CalibrationMethod, FitContext, MethodResult, DEFAULT_METHODS};
 pub use run::Run;
 
 const MAX_GAP_S: f64 = 0.25;
@@ -96,17 +98,37 @@ impl Dataset {
             Vec::new()
         };
         let data = Data { sim, train, test };
-        let context = FitContext {
-            data: &data,
-            robot,
-            model,
-        };
+        let (bundle, mut current) = model
+            .map(|(bundle, current)| (Some(bundle), current.clone()))
+            .unwrap_or_default();
         let mut report = Report {
             profile: Calibration::default(),
             sections: data.comparisons(),
         };
         for method in &self.methods {
-            method(&context, &mut report);
+            let result = method(&FitContext {
+                data: &data,
+                robot,
+                model: bundle,
+                current: &current,
+            });
+            result
+                .update
+                .check_hardware(robot)
+                .map_err(|error| error.to_string())?;
+            current.merge(&result.update);
+            report.profile.merge(&result.update);
+            for (title, lines) in result.sections {
+                if let Some((_, existing)) = report
+                    .sections
+                    .iter_mut()
+                    .find(|(label, _)| label == &title)
+                {
+                    existing.extend(lines);
+                } else {
+                    report.sections.push((title, lines));
+                }
+            }
         }
         report
             .profile
@@ -116,6 +138,7 @@ impl Dataset {
     }
 }
 
+#[derive(Default)]
 pub struct Report {
     pub profile: Calibration,
     pub sections: Vec<(String, Vec<String>)>,
