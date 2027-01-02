@@ -133,6 +133,8 @@ Use the top-right **Build**, **Upload**, and **Run** buttons from any workspace.
 
 Agents can inspect staged artifacts through `project_info`, `builds` and `verify_build`. Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying.
 
+After running logging-enabled firmware, insert the Brain's SD card into your computer. In **Firmware → Staged builds**, click **Import SD runs** on the build you ran and select the card's root folder. Hub copies recordings with that Git commit into the project's recording library and opens each as a Field replay session. Subsequent imports use the same folder while the project is open. Use **Change SD card…** to select a different folder.
+
 ## Toolchain
 The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code generation. When `rustup` is installed, the Hub invokes the pinned compiler for firmware builds; otherwise it uses `cargo` on `PATH`. An application's own pin must match Ozton's; incompatible pins are rejected. The Vexide release is locked to 0.9.0-beta.1. CI reads the same root toolchain file rather than maintaining a second compiler pin.
 

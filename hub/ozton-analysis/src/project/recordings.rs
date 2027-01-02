@@ -1,5 +1,6 @@
 use std::{
-    fs, io,
+    fs,
+    io::{self, BufRead, BufReader, Seek},
     path::{Path, PathBuf},
 };
 
@@ -207,40 +208,229 @@ fn filters_do_not_decode_or_follow_links() -> Result<(), crate::AnalysisError> {
 
 pub fn import(root: &Path, input: &Path) -> Result<Value, crate::AnalysisError> {
     load(root)?;
-    if !input
-        .extension()
-        .and_then(|v| v.to_str())
-        .is_some_and(|v| v.eq_ignore_ascii_case("log"))
-    {
+    if !is_log(input) {
         return Err("Expected a .log file".into());
     }
-    let sessions = crate::log::read(input)?;
+    let mut file = BufReader::new(fs::File::open(input)?);
+    let sessions = crate::log::parse(&mut file)?;
     if sessions.iter().all(|session| session.rows.is_empty()) {
         return Err("No valid OZLOG telemetry records".into());
     }
-    let name = input.file_name().ok_or("Missing filename")?;
-    let build = sessions
-        .iter()
-        .flat_map(|s| &s.rows)
-        .find(|row| row.kind == "BUILD");
-    let revision = build
-        .map(|row| run_revision(row.text("commit"), row.text("tree") == "dirty"))
-        .unwrap_or_else(|| "unknown".into());
-    let dir = super::runs_dir(root).join("sd").join(revision);
-    fs::create_dir_all(&dir)?;
-    let destination = dir.join(name);
-    let mut src = fs::File::open(input)?;
-    let mut dst = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&destination)?;
-    let bytes = match io::copy(&mut src, &mut dst) {
-        Ok(n) => n,
-        Err(e) => {
-            drop(dst);
-            fs::remove_file(&destination)?;
-            return Err(e.into());
-        }
-    };
+    let revision = build_rows(&sessions).next().map_or_else(
+        || "unknown".into(),
+        |row| run_revision(row.text("commit"), row.text("tree") == "dirty"),
+    );
+    let directory = super::runs_dir(root).join("sd").join(revision);
+    let destination = directory.join(input.file_name().ok_or("Missing filename")?);
+    let (staged, bytes) = stage_import(&directory, &mut file)?;
+    staged
+        .persist_noclobber(&destination)
+        .map_err(|error| error.error)?;
     Ok(json!({"path": destination, "bytes": bytes, "sessions": sessions.len()}))
+}
+
+#[derive(Default)]
+pub struct SdImport {
+    pub paths: Vec<PathBuf>,
+    pub errors: Vec<String>,
+}
+
+pub fn import_sd_runs(
+    root: &Path,
+    card: &Path,
+    commit: &str,
+) -> Result<SdImport, crate::AnalysisError> {
+    if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Expected the full Git commit of a staged build".into());
+    }
+    load(root)?;
+    let mut result = SdImport::default();
+    let mut candidates = Vec::new();
+    for entry in fs::read_dir(card)? {
+        let entry = entry?;
+        let path = entry.path();
+        if is_log(&path) && entry.file_type()?.is_file() {
+            candidates.push(path);
+        }
+    }
+    candidates.sort();
+    let base = super::runs_dir(root).join("sd");
+    for path in candidates {
+        match import_sd_run(&base, &path, commit) {
+            Ok(Some(path)) => result.paths.push(path),
+            Ok(None) => {}
+            Err(error) => result.errors.push(format!("{}: {error}", path.display())),
+        }
+    }
+    result.paths.sort();
+    result.paths.dedup();
+    Ok(result)
+}
+
+fn is_log(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("log"))
+}
+
+fn build_rows(sessions: &[crate::log::Session]) -> impl Iterator<Item = &crate::log::Row> {
+    sessions
+        .iter()
+        .flat_map(|session| &session.rows)
+        .filter(|row| row.kind == "BUILD")
+}
+
+fn import_sd_run(
+    base: &Path,
+    path: &Path,
+    commit: &str,
+) -> Result<Option<PathBuf>, crate::AnalysisError> {
+    let mut file = BufReader::new(fs::File::open(path)?);
+    let sessions = crate::log::parse(&mut file)?;
+    let mut builds = build_rows(&sessions);
+    let Some(build) = builds.next() else {
+        return Ok(None);
+    };
+    if !build.text("commit").eq_ignore_ascii_case(commit)
+        || builds.any(|row| !row.text("commit").eq_ignore_ascii_case(commit))
+    {
+        return Ok(None);
+    }
+    let revision = run_revision(&commit.to_ascii_lowercase(), build.text("tree") == "dirty");
+    let directory = base.join(revision);
+    let name = path.file_name().ok_or("Missing filename")?;
+    let stem = path.file_stem().ok_or("Missing filename stem")?;
+    let mut staged = None;
+    for index in 0..=u64::MAX {
+        let destination = if index == 0 {
+            directory.join(name)
+        } else {
+            let mut name = stem.to_os_string();
+            name.push(format!("-{index}.log"));
+            directory.join(name)
+        };
+        if same_recording(&mut file, &destination)? {
+            return Ok(Some(destination));
+        }
+        let temp = match staged.take() {
+            Some(temp) => temp,
+            None => stage_import(&directory, &mut file)?.0,
+        };
+        match temp.persist_noclobber(&destination) {
+            Ok(_) => return Ok(Some(destination)),
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                if same_recording(&mut file, &destination)? {
+                    return Ok(Some(destination));
+                }
+                staged = Some(error.file);
+            }
+            Err(error) => return Err(error.error.into()),
+        }
+    }
+    Err("SD recording filename space exhausted".into())
+}
+
+fn stage_import(
+    directory: &Path,
+    source: &mut BufReader<fs::File>,
+) -> io::Result<(tempfile::NamedTempFile, u64)> {
+    fs::create_dir_all(directory)?;
+    source.rewind()?;
+    let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+    let bytes = io::copy(source, &mut staged)?;
+    Ok((staged, bytes))
+}
+
+fn same_recording(source: &mut BufReader<fs::File>, destination: &Path) -> io::Result<bool> {
+    let metadata = match fs::symlink_metadata(destination) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    if !metadata.is_file() || metadata.len() != source.get_ref().metadata()?.len() {
+        return Ok(false);
+    }
+    let mut destination = BufReader::new(fs::File::open(destination)?);
+    source.rewind()?;
+    loop {
+        let left = source.fill_buf()?;
+        let right = destination.fill_buf()?;
+        let count = left.len().min(right.len());
+        if count == 0 {
+            return Ok(left.is_empty() && right.is_empty());
+        }
+        if left[..count] != right[..count] {
+            return Ok(false);
+        }
+        source.consume(count);
+        destination.consume(count);
+    }
+}
+
+#[test]
+fn sd_import_uses_build_commits_and_reuses_saved_runs() -> Result<(), crate::AnalysisError> {
+    use ozton_log::{encode, Value};
+
+    let project = tempfile::tempdir()?;
+    super::init(project.path(), "Demo".into())?;
+    let card = tempfile::tempdir()?;
+    let other_card = tempfile::tempdir()?;
+    let commit = "abcdef0123456789abcdef0123456789abcdef01";
+    let other_commit = "abcdef0123456789abcdef0123456789abcdef02";
+    let write_run = |path: &Path, commit: &str, dirty: bool, run: u64| -> io::Result<()> {
+        let mut bytes = ozton_log::FILE_HEADER.to_vec();
+        let mut packet = Vec::new();
+        encode(
+            &mut packet,
+            "BUILD",
+            Some(std::time::Duration::ZERO),
+            [
+                ("commit", Value::Text(commit)),
+                ("tree", Value::Text(if dirty { "dirty" } else { "clean" })),
+            ],
+        )?;
+        bytes.extend_from_slice(&packet);
+        encode(
+            &mut packet,
+            "EVENT",
+            Some(std::time::Duration::from_secs(1)),
+            [("run", Value::Unsigned(run))],
+        )?;
+        bytes.extend_from_slice(&packet);
+        fs::write(path, bytes)
+    };
+    let first = card.path().join("abcdef0-1.log");
+    write_run(&first, commit, false, 1)?;
+    write_run(&card.path().join("renamed.LOG"), commit, true, 2)?;
+    write_run(&card.path().join("abcdef0-3.log"), other_commit, false, 3)?;
+    fs::write(card.path().join("broken.log"), b"not OZLOG")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&first, card.path().join("linked.log"))?;
+
+    let batch = import_sd_runs(project.path(), card.path(), commit)?;
+    assert_eq!(batch.paths.len(), 2, "{:?}", batch.errors);
+    assert_eq!(batch.errors.len(), 1);
+    let base = super::runs_dir(project.path()).join("sd");
+    let original = base.join("abcdef012345/abcdef0-1.log");
+    let dirty = base.join("abcdef012345-dirty/renamed.LOG");
+    assert!(batch.paths.contains(&original));
+    assert!(batch.paths.contains(&dirty));
+    assert_eq!(fs::read(&original)?, fs::read(&first)?);
+    assert_eq!(
+        import_sd_runs(project.path(), card.path(), commit)?.paths,
+        batch.paths
+    );
+
+    let collision = other_card.path().join("abcdef0-1.log");
+    write_run(&collision, commit, false, 4)?;
+    let second = import_sd_runs(project.path(), other_card.path(), commit)?;
+    let renamed = base.join("abcdef012345/abcdef0-1-1.log");
+    assert_eq!(second.paths, std::slice::from_ref(&renamed));
+    assert_eq!(fs::read(renamed)?, fs::read(collision)?);
+    assert_eq!(fs::read(original)?, fs::read(first)?);
+    assert_eq!(
+        import_sd_runs(project.path(), other_card.path(), commit)?.paths,
+        second.paths
+    );
+    assert_eq!(run_files(&super::runs_dir(project.path()), false)?.len(), 3);
+    Ok(())
 }
