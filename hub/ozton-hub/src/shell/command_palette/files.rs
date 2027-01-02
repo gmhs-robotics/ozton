@@ -41,8 +41,10 @@ fn list(path: &Path, purpose: &Purpose) -> std::io::Result<Vec<Entry>> {
             entry.name.to_lowercase(),
         )
     });
-    if matches!(purpose, Purpose::Create | Purpose::MountSd(_))
-        || (*purpose == Purpose::Project && path.join("Cargo.toml").is_file())
+    if matches!(
+        purpose,
+        Purpose::Create | Purpose::MountSd(_) | Purpose::RunSdCard(_)
+    ) || (*purpose == Purpose::Project && path.join("Cargo.toml").is_file())
     {
         entries.insert(
             0,

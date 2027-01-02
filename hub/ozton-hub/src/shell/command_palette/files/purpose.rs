@@ -15,6 +15,7 @@ pub(in crate::shell) enum Purpose {
     Import,
     Compare(Option<PathBuf>),
     MountSd(u64),
+    RunSdCard(Option<String>),
 }
 
 impl Purpose {
@@ -27,6 +28,10 @@ impl Purpose {
             }
             Command::Action(Action::Import) => Some(Self::Import),
             Command::CompareRecordings => Some(Self::Compare(None)),
+            Command::ImportSdRuns(commit) if hub.model.recordings.sd_card.is_none() => {
+                Some(Self::RunSdCard(Some(commit.clone())))
+            }
+            Command::ChooseRunSdCard => Some(Self::RunSdCard(None)),
             Command::Session(id, SessionCommand::Simulation(SimulationCommand::MountSd)) => {
                 Some(Self::MountSd(*id))
             }
@@ -54,12 +59,13 @@ impl Purpose {
             Self::Compare(None) => "Choose first recording",
             Self::Compare(Some(_)) => "Choose second recording",
             Self::MountSd(_) => "Mount simulation SD folder",
+            Self::RunSdCard(_) => "Choose the robot SD card folder",
         }
     }
 
     pub(super) fn accepts_file(&self, path: &Path) -> bool {
         match self {
-            Self::Project | Self::Create | Self::MountSd(_) => false,
+            Self::Project | Self::Create | Self::MountSd(_) | Self::RunSdCard(_) => false,
             Self::Compare(Some(first)) if first == path => false,
             _ => path
                 .extension()
@@ -89,6 +95,12 @@ impl Purpose {
             Self::Project | Self::Create | Self::MountSd(_) => {
                 dialog.pick_folder().await.into_iter().collect()
             }
+            Self::RunSdCard(_) => dialog
+                .set_title(self.title())
+                .pick_folder()
+                .await
+                .into_iter()
+                .collect(),
             Self::Play => dialog
                 .add_filter("Supported files", &["log"])
                 .pick_file()
@@ -139,6 +151,12 @@ impl Purpose {
                 }
             }
             Self::Compare(None) => hub.model.compare_recordings(paths),
+            Self::RunSdCard(commit) if hub.model.can_import_sd() => {
+                hub.model.recordings.sd_card = Some(path.clone());
+                if let Some(commit) = commit {
+                    hub.model.import_sd_runs(commit);
+                }
+            }
             Self::Compare(Some(first)) => hub.model.compare_recordings(vec![first, path.clone()]),
             Self::MountSd(id) => {
                 let source = if id == 0 {
@@ -173,7 +191,8 @@ impl Hub {
                 hub.native_picker_open = false;
                 if !paths.is_empty()
                     && command.enabled(hub)
-                    && (!matches!(purpose, Purpose::Import) || hub.model.manifest == manifest)
+                    && (!matches!(purpose, Purpose::Import | Purpose::RunSdCard(_))
+                        || hub.model.manifest == manifest)
                 {
                     purpose.submit(paths, hub, window, cx);
                 }

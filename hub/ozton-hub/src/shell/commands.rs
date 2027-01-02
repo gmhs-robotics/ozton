@@ -163,6 +163,8 @@ pub(crate) enum Command {
     StopBrainSlot,
     RefreshV5,
     CompareRecordings,
+    ImportSdRuns(String),
+    ChooseRunSdCard,
     ExportBlender(Option<u64>),
     Transition(crate::app::transition::TransitionCommand),
     Session(u64, SessionCommand),
@@ -275,6 +277,7 @@ impl Command {
             Self::RunBrainSlot | Self::StopBrainSlot => app.slot_port().is_ok(),
             Self::RefreshV5 => !app.v5.paused_for_io,
             Self::CompareRecordings => !app.recordings.busy(),
+            Self::ImportSdRuns(_) | Self::ChooseRunSdCard => app.can_import_sd(),
             Self::ExportRecordingReport(id) => app.field.tabs.iter().any(|tab| {
                 tab.id == *id && matches!(tab.source, Source::Replay { loader: None, .. })
             }),
@@ -560,7 +563,8 @@ impl Hub {
                     .dispatch_import(action, &root, &mut self.model.feedback);
             }
             Command::RefreshV5 => self.model.v5.trigger_refresh(),
-            Command::CompareRecordings => return false,
+            Command::CompareRecordings | Command::ChooseRunSdCard => return false,
+            Command::ImportSdRuns(commit) => self.model.import_sd_runs(commit),
             Command::ExportBlender(id) => {
                 let Some(id) = id.or(self.model.field.active) else {
                     return false;

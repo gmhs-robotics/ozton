@@ -169,12 +169,18 @@ enum Job {
     Blender(Box<blender::Export>, PathBuf),
     Compare(Vec<PathBuf>),
     Import(PathBuf, Vec<PathBuf>),
+    ImportSd {
+        root: PathBuf,
+        card: PathBuf,
+        commit: String,
+    },
 }
 
 enum Completed {
     Exported(String),
     Compared(Value),
     Imported { count: usize, errors: Vec<String> },
+    ImportedSd(project::SdImport),
 }
 
 enum Message {
@@ -191,6 +197,7 @@ struct Active {
 
 #[derive(Default)]
 pub struct Runs {
+    pub(crate) sd_card: Option<PathBuf>,
     pub comparison: Option<Value>,
     pub show_comparison: bool,
     active: Option<Active>,
@@ -217,6 +224,7 @@ impl Runs {
         let (label, total) = match &job {
             Job::Blender(..) => ("Exporting to Blender", None),
             Job::Compare(paths) => ("Comparing recordings", Some(paths.len())),
+            Job::ImportSd { .. } => ("Importing SD runs", None),
             Job::Import(_, paths) if paths.is_empty() => return,
             Job::Import(_, paths) => ("Importing recordings", Some(paths.len())),
         };
@@ -268,6 +276,9 @@ impl Job {
                     "warning": "Compare equivalent trials; estimated pose is not ground truth."
                 })))
             }
+            Self::ImportSd { root, card, commit } => project::import_sd_runs(&root, &card, &commit)
+                .map(Completed::ImportedSd)
+                .map_err(|error| format!("{}: {error}", card.display()).into()),
             Self::Import(root, paths) => {
                 let mut count = 0;
                 let mut errors = Vec::new();
@@ -480,6 +491,61 @@ impl App {
         true
     }
 
+    pub(crate) fn can_import_sd(&self) -> bool {
+        self.project.is_some()
+            && !self.recordings.busy()
+            && !self.loading_project()
+            && self.transition.is_none()
+    }
+
+    pub(crate) fn import_sd_runs(&mut self, commit: String) {
+        if !self.can_import_sd() {
+            return;
+        }
+        if let (Some(root), Some(card)) = (self.root(), &self.recordings.sd_card) {
+            self.recordings.start(Job::ImportSd {
+                root: root.to_owned(),
+                card: card.clone(),
+                commit,
+            });
+        }
+    }
+
+    fn open_imported_sd_runs(&mut self, result: project::SdImport) {
+        if result.paths.is_empty() && result.errors.is_empty() {
+            self.notify("No SD recordings match this commit");
+            return;
+        }
+        self.refresh_runs();
+        let mut existing = None;
+        let paths: Vec<_> = result
+            .paths
+            .into_iter()
+            .filter_map(|path| {
+                let path = path.canonicalize().unwrap_or(path);
+                if let Some(tab) = self.field.tabs.iter().find(
+                    |tab| matches!(&tab.source, Source::Replay { run, .. } if run.path == path),
+                ) {
+                    existing = Some(tab.id);
+                    None
+                } else {
+                    Some(path)
+                }
+            })
+            .collect();
+        if paths.is_empty() {
+            if let Some(id) = existing {
+                self.field.focus(id);
+                self.page = Page::Field;
+            }
+            if !result.errors.is_empty() {
+                self.fail(result.errors.join("\n"));
+            }
+        } else {
+            self.open_recordings(paths, result.errors);
+        }
+    }
+
     pub(crate) fn export_report(&mut self) {
         if self.field.recording_loading() {
             return self.fail("Wait for the recording to finish loading");
@@ -569,6 +635,7 @@ impl App {
                     self.field.select_inspector(3);
                     self.succeed("Comparison ready");
                 }
+                Ok(Completed::ImportedSd(result)) => self.open_imported_sd_runs(result),
                 Ok(Completed::Imported { count, errors }) => {
                     self.refresh_runs();
                     if count != 0 {
