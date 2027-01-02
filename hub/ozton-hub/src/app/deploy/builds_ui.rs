@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     app::deploy::BuildFilter,
-    shell::Hub,
+    shell::{commands::Command, Hub},
     theme::{mono_font, ui_px, Palette},
     ui::{self as controls, icons::icon, Button},
 };
@@ -191,6 +191,7 @@ impl Hub {
 
                 let id_copy = a.id.clone();
                 let id_delete = a.id.clone();
+                let import_sd = a.source_revision.clone().map(Command::ImportSdRuns);
                 let title = artifact_title(a);
                 let age = format_relative_ms(a.created_unix_ms);
                 let size = format_bytes(a.bytes);
@@ -286,6 +287,21 @@ impl Hub {
                                 .flex_none()
                                 .items_center()
                                 .gap_1()
+                                .when_some(import_sd, |el, command| {
+                                    el.child(
+                                        Button::Secondary
+                                            .component(
+                                                ("build-import-sd", idx),
+                                                command.enabled(self),
+                                                p,
+                                            )
+                                            .child("Import SD runs")
+                                            .on_click(cx.listener(move |hub, _, window, cx| {
+                                                cx.stop_propagation();
+                                                hub.dispatch(command.clone(), window, cx);
+                                            })),
+                                    )
+                                })
                                 .child(row_icon_btn(
                                     ("build-copy", idx),
                                     "copy",
@@ -399,6 +415,23 @@ impl Hub {
                                     hub.model.notify("Staged builds refreshed");
                                 },
                             ))
+                            .when(
+                                !dep.show_history && self.model.recordings.sd_card.is_some(),
+                                |el| {
+                                    el.child(
+                                        Button::Secondary
+                                            .component(
+                                                "change-run-sd",
+                                                Command::ChooseRunSdCard.enabled(self),
+                                                p,
+                                            )
+                                            .child("Change SD card…")
+                                            .on_click(cx.listener(|hub, _, window, cx| {
+                                                hub.dispatch(Command::ChooseRunSdCard, window, cx);
+                                            })),
+                                    )
+                                },
+                            )
                             .when(!dep.history.is_empty(), |el| {
                                 el.child(
                                     Button::Secondary
